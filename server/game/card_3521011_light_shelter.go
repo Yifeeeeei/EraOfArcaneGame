@@ -12,6 +12,10 @@ func (Card3521011LightShelter) AllowsFriendlySpellTarget() bool {
 	return true
 }
 
+func (Card3521011LightShelter) HasCompanionOnlySpellTarget(*CardInstance) bool {
+	return true
+}
+
 func (Card3521011LightShelter) OnSpellHit(ctx *EffectContext) error {
 	if !isOwnSpellHit(ctx) {
 		return nil

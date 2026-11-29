@@ -1735,6 +1735,7 @@
                 if (selectedAttacker.value) return !!unit && !isStealthed(unit) && row === opponentFrontRow.value;
                 const spell = activeTargetSpell();
                 if (!spell) return false;
+                if (spell.companion_target_only && !unit?.is_companion) return false;
                 if (pendingExtraTargetCast.value && spell.extra_target_ignore_range) return !!unit && (!isStealthed(unit) || spell.allows_stealth_target);
                 const area = spell.spell_area || 'single';
                 if (area === 'single' && isStealthed(unit) && !spell.allows_stealth_target) return false;
@@ -1780,7 +1781,8 @@
             }
             function isFriendlySpellTarget(col, row) {
                 const spell = activeTargetSpell();
-                if (!spell || !getMyUnit(col, row)) return false;
+                const unit = getMyUnit(col, row);
+                if (!spell || !unit || (spell.companion_target_only && !unit.is_companion)) return false;
                 if (selectedItemSpellScroll.value?.preparation === 'fire_consume' && !selectedSpellScrollConsumeId.value) {
                     return false;
                 }
@@ -1793,7 +1795,8 @@
                 return !!spell.allows_friendly_target || canAttackSpellTargetFriendlyUnit(spell);
             }
             function isFriendlyHeroSpellTarget() {
-                return !!selectedSkill.value && !!selectedSkill.value.allows_friendly_target && !!myState.value?.hero;
+                const skill = selectedSkill.value;
+                return !!skill?.allows_friendly_target && !skill.companion_target_only && !!myState.value?.hero;
             }
             function canAttackSpellTargetFriendlyUnit(spell) {
                 return !!spell && !!spell.needs_target && spell.can_attack !== false && !spell.is_sorcery;
@@ -1859,7 +1862,7 @@
                 selectedSpellPowerSacrificeId.value = '';
                 if (!selectedSkill.value) return;
                 if (!skillNeedsTarget(skill)) return;
-                addLog(`选择法术 ${skill.name}，点击法力范围内目标`);
+                addLog(`选择 ${skill.name}，点击法力范围内${skill.companion_target_only ? '伙伴' : '目标'}`);
             }
 
             // Boost skill selection for attack casting
@@ -3113,6 +3116,7 @@
                     return `再次点击或右键使用 ${name}。`;
                 }
                 if (selectedAttacker.value) return `选择敌方前排目标，让 ${selectedAttacker.value.name} 攻击。`;
+                if (selectedSkill.value?.companion_target_only) return `选择法力范围内的一名伙伴，使用 ${selectedSkill.value.name}。`;
                 if (pendingExtraTargetCast.value && selectedSkillNeedsExtraTarget(selectedSkill.value)) return `选择 ${selectedSkill.value.name} 的额外目标。`;
                 if (selectedSkill.value && selectedSkillPowerSacrificeSource() && !selectedSpellPowerSacrificeId.value) return `可先选择友方火焰伙伴祭献，或直接选择目标施放 ${selectedSkill.value.name}。`;
                 if (selectedSkill.value && !skillNeedsTarget(selectedSkill.value)) return `${selectedSkill.value.name} 无需预选单位；确认强化后点击“准备施放”。`;
@@ -3272,7 +3276,11 @@
                     case 'game_setup': addLog('游戏准备完成'); break;
                     case 'game_start': addLog('游戏开始！'); break;
                     case 'turn_start': addLog(`回合 ${d.turn_number} — 玩家${d.current_player+1}`); break;
-                    case 'spell_cast': addLog(`玩家${d.attacker+1} 施放 ${d.skill.name} 威力:${d.power}`); break;
+                    case 'spell_cast':
+                        addLog(d.is_sorcery || d.skill.is_sorcery
+                            ? `玩家${d.attacker+1} 使用咒术 ${d.skill.name}`
+                            : `玩家${d.attacker+1} 施放 ${d.skill.name} 威力:${d.power}`);
+                        break;
                     case 'spell_reaction': addLog(`${d.card?.name || '响应咒术'} 使法术威力变为 ${d.power}`); break;
                     case 'defense_success': addLog('防御成功！'); break;
                     case 'spell_hit': addLog(`法术命中 ${d.damage} 伤害`); break;

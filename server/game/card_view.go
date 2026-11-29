@@ -101,6 +101,9 @@ func cardToInfo(ci *CardInstance) map[string]any {
 		info["is_defense_only"] = isDefenseOnlySkill(ci.Card)
 		info["is_sorcery"] = isSorcerySkill(ci.Card)
 		info["needs_target"] = skillNeedsTargetInstance(ci)
+		if skillTargetsOnlyCompanions(ci) {
+			info["companion_target_only"] = true
+		}
 		info["has_pierce"] = cardHasPierce(ci)
 		if friendly, ok := behaviorForNumber(ci.Card.Number).(FriendlySpellTargetBehavior); ok && friendly.HasActiveFriendlySpellTarget(ci) && friendly.AllowsFriendlySpellTarget() {
 			info["allows_friendly_target"] = true

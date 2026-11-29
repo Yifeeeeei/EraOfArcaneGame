@@ -108,19 +108,7 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 			slot:     -1,
 		}
 
-		// Check if this is a reconnection
-		isReconnect := !isSpectator && room.IsReconnection(playerID)
-
-		defer func() {
-			conn.Close()
-			if isSpectator {
-				room.DisconnectSpectator(playerID)
-				log.Printf("Spectator %s disconnected from room %s", playerID, roomID)
-			} else {
-				room.DisconnectPlayer(playerID)
-				log.Printf("Player %s disconnected from room %s", playerID, roomID)
-			}
-		}()
+		defer conn.Close()
 
 		// Join room (handles both new join and reconnection)
 		sendFn := func(event game.GameEvent) {
@@ -134,19 +122,28 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 		}
 
 		slot := -1
+		isReconnect := false
 		if isSpectator {
 			if err := room.JoinSpectator(playerID, playerName, sendFn); err != nil {
 				wsc.SendJSON(map[string]any{"type": "error", "message": err.Error()})
 				return
 			}
+			defer func() {
+				room.DisconnectSpectator(playerID)
+				log.Printf("Spectator %s disconnected from room %s", playerID, roomID)
+			}()
 			log.Printf("Spectator %s (%s) joined room %s", playerName, playerID, roomID)
 		} else {
-			var err error
-			slot, err = room.JoinRoom(playerID, playerName, deck, sendFn)
+			seat, err := room.JoinRoom(playerID, playerName, deck, sendFn)
 			if err != nil {
 				wsc.SendJSON(map[string]any{"type": "error", "message": err.Error()})
 				return
 			}
+			slot, isReconnect = seat.Slot, seat.Reconnected
+			defer func() {
+				seat.Disconnect()
+				log.Printf("Player %s disconnected from room %s", playerID, roomID)
+			}()
 			wsc.slot = slot
 
 			if isReconnect {

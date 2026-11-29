@@ -11287,21 +11287,43 @@ func TestRemainingHighRiskBaseCardSemantics(t *testing.T) {
 		engine := setupReportedBugEngine(t)
 		p0 := engine.State.Players[0]
 		target := placeUnit(baseCard(t, "1011002"), 1, 1, 0, engine)
+		mirrored := placeUnit(baseCard(t, "1011002"), 0, 1, 0, engine)
 		target.CurrentLife = 5
 		shelter := readySkill(baseCard(t, "3521011"), 0)
 		p0.Skills[0] = shelter
 		p0.Elements[model.ElementLight] = 10
 
+		info := cardToInfo(shelter)
+		if info["is_sorcery"] != true || info["needs_target"] != true || info["companion_target_only"] != true {
+			t.Fatalf("light shelter should expose its required companion target: %v", info)
+		}
+		for _, invalid := range []map[string]any{
+			{"target_type": "none"},
+			{"target_type": "hero"},
+			{"target_type": "unit", "target_owner": float64(0), "target_col": float64(1), "target_row": float64(1)},
+		} {
+			invalid["instance_id"] = shelter.InstanceID
+			if err := engine.HandleAction(0, ActionMessage{Action: "cast_spell", Data: invalid}); err == nil {
+				t.Fatalf("light shelter accepted an invalid target: %v", invalid)
+			}
+			if shelter.IsHorizontal || p0.Elements[model.ElementLight] != 10 {
+				t.Fatal("target validation should happen before payment and horizontal orientation")
+			}
+		}
 		if err := engine.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
-			"instance_id": shelter.InstanceID,
-			"target_type": "unit",
-			"target_col":  float64(1),
-			"target_row":  float64(0),
+			"instance_id":  shelter.InstanceID,
+			"target_type":  "unit",
+			"target_owner": float64(1),
+			"target_col":   float64(1),
+			"target_row":   float64(0),
 		}}); err != nil {
 			t.Fatalf("cast light shelter: %v", err)
 		}
 		if target.Statuses["防止致命"] == 0 {
 			t.Fatalf("light shelter should mark chosen target, statuses=%v", target.Statuses)
+		}
+		if engine.State.Phase != PhaseMain || engine.State.PendingSpell != nil || engine.lightShelterActive(mirrored) {
+			t.Fatal("light shelter should resolve on the selected companion without a defense window")
 		}
 		before := target.CurrentLife
 		engine.dealDamageWithExtra(target, 99, 1, map[string]any{"attacker": 0})

@@ -18,13 +18,22 @@ type Room struct {
 	IsStarted        bool                      `json:"is_started"`
 	TestMode         bool                      `json:"test_mode"`
 	Logger           *RoomLogger               `json:"-"`
+	manager          *RoomManager
 	isStarting       bool
+	isFinished       bool
 	botCancel        func()
 	botDone          chan struct{}
 	botError         string
 	botProfile       string
 	tutorialPlayerID string
 	mu               sync.Mutex
+}
+
+// PlayerSeat identifies a particular connection to a player slot.
+type PlayerSeat struct {
+	Slot        int
+	Reconnected bool
+	Disconnect  func()
 }
 
 // RoomPlayer represents a player in a room
@@ -87,6 +96,7 @@ func (rm *RoomManager) createRoomWithTutorialOwner(testMode bool, owner string) 
 		ID:               id,
 		TestMode:         testMode,
 		Spectators:       make(map[string]*RoomSpectator),
+		manager:          rm,
 		tutorialPlayerID: owner,
 	}
 	logger, err := newRoomLogger(id, testMode)
@@ -105,6 +115,9 @@ func (rm *RoomManager) createRoomWithTutorialOwner(testMode bool, owner string) 
 func (r *Room) JoinSpectator(spectatorID, name string, sendFn func(game.GameEvent)) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.finishedAndEmptyLocked() {
+		return fmt.Errorf("room has closed")
+	}
 	if r.tutorialPlayerID != "" {
 		return fmt.Errorf("教学房间不开放观战")
 	}
@@ -138,16 +151,25 @@ func (rm *RoomManager) GetRoom(id string) *Room {
 
 // RemoveRoom removes a room
 func (rm *RoomManager) RemoveRoom(id string) {
-	rm.mu.Lock()
-	defer rm.mu.Unlock()
-	if room := rm.rooms[id]; room != nil {
-		room.stopBot()
-		room.LogRoomEvent("room_removed", nil)
-		if err := room.Logger.Close(); err != nil {
-			log.Printf("[RoomLog %s] close failed: %v", id, err)
-		}
+	if room := rm.GetRoom(id); room != nil {
+		rm.removeRoom(room)
 	}
-	delete(rm.rooms, id)
+}
+
+func (rm *RoomManager) removeRoom(room *Room) {
+	rm.mu.Lock()
+	if rm.rooms[room.ID] != room {
+		rm.mu.Unlock()
+		return
+	}
+	delete(rm.rooms, room.ID)
+	rm.mu.Unlock()
+
+	room.stopBot()
+	room.LogRoomEvent("room_removed", nil)
+	if err := room.Logger.Close(); err != nil {
+		log.Printf("[RoomLog %s] close failed: %v", room.ID, err)
+	}
 }
 
 // ListRooms returns all rooms
@@ -161,35 +183,37 @@ func (rm *RoomManager) ListRooms() []*Room {
 	return rooms
 }
 
-// JoinRoom adds a player to a room. If the game is already started and
-// the same player_id reconnects, it updates the SendFn (reconnection).
-func (r *Room) JoinRoom(playerID, name string, deck *model.Deck, sendFn func(game.GameEvent)) (int, error) {
+// JoinRoom adds a player or updates the connection to a reserved seat.
+func (r *Room) JoinRoom(playerID, name string, deck *model.Deck, sendFn func(game.GameEvent)) (PlayerSeat, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.finishedAndEmptyLocked() {
+		return PlayerSeat{}, fmt.Errorf("room has closed")
+	}
 	if r.tutorialPlayerID != "" {
 		if playerID != r.tutorialPlayerID {
-			return -1, fmt.Errorf("这是独立教学房间，请从大厅开始自己的教程")
+			return PlayerSeat{}, fmt.Errorf("这是独立教学房间，请从大厅开始自己的教程")
 		}
 		deck, _ = game.TutorialDecks()
 	}
-	for _, player := range r.Players {
-		if player != nil && player.ID == playerID && player.IsBot {
-			return -1, fmt.Errorf("AI seat is reserved")
+	for slot, player := range r.Players {
+		if player == nil || player.ID != playerID {
+			continue
 		}
+		if player.IsBot {
+			return PlayerSeat{}, fmt.Errorf("AI seat is reserved")
+		}
+		// The prior socket can close after the new one takes the same seat.
+		connected := *player
+		connected.SendFn = sendFn
+		connected.IsConnected = true
+		r.Players[slot] = &connected
+		r.LogPlayerEvent("player_reconnected", slot, playerID, map[string]any{"name": name})
+		return r.playerSeatLocked(slot, r.IsStarted || r.isStarting), nil
 	}
 
-	// Check if this player is reconnecting to a started game
 	if r.IsStarted || r.isStarting {
-		for i := 0; i < 2; i++ {
-			if r.Players[i] != nil && r.Players[i].ID == playerID {
-				// Reconnection: update SendFn and mark connected
-				r.Players[i].SendFn = sendFn
-				r.Players[i].IsConnected = true
-				r.LogPlayerEvent("player_reconnected", i, playerID, map[string]any{"name": name})
-				return i, nil
-			}
-		}
-		return -1, fmt.Errorf("game already started, cannot join as new player")
+		return PlayerSeat{}, fmt.Errorf("game already started, cannot join as new player")
 	}
 
 	// Normal join for games not yet started
@@ -199,7 +223,7 @@ func (r *Room) JoinRoom(playerID, name string, deck *model.Deck, sendFn func(gam
 	} else if r.Players[1] == nil {
 		slot = 1
 	} else {
-		return -1, fmt.Errorf("room is full")
+		return PlayerSeat{}, fmt.Errorf("room is full")
 	}
 
 	r.Players[slot] = &RoomPlayer{
@@ -211,22 +235,34 @@ func (r *Room) JoinRoom(playerID, name string, deck *model.Deck, sendFn func(gam
 	}
 	r.LogPlayerEvent("player_joined", slot, playerID, map[string]any{"name": name})
 
-	return slot, nil
+	return r.playerSeatLocked(slot, false), nil
+}
+
+func (r *Room) playerSeatLocked(slot int, reconnected bool) PlayerSeat {
+	player := r.Players[slot]
+	return PlayerSeat{
+		Slot:        slot,
+		Reconnected: reconnected,
+		Disconnect:  func() { r.disconnectPlayer(player.ID, player) },
+	}
 }
 
 // DisconnectPlayer marks a player as disconnected but keeps them in the room
 // if the game is started (for reconnection support).
 // If the game hasn't started, removes the player entirely.
 func (r *Room) DisconnectPlayer(playerID string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.disconnectPlayer(playerID, nil)
+}
 
-	for i := 0; i < 2; i++ {
-		if r.Players[i] != nil && r.Players[i].ID == playerID {
+func (r *Room) disconnectPlayer(playerID string, connection *RoomPlayer) {
+	r.mu.Lock()
+
+	for i, player := range r.Players {
+		if player != nil && player.ID == playerID && (connection == nil || connection == player) && player.IsConnected {
 			if r.IsStarted || r.isStarting {
 				// Game in progress: keep player data, just disconnect
-				r.Players[i].SendFn = nil
-				r.Players[i].IsConnected = false
+				player.SendFn = nil
+				player.IsConnected = false
 				r.LogPlayerEvent("player_disconnected", i, playerID, nil)
 			} else {
 				// Game not started: remove entirely
@@ -235,6 +271,29 @@ func (r *Room) DisconnectPlayer(playerID string) {
 			}
 			break
 		}
+	}
+	r.mu.Unlock()
+	r.removeIfFinishedAndEmpty()
+}
+
+func (r *Room) finishedAndEmptyLocked() bool {
+	if !r.isFinished {
+		return false
+	}
+	for _, player := range r.Players {
+		if player != nil && !player.IsBot && player.IsConnected {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *Room) removeIfFinishedAndEmpty() {
+	r.mu.Lock()
+	finishedAndEmpty := r.finishedAndEmptyLocked()
+	r.mu.Unlock()
+	if finishedAndEmpty && r.manager != nil {
+		r.manager.removeRoom(r)
 	}
 }
 
@@ -282,7 +341,7 @@ func (r *Room) isFullLocked() bool {
 func (r *Room) ShouldStart() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.isFullLocked() && !r.IsStarted
+	return r.isFullLocked() && !r.IsStarted && !r.isStarting
 }
 
 // EngineSnapshot returns the current engine pointer under the room lock. The
@@ -305,22 +364,6 @@ func (r *Room) StartedEngine() (*game.Engine, bool) {
 	return r.Engine, true
 }
 
-// IsReconnection checks if a player is reconnecting to a started game
-func (r *Room) IsReconnection(playerID string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	if !r.IsStarted {
-		return false
-	}
-	for i := 0; i < 2; i++ {
-		if r.Players[i] != nil && r.Players[i].ID == playerID {
-			return true
-		}
-	}
-	return false
-}
-
 // StartGame initializes and starts the game
 func (r *Room) StartGame() error {
 	r.mu.Lock()
@@ -329,7 +372,7 @@ func (r *Room) StartGame() error {
 		r.mu.Unlock()
 		return fmt.Errorf("room is not full")
 	}
-	if r.IsStarted {
+	if r.IsStarted || r.isStarting {
 		r.mu.Unlock()
 		return fmt.Errorf("game already started")
 	}
@@ -374,7 +417,9 @@ func (r *Room) sendGameEvent(event game.GameEvent, targetPlayer int) {
 	r.mu.Lock()
 	r.LogGameEvent(event, targetPlayer)
 	var cancelBot func()
-	if event.Type == "game_over" {
+	gameOver := event.Type == "game_over"
+	if gameOver {
+		r.isFinished = true
 		cancelBot = r.botCancel
 		r.botCancel = nil
 	}
@@ -402,6 +447,9 @@ func (r *Room) sendGameEvent(event game.GameEvent, targetPlayer int) {
 
 	if cancelBot != nil {
 		cancelBot()
+	}
+	if gameOver {
+		r.removeIfFinishedAndEmpty()
 	}
 	for _, sendFn := range sendFns {
 		sendFn(event)
@@ -483,15 +531,20 @@ func (r *Room) RoomInfo() map[string]any {
 	defer r.mu.Unlock()
 
 	info := map[string]any{
-		"id":         r.ID,
-		"is_started": r.IsStarted,
-		"test_mode":  r.TestMode,
-		"tutorial":   r.tutorialPlayerID != "",
+		"id":          r.ID,
+		"is_started":  r.IsStarted,
+		"is_finished": r.isFinished,
+		"test_mode":   r.TestMode,
+		"tutorial":    r.tutorialPlayerID != "",
 	}
 
 	players := make([]any, 0)
+	playerCount := 0
 	for i := 0; i < 2; i++ {
 		if r.Players[i] != nil {
+			if r.Players[i].IsConnected {
+				playerCount++
+			}
 			id := r.Players[i].ID
 			if r.tutorialPlayerID != "" {
 				id = ""
@@ -506,6 +559,7 @@ func (r *Room) RoomInfo() map[string]any {
 		}
 	}
 	info["players"] = players
+	info["player_count"] = playerCount
 	spectators := make([]any, 0)
 	for _, spectator := range r.Spectators {
 		if spectator != nil && spectator.IsConnected {

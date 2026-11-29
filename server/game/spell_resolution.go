@@ -122,18 +122,18 @@ func spellTargetsContain(targets []SpellTarget, target SpellTarget) bool {
 
 func (e *Engine) spellDefenderID(attackerID int, skill *CardInstance, target SpellTarget) int {
 	defenderID := 1 - attackerID
-	if target.OwnerID != nil && *target.OwnerID == attackerID {
-		defenderID = attackerID
+	if target.Type == "hero" || (target.OwnerID != nil && *target.OwnerID == attackerID) {
+		return attackerID
 	}
-	if skill != nil && skill.Card != nil {
-		if friendly, ok := behaviorForNumber(skill.Card.Number).(FriendlySpellTargetBehavior); ok && friendly.HasActiveFriendlySpellTarget(skill) && friendly.AllowsFriendlySpellTarget() && target.Type == "unit" && target.Position.Valid() {
+	if target.OwnerID != nil {
+		return defenderID
+	}
+	if skill != nil && skill.Card != nil && target.Type == "unit" && target.Position.Valid() {
+		if friendly, ok := behaviorForNumber(skill.Card.Number).(FriendlySpellTargetBehavior); ok && friendly.HasActiveFriendlySpellTarget(skill) && friendly.AllowsFriendlySpellTarget() {
 			if e.State.Players[attackerID].Units[target.Position.Col][target.Position.Row] != nil {
 				defenderID = attackerID
 			}
 		}
-	}
-	if target.Type == "hero" {
-		defenderID = attackerID
 	}
 	return defenderID
 }
