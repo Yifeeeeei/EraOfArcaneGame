@@ -21,7 +21,7 @@ func thunderPay(s state, available, cost map[string]int) (map[string]int, bool) 
 func thunderIncomes(s state, opts map[string]game.DecisionCard, cost map[string]int) []income {
 	choices := incomes(s, opts, cost)
 	for _, c := range s.You.Hand {
-		if c.Number == "2321103" {
+		if c.Number == "2321103" && sum(c.Cost) == 0 {
 			choices = append(choices, income{c, map[string]int{"气": 1}, action("use_item", map[string]any{"instance_id": c.ID}), 1})
 		}
 	}
@@ -38,19 +38,22 @@ func thunderAvailable(s state, opts map[string]game.DecisionCard, exclude string
 	return result
 }
 
-func (p *Policy) thunderFund(s state, opts map[string]game.DecisionCard, move game.ActionMessage, cost map[string]int) (game.ActionMessage, bool) {
+func (p *Policy) thunderFund(s state, opts map[string]game.DecisionCard, plan thunderIntent) (game.ActionMessage, bool) {
+	move, cost, lightRequired := plan.move, plan.cost, plan.lightRequired
 	if c := s.You.find(text(move.Data["instance_id"])); c != nil && c.Number == "3021101" && sum(cost) == cost["无"] {
 		if !thunderSpareLight(s, opts, cost) {
 			return game.ActionMessage{}, false
 		}
-		cost = map[string]int{"光": sum(cost)}
+		cost = thunderLightCost(cost)
+		lightRequired = cost["光"]
 	}
-	if pay, ok := thunderPay(s, s.You.Elements, cost); ok {
+	if pay, ok := thunderPay(s, s.You.Elements, cost); ok && pay["光"] >= lightRequired {
 		move.Data["payment"] = pay
 		move = action(move.Action, move.Data)
 		return move, !p.blocked[Fingerprint(move)]
 	}
 	choices := thunderIncomes(s, opts, cost)
+	needLight := max(0, lightRequired-s.You.Elements["光"])
 	score := func(i income) int {
 		v := -i.penalty
 		if _, ok := thunderPay(s, plus(s.You.Elements, i.gain), cost); ok {
@@ -63,6 +66,9 @@ func (p *Policy) thunderFund(s state, opts map[string]game.DecisionCard, move ga
 	}
 	sort.SliceStable(choices, func(i, j int) bool { return score(choices[i]) > score(choices[j]) })
 	for _, i := range choices {
+		if needLight > 0 && i.gain["光"] == 0 {
+			continue
+		}
 		if !p.blocked[Fingerprint(i.move)] {
 			return i.move, true
 		}
@@ -85,6 +91,24 @@ func thunderSpareLight(s state, opts map[string]game.DecisionCard, cost map[stri
 		}
 	}
 	return thunderAvailable(s, opts, "")["光"] >= sum(cost)+reserve
+}
+
+func thunderLightCost(cost map[string]int) map[string]int {
+	result := plus(cost, nil)
+	result["光"] += result["无"]
+	delete(result, "无")
+	return result
+}
+
+func disarmCastBudget(s state, targets []game.DecisionTarget, available, learnCost map[string]int, defense int) (map[string]int, bool) {
+	for _, target := range targets {
+		if target.Power > defense {
+			if _, ok := thunderPay(s, available, plus(learnCost, target.Cost)); ok {
+				return target.Cost, true
+			}
+		}
+	}
+	return nil, false
 }
 
 func thunderPlacement(s state, c *card, devour []string) (game.Position, bool) {

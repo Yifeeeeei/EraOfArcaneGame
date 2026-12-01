@@ -15,6 +15,11 @@ func (p *Policy) thunderChoiceValue(raw map[string]any, c card, s state, score i
 			return 1000
 		}
 		return -1000
+	case "disarm_destroy_equipment":
+		if item := s.Opponent.find(c.ID); item != nil {
+			return disarmTargetValue(item)
+		}
+		return disarmTargetValue(&c)
 	case "search_deck":
 		items, armor := thunderItems(s)
 		_, light, arcane, _ := thunderResources(s)
@@ -131,40 +136,118 @@ func publicDefensePower(s state) int {
 	return best
 }
 
-func (p *Policy) thunderBoostMoves(s state, opts map[string]game.DecisionCard, main *card, target game.DecisionTarget, data map[string]any, score int, add func(game.ActionMessage, map[string]int, int, string, map[string]int, []string)) {
-	defense := publicDefensePower(s)
+func thunderBoostMoves(s state, opts map[string]game.DecisionCard, main *card, target game.DecisionTarget, data map[string]any, score, defense int, lethal bool) []thunderIntent {
 	if target.Power > defense || s.Suppressed {
-		return
+		return nil
 	}
-	var boosts []*card
+	type boost struct {
+		id            string
+		cost          map[string]int
+		power         int
+		lightRequired int
+	}
+	var boosts []boost
 	for _, c := range s.You.spells() {
-		if c != nil && c.ID != main.ID && opts[c.ID].CanAttackBoost {
-			boosts = append(boosts, c)
+		if c == nil || c.ID == main.ID || !opts[c.ID].CanAttackBoost {
+			continue
 		}
+		cost := opts[c.ID].AttackBoostCost
+		lightRequired := 0
+		if c.Number == disarmNumber {
+			if !thunderSpareLight(s, opts, cost) {
+				continue
+			}
+			cost = thunderLightCost(cost)
+			lightRequired = cost["光"]
+		}
+		boosts = append(boosts, boost{c.ID, cost, opts[c.ID].AttackBoostPower, lightRequired})
 	}
 	if len(boosts) > 8 {
 		boosts = boosts[:8]
 	}
-	for i, a := range boosts {
-		for j := -1; j < i; j++ {
-			ids := []string{a.ID}
-			cost := plus(target.Cost, opts[a.ID].AttackBoostCost)
-			power := target.Power + opts[a.ID].AttackBoostPower
-			if j >= 0 {
-				b := boosts[j]
-				ids = append(ids, b.ID)
-				cost = plus(cost, opts[b.ID].AttackBoostCost)
-				power += opts[b.ID].AttackBoostPower
+	priority := thunderAttack
+	if lethal {
+		priority = thunderFinish
+	}
+	available := thunderAvailable(s, opts, "")
+	var moves []thunderIntent
+	for mask := 1; mask < 1<<len(boosts); mask++ {
+		var ids []string
+		cost, power, lightRequired := target.Cost, target.Power, 0
+		for i, b := range boosts {
+			if mask&(1<<i) != 0 {
+				ids = append(ids, b.id)
+				cost = plus(cost, b.cost)
+				power += b.power
+				lightRequired += b.lightRequired
 			}
-			if power <= defense {
-				continue
-			}
-			copy := map[string]any{}
-			for k, v := range data {
-				copy[k] = v
-			}
-			copy["boost_ids"] = ids
-			add(action("cast_spell", copy), cost, score-len(ids)*15-max(0, sum(cost)-sum(target.Cost))*3, "有限强化：提升关键一发的威力，控制强化数量", nil, nil)
+		}
+		if power <= defense {
+			continue
+		}
+		if pay, ok := thunderPay(s, available, cost); !ok || pay["光"] < lightRequired {
+			continue
+		}
+		copy := map[string]any{}
+		for k, v := range data {
+			copy[k] = v
+		}
+		copy["boost_ids"] = ids
+		// Once development is spent, a payable spell that can get through
+		// ready public defenses is worth more than several easily blocked casts.
+		boostScore := score + 80 - len(ids)*15 - max(0, sum(cost)-sum(target.Cost))*3
+		moves = append(moves, thunderIntent{
+			intent:   intent{action("cast_spell", copy), cost, boostScore, "集中强化：用足以越过已知防御的费用打关键一发"},
+			priority: priority, lightRequired: lightRequired,
+		})
+	}
+	return moves
+}
+
+func disarmTargetValue(equipment *card) int {
+	if equipment == nil || !equipment.Equipment || equipment.SetCounter {
+		return 0
+	}
+	value := 380 + sum(equipment.Gain)*20
+	if equipment.Statuses[game.StatusPetrify] == 0 {
+		value += max(0, equipment.Attack) * 30
+		if equipment.Aura || equipment.HasPerTurn || equipment.HasPrayer {
+			value += 35
 		}
 	}
+	return value
+}
+
+func bestDisarmTarget(p player) int {
+	best := 0
+	for _, item := range p.Equipment {
+		best = max(best, disarmTargetValue(item))
+	}
+	return best
+}
+
+func thunderBoardThreat(s state, opts map[string]game.DecisionCard) bool {
+	items, _ := thunderItems(s)
+	if s.Spell.Skill != nil && s.Spell.Skill.Number == disarmNumber && items >= 2 {
+		return true
+	}
+	air, light, arcane, _ := thunderResources(s)
+	for _, c := range s.You.units() {
+		incoming := opts[c.ID].Incoming
+		if c.Type == "人物" || incoming == nil {
+			continue
+		}
+		// With no future draws and enough load after this loss, keeping
+		// skills ready for the next attack is worth trading an enabler.
+		core := (c.Number == "1321006" || c.Number == "1321010") &&
+			(len(s.You.Deck) > 0 || air+arcane-c.Gain["气"]-c.Gain["无"] < 6)
+		protect := core ||
+			c.Gain["光"] > 0 && light+arcane-c.Gain["光"] <= 0 ||
+			c.Gain["气"] > 0 && air+arcane-c.Gain["气"] <= 0
+		harm := incoming.Damage + incoming.Burn
+		if protect && (harm > 0 && harm+c.Statuses[game.StatusBurn] >= c.Life || incoming.Stun > 0 && !c.Horizontal) {
+			return true
+		}
+	}
+	return false
 }

@@ -466,10 +466,6 @@ func isNonHeroFireCard(card *CardInstance) bool {
 	return card != nil && !card.Card.IsHero() && card.Card.Category == model.ElementFire
 }
 
-func isLightSkill(card *CardInstance) bool {
-	return card != nil && card.Card.IsSkill() && card.Card.Category == model.ElementLight
-}
-
 func isFireCompanionWithCostAboveFour(card *CardInstance) bool {
 	return card != nil && card.Card.IsCompanion() && card.Card.Category == model.ElementFire && totalElementCost(card.Card.ElementsCost) >= 4
 }

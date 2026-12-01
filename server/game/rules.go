@@ -566,7 +566,7 @@ func (e *Engine) effectiveSpellPower(playerID int, skill *CardInstance, boostSki
 	if len(targets) > 0 {
 		extra["spell_target"] = targets[0]
 		extra["spell_targets"] = targets
-		if unit := e.spellTargetUnit(1-playerID, targets[0]); unit != nil {
+		if unit := e.spellTargetUnitForCaster(playerID, targets[0]); unit != nil {
 			extra["spell_target_unit"] = unit
 		}
 	}
@@ -602,7 +602,7 @@ func (e *Engine) spellPowerSources(playerID int, skill *CardInstance, boostSkill
 	if len(targets) > 0 {
 		extra["spell_target"] = targets[0]
 		extra["spell_targets"] = targets
-		if unit := e.spellTargetUnit(1-playerID, targets[0]); unit != nil {
+		if unit := e.spellTargetUnitForCaster(playerID, targets[0]); unit != nil {
 			extra["spell_target_unit"] = unit
 		}
 	}

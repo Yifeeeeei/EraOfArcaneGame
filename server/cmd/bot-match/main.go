@@ -22,6 +22,66 @@ func main() {
 		os.Exit(1)
 	}
 }
+
+type dawnProgress struct {
+	Learned       int `json:"learned_round,omitempty"`
+	Ready         int `json:"attack_ready_round,omitempty"`
+	Attacks       int `json:"attacks"`
+	SecondStrikes int `json:"additional_attacks_in_same_turn"`
+	AttackBuffs   int `json:"attack_buffs"`
+	PowerBuffs    int `json:"power_buffs"`
+	Defenses      int `json:"defenses"`
+
+	instance string
+	lastShot int
+}
+
+func (p *dawnProgress) observe(view map[string]any, turn int) {
+	owner, _ := view["you"].(map[string]any)
+	skills, _ := owner["skills"].([]any)
+	for _, raw := range skills {
+		skill, _ := raw.(map[string]any)
+		if skill["number"] != "3511010" {
+			continue
+		}
+		p.instance, _ = skill["instance_id"].(string)
+		if p.Learned == 0 {
+			p.Learned = turn
+		}
+		if power, _ := skill["effective_attack_power"].(float64); power >= 9 && p.Ready == 0 {
+			p.Ready = turn
+		}
+		return
+	}
+	p.instance = ""
+}
+
+func (p *dawnProgress) record(move game.ActionMessage, turn int, pending any) {
+	switch move.Action {
+	case "cast_spell":
+		if p.instance != "" && move.Data["instance_id"] == p.instance {
+			p.Attacks++
+			if p.lastShot == turn {
+				p.SecondStrikes++
+			}
+			p.lastShot = turn
+		}
+	case "defend":
+		p.Defenses++
+	case "resolve_action":
+		if window, _ := pending.(map[string]any); window["type"] == "permanent_skill_buff_mode" {
+			if selected, _ := move.Data["selected"].([]any); len(selected) == 1 {
+				switch selected[0] {
+				case "attack":
+					p.AttackBuffs++
+				case "power":
+					p.PowerBuffs++
+				}
+			}
+		}
+	}
+}
+
 func run() error {
 	seed := flag.Int64("seed", 20261117, "private replay seed")
 	limit := flag.Int("max-actions", 2500, "stop and fail if the match does not finish")
@@ -76,6 +136,21 @@ func run() error {
 	}
 	rejections := 0
 	start := time.Now()
+	progress := [2]*dawnProgress{}
+	for i, profile := range profiles {
+		if profile.ID == bot.DawnProfileID {
+			progress[i] = &dawnProgress{}
+		}
+	}
+	summary := func(step int) map[string]any {
+		return map[string]any{
+			"profiles":       []string{profiles[0].ID, profiles[1].ID},
+			"deck_revisions": []string{profiles[0].DeckRevision, profiles[1].DeckRevision},
+			"seed":           *seed, "actions": step, "rejections": rejections,
+			"elapsed_ms": time.Since(start).Milliseconds(), "state": engine.GetStateForSpectator(),
+			"game_commit": *gameCommit, "dawn_progress": progress,
+		}
+	}
 	encoder := json.NewEncoder(trace)
 	for step := 0; step < *limit; step++ {
 		acted := false
@@ -89,9 +164,12 @@ func run() error {
 				return err
 			}
 			if view["phase"] == "game_over" {
-				summary := map[string]any{"profiles": []string{profiles[0].ID, profiles[1].ID}, "deck_revisions": []string{profiles[0].DeckRevision, profiles[1].DeckRevision}, "seed": *seed, "actions": step, "rejections": rejections, "elapsed_ms": time.Since(start).Milliseconds(), "state": engine.GetStateForSpectator()}
-				summary["game_commit"] = *gameCommit
-				return writeSummary(*out, summary)
+				return writeSummary(*out, summary(step))
+			}
+			turn, _ := view["turn_number"].(float64)
+			metrics := progress[player]
+			if metrics != nil {
+				metrics.observe(view, int(turn))
 			}
 			d, ok, err := policies[player].Next(obs)
 			if err != nil {
@@ -108,6 +186,9 @@ func run() error {
 				policies[player].Reject(d)
 			} else {
 				policies[player].Accept()
+				if metrics != nil {
+					metrics.record(d.Action, int(turn), view["pending_action"])
+				}
 			}
 			if err = encoder.Encode(record); err != nil {
 				return err
@@ -121,6 +202,11 @@ func run() error {
 		if !acted {
 			return fmt.Errorf("no policy acted at step %d; inspect %s", step, *out)
 		}
+	}
+	report := summary(*limit)
+	report["stalled"] = true
+	if err := writeSummary(*out, report); err != nil {
+		return err
 	}
 	return fmt.Errorf("match exceeded %d actions; inspect %s", *limit, *out)
 }

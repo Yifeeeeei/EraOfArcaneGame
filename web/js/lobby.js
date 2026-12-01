@@ -37,6 +37,12 @@
           version: "王权纷争",
           description: "发展气光负载与雷光组件，保护关键伙伴，以大气法术控制战场。",
         },
+        {
+          id: "royal-dawn-light-v1",
+          name: "破晓光 · 蕾曦娅",
+          version: "王权纷争",
+          description: "召唤伙伴积累破晓，用防守维持场面，再强化并重置破晓清理同属性敌人。",
+        },
       ]);
       const selectedSoloId = ref(soloOpponents[0].id);
       const selectedSoloOpponent = computed(() =>

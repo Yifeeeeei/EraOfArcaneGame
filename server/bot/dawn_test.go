@@ -1,0 +1,305 @@
+package bot
+
+import (
+	"encoding/json"
+	"eraofarcane/cards"
+	"eraofarcane/game"
+	"eraofarcane/model"
+	"os"
+	"testing"
+)
+
+func dawnScenario(t *testing.T) (*game.Engine, *Policy) {
+	t.Helper()
+	e, policies := profileFixture(t, DawnProfileID, ProfileID, 23)
+	e.State.Phase, e.State.CurrentTurn, e.State.TurnNumber = game.PhaseMain, 0, 2
+	for _, p := range e.State.Players {
+		p.Hand, p.SkillPool, p.Deck = nil, nil, nil
+		clear(p.Elements)
+	}
+	return e, policies[0]
+}
+
+func dawnTestCard(number string, player int) *game.CardInstance {
+	return game.NewCardInstance(cards.PlayableCardDB[number], player, 1)
+}
+
+func playDawnDecision(t *testing.T, e *game.Engine, p *Policy, player int, wantAction string) Decision {
+	t.Helper()
+	d := next(t, e, p, player)
+	if d.Action.Action != wantAction {
+		t.Fatalf("want %s, got %+v", wantAction, d)
+	}
+	if err := e.HandleAction(player, d.Action); err != nil {
+		t.Fatalf("%s: %v", d.Reason, err)
+	}
+	p.Accept()
+	return d
+}
+
+func TestDawnProfileFollowsOfficialCatalog(t *testing.T) {
+	raw, err := os.ReadFile("../../web/assets/preconstructed-decks.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var catalog struct {
+		Revision string
+		Decks    []struct{ ID, DeckCode string }
+	}
+	if err := json.Unmarshal(raw, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range catalog.Decks {
+		if entry.ID == "王权纷争/破晓光" {
+			profile, err := LookupProfile(DawnProfileID)
+			if err != nil || profile.DeckCode != entry.DeckCode || profile.DeckRevision != catalog.Revision {
+				t.Fatalf("pinned precon differs from catalog: %v", err)
+			}
+			return
+		}
+	}
+	t.Fatal("missing Dawn precon")
+}
+
+func TestDawnOpeningSequences(t *testing.T) {
+	t.Run("first earns a second companion", func(t *testing.T) {
+		e, p := dawnScenario(t)
+		e.State.TurnNumber, e.State.IsFirstTurn = 1, true
+		owner := e.State.Players[0]
+		owner.SkillPool = []*game.CardInstance{dawnTestCard(dawnSpell, 0)}
+		owner.Hand = []*game.CardInstance{dawnTestCard(dawnTwins, 0)}
+		playDawnDecision(t, e, p, 0, "consume")
+		playDawnDecision(t, e, p, 0, "summon")
+		playDawnDecision(t, e, p, 0, "end_turn")
+		if err := e.HandleAction(1, action("end_turn", nil)); err != nil {
+			t.Fatal(err)
+		}
+		playDawnDecision(t, e, p, 0, "consume")
+		playDawnDecision(t, e, p, 0, "learn_skill")
+		playDawnDecision(t, e, p, 0, "summon")
+		if skill := owner.Skills[0]; skill == nil || skill.PowerBonus != 1 {
+			t.Fatalf("only the later twin should contribute to Dawn: %+v", skill)
+		}
+	})
+	t.Run("second learns and summons in the same turn", func(t *testing.T) {
+		e, p := dawnScenario(t)
+		e.State.TurnNumber, e.State.FirstPlayer = 1, 1
+		owner := e.State.Players[0]
+		owner.SkillPool = []*game.CardInstance{dawnTestCard(dawnSpell, 0)}
+		owner.Hand = []*game.CardInstance{dawnTestCard(dawnTwins, 0)}
+		playDawnDecision(t, e, p, 0, "consume")
+		playDawnDecision(t, e, p, 0, "learn_skill")
+		playDawnDecision(t, e, p, 0, "summon")
+		if skill := owner.Skills[0]; skill == nil || skill.PowerBonus != 1 {
+			t.Fatalf("the first twin should contribute to Dawn: %+v", skill)
+		}
+	})
+}
+
+func TestDawnArchmageDefaultsToAttackAndOnlySpendsPowerOnAnImmediateSwing(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		power, light, hp int
+		defense          bool
+		want             string
+	}{
+		{"insufficient remaining light", 5, 9, 1, false, "attack"},
+		{"one damage to a healthy hero", 5, 10, 6, false, "attack"},
+		{"immediate exact lethal", 5, 10, 1, false, "power"},
+		{"already lethal", 8, 10, 1, false, "attack"},
+		{"can break equal defense", 8, 10, 1, true, "power"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, p := dawnScenario(t)
+			own, enemy := e.State.Players[0], e.State.Players[1]
+			own.Hero.IsHorizontal = true
+			own.Elements[model.ElementLight] = tc.light
+			enemy.Hero.CurrentLife = tc.hp
+			if tc.defense {
+				defense := put(t, e, dawnMoon, 1, 0, 0)
+				defense.PowerBonus = 3
+				enemy.Elements[model.ElementLight] = 2
+			}
+			dawn := put(t, e, dawnSpell, 0, 0, 0)
+			dawn.PowerBonus = tc.power - 1
+			mage := dawnTestCard(dawnArchmage, 0)
+			own.Hand = []*game.CardInstance{mage}
+			if err := e.HandleAction(0, action("summon", map[string]any{"instance_id": mage.InstanceID, "col": 0, "row": 0})); err != nil {
+				t.Fatal(err)
+			}
+			playDawnDecision(t, e, p, 0, "resolve_action")
+			move := playDawnDecision(t, e, p, 0, "resolve_action")
+			if chosen := move.Action.Data["selected"].([]any)[0]; chosen != tc.want {
+				t.Fatalf("want %s, got %+v", tc.want, move)
+			}
+			if tc.want == "power" {
+				playDawnDecision(t, e, p, 0, "cast_spell")
+			} else if dawn.AttackBonus != 1 {
+				t.Fatal("attack choice did not increase Dawn's attack")
+			}
+		})
+	}
+}
+
+func TestDawnFullBoardChecksAllThreePaymentsBeforeClearingFriendlySlot(t *testing.T) {
+	for _, light := range []int{11, 12} {
+		t.Run(map[int]string{11: "cannot continue", 12: "complete sequence"}[light], func(t *testing.T) {
+			e, p := dawnScenario(t)
+			own, enemy := e.State.Players[0], e.State.Players[1]
+			dawn := put(t, e, dawnSpell, 0, 0, 0)
+			dawn.PowerBonus = 4
+			moon := dawnTestCard(dawnMoon, 0)
+			moon.IsHorizontal = false
+			own.Skills[1] = moon
+			for row := 0; row < 3; row++ {
+				for col := 0; col < 3; col++ {
+					unit := own.Units[col][row]
+					if unit == nil {
+						unit = put(t, e, dawnPony, 0, col, row)
+					}
+					unit.IsHorizontal = true
+				}
+			}
+			put(t, e, dawnTwin, 0, 0, 0).IsHorizontal = true
+			companion := put(t, e, "1121005", 1, 0, 0)
+			companion.CurrentLife = 3
+			enemy.Hero.CurrentLife = 1
+			own.Elements[model.ElementLight] = light
+			mage := dawnTestCard(dawnArchmage, 0)
+			own.Hand = []*game.CardInstance{mage}
+			if light == 11 {
+				playDawnDecision(t, e, p, 0, "end_turn")
+				return
+			}
+			d := playDawnDecision(t, e, p, 0, "cast_spell")
+			if d.Action.Data["target_owner"] != float64(0) || own.Units[0][0] != nil || enemy.Units[0][0] != companion {
+				t.Fatalf("self-clear used the wrong side: %+v", d)
+			}
+			playDawnDecision(t, e, p, 0, "summon")
+			playDawnDecision(t, e, p, 0, "resolve_action")
+			choice := playDawnDecision(t, e, p, 0, "resolve_action")
+			if choice.Action.Data["selected"].([]any)[0] != "power" {
+				t.Fatalf("did not finish reserved attack: %+v", choice)
+			}
+			playDawnDecision(t, e, p, 0, "cast_spell")
+		})
+	}
+}
+
+func TestDawnReservesManaForSecondStrike(t *testing.T) {
+	e, p := dawnScenario(t)
+	own, enemy := e.State.Players[0], e.State.Players[1]
+	own.Hero.IsHorizontal = true
+	dawn := put(t, e, dawnSpell, 0, 0, 0)
+	dawn.PowerBonus, dawn.AttackBonus, dawn.IsHorizontal = 8, 1, true
+	mage := put(t, e, dawnSunwheel, 0, 0, 0)
+	mage.IsHorizontal = true
+	enemy.Hero.CurrentLife = 2
+	own.Elements[model.ElementLight] = 2
+	if d := next(t, e, p, 0); d.Action.Action == "use_ability" {
+		t.Fatalf("spent reset without the second cast: %+v", d)
+	}
+	own.Elements[model.ElementLight] = 3
+	playDawnDecision(t, e, p, 0, "use_ability")
+	playDawnDecision(t, e, p, 0, "resolve_action")
+	playDawnDecision(t, e, p, 0, "cast_spell")
+}
+
+func TestDawnThresholdAndMatchingAttributeAttack(t *testing.T) {
+	e, p := dawnScenario(t)
+	own, enemy := e.State.Players[0], e.State.Players[1]
+	dawn := put(t, e, dawnSpell, 0, 0, 0)
+	dawn.PowerBonus, dawn.AttackBonus = 7, 1
+	own.Elements[model.ElementLight] = 3
+	front := put(t, e, "1121005", 1, 0, 0)
+	rear := put(t, e, "1121005", 1, 2, 2)
+	front.CurrentLife, rear.CurrentLife, enemy.Hero.CurrentLife = 2, 2, 2
+	if d := next(t, e, p, 0); d.Action.Action == "cast_spell" {
+		t.Fatalf("Dawn attacked with 8 power: %+v", d)
+	}
+	dawn.PowerBonus++
+	d := playDawnDecision(t, e, p, 0, "cast_spell")
+	if number(d.Action.Data["target_row"]) != 0 || number(d.Action.Data["target_col"]) != 0 {
+		t.Fatalf("chose the wrong legal start of the group: %+v", d)
+	}
+	if err := e.HandleAction(1, action("no_defend", nil)); err != nil {
+		t.Fatal(err)
+	}
+	if e.State.Winner != 0 || rear.CurrentLife > 0 {
+		t.Fatal("matching rear companion and hero were not hit together")
+	}
+}
+
+func TestDawnUsesMoonOnHitWithOutstandingBurn(t *testing.T) {
+	e, p := dawnScenario(t)
+	own, enemy := e.State.Players[0], e.State.Players[1]
+	own.Hero.CurrentLife, own.Hero.Statuses[game.StatusBurn] = 2, 1
+	own.Elements[model.ElementLight] = 2
+	moon := put(t, e, dawnMoon, 0, 0, 0)
+	e.State.CurrentTurn = 1
+	enemy.Elements[model.ElementFire] = 6
+	spell := put(t, e, "3121001", 1, 0, 0)
+	spell.PowerBonus = 6 - spell.Card.Power
+	if err := e.HandleAction(1, dawnCast(&card{ID: spell.InstanceID}, game.DecisionTarget{Type: "unit", Position: *own.Hero.Position}, nil, nil)); err != nil {
+		t.Fatal(err)
+	}
+	d := playDawnDecision(t, e, p, 0, "defend")
+	if d.Action.Data["skill_ids"].([]any)[0] != moon.InstanceID || own.Hero.CurrentLife != 2 {
+		t.Fatalf("Moon did not block the equal-power hit: %+v", d)
+	}
+}
+
+func TestDawnRebirthPreloadsBothCosts(t *testing.T) {
+	e, p := dawnScenario(t)
+	own := e.State.Players[0]
+	put(t, e, dawnSpell, 0, 0, 0)
+	mage := dawnTestCard(dawnArchmage, 0)
+	own.Graveyard = []*game.CardInstance{mage}
+	own.Hand = []*game.CardInstance{dawnTestCard(dawnRebirth, 0)}
+	own.Elements[model.ElementLight] = 4
+	playDawnDecision(t, e, p, 0, "consume")
+	playDawnDecision(t, e, p, 0, "use_item")
+	playDawnDecision(t, e, p, 0, "resolve_action")
+	playDawnDecision(t, e, p, 0, "resolve_action")
+	if mage.Position == nil || own.Units[mage.Position.Col][mage.Position.Row] != mage || own.Elements[model.ElementLight] != 0 {
+		t.Fatal("did not pay for and revive the planned companion")
+	}
+}
+
+func TestDawnArchmageCanCloseWithDirectAttack(t *testing.T) {
+	e, p := dawnScenario(t)
+	mage := put(t, e, dawnArchmage, 0, 0, 0)
+	e.State.Players[1].Hero.CurrentLife = 2
+	d := playDawnDecision(t, e, p, 0, "attack")
+	if d.Action.Data["attacker_id"] != mage.InstanceID || e.State.Winner != 0 {
+		t.Fatalf("direct lethal did not resolve: %+v", d)
+	}
+}
+
+func TestDawnRuneUsesTheActualHitWindow(t *testing.T) {
+	e, p := dawnScenario(t)
+	own, enemy := e.State.Players[0], e.State.Players[1]
+	rune := dawnTestCard(dawnRune, 0)
+	own.Hand = []*game.CardInstance{rune}
+	if err := e.HandleAction(0, action("use_item", map[string]any{"instance_id": rune.InstanceID})); err != nil {
+		t.Fatal(err)
+	}
+	own.Hero.CurrentLife = 1
+	own.Elements[model.ElementLight] = 2
+	e.State.CurrentTurn = 1
+	enemy.Elements[model.ElementFire] = 6
+	spell := put(t, e, "3121001", 1, 0, 0)
+	spell.PowerBonus = 9 - spell.Card.Power
+	pos := own.Hero.Position
+	if err := e.HandleAction(1, dawnCast(&card{ID: spell.InstanceID}, game.DecisionTarget{Type: "unit", Position: *pos}, nil, nil)); err != nil {
+		t.Fatal(err)
+	}
+	playDawnDecision(t, e, p, 0, "no_defend")
+	if e.State.PendingAction == nil || e.State.PendingAction.Type != "counter_trigger" {
+		t.Fatal("the hit did not offer the rune")
+	}
+	move := playDawnDecision(t, e, p, 0, "resolve_action")
+	if len(move.Action.Data["selected"].([]any)) != 1 || own.Hero.CurrentLife != 1 || rune.IsSetCounter {
+		t.Fatalf("lethal hit was not cancelled: %+v", move)
+	}
+}

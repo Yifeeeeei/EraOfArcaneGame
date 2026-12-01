@@ -1,0 +1,575 @@
+package bot
+
+import "eraofarcane/game"
+
+func dawnReady(c *card) bool {
+	return c != nil && !c.Horizontal && c.Statuses[game.StatusCooldown] == 0 && c.Statuses[game.StatusPetrify] == 0 && c.Statuses[game.StatusSeal] == 0
+}
+
+func dawnPublicBudget(p player) map[string]int {
+	available := plus(p.Elements, nil)
+	for _, c := range p.field() {
+		if c != nil && !c.Horizontal && !c.SetCounter && c.Statuses[game.StatusStun] == 0 && c.Statuses[game.StatusCooldown] == 0 {
+			available = plus(available, c.Gain)
+		}
+	}
+	return available
+}
+
+type dawnDefenseSource struct {
+	c               *card
+	main, boost     bool
+	cost, boostCost map[string]int
+}
+
+func eachDawnDefense(sources []dawnDefenseSource, visit func(*card, []string, map[string]int, int)) {
+	// Published starter decks have ten skills. Very large public skill areas
+	// can still be estimated using the first twelve active sources.
+	sources = sources[:min(12, len(sources))]
+	for i, main := range sources {
+		if !main.main {
+			continue
+		}
+		boosts := make([]dawnDefenseSource, 0, len(sources))
+		for j, c := range sources {
+			if i != j && c.boost {
+				boosts = append(boosts, c)
+			}
+		}
+		for mask := 0; mask < 1<<len(boosts); mask++ {
+			cost, power := main.cost, main.c.DefensePower
+			var ids []string
+			for j, boost := range boosts {
+				if mask&(1<<j) != 0 {
+					ids = append(ids, boost.c.ID)
+					cost = plus(cost, boost.boostCost)
+					power += boost.c.DefenseBoostPower
+				}
+			}
+			visit(main.c, ids, cost, power)
+		}
+	}
+}
+
+func dawnPublicDefense(p player, available map[string]int) int {
+	var sources []dawnDefenseSource
+	for _, c := range p.spells() {
+		if dawnReady(c) && (c.CanDefend || c.CanDefenseBoost) {
+			sources = append(sources, dawnDefenseSource{c, c.CanDefend, c.CanDefenseBoost, c.DefenseCost, c.DefenseBoostCost})
+		}
+	}
+	best := 0
+	eachDawnDefense(sources, func(_ *card, _ []string, cost map[string]int, power int) {
+		if power > best {
+			if _, ok := game.DecisionPayment(available, cost, p.Strict, p.Light, p.LightCost); ok {
+				best = power
+			}
+		}
+	})
+	return best
+}
+
+func (d dawnPosition) enemyCanCast(c *card) bool {
+	if !dawnReady(c) || c.Sorcery || !c.CanAttack {
+		return false
+	}
+	_, ok := game.DecisionPayment(d.enemyBudget, c.AttackCost, d.Opponent.Strict, d.Opponent.Light, d.Opponent.LightCost)
+	return ok
+}
+
+func (d dawnPosition) visibleSpellPressure() int {
+	best := 0
+	for _, c := range d.Opponent.spells() {
+		if d.enemyCanCast(c) && c.Attack > 0 {
+			best = max(best, c.AttackPower)
+		}
+	}
+	return best
+}
+
+func (d dawnPosition) publicDirectDamage(board player, u *card, pos game.Position) int {
+	if pos.Row != board.front() || u.Stealth {
+		return 0
+	}
+	best := 0
+	for _, c := range d.Opponent.field() {
+		if c != nil && !c.Horizontal && c.Statuses[game.StatusStun] == 0 &&
+			(c.Equipment || c.Position != nil && c.Position.Row == d.Opponent.front()) {
+			best = max(best, c.Attack)
+		}
+	}
+	return best
+}
+
+func (d dawnPosition) publicDamage(board player, u *card, pos game.Position) int {
+	best := d.publicDirectDamage(board, u, pos)
+	for _, guard := range board.units() {
+		if guard != u && guard.Number == dawnPegasus && guard.Statuses[game.StatusPetrify] == 0 {
+			return best
+		}
+	}
+	front := board.front()
+	shield := board.Shield
+	if d.Turn == d.You.ID {
+		shield = max(0, shield-1)
+	}
+	for _, skill := range d.Opponent.spells() {
+		if !d.enemyCanCast(skill) {
+			continue
+		}
+		reaches := skill.Pierce || u.Taunt || pos.Row == front && !u.Stealth
+		switch game.SpellArea(skill.Area) {
+		case game.SpellAreaAll, game.SpellAreaColumn:
+			reaches = true
+		case game.SpellAreaSquare, game.SpellAreaSplashCross:
+			reaches = reaches || pos.Row == front+1
+		case game.SpellAreaFrontRow:
+			reaches = pos.Row == front
+		}
+		if reaches {
+			best = max(best, skill.Attack-shield)
+		}
+	}
+	return best
+}
+
+func (d dawnPosition) heroAtRisk() bool {
+	h := d.You.Hero
+	return h != nil && h.Position != nil && d.healthNeeded(h) >= h.Life
+}
+
+func (d dawnPosition) healthNeeded(u *card) int {
+	burn := min(1, u.Statuses[game.StatusBurn])
+	if u.Position == nil {
+		return burn
+	}
+	return burn + d.publicDamage(d.You, u, *u.Position)
+}
+
+func (d dawnPosition) pegasusCanProtect() bool {
+	h := d.You.Hero
+	return h != nil && h.Position != nil && d.publicDirectDamage(d.You, h, *h.Position)+min(1, h.Statuses[game.StatusBurn]) < h.Life
+}
+
+func (d dawnPosition) placement(c *card, removeID string) (game.Position, bool) {
+	board := d.You
+	if removeID != "" {
+		if removed := board.find(removeID); removed != nil && removed.Position != nil {
+			board.Units[removed.Position.Col][removed.Position.Row] = nil
+		}
+	}
+	bestScore, best := -10000, game.Position{}
+	for row := 0; row < 3; row++ {
+		for col := 0; col < 3; col++ {
+			if board.Units[col][row] != nil {
+				continue
+			}
+			pos := game.Position{Col: col, Row: row}
+			projected := board
+			projected.Units[col][row] = c
+			score := 5 * row
+			if d.fodder(c) {
+				score = 5 * (2 - row)
+			}
+			h := board.Hero
+			if h != nil && h.Position != nil {
+				score -= 20 * d.publicDamage(projected, h, *h.Position)
+				if col == h.Position.Col && len(board.units()) < 5 {
+					score -= 3
+				}
+			}
+			damage := d.publicDamage(projected, c, pos)
+			score -= damage * 3
+			if damage >= c.Life && !d.fodder(c) {
+				score -= 20
+			}
+			for _, u := range board.units() {
+				if u.Position != nil && (u.Gain["光"] > 1 || u.Type == "人物") {
+					dist := absDiff(col, u.Position.Col) + absDiff(row, u.Position.Row)
+					if dist == 1 {
+						score -= 3
+					}
+				}
+			}
+			if score > bestScore {
+				bestScore, best = score, pos
+			}
+		}
+	}
+	return best, bestScore > -10000
+}
+
+func absDiff(a, b int) int { return max(a-b, b-a) }
+
+func (d dawnPosition) fodder(c *card) bool {
+	switch c.Number {
+	case dawnDog, dawnTwin, dawnTwins, dawnGuard, dawnFlower, dawnGuardian, dawnSupplicant:
+		return c.Gain["光"] <= 1 && !c.Aura
+	}
+	return false
+}
+
+func (d dawnPosition) healValue(u *card, amount int) int {
+	gain := min(amount, u.MaxLife-u.Life)
+	if gain <= 0 {
+		return 0
+	}
+	threat := d.healthNeeded(u)
+	if u.Type == "人物" {
+		if threat >= u.Life && threat < u.Life+gain {
+			return 1440
+		}
+		if gain >= 2 && (u.Life <= 3 || threat > 0) {
+			return 655 + gain*10
+		}
+		return 420
+	}
+	if u.Gain["光"] < 2 && !u.Aura && u.Number != dawnChild {
+		return 0
+	}
+	if threat >= u.Life && threat < u.Life+gain {
+		return 685
+	}
+	return 440 + gain*15
+}
+
+func (d dawnPosition) shelterValue(u *card) int {
+	if u.Type != "伙伴" || u.Statuses["防止致命"] > 0 {
+		return 0
+	}
+	threat := d.healthNeeded(u)
+	if u.Number == dawnPegasus && u.Statuses[game.StatusPetrify] == 0 && (threat >= u.Life || d.visibleSpellPressure() > 0 && u.Life <= 2) {
+		return 1080
+	}
+	if u.Number == dawnWitch && threat <= min(1, u.Statuses[game.StatusBurn]) && d.dawn != nil {
+		return 0
+	}
+	if threat >= u.Life && !d.fodder(u) {
+		return 725
+	}
+	return 0
+}
+
+func (d dawnPosition) blessValue(u *card) int {
+	if u.Type != "伙伴" {
+		return 0
+	}
+	damage := d.healthNeeded(u)
+	if damage > u.Life+1 {
+		return 0
+	}
+	if damage == u.Life {
+		return 710 + 10*u.Gain["光"]
+	}
+	if d.nextLight >= 9 {
+		return 0
+	}
+	if u.Number == dawnChild && !u.UltimateUsed {
+		return 615
+	}
+	if u.Number == dawnPegasus || u.Gain["光"] >= 2 || d.nextLight < 7 {
+		return 430 + 18*u.Gain["光"]
+	}
+	return 0
+}
+
+type dawnDamageValue struct {
+	points, losses int
+	lethal         bool
+}
+
+func (d dawnPosition) damageValue(impacts []game.DecisionImpact) dawnDamageValue {
+	var value dawnDamageValue
+	for _, hit := range impacts {
+		u := d.Opponent.find(hit.InstanceID)
+		if u == nil || hit.Damage <= 0 {
+			continue
+		}
+		if u.Type == "人物" {
+			value.lethal = value.lethal || hit.Damage >= u.Life
+			value.points += min(u.Life, hit.Damage) * 31
+		} else if hit.Damage >= u.Life {
+			loss := 22 + 17*sum(u.Gain) + 6*u.Attack
+			if u.Aura || len(u.Bound) > 0 {
+				loss += 30
+			}
+			value.losses += loss
+			value.points += loss
+		} else {
+			value.points += min(12, hit.Damage*5)
+		}
+	}
+	return value
+}
+
+func (v dawnDamageValue) important() bool { return v.lethal || v.losses >= 67 }
+
+func (v dawnDamageValue) attackPriority() int {
+	if v.lethal {
+		return 1600
+	}
+	return 390 + min(350, 3*v.points)
+}
+
+func dawnCast(c *card, target game.DecisionTarget, owner *int, boosts []string) game.ActionMessage {
+	data := map[string]any{"instance_id": c.ID, "target_type": target.Type, "boost_ids": boosts}
+	if target.Type == "unit" {
+		data["target_col"], data["target_row"] = target.Position.Col, target.Position.Row
+	}
+	if owner != nil {
+		data["target_owner"] = *owner
+	}
+	if target.AreaOrigin != nil {
+		data["area_col"], data["area_row"] = target.AreaOrigin.Col, target.AreaOrigin.Row
+	}
+	if target.ExtraTarget != nil {
+		data["extra_target_col"], data["extra_target_row"] = target.ExtraTarget.Col, target.ExtraTarget.Row
+	}
+	return action("cast_spell", data)
+}
+
+func (d dawnPosition) attackBudget(c *card, target game.DecisionTarget, powerGain int, reserved map[string]int) (map[string]int, []string, bool) {
+	var candidates []*card
+	for _, a := range d.You.spells() {
+		if a != nil && a != c && (a.Number != dawnSpell || c.Number == dawnSpell) && d.options[a.ID].CanAttackBoost {
+			candidates = append(candidates, a)
+		}
+	}
+	candidates = candidates[:min(9, len(candidates))]
+	var best map[string]int
+	var bestIDs []string
+	for mask := 0; mask < 1<<len(candidates); mask++ {
+		cost, power := plus(target.Cost, nil), target.Power+powerGain
+		var ids []string
+		for i, a := range candidates {
+			if mask&(1<<i) != 0 {
+				opt := d.options[a.ID]
+				cost = plus(cost, opt.AttackBoostCost)
+				power += opt.AttackBoostPower
+				ids = append(ids, a.ID)
+			}
+		}
+		if power > d.enemyDefense && d.payable(plus(cost, reserved)) &&
+			(best == nil || sum(cost) < sum(best) || sum(cost) == sum(best) && len(ids) < len(bestIDs)) {
+			best, bestIDs = cost, ids
+			if len(ids) == 0 {
+				break
+			}
+		}
+	}
+	return best, bestIDs, best != nil
+}
+
+func (d dawnPosition) liveDawnTargets(powerGain int) bool {
+	if d.dawn == nil {
+		return false
+	}
+	for _, t := range d.options[d.dawn.ID].Targets {
+		if t.Power+powerGain > d.enemyDefense && d.damageValue(t.Impacts).important() {
+			return true
+		}
+	}
+	return false
+}
+
+func (d dawnPosition) hasUsefulLateSpell(c *card) bool {
+	for _, t := range d.options[c.ID].Targets {
+		if v := d.damageValue(t.Impacts); v.important() || c.Number == dawnMissile && v.points >= 31 || d.canPressure() && v.points > 0 {
+			return true
+		}
+	}
+	return d.visibleSpellPressure() >= 7 && c.Number == dawnGospel && d.nextLight >= 9 ||
+		c.Number == dawnGospel && d.canPressure() && d.dawn != nil && d.options[d.dawn.ID].CanCast && d.enemyDefense >= d.dawn.AttackPower
+}
+
+func (d dawnPosition) canPressure() bool {
+	return ownTurn(d.state) >= 5 && d.nextLight >= 6 && (d.space <= 1 || d.companions == 0)
+}
+
+func (d dawnPosition) refreshFee() (map[string]int, bool) {
+	for _, u := range d.You.units() {
+		if u.Number == dawnSunwheel && d.options[u.ID].CanUltimate {
+			return nil, true
+		}
+	}
+	if item := dawnFind(d.You.Hand, dawnPanacea); item != nil && d.options[item.ID].CanUseItem {
+		return item.Cost, true
+	}
+	if u := dawnFind(d.You.Hand, dawnSunwheel); u != nil && d.space > 0 && d.options[u.ID].CanSummon {
+		return u.Cost, true
+	}
+	return nil, false
+}
+
+func (d dawnPosition) resetAttackAfter(extra map[string]int) int {
+	if d.dawn == nil || !d.dawn.Horizontal || !d.options[d.dawn.ID].CanCastAfterReset {
+		return 0
+	}
+	best := 0
+	for _, t := range d.options[d.dawn.ID].Targets {
+		value := d.damageValue(t.Impacts)
+		if !value.important() {
+			continue
+		}
+		if _, _, ok := d.attackBudget(d.dawn, t, 0, extra); ok {
+			best = max(best, value.attackPriority()+90)
+		}
+	}
+	return best
+}
+
+func (d dawnPosition) addAttacks(moves *dawnMoves) {
+	for _, c := range d.You.Skills {
+		if c == nil || c.Sorcery || !d.options[c.ID].CanCast {
+			continue
+		}
+		opt := d.options[c.ID]
+		for _, t := range opt.Targets {
+			value := d.damageValue(t.Impacts)
+			if value.points == 0 || c.Number != dawnSpell && !value.lethal && ownTurn(d.state) <= 3 {
+				continue
+			}
+			priority := value.attackPriority()
+			if !value.lethal && c.Number != dawnSpell {
+				priority = min(450, priority)
+			}
+			if c.Number != dawnSpell && d.canPressure() && d.dawn != nil && d.options[d.dawn.ID].CanCast &&
+				d.enemyDefense >= d.dawn.AttackPower && d.payable(plus(t.Cost, d.options[d.dawn.ID].UseCost)) {
+				priority = max(priority, 445+min(45, value.points))
+			}
+			cost, boosts, ok := d.attackBudget(c, t, 0, nil)
+			if !ok {
+				if c.Number == dawnGospel {
+					if move, affordable := d.consumeForGospel(t); affordable {
+						moves.add(move, nil, priority, "福音：用光辉伙伴消耗完成减费")
+					}
+				}
+				if fee, ready := d.refreshFee(); c.Number == dawnSpell && ready && value.important() &&
+					d.payable(plus(plus(t.Cost, t.Cost), fee)) {
+					moves.add(dawnCast(c, t, nil, nil), t.Cost, 540, "破晓试探公开防御，保留重置与第二击")
+				} else if d.canPressure() && t.Power > 0 && d.payable(t.Cost) {
+					probe := 255 + min(160, value.points*2) - 3*sum(t.Cost)
+					if c.Number != dawnSpell && priority >= 445 && d.dawn != nil && d.options[d.dawn.ID].CanCast &&
+						d.payable(plus(t.Cost, d.options[d.dawn.ID].UseCost)) {
+						probe = max(probe, 420+min(30, value.points))
+					}
+					moves.add(dawnCast(c, t, nil, nil), t.Cost, probe,
+						"发育空间有限，用富余负载施压并观察实际防御")
+				}
+				continue
+			}
+			priority -= 4 * sum(cost)
+			moves.add(dawnCast(c, t, nil, boosts), cost, priority, "进攻："+c.Name+"，按预计击杀和剩余防守选择")
+		}
+	}
+	for _, c := range d.You.units() {
+		if c.Attack <= 0 {
+			continue
+		}
+		opt := d.options[c.ID]
+		if _, paid := payment(d.state, d.You.Elements, opt.DirectAttackCost); !paid {
+			continue
+		}
+		for _, pos := range opt.AttackTargets {
+			u := d.Opponent.Units[pos.Col][pos.Row]
+			if u == nil || u.Life > c.Attack || u.Statuses["防止致命"] > 0 {
+				continue
+			}
+			value := d.damageValue([]game.DecisionImpact{{InstanceID: u.ID, Damage: c.Attack}})
+			if value.important() {
+				moves.add(action("attack", map[string]any{"attacker_id": c.ID, "target_col": pos.Col, "target_row": pos.Row}), opt.DirectAttackCost,
+					value.attackPriority()-30, "直接攻击处理可击杀的威胁")
+			}
+		}
+	}
+}
+
+func (d dawnPosition) consumeForGospel(t game.DecisionTarget) (game.ActionMessage, bool) {
+	if t.Power <= d.enemyDefense || t.Cost["光"] == 0 {
+		return game.ActionMessage{}, false
+	}
+	cost := plus(t.Cost, nil)
+	for _, source := range incomes(d.state, d.options, t.Cost) {
+		if source.source.Type == "伙伴" && source.source.Category == "光" {
+			cost["光"] = max(0, cost["光"]-1)
+		}
+	}
+	if !d.payable(cost) {
+		return game.ActionMessage{}, false
+	}
+	for _, source := range incomes(d.state, d.options, t.Cost) {
+		if source.source.Type == "伙伴" && source.source.Category == "光" {
+			return source.move, true
+		}
+	}
+	return game.ActionMessage{}, false
+}
+
+func (d dawnPosition) incomingThreat() int {
+	score := 0
+	for _, u := range d.You.units() {
+		hit := d.options[u.ID].Incoming
+		if hit == nil || hit.Damage == 0 && hit.Burn == 0 && hit.Stun == 0 {
+			continue
+		}
+		remaining := u.Life - hit.Damage - u.Statuses[game.StatusBurn] - hit.Burn
+		if u.Type == "人物" {
+			if remaining <= 0 {
+				return 150
+			}
+			if remaining <= 2 || hit.Damage >= 3 {
+				score += 70
+			} else if hit.Stun > 0 && !u.Horizontal {
+				score += 35
+			}
+		} else if remaining <= 0 {
+			score += 11 + 13*sum(u.Gain)
+			if u.Aura || u.Number == dawnSunwheel && !u.UltimateUsed || u.Number == dawnChild && u.Gain["光"] > 1 {
+				score += 32
+			}
+		} else if hit.Stun > 0 && !u.Horizontal {
+			score += 5 * sum(u.Gain)
+		}
+	}
+	return score
+}
+
+func (p *Policy) dawnDefend(s state, opts map[string]game.DecisionCard) Decision {
+	decline := Decision{action("no_defend", nil), "破晓光保留防守资源，当前没有值得抵消的伤害或状态"}
+	d := newDawnPosition(s, opts)
+	risk := d.incomingThreat()
+	if risk < 35 || s.Spell == nil {
+		return decline
+	}
+	var sources []dawnDefenseSource
+	for _, c := range s.You.spells() {
+		if c != nil && (opts[c.ID].CanDefend || opts[c.ID].CanDefenseBoost) {
+			opt := opts[c.ID]
+			sources = append(sources, dawnDefenseSource{c, opt.CanDefend, opt.CanDefenseBoost, opt.DefenseCost, opt.DefenseBoostCost})
+		}
+	}
+	best, chosen := 10000, decline
+	eachDawnDefense(sources, func(main *card, boosts []string, cost map[string]int, power int) {
+		if power < s.Spell.Power {
+			return
+		}
+		pay, sources, ok := defensivePayment(s, opts, cost, true)
+		if !ok {
+			return
+		}
+		penalty := 4*sum(cost) + 6*len(sources) + 8*len(boosts)
+		if main.Number == dawnSpell {
+			penalty += 12
+		}
+		for _, id := range sources {
+			if s.You.Hero != nil && id == s.You.Hero.ID {
+				penalty += 13
+			}
+		}
+		move := action("defend", map[string]any{"skill_ids": []string{main.ID}, "boost_ids": boosts, "overexert_ids": sources, "payment": pay})
+		if penalty < best && (risk >= 70 || penalty < risk) && !p.blocked[Fingerprint(move)] {
+			best, chosen = penalty, Decision{move, "破晓光防守：覆盖人物、关键伙伴或群体伤害"}
+		}
+	})
+	return chosen
+}

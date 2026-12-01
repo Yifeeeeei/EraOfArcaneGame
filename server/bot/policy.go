@@ -21,6 +21,7 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 	}
 	s.IncomingBurn = observation.IncomingBurn
 	s.Suppressed = observation.OffenseSuppressed
+	s.ResumesMain = observation.ResumesMain
 	for _, player := range []*player{&s.You, &s.Opponent} {
 		for _, c := range append(append(append(player.field(), player.Hand...), player.spells()...), player.Pool...) {
 			if c != nil {
@@ -33,6 +34,9 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 	}
 	hasAttack, hasDamage := false, false
 	for _, c := range s.You.spells() {
+		if p.isThunderlight() && c != nil && c.Number == disarmNumber {
+			continue
+		}
 		if c != nil && observation.Cards[c.ID].CanCast && !c.Sorcery {
 			for _, t := range observation.Cards[c.ID].Targets {
 				hasAttack = true
@@ -59,7 +63,7 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 		p.steps = 0
 		p.blocked = map[string]bool{}
 		p.cycled = map[string]bool{}
-		p.attacked = false
+		p.dawnFollowUp = ""
 	}
 	var d Decision
 	if s.Phase == "mulligan" {
@@ -89,12 +93,17 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 			}
 		}
 		keep := good >= 2 && cost <= 5
-		if p.isThunderlight() {
+		if p.profile == DawnProfileID {
+			keep = dawnKeepsHand(s)
+		} else if p.isThunderlight() {
 			keep = p.thunderMulligan(s)
 		}
 		d = Decision{action("mulligan", map[string]any{"keep": keep}), fmt.Sprintf("起手资源评估：%d 个早期资源权重，保留=%t", good, keep)}
 		if p.isThunderlight() {
 			d.Reason = fmt.Sprintf("雷光起手：按稳定来源、检索和抽滤评估，保留=%t", keep)
+		}
+		if p.profile == DawnProfileID {
+			d.Reason = fmt.Sprintf("破晓光起手：检查前两回合的伙伴与续航，保留=%t", keep)
 		}
 	} else {
 		if s.Decision != s.You.ID {
@@ -104,9 +113,15 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 		case "waiting_action":
 			d = p.choose(s, observation.Cards)
 		case "defense_window":
-			d = p.defend(s, observation.Cards)
+			if p.profile == DawnProfileID {
+				d = p.dawnDefend(s, observation.Cards)
+			} else {
+				d = p.defend(s, observation.Cards)
+			}
 		case "main":
-			if p.isThunderlight() {
+			if p.profile == DawnProfileID {
+				d = p.dawnMain(s, observation.Cards)
+			} else if p.isThunderlight() {
 				d = p.thunderMain(s, observation.Cards)
 			} else {
 				d = p.main(s, observation.Cards)
@@ -119,10 +134,7 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 		return Decision{}, false, nil
 	}
 	p.steps++
-	if d.Action.Action == "cast_spell" || d.Action.Action == "attack" {
-		p.attacked = true
-	}
-	if p.isThunderlight() && d.Action.Action == "learn_skill" {
+	if (p.isThunderlight() || p.profile == DawnProfileID) && d.Action.Action == "learn_skill" {
 		p.cycled[text(d.Action.Data["instance_id"])] = true
 		p.cycled[text(d.Action.Data["replace_id"])] = true
 	}

@@ -97,7 +97,8 @@ func TestThunderlightArcaneImpactNeverSpendsAirOrReservedLight(t *testing.T) {
 			if learning {
 				move.Action = "learn_skill"
 			}
-			funded, ok := p.thunderFund(s, obs.Cards, move, map[string]int{"无": cost})
+			plan := thunderIntent{intent: intent{move: move, cost: map[string]int{"无": cost}}}
+			funded, ok := p.thunderFund(s, obs.Cards, plan)
 			if light < cost+1 {
 				if ok {
 					t.Fatalf("learning=%v light=%d improperly funded impact: %+v", learning, light, funded)

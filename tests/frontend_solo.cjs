@@ -10,6 +10,11 @@ const out = path.resolve('agent-data/frontend-solo');
 fs.mkdirSync(out, { recursive: true });
 const recipes = JSON.parse(fs.readFileSync('web/assets/preconstructed-decks.json', 'utf8'));
 const deck = recipes.decks.find(d => d.id === '王权纷争/快攻火').deckCode;
+const soloProfiles = {
+  'royal-fire-aggro-v1': { label: '快攻火', hero: '4111002' },
+  'royal-thunderlight-midrange-v1': { label: '雷光气', hero: '4311101' },
+  'royal-dawn-light-v1': { label: '破晓光', hero: '4511003' },
+};
 async function api(route, data) {
   const response = await fetch(base + route, data === undefined ? {} : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
@@ -97,12 +102,15 @@ async function finishDiscard(page) {
   await commit(page);
   return true;
 }
-async function waitOwnMain(page) {
+async function waitOwnMain(page, allowFinished = false) {
   const deadline = Date.now() + 30000;
   while (Date.now() < deadline) {
     const s = await state(page);
-    if (s?.phase === 'main' && s.current_turn === s.you.player_id) return;
-    if (s?.phase === 'game_over') throw Error('match ended before the intended UI checks');
+    if (s?.phase === 'main' && s.current_turn === s.you.player_id) return s;
+    if (s?.phase === 'game_over') {
+      if (allowFinished) return s;
+      throw Error('match ended before the intended UI checks');
+    }
     if (s?.decision_player === s.you.player_id) {
       if (s.phase === 'defense_window') {
         await page.getByRole('button', { name: '不防御', exact: true }).click();
@@ -118,6 +126,7 @@ async function waitOwnMain(page) {
   throw Error('AI/human decision made no progress for 30s: ' + JSON.stringify(await state(page)));
 }
 async function solo(browser, profile = 'royal-fire-aggro-v1') {
+  const opponent = soloProfiles[profile];
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, ignoreHTTPSErrors: true });
   page.setDefaultTimeout(20000);
   await instrument(page);
@@ -137,9 +146,11 @@ async function solo(browser, profile = 'royal-fire-aggro-v1') {
   });
   assert(await page.locator('.room-browser').count() === 0, 'single-player mode contains multiplayer rooms');
   assert(soloRequests === 0, 'opening single-player mode created a room');
-  assert(await page.locator('#solo-opponent option').count() >= 2, 'both AI opponents must be available');
+  for (const id of Object.keys(soloProfiles)) {
+    assert(await page.locator(`#solo-opponent option[value="${id}"]`).count() === 1, 'missing AI opponent ' + id);
+  }
   await page.locator('#solo-opponent').selectOption(profile);
-  assert((await page.locator('#solo-opponent option:checked').innerText()).includes(profile === 'royal-fire-aggro-v1' ? '快攻火' : '雷光气'), 'wrong selected AI');
+  assert((await page.locator('#solo-opponent option:checked').innerText()).includes(opponent.label), 'wrong selected AI');
   await page.getByRole('button', {name:'← 返回大厅',exact:true}).click();
   assert(!(await page.locator('[data-solo-start]').isVisible()), 'AI setup is visible on the home menu');
   await page.locator('[data-solo-open]').focus();
@@ -155,7 +166,7 @@ async function solo(browser, profile = 'royal-fire-aggro-v1') {
   await waitOwnMain(page);
   let s = await state(page);
   const room = new URL(page.url()).searchParams.get('room');
-  assert(s.bot_opponent && s.opponent.hero.number === (profile === 'royal-fire-aggro-v1' ? '4111002' : '4311101'), 'wrong AI opponent');
+  assert(s.bot_opponent && s.opponent.hero.number === opponent.hero, 'wrong AI opponent');
   assert(!s.opponent.hand && !s.opponent.skill_pool, 'hidden AI cards leaked');
   await page.screenshot({ path: path.join(out, 'solo-start.png') });
   await consume(page);
@@ -181,8 +192,19 @@ async function solo(browser, profile = 'royal-fire-aggro-v1') {
   await commit(page);
   const discarded = await finishDiscard(page);
   assert(discarded, 'did not exercise normal discard choice');
-  await page.getByRole('button', { name: '投降', exact: true }).click();
-  await commit(page);
+  if (profile === 'royal-dawn-light-v1') {
+    s = await waitOwnMain(page);
+    assert(s.opponent.skills.some(c => c?.number === '3511010'), 'Dawn was not learned by the second AI turn');
+    for (let attempt = 0; attempt < 25 && s.phase !== 'game_over'; attempt++) {
+      await page.getByRole('button', { name: '结束回合', exact: true }).click();
+      await commit(page);
+      s = await waitOwnMain(page, true);
+    }
+    assert(s.phase === 'game_over' && s.winner === s.opponent.player_id, 'Dawn did not reach a normal victory');
+  } else {
+    await page.getByRole('button', { name: '投降', exact: true }).click();
+    await commit(page);
+  }
   await page.waitForFunction(() => window.__arcaneDebug.gameState.value.phase === 'game_over');
   assert((await page.evaluate(() => window.__wireErrors)).length === 0, 'solo UI submitted invalid actions');
   await page.screenshot({ path: path.join(out, 'solo-result.png') });
@@ -538,7 +560,9 @@ async function scrollTapBatch(browser) {
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.ARCANE_CHROME ? { executablePath: process.env.ARCANE_CHROME } : {}) });
   try {
-    const rooms = [await solo(browser), await solo(browser, 'royal-thunderlight-midrange-v1'), await multiplayer(browser), await scrolls(browser), await scrollTapBatch(browser)];
+    const rooms = [];
+    for (const profile of Object.keys(soloProfiles)) rooms.push(await solo(browser, profile));
+    rooms.push(await multiplayer(browser), await scrolls(browser), await scrollTapBatch(browser));
     assert(errors.length === 0, errors.join('\n'));
     fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify({ passed: true, rooms, page_errors: errors }, null, 2));
   } finally { await browser.close(); }
