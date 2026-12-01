@@ -3,6 +3,8 @@ package game
 import (
 	"eraofarcane/cards"
 	"eraofarcane/model"
+	"fmt"
+	"maps"
 	"sort"
 )
 
@@ -301,6 +303,11 @@ func (e *Engine) playerStateToInfo(ps *PlayerState, isOwner bool) map[string]any
 	info["equipment_slot_capacity"] = len(equipment)
 
 	if isOwner {
+		if e.State.Phase == PhaseMain && e.State.CurrentTurn == ps.PlayerID {
+			if costs := e.attackTargetCostOverrides(ps); len(costs) > 0 {
+				info["attack_target_costs"] = costs
+			}
+		}
 		// Show full hand
 		info["hand"] = e.cardsToInfoWithEffectiveCosts(ps, ps.Hand, false)
 		info["deck_summary"] = deckSummaryToInfo(ps.Deck)
@@ -323,6 +330,57 @@ func (e *Engine) playerStateToInfo(ps *PlayerState, isOwner bool) map[string]any
 	}
 
 	return info
+}
+
+// Publish only the target-dependent part of an owner's attack cost. The
+// payment workspace still applies one-shot modifiers in declaration order.
+func (e *Engine) attackTargetCostOverrides(ps *PlayerState) map[string]map[string]map[string]int {
+	sources := e.ruleSources(ps)
+	hasCostModifier := false
+	for _, source := range sources {
+		if modifier, ok := cardBehavior(source).(SkillUseCostModifier); ok &&
+			!e.hasEffectiveStatus(source, StatusPetrify) && modifier.HasActiveSkillUseCostModifier(source) {
+			hasCostModifier = true
+			break
+		}
+	}
+	if !hasCostModifier {
+		return nil
+	}
+
+	basePlayer := playerWithoutSequentialCostModifiers(ps)
+	result := map[string]map[string]map[string]int{}
+	for _, skill := range sources {
+		if !skill.Card.IsSkill() || !skillNeedsTargetInstance(skill) ||
+			e.validateSkillForPurpose(skill, skillPurposeAttack) != nil {
+			continue
+		}
+		base := e.effectiveSkillUseCostForPurpose(basePlayer, skill, skillPurposeAttack)
+		for owner, targetPlayer := range e.State.Players {
+			for col, column := range targetPlayer.Units {
+				for row, unit := range column {
+					if unit == nil {
+						continue
+					}
+					target := SpellTarget{Type: "unit", Position: Position{Col: col, Row: row}, OwnerID: &owner}
+					// A selected boost may give the primary spell pierce.
+					if e.validateSpellTargetWithPierce(ps.PlayerID, skill, target, true) != nil {
+						continue
+					}
+					data := map[string]any{"spell_target": target, "spell_target_unit": unit}
+					cost := e.effectiveSkillUseCostForPurposeWithData(basePlayer, skill, skillPurposeAttack, data)
+					if maps.Equal(base, cost) {
+						continue
+					}
+					if result[skill.InstanceID] == nil {
+						result[skill.InstanceID] = map[string]map[string]int{}
+					}
+					result[skill.InstanceID][fmt.Sprintf("%d:%d:%d", owner, col, row)] = cost
+				}
+			}
+		}
+	}
+	return result
 }
 
 func (e *Engine) cardsToInfoWithEffectiveCosts(ps *PlayerState, cards []*CardInstance, learn bool) []map[string]any {

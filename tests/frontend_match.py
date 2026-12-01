@@ -104,6 +104,33 @@ async def main():
     await a.wait_for_function('window.__arcaneDebug.gameState.value.you.units[0][0].statuses["防止致命"] === 1')
     assert (await state(a))['phase']=='main'
     assert await a.evaluate('window.__castTrails === 0 && window.__lightRings === 0')
+    # Room 0717 sent the printed shadow payment after choosing a discounted friendly target.
+    await add(room,actor,'2621101','equipment')
+    await add(room,actor,'3601101','skill_slot')
+    await add(room,actor,'1521002','unit',col=2,row=0)
+    await a.wait_for_function("""() => {
+        const you = window.__arcaneDebug.gameState.value.you;
+        return you.skills.some(c => c?.number === '3601101') && you.units[2][0]?.number === '1521002';
+    }""")
+    feast=next(c for c in (await state(a))['you']['skills'] if c and c['number']=='3601101')
+    for shadow in (1,0):
+        api('/api/test-room/elements',dict(room_id=room,player=actor,mode='set',elements={'暗':shadow,'无':0}))
+        api('/api/test-room/card-state',dict(room_id=room,player=actor,instance_id=feast['instance_id'],horizontal=False))
+        await a.wait_for_function("""({shadow, id}) => {
+            const you = window.__arcaneDebug.gameState.value.you;
+            return you.elements['暗'] === shadow && you.skills.some(c => c?.instance_id === id && !c.is_horizontal);
+        }""",arg={'shadow':shadow,'id':feast['instance_id']})
+        await select_cast(a, '鲜血盛宴')
+        await a.locator('.my-board .unit-cell[data-col="2"][data-row="0"].spell-target').click()
+        await a.wait_for_function('window.__arcaneDebug.gameState.value.pending_action?.type === "blood_feast_reward"')
+        cast=await a.evaluate('window.__sent.filter(m => m.action === "cast_spell").at(-1).data')
+        assert cast['target_owner']==actor and not cast.get('payment'),cast
+        assert (await state(a))['you']['elements']['暗']==shadow
+        await a.locator('.pending-card').filter(has_text='人物回复1血').click()
+        await a.get_by_role('button',name='确认选择',exact=True).click()
+        await commit(a)
+        await a.wait_for_function('window.__arcaneDebug.gameState.value.phase === "main"')
+    api('/api/test-room/elements',dict(room_id=room,player=actor,mode='set',elements={'暗':30,'无':30}))
     # Learn via visible skill pool, exercising exact editable payment.
     await a.locator('.dock-tabs').get_by_role('button',name='技能池',exact=True).click()
     await a.locator('.sp-card').filter(has_text='雷击').get_by_role('button',name='学习',exact=True).click()
@@ -154,7 +181,7 @@ async def main():
     await room_tile.wait_for(state='hidden')
     await lobby.close()
     assert not errors,errors
-    print('PASS smoke: mulligan, consume, learn/payment, sorcery target and effects, cast, defense, discard, game-over, lobby cleanup',flush=True)
+    print('PASS smoke: mulligan, consume, learn/payment, sorcery target and effects, target-aware payments, cast, defense, discard, game-over, lobby cleanup',flush=True)
     if smoke_only:
         await browser.close()
         return

@@ -212,11 +212,12 @@ func TestGameHTMLCompositeCostsUseSequentialPlannerAndActionAcknowledgement(t *t
 	html := string(content)
 	for _, want := range []string{
 		"/* ACTION_COST_PLAN_START */",
-		"function attackActionCost(mainSkill, boostIDs)",
+		"function attackActionCost(mainSkill, boostIDs, targetKey)",
+		"myState.value.attack_target_costs?.[mainSkill.instance_id]?.[targetKey]",
 		"function defenseActionCost()",
 		"ArcaneActionCostPlan.planActionCost(entries, myState.value.temp_modifiers || [])",
 		"missingCostText(attackActionCost(entry.card, []))",
-		"!canPayCost(attackActionCost(skill, []))",
+		"!canPayAttackAction(skill, [])",
 		"function reactionActionCost(skill)",
 		"skillUseCost, attackActionCost, reactionActionCost, canLearnSkill",
 		"const session = new ArcaneDecisions.DecisionSession();",

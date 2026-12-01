@@ -51,8 +51,8 @@
             return copyCost(card?.[fields[purpose]] || card?.elements_expense || {});
         }
 
-        function planSkillCost(card, purpose, modifiers) {
-            const cost = skillBaseCost(card, purpose);
+        function planSkillCost(card, purpose, modifiers, baseCost) {
+            const cost = baseCost === undefined ? skillBaseCost(card, purpose) : copyCost(baseCost);
             const isBoost = purpose === 'attack_boost' || purpose === 'defense_boost' || purpose === 'boost';
             for (const modifier of modifiers) {
                 if (!modifierCanApply(modifier, card)) continue;
@@ -101,13 +101,17 @@
                 if (!entry?.card) continue;
                 const cost = entry.kind === 'card'
                     ? planCardPlayCost(entry.card, modifiers)
-                    : planSkillCost(entry.card, entry.purpose, modifiers);
+                    : planSkillCost(entry.card, entry.purpose, modifiers, entry.baseCost);
                 mergeCost(total, cost);
             }
             return total;
         }
 
-        return { planActionCost };
+        function targetCostKey(target) {
+            return target?.target_type === 'unit' ? `${target.target_owner}:${target.target_col}:${target.target_row}` : null;
+        }
+
+        return { planActionCost, targetCostKey };
     }());
     /* ACTION_COST_PLAN_END */
 
@@ -1839,7 +1843,7 @@
                 if (!isMyTurn.value || gameState.value.phase !== 'main' || !skill || skill.is_horizontal) return false;
                 if (skill.statuses?.['冷却'] > 0 || skill.statuses?.['石化'] > 0) return false;
                 if (!skill.can_attack) return false;
-                if (!canPayCost(attackActionCost(skill, []))) return false;
+                if (!canPayAttackAction(skill, [])) return false;
                 return true;
             }
             function skillActionChips(skill) {
@@ -1852,7 +1856,7 @@
             }
             function canShowCostHint(skill) {
                 return !!skill && isMyTurn.value && gameState.value.phase === 'main' &&
-                    !skill.is_horizontal && !canCastSkill(skill) && !canPayCost(attackActionCost(skill, []));
+                    !skill.is_horizontal && !canCastSkill(skill) && !canPayAttackAction(skill, []);
             }
             function selectSkillToCast(skill) {
                 if (!tutorialAllows('cast_spell', skill)) return;
@@ -1882,7 +1886,7 @@
                 const boostIds = selectedBoostSkills.value.includes(skill.instance_id)
                     ? [...selectedBoostSkills.value]
                     : [...selectedBoostSkills.value, skill.instance_id];
-                if (!canPayCost(attackActionCost(selectedSkill.value, boostIds))) return false;
+                if (!canPayAttackAction(selectedSkill.value, boostIds)) return false;
                 return true;
             }
             function selectedSkillHasPierce() {
@@ -1993,14 +1997,14 @@
                     return;
                 }
                 if (pendingExtraTargetCast.value && selectedSkillNeedsExtraTarget(selectedSkill.value)) {
-                    const data = { ...pendingExtraTargetCast.value };
+                    const data = { ...pendingExtraTargetCast.value, boost_ids: [...selectedBoostSkills.value] };
                     if (extraTargetCanRepeatMain(selectedSkill.value) || data.target_col !== col || data.target_row !== row) {
                         data.extra_target_col = col;
                         data.extra_target_row = row;
                     }
                     const skillName = selectedSkill.value.name;
                     const boostCount = selectedBoostSkills.value.length;
-                    const cost = attackActionCost(selectedSkill.value, selectedBoostSkills.value);
+                    const cost = attackActionCost(selectedSkill.value, selectedBoostSkills.value, ArcaneActionCostPlan.targetCostKey(data));
                     sendPaidAction('cast_spell', data, cost, `施放 ${skillName}`, () => {
                         addLog(`施放 ${skillName} → (${data.target_col},${data.target_row})` +
                             (data.extra_target_col !== undefined ? ` + 额外(${data.extra_target_col},${data.extra_target_row})` : '') +
@@ -2037,7 +2041,7 @@
                 }
                 const skillName = selectedSkill.value.name;
                 const boostCount = selectedBoostSkills.value.length;
-                const cost = attackActionCost(selectedSkill.value, selectedBoostSkills.value);
+                const cost = attackActionCost(selectedSkill.value, selectedBoostSkills.value, ArcaneActionCostPlan.targetCostKey(data));
                 sendPaidAction('cast_spell', data, cost, `施放 ${skillName}`, () => {
                     addLog(`施放 ${skillName} → (${col},${row})` +
                         (boostCount > 0 ? ` (+${boostCount}强化)` : ''));
@@ -2339,14 +2343,25 @@
                 return ArcaneActionCostPlan.planActionCost(entries, myState.value.temp_modifiers || []);
             }
 
-            function attackActionCost(mainSkill, boostIDs) {
+            function attackActionCost(mainSkill, boostIDs, targetKey) {
                 if (!mainSkill) return {};
+                if (targetKey === undefined && pendingExtraTargetCast.value?.instance_id === mainSkill.instance_id) {
+                    targetKey = ArcaneActionCostPlan.targetCostKey(pendingExtraTargetCast.value);
+                }
+                const baseCost = myState.value.attack_target_costs?.[mainSkill.instance_id]?.[targetKey];
                 const boosts = splitActionCostCards(boostIDs);
                 return plannedActionCost([
-                    { kind: 'skill', purpose: 'attack', card: mainSkill },
+                    { kind: 'skill', purpose: 'attack', card: mainSkill, baseCost },
                     ...boosts.skills.map(card => ({ kind: 'skill', purpose: 'attack_boost', card })),
                     ...boosts.cards.map(card => ({ kind: 'card', card })),
                 ]);
+            }
+
+            function canPayAttackAction(skill, boostIDs) {
+                if (canPayCost(attackActionCost(skill, boostIDs))) return true;
+                if (pendingExtraTargetCast.value?.instance_id === skill.instance_id) return false;
+                return Object.keys(myState.value.attack_target_costs?.[skill.instance_id] || {})
+                    .some(targetKey => canPayCost(attackActionCost(skill, boostIDs, targetKey)));
             }
 
             function defenseActionCost() {
