@@ -16,7 +16,7 @@ func (Card3001002PureArcane) NeedsSpellTarget() bool {
 }
 
 func (Card3001002PureArcane) OnSpellCast(ctx *EffectContext) error {
-	if !isFriendlySpellCast(ctx) {
+	if !isFriendlySpellCast(ctx) || !isSpellBeingCast(ctx) {
 		return nil
 	}
 	choices := ctx.Engine.pureArcaneChoices(ctx.PlayerID)

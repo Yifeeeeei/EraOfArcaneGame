@@ -10344,6 +10344,66 @@ func TestWizardVolleyLineResetsSkillAndMakesNextCastFrontRow(t *testing.T) {
 	}
 }
 
+func TestBoundPureArcaneTriggersOnlyWhenCast(t *testing.T) {
+	engine := setupReportedBugEngine(t)
+	owner := engine.State.Players[0]
+	host := placeUnit(baseCard(t, "1011003"), 0, 0, 0, engine)
+	earth := placeUnit(baseCard(t, "1421001"), 0, 1, 0, engine)
+	earth.IsHorizontal = true
+	placeUnit(baseCard(t, "1021013"), 1, 1, 0, engine)
+	engine.triggerEffects(TriggerOnEnter, host, nil, nil)
+	if len(host.BoundSkills) != 1 || host.BoundSkills[0].Card.Number != "3001002" {
+		t.Fatal("Farolank did not bind Pure Arcane")
+	}
+	pure := host.BoundSkills[0]
+	pure.IsHorizontal = false
+	regen := readySkill(baseCard(t, "3421004"), 0)
+	echo := readySkill(baseCard(t, "3421104"), 0)
+	owner.Skills[0], owner.Skills[1] = regen, echo
+	owner.Elements[model.ElementEarth] = 5
+
+	if err := engine.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
+		"instance_id": regen.InstanceID, "target_type": "none",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if pending := engine.State.PendingAction; pending == nil || pending.Type != "regeneration_reset" {
+		t.Fatalf("only Regeneration should prompt for a choice, pending=%+v", pending)
+	}
+	if err := engine.HandleAction(0, ActionMessage{Action: "resolve_action", Data: map[string]any{
+		"selected": []any{earth.InstanceID},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if engine.State.PendingAction != nil || earth.IsHorizontal {
+		t.Fatal("Regeneration should reset the Earth companion and finish")
+	}
+
+	if err := engine.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
+		"instance_id": echo.InstanceID, "target_type": "unit", "target_col": 1, "target_row": 0,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if engine.State.PendingAction != nil || engine.State.Phase != PhaseDefenseWindow {
+		t.Fatalf("Natural Echo should reach defense immediately, phase=%s, pending=%+v", engine.State.Phase, engine.State.PendingAction)
+	}
+	if err := engine.HandleAction(1, ActionMessage{Action: "no_defend"}); err != nil {
+		t.Fatal(err)
+	}
+	if pure.IsHorizontal || owner.Elements[model.ElementEarth] != 2 || len(owner.TempModifiers) != 0 {
+		t.Fatal("the other spells should leave Pure Arcane unused")
+	}
+
+	if err := engine.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
+		"instance_id": pure.InstanceID, "target_type": "none",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if pending := engine.State.PendingAction; pending == nil || pending.Type != "pure_arcane_spend" {
+		t.Fatalf("casting the bound skill should still open its spending choice, pending=%+v", pending)
+	}
+}
+
 func TestPureArcaneLetsPlayerChooseElementAndAmountForNextMatchingSpell(t *testing.T) {
 	engine := setupReportedBugEngine(t)
 	p0 := engine.State.Players[0]

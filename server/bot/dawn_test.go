@@ -253,6 +253,7 @@ func TestDawnRebirthPreloadsBothCosts(t *testing.T) {
 	e, p := dawnScenario(t)
 	own := e.State.Players[0]
 	put(t, e, dawnSpell, 0, 0, 0)
+	put(t, e, dawnDog, 0, 0, 0).IsHorizontal = true
 	mage := dawnTestCard(dawnArchmage, 0)
 	own.Graveyard = []*game.CardInstance{mage}
 	own.Hand = []*game.CardInstance{dawnTestCard(dawnRebirth, 0)}
@@ -263,6 +264,49 @@ func TestDawnRebirthPreloadsBothCosts(t *testing.T) {
 	playDawnDecision(t, e, p, 0, "resolve_action")
 	if mage.Position == nil || own.Units[mage.Position.Col][mage.Position.Row] != mage || own.Elements[model.ElementLight] != 0 {
 		t.Fatal("did not pay for and revive the planned companion")
+	}
+	if mage.Position.Row != 0 {
+		t.Fatalf("revived Archmage should occupy the front row, position=%v", mage.Position)
+	}
+}
+
+func TestDawnSummonsArchmageAtFrontUnlessLoadIsNeeded(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		pegasus    bool
+		lethal     bool
+		extraLight bool
+		wantFront  bool
+	}{
+		{name: "front to threaten and trade", lethal: true, wantFront: true},
+		{name: "front when its load is safe", pegasus: true, wantFront: true},
+		{name: "front when other sources can fund Pegasus", pegasus: true, lethal: true, extraLight: true, wantFront: true},
+		{name: "rear when losing its load prevents summoning Pegasus", pegasus: true, lethal: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, p := dawnScenario(t)
+			own := e.State.Players[0]
+			put(t, e, dawnSpell, 0, 0, 0)
+			put(t, e, dawnDog, 0, 0, 0)
+			if tc.extraLight {
+				put(t, e, dawnPony, 0, 0, 1)
+			}
+			enemy := put(t, e, "1121008", 1, 0, 0)
+			enemy.IsHorizontal = !tc.lethal
+			put(t, e, "3121001", 1, 0, 0)
+			e.State.Players[1].Elements[model.ElementFire] = 1
+			mage := dawnTestCard(dawnArchmage, 0)
+			own.Hand = []*game.CardInstance{mage}
+			if tc.pegasus {
+				own.Hand = append(own.Hand, dawnTestCard(dawnPegasus, 0))
+			}
+			own.Elements[model.ElementLight] = 7
+
+			playDawnDecision(t, e, p, 0, "summon")
+			if mage.Position == nil || (mage.Position.Row == 0) != tc.wantFront {
+				t.Fatalf("expected Archmage on front row=%v, position=%v", tc.wantFront, mage.Position)
+			}
+		})
 	}
 }
 
