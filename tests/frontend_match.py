@@ -69,6 +69,63 @@ async def add(room,player,num,zone,**kwargs):
 async def select_cast(page, name):
     await page.locator('.my-board .slot').filter(has=page.get_by_text(name,exact=True)).click()
     await page.get_by_role('menuitem',name='施放',exact=True).click()
+async def watch_slot_placements(page):
+    await page.evaluate("""() => {
+        window.__slotPlacements = [];
+        const knownSlots = [...document.querySelectorAll('[data-slot-lane] [data-slot-index]')];
+        new MutationObserver(records => {
+            for (const {addedNodes} of records) for (const node of addedNodes) {
+                if (!node.matches?.('.vfx-slot-placement')) continue;
+                const fx = node.getBoundingClientRect();
+                const slot = knownSlots.find(candidate => {
+                    const box = candidate.getBoundingClientRect();
+                    return box.width > 0 && box.height > 0 &&
+                        Math.abs(fx.left - box.left) < 1 && Math.abs(fx.top - box.top) < 1 &&
+                        Math.abs(fx.width - box.width) < 1 && Math.abs(fx.height - box.height) < 1;
+                });
+                window.__slotPlacements.push(slot ? [
+                    slot.closest('[data-slot-lane]').dataset.slotLane,
+                    Number(slot.dataset.slotIndex),
+                ] : null);
+            }
+        }).observe(document.querySelector('.vfx-layer'), {childList: true});
+    }""")
+async def check_slot_placement(a,b,zone,index):
+    for page,side in [(a,'my'),(b,'opponent')]:
+        await page.wait_for_function("""([lane,index]) => window.__slotPlacements.some(
+            placed => placed?.[0] === lane && placed?.[1] === index
+        )""",arg=[side+'-'+zone,index])
+async def check_area_defense(room,actor,a,b):
+    await add(room,actor,'3621011','skill_slot')
+    await add(room,1-actor,'1121102','unit',col=1,row=0)
+    await b.evaluate("ArcaneUI.save({...ArcaneUI.preferences(), effects:'off'})")
+    await select_cast(a,'次元爆诞')
+    await a.locator('.opponent-board .unit-cell[data-col="1"][data-row="0"].spell-target').click()
+    await a.get_by_role('button',name='前右方阵',exact=True).click()
+    await payment(a); await commit(a)
+    await b.locator('.defense-area-grid').wait_for()
+    spell=(await state(b))['pending_spell']
+    assert spell['target']['area_origin']=={'col':1,'row':0}
+    expected=[[1,0],[1,1],[2,0],[2,1]]
+    for selector in ['.my-board .unit-cell.pending-spell-affected', '.defense-area-grid .affected']:
+        positions=await b.locator(selector).evaluate_all('nodes => nodes.map(n => [Number(n.dataset.col),Number(n.dataset.row)])')
+        assert sorted(positions)==expected,positions
+    assert await b.locator('.my-board .unit-cell.pending-spell-center[data-col="1"][data-row="0"]').count()==1
+    assert await b.locator('.defense-area-grid .center[data-col="1"][data-row="0"]').count()==1
+    marked=await b.locator('.my-board .unit-cell.pending-spell-affected').evaluate_all("""nodes => nodes.every(cell => {
+        const mark=cell.querySelector('.spell-scope-mark');
+        const face=cell.querySelector('.unit-card-face');
+        const style=getComputedStyle(mark);
+        return mark.getBoundingClientRect().height>0 && style.backgroundImage!=='none' &&
+            (!face || Number(style.zIndex)>Number(getComputedStyle(face).zIndex));
+    })""")
+    assert marked
+    await b.screenshot(path=str(OUT/'incoming-selected-square.png'))
+    await b.get_by_role('button',name='不防御',exact=True).click()
+    await commit(b)
+    await b.locator('.defense-area-grid').wait_for(state='hidden')
+    assert await b.locator('.pending-spell-affected').count()==0
+    await b.evaluate("ArcaneUI.save({...ArcaneUI.preferences(), effects:'normal'})")
 async def main():
  smoke_only='--smoke' in sys.argv[1:]
  async with async_playwright() as pw:
@@ -91,11 +148,11 @@ async def main():
     assert await a.locator('.my-board .unit-cell[data-col="1"][data-row="1"].spell-target').count()==0
     await a.evaluate("""() => {
         window.__castTrails = 0;
-        window.__lightRings = 0;
+        window.__lightHits = 0;
         new MutationObserver(records => {
             for (const {addedNodes} of records) for (const node of addedNodes) {
                 if (node.classList?.contains('vfx-trail')) window.__castTrails++;
-                if (node.matches?.('.vfx-ring.vfx-light')) window.__lightRings++;
+                if (node.matches?.('.vfx-spell-hit.vfx-light')) window.__lightHits++;
             }
         }).observe(document.querySelector('.vfx-layer'), {childList: true});
     }""")
@@ -103,7 +160,7 @@ async def main():
     await payment(a); await commit(a)
     await a.wait_for_function('window.__arcaneDebug.gameState.value.you.units[0][0].statuses["防止致命"] === 1')
     assert (await state(a))['phase']=='main'
-    assert await a.evaluate('window.__castTrails === 0 && window.__lightRings === 0')
+    assert await a.evaluate('window.__castTrails === 0 && window.__lightHits === 0')
     # Room 0717 sent the printed shadow payment after choosing a discounted friendly target.
     await add(room,actor,'2621101','equipment')
     await add(room,actor,'3601101','skill_slot')
@@ -131,12 +188,22 @@ async def main():
         await commit(a)
         await a.wait_for_function('window.__arcaneDebug.gameState.value.phase === "main"')
     api('/api/test-room/elements',dict(room_id=room,player=actor,mode='set',elements={'暗':30,'无':30}))
+    for page in pages:
+        await watch_slot_placements(page)
     # Learn via visible skill pool, exercising exact editable payment.
     await a.locator('.dock-tabs').get_by_role('button',name='技能池',exact=True).click()
     await a.locator('.sp-card').filter(has_text='雷击').get_by_role('button',name='学习',exact=True).click()
     await payment(a); await commit(a)
     await a.locator('.dock-tabs button').first.click()
-    skill=next(c for c in (await state(a))['you']['skills'] if c and c['name']=='雷击')
+    learned_index,skill=next((i,c) for i,c in enumerate((await state(a))['you']['skills']) if c and c['name']=='雷击')
+    await check_slot_placement(a,b,'skills',learned_index)
+    # Equip via the hand menu, leaving the occupied weapon in the first slot.
+    await add(room,actor,'2621105','hand')
+    await a.locator('.hand-card[data-card-number="2621105"]').click()
+    await a.get_by_role('menuitem',name='使用 / 装备',exact=True).click()
+    await payment(a); await commit(a)
+    equipment_index=next(i for i,c in enumerate((await state(a))['you']['equipment']) if c and c['number']=='2621105')
+    await check_slot_placement(a,b,'equipment',equipment_index)
     api('/api/test-room/card-state',dict(room_id=room,player=actor,instance_id=skill['instance_id'],horizontal=False))
     await add(room,1-actor,'1021011','unit',col=0,row=0)
     # cast from actual button, target actual enemy unit.
@@ -152,6 +219,8 @@ async def main():
     await b.screenshot(path=str(OUT/'defense-desktop.png'),full_page=True)
     await b.get_by_role('button',name='不防御',exact=True).click()
     await commit(b)
+    # Choose one of two legal squares and compare the defender's two displays with the exact cells.
+    await check_area_defense(room,actor,a,b)
     # End-turn discard through actual candidate controls.
     for _ in range(8): await add(room,actor,'1021001','hand')
     await a.get_by_role('button',name='结束回合',exact=True).click(); await commit(a)
@@ -181,7 +250,7 @@ async def main():
     await room_tile.wait_for(state='hidden')
     await lobby.close()
     assert not errors,errors
-    print('PASS smoke: mulligan, consume, learn/payment, sorcery target and effects, target-aware payments, cast, defense, discard, game-over, lobby cleanup',flush=True)
+    print('PASS smoke: mulligan, consume, learn and equip VFX slots, sorcery, target-aware payments, selected defense area, discard, game-over, lobby cleanup',flush=True)
     if smoke_only:
         await browser.close()
         return

@@ -22,6 +22,7 @@
     <script src="js/board-view.js"></script>
     <script src="js/battle-presentation.js"></script>
     <script src="js/payment-choice.js"></script>
+    <script src="js/spell-vfx.js"></script>
     <script src="js/battle-effects.js"></script>
 </head>
 <body class="match-page">
@@ -60,7 +61,7 @@
             </div>
         </div>
 
-        <div class="vfx-layer" aria-hidden="true"></div>
+        <div class="vfx-layer"></div>
         <!-- ═══ GAME OVER OVERLAY ═══ -->
         <div v-if="gameState && gameState.phase === 'game_over' && !resultDismissed" class="overlay result-scene match-scene" :class="'result-'+resultKind" role="dialog" aria-modal="true" aria-labelledby="result-title">
             <div class="result-center">
@@ -310,6 +311,7 @@
                                  @mouseenter="hoverOpponentCell(col, row)"
                                  @mouseleave="clearHoverOpponentCell(col, row)"
                                  @click="handleCellClick(1 - mySlot, col, row)">
+                                <span class="spell-scope-mark" aria-hidden="true"></span>
                                 <div v-if="getOpponentTerrain(col, row)" class="terrain-layer"
                                      @mouseenter.stop="previewCard(getOpponentTerrain(col, row))"
                                      @click.stop="handleTerrainClick(opponentBoardOwnerID(), col, row, getOpponentTerrain(col,row))">
@@ -347,7 +349,7 @@
                                             <button aria-label="下一页" :disabled="opponentSkillPages.indexOf(opponentSkillPage)===opponentSkillPages.length-1" @click.stop="changeSlotPage('opponentSkills',1)">›</button>
                                         </nav></div>
                                     <div class="slots" :style="slotStyle(opponentSkillSlotCount)">
-                                        <div v-for="entry in opponentSkillPage.entries" :key="'os'+opponentSkillPage.kind+entry.index" class="slot" :data-instance-id="entry.card?.instance_id" :class="{occupied: entry.card}"
+                                        <div v-for="entry in opponentSkillPage.entries" :key="'os'+opponentSkillPage.kind+entry.index" class="slot" :data-instance-id="entry.card?.instance_id" :data-slot-index="entry.kind === 'normal' ? entry.index : null" :class="{occupied: entry.card}"
                                              @mouseenter="entry.card && previewCard(entry.card)"
                                              @click="entry.card && showCardDetail(entry.card)">
                                             <template v-if="entry.card"><span class="slot-card-name">{{ entry.card.is_hidden ? '盖放' : entry.card.name }}</span>
@@ -368,7 +370,7 @@
                                             <button aria-label="下一页" :disabled="opponentEquipmentPages.indexOf(opponentEquipmentPage)===opponentEquipmentPages.length-1" @click.stop="changeSlotPage('opponentEquipment',1)">›</button>
                                         </nav></div>
                                     <div class="slots" :style="slotStyle(opponentEquipmentSlotCount)">
-                                        <div v-for="entry in opponentEquipmentPage.entries" :key="'oe'+opponentEquipmentPage.kind+entry.index" class="slot" :data-instance-id="entry.card?.instance_id" :class="{occupied: entry.card}"
+                                        <div v-for="entry in opponentEquipmentPage.entries" :key="'oe'+opponentEquipmentPage.kind+entry.index" class="slot" :data-instance-id="entry.card?.instance_id" :data-slot-index="entry.index" :class="{occupied: entry.card}"
                                              @mouseenter="entry.card && !entry.card.is_hidden && previewCard(entry.card)"
                                              @click="entry.card && !entry.card.is_hidden && showCardDetail(entry.card)">
                                             <template v-if="entry.card"><span class="slot-card-name">{{ entry.card.is_hidden ? '盖放' : entry.card.name }}</span>
@@ -393,13 +395,14 @@
                     </div>
 
                     <!-- Divider -->
-                    <div class="battlefield-divider">
+                    <div class="battlefield-divider vfx-moon-anchor">
                         <span class="divider-text">
                             回合 {{ gameState.turn_number }}
                             <span class="turn-indicator" :class="isMyTurn ? 'my-turn' : 'opp-turn'">
                                 {{ isSpectator ? '玩家' + (gameState.current_turn + 1) + '的回合' : isMyTurn ? '你的回合' : '对手回合' }}
                             </span>
                         </span>
+                        <span class="vfx-red-moon-orb" aria-hidden="true"></span>
                     </div>
 
                     <div class="player-board my-board">
@@ -428,6 +431,7 @@
                                      'invalid-target': (selectedHandCard && !canUseMyCell(col, row)) || (activeTargetSpell() && !isFriendlySpellTarget(col, row))
                                  }"
                                  @click="handleCellClick(mySlot, col, row)">
+                                <span class="spell-scope-mark" aria-hidden="true"></span>
                                 <div v-if="getMyTerrain(col, row)" class="terrain-layer"
                                      @mouseenter.stop="previewCard(getMyTerrain(col, row))"
                                      @click.stop="handleTerrainClick(myBoardOwnerID(), col, row, getMyTerrain(col,row))">
@@ -469,7 +473,7 @@
                                         </nav></div>
                                     <div class="slots" :style="slotStyle(mySkillSlotCount)">
                                         <div v-for="entry in mySkillPage.entries" :key="'ms'+mySkillPage.kind+entry.index" class="slot"
-                                             :data-instance-id="entry.card?.instance_id" v-bind="defenseCardAttrs(entry.card)" :class="{occupied: entry.card, 'defense-only': entry.card?.is_defense_only, 'boost-selected': selectedBoostSkills.includes(entry.card?.instance_id), castable: canCastSkill(entry.card)}"
+                                             :data-instance-id="entry.card?.instance_id" :data-slot-index="entry.kind === 'normal' ? entry.index : null" v-bind="defenseCardAttrs(entry.card)" :class="{occupied: entry.card, 'defense-only': entry.card?.is_defense_only, 'boost-selected': selectedBoostSkills.includes(entry.card?.instance_id), castable: canCastSkill(entry.card)}"
                                              @mouseenter="entry.card && previewCard(entry.card)"
                                              @click="entry.card && showCardContextMenu($event,entry.card,'skill')" tabindex="0" @keydown.enter.prevent="$event.currentTarget.click()">
                                             <template v-if="entry.card"><span class="slot-card-name">{{ entry.card.is_hidden ? '盖放' : entry.card.name }}</span>
@@ -512,7 +516,7 @@
                                             <button aria-label="下一页" :disabled="myEquipmentPages.indexOf(myEquipmentPage)===myEquipmentPages.length-1" @click.stop="changeSlotPage('myEquipment',1)">›</button>
                                         </nav></div>
                                     <div class="slots" :style="slotStyle(myEquipmentSlotCount)">
-                                        <div v-for="entry in myEquipmentPage.entries" :key="'me'+myEquipmentPage.kind+entry.index" class="slot" :data-instance-id="entry.card?.instance_id" v-bind="defenseCardAttrs(entry.card)" :class="{occupied: entry.card}"
+                                        <div v-for="entry in myEquipmentPage.entries" :key="'me'+myEquipmentPage.kind+entry.index" class="slot" :data-instance-id="entry.card?.instance_id" :data-slot-index="entry.index" v-bind="defenseCardAttrs(entry.card)" :class="{occupied: entry.card}"
                                              @mouseenter="entry.card && previewCard(entry.card)"
                                              @click="entry.card && showCardContextMenu($event,entry.card,'field')" tabindex="0" @keydown.enter.prevent="$event.currentTarget.click()">
                                             <template v-if="entry.card"><span class="slot-card-name">{{ entry.card.is_hidden ? '盖放' : entry.card.name }}</span>
@@ -697,6 +701,15 @@
 
                  @contextmenu.prevent="showInteractionCardContextMenu($event)">
                 <button class="defense-incoming" data-inspect @mouseenter="pendingSpellView?.skill && previewCard(pendingSpellView.skill)" @click="pendingSpellView?.skill && showCardDetail(pendingSpellView.skill)">来袭：{{ pendingSpellView?.skill?.name }} → {{ pendingSpellTargetLabel() }} · 威力 {{ pendingAttackPower() }}{{ pendingSpellExtraTargetLabels().length ? '；追加目标：'+pendingSpellExtraTargetLabels().join('、') : '' }} · 查看详情</button>
+                <div v-if="pendingSpellAreas.length" class="defense-areas">
+                    <div v-for="area in pendingSpellAreas" :key="area.owner" class="defense-area">
+                        <div class="defense-area-grid" role="img" :aria-label="area.accessibleLabel">
+                            <span v-for="cell in area.cells" :key="cell.key" :data-col="cell.col" :data-row="cell.row"
+                                  :class="{affected: cell.active, center: cell.center}"></span>
+                        </div>
+                        <div class="defense-area-caption"><strong>{{ area.label }}受击范围</strong><small>{{ area.count }} 格{{ area.hasCenter ? ' · 金框为落点' : '' }}</small></div>
+                    </div>
+                </div>
                 <nav class="defense-steps" aria-label="防御步骤">
                     <button v-for="(label,index) in ['防御','强化','透支','付款']" :aria-current="defenseStep===index?'step':null" :disabled="(index>0 && !defenseSelected.length && !defenseScrollSelected.length && !defenseReactionCard) || (tutorialDefenseHint && index===3 && !tutorialDefenseHint.canReview)" @click="goDefenseStep(index)">{{ index+1 }} · {{ label }}</button>
                 </nav>

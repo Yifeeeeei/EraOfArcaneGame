@@ -317,7 +317,7 @@ func (Card3611101RedMoon) OnCardStateChange(ctx *EffectContext, change CardState
 }
 
 func (e *Engine) redMoonActive(playerID int) bool {
-	if playerID < 0 || playerID >= len(e.State.Players) {
+	if playerID < 0 || playerID >= len(e.State.Players) || e.State.Players[playerID] == nil {
 		return false
 	}
 	for _, card := range e.getAllFieldCards(e.State.Players[playerID]) {

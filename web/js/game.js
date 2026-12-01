@@ -663,6 +663,29 @@
                     Number(pos?.owner_id) === ownerID && Number(pos?.col) === col && Number(pos?.row) === row
                 );
             }
+            const pendingSpellAreas = computed(() => {
+                const affected = pendingSpellView.value?.affected_positions || [];
+                if (affected.length < 2) return [];
+                const boards = [
+                    { owner: myBoardOwnerID(), side: 'own', label: '己方' },
+                    { owner: opponentBoardOwnerID(), side: 'enemy', label: '对方' },
+                ];
+                const areas = [];
+                for (const board of boards) {
+                    const positions = affected.filter(pos => Number(pos?.owner_id) === board.owner)
+                        .map(pos => ({ col: Number(pos.col), row: Number(pos.row) }));
+                    if (positions.length === 0) continue;
+                    const cells = ArcaneBoardView.cells(board.side, positions).map(cell => ({
+                        ...cell, center: isPendingSpellCenter(board.owner, cell.col, cell.row),
+                    }));
+                    const coordinates = positions.map(({ col, row }) => `第 ${col + 1} 列第 ${row + 1} 排`);
+                    areas.push({
+                        ...board, cells, count: positions.length, hasCenter: cells.some(cell => cell.center),
+                        accessibleLabel: `${board.label}受击范围 ${coordinates.join('、')}`,
+                    });
+                }
+                return areas;
+            });
             function pendingSpellTargetOwnerState() {
                 const spell = pendingSpellView.value;
                 if (!spell) return myState.value;
@@ -3498,7 +3521,7 @@
                 isMyTurn, showDefenseWindow, pendingSpellView, myFrontRow, opponentFrontRow,
                 incomingDrawOffer, outgoingDrawOffer, canUseMatchActions,
                 getCardImage, getElementIcon, getMyUnit, getOpponentUnit, getMyTerrain, getOpponentTerrain, elemFull, costHTML, descriptionHTML, hasCost, hasUseCost, hasGain, playCost, learnCost, entryCostLabel, effectLabels,
-                pendingSpellTargetLabel, pendingSpellExtraTargetLabels, pendingSpellSources,
+                pendingSpellTargetLabel, pendingSpellExtraTargetLabels, pendingSpellSources, pendingSpellAreas,
                 showCardDetail, previewCard, mulligan, selectHandCard, isConsumable, canSummonAt,
                 handleCellClick, canConsumeUnit, consumeCard,
                 handleUnitImageClick, handleTerrainClick,

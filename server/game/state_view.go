@@ -104,6 +104,7 @@ func (e *Engine) stateForPlayerLocked(playerID int) map[string]any {
 		"turn_number":     state.TurnNumber,
 		"winner":          state.Winner,
 		"draw_offer_by":   state.DrawOfferBy,
+		"red_moon_active": e.redMoonActive(0) || e.redMoonActive(1),
 		"you":             e.playerStateToInfo(ps, true),
 		"opponent":        e.playerStateToInfo(op, false),
 		"pending_spell": func() any {
@@ -161,6 +162,7 @@ func (e *Engine) GetStateForSpectator() map[string]any {
 		"turn_number":     state.TurnNumber,
 		"winner":          state.Winner,
 		"draw_offer_by":   state.DrawOfferBy,
+		"red_moon_active": e.redMoonActive(0) || e.redMoonActive(1),
 		"is_spectator":    true,
 		"you":             e.playerStateToInfo(state.Players[0], false),
 		"opponent":        e.playerStateToInfo(state.Players[1], false),

@@ -3758,6 +3758,16 @@ func TestRoyalConflictRedMoonBasics(t *testing.T) {
 	p0.Skills[0] = redMoon
 	p0.Skills[1] = willErosion
 
+	checkPublicMoon := func(want bool) {
+		t.Helper()
+		views := []map[string]any{engine.GetStateForPlayer(0), engine.GetStateForPlayer(1), engine.GetStateForSpectator()}
+		for i, view := range views {
+			if view["red_moon_active"] != want {
+				t.Fatalf("view %d shows red moon active=%v, want %v", i, view["red_moon_active"], want)
+			}
+		}
+	}
+	checkPublicMoon(false)
 	if engine.redMoonActive(0) {
 		t.Fatal("red moon should not be active before duration is set")
 	}
@@ -3769,6 +3779,7 @@ func TestRoyalConflictRedMoonBasics(t *testing.T) {
 	}
 
 	redMoon.Statuses[StatusAbilityDuration] = 1
+	checkPublicMoon(true)
 	if !engine.redMoonActive(0) {
 		t.Fatal("red moon should be active while its ability duration mark is present")
 	}
@@ -3787,7 +3798,12 @@ func TestRoyalConflictRedMoonBasics(t *testing.T) {
 		t.Fatalf("scarlet beast should add +2 during red moon, got %d with beast %v", got, cardToInfo(beast))
 	}
 
+	redMoon.Statuses[StatusPetrify] = 1
+	checkPublicMoon(false)
+	delete(redMoon.Statuses, StatusPetrify)
+	checkPublicMoon(true)
 	delete(redMoon.Statuses, StatusAbilityDuration)
+	checkPublicMoon(false)
 	if err := engine.validateSpellTarget(0, willErosion, SpellTarget{Type: "unit", Position: *back.Position}); err == nil {
 		t.Fatalf("will erosion should stop piercing after red moon ends")
 	}

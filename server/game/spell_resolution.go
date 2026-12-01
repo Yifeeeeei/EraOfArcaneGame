@@ -234,14 +234,29 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 				}
 				return false
 			}
+			visualUnits := affectedUnits
+			if len(visualUnits) == 0 && target.Type == "hero" {
+				visualUnits = []*CardInstance{targetUnit}
+			}
+			positions := make([]map[string]int, 0, len(visualUnits))
+			for _, unit := range visualUnits {
+				if unit != nil && unit.Position != nil && unit.Position.Valid() {
+					positions = append(positions, map[string]int{
+						"owner_id": unit.OwnerID,
+						"col":      unit.Position.Col,
+						"row":      unit.Position.Row,
+					})
+				}
+			}
 			e.emit(GameEvent{
 				Type:   "spell_hit",
 				Player: -1,
 				Data: map[string]any{
-					"attacker": attackerID,
-					"skill":    cardToInfo(skill),
-					"target":   target,
-					"damage":   dmg,
+					"attacker":           attackerID,
+					"skill":              cardToInfo(skill),
+					"target":             target,
+					"damage":             dmg,
+					"affected_positions": positions,
 				},
 			})
 

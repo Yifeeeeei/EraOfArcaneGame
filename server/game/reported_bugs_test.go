@@ -3677,7 +3677,11 @@ func TestDawnRules(t *testing.T) {
 
 	t.Run("3511010 hits all enemy units sharing the target companion element", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
+		p0 := engine.State.Players[0]
 		dawn := readySkill(baseCard(t, "3511010"), 0)
+		dawn.PowerBonus = 8
+		p0.Skills[0] = dawn
+		p0.Elements[model.ElementLight] = 3
 		waterA := placeUnit(baseCard(t, "1221001"), 1, 0, 0, engine)
 		waterB := placeUnit(baseCard(t, "1221002"), 1, 1, 1, engine)
 		fireUnit := placeUnit(baseCard(t, "1121001"), 1, 2, 0, engine)
@@ -3691,6 +3695,30 @@ func TestDawnRules(t *testing.T) {
 		if !ids[waterA.InstanceID] || !ids[waterB.InstanceID] || ids[fireUnit.InstanceID] || !ids[hero.InstanceID] {
 			t.Fatalf("Dawn should affect all matching-element enemy units, affected=%v", ids)
 		}
+
+		if err := engine.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
+			"instance_id": dawn.InstanceID, "target_type": "unit", "target_col": 0, "target_row": 0,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := engine.HandleAction(1, ActionMessage{Action: "no_defend"}); err != nil {
+			t.Fatal(err)
+		}
+		for _, event := range engine.log {
+			if event.Type != "spell_hit" {
+				continue
+			}
+			positions, _ := event.Data["affected_positions"].([]map[string]int)
+			want := map[[3]int]bool{{1, 0, 0}: true, {1, 1, 0}: true, {1, 1, 1}: true}
+			for _, pos := range positions {
+				delete(want, [3]int{pos["owner_id"], pos["col"], pos["row"]})
+			}
+			if len(positions) != 3 || len(want) != 0 {
+				t.Fatalf("Dawn hit event should carry the exact public cells, got %v", positions)
+			}
+			return
+		}
+		t.Fatal("Dawn did not emit a hit event")
 	})
 }
 
