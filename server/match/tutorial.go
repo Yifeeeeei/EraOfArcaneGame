@@ -31,7 +31,7 @@ func (r *Room) IsTutorial() bool {
 
 func (r *Room) startTutorial() {
 	r.mu.Lock()
-	if r.botCancel != nil || r.Engine == nil {
+	if r.isFinished || r.botCancel != nil || r.Engine == nil {
 		r.mu.Unlock()
 		return
 	}

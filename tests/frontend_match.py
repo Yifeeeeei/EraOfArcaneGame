@@ -1,8 +1,9 @@
 """Two real Vue clients against a running local server. No window automation.
 Run: python tests/frontend_match.py (Python Playwright + /usr/bin/chromium).
+Use --smoke for the two-client gameplay and lobby checks.
 Fixtures use test-room APIs only. Gameplay goes through the real page/WebSocket.
 """
-import asyncio, json, os, urllib.request, urllib.parse
+import asyncio, json, os, sys, urllib.request, urllib.parse
 from pathlib import Path
 from playwright.async_api import async_playwright
 BASE=os.environ.get('ARCANE_URL','http://localhost:9090')
@@ -40,15 +41,23 @@ async def payment(page):
         for _ in range(amount):
             await page.locator('.payment-token').filter(has=page.locator('span',has_text=names[elem])).click()
     await page.get_by_role('button',name='支付并提交',exact=True).click()
-async def start(browser):
-    room=api('/api/test-room/create',{})['room_id']; pages=[]; errors=[]
+async def start(browser, from_workbench=False):
+    room=None if from_workbench else api('/api/test-room/create',{})['room_id']
+    pages=[]; errors=[]
     for i in range(2):
         page=await browser.new_page(viewport={'width':1440,'height':1000},ignore_https_errors=True)
         page.set_default_timeout(12000)
         await page.add_init_script("""window.__sent=[]; const NativeWS=WebSocket; window.WebSocket=class extends NativeWS { constructor(...args){super(...args);window.__testSocket=this;} send(data){window.__sent.push(JSON.parse(data));super.send(data);} };""")
         page.on('console',lambda m: (errors.append(m.text),print('CONSOLE',m.text,flush=True)) if m.type=='error' and 'Failed to load resource' not in m.text else None)
         page.on('pageerror',lambda e: (errors.append(str(e)),print('PAGEERROR',str(e),flush=True)))
-        await page.goto(BASE+'/game.html?'+urllib.parse.urlencode(dict(room=room,player_id=f'front-{i}',player_name=['星火','月影'][i],deck_code=DECK)),wait_until='domcontentloaded')
+        if room is None:
+            await page.goto(BASE+'/card-test.html',wait_until='domcontentloaded')
+            await page.get_by_text('雷击',exact=True).first.click()
+            await page.get_by_role('button',name='创建后台测试房间',exact=True).click()
+            await page.wait_for_url('**/game.html?*')
+            room=urllib.parse.parse_qs(urllib.parse.urlsplit(page.url).query)['room'][0]
+        else:
+            await page.goto(BASE+'/game.html?'+urllib.parse.urlencode(dict(room=room,player_id=f'front-{i}',player_name=['星火','月影'][i],deck_code=DECK)),wait_until='domcontentloaded')
         pages.append(page)
     for page in pages:
         await page.get_by_role('button',name='保留手牌',exact=True).click()
@@ -57,11 +66,14 @@ async def start(browser):
     return room,pages,errors
 async def add(room,player,num,zone,**kwargs):
     api('/api/test-room/add-card',dict(room_id=room,player=player,card_number=num,zone=zone,count=1,**kwargs))
+async def select_cast(page, name):
+    await page.locator('.my-board .slot').filter(has=page.get_by_text(name,exact=True)).click()
+    await page.get_by_role('menuitem',name='施放',exact=True).click()
 async def main():
- from frontend_card_visibility import decision_views
+ smoke_only='--smoke' in sys.argv[1:]
  async with async_playwright() as pw:
     browser=await pw.chromium.launch(executable_path=os.environ.get('ARCANE_CHROMIUM', '/usr/bin/chromium'),headless=True,args=['--no-sandbox'])
-    room,pages,errors=await start(browser)
+    room,pages,errors=await start(browser,from_workbench=True)
     actor=(await state(pages[0]))['current_turn']; a=pages[actor]; b=pages[1-actor]
     # Consume is selected on the actual battlefield and confirmed in the workspace.
     await a.locator('.my-board .unit-img').first.click()
@@ -71,6 +83,54 @@ async def main():
     await commit(a)
     for i in range(2): api('/api/test-room/elements',dict(room_id=room,player=i,mode='set',elements={e:30 for e in ['火','水','气','地','光','暗','无']}))
     await a.wait_for_function('window.__arcaneDebug.gameState.value.you.elements["气"] === 30')
+    # The targeted sorcery requires a companion and produces no directional effect.
+    await add(room,actor,'3521011','skill_slot')
+    await add(room,actor,'1021001','unit',col=0,row=0)
+    await select_cast(a, '光之庇护')
+    await a.locator('.my-board .unit-cell[data-col="0"][data-row="0"].spell-target').wait_for()
+    assert await a.locator('.my-board .unit-cell[data-col="1"][data-row="1"].spell-target').count()==0
+    await a.evaluate("""() => {
+        window.__castTrails = 0;
+        window.__lightRings = 0;
+        new MutationObserver(records => {
+            for (const {addedNodes} of records) for (const node of addedNodes) {
+                if (node.classList?.contains('vfx-trail')) window.__castTrails++;
+                if (node.matches?.('.vfx-ring.vfx-light')) window.__lightRings++;
+            }
+        }).observe(document.querySelector('.vfx-layer'), {childList: true});
+    }""")
+    await a.locator('.my-board .unit-cell[data-col="0"][data-row="0"]').click()
+    await payment(a); await commit(a)
+    await a.wait_for_function('window.__arcaneDebug.gameState.value.you.units[0][0].statuses["防止致命"] === 1')
+    assert (await state(a))['phase']=='main'
+    assert await a.evaluate('window.__castTrails === 0 && window.__lightRings === 0')
+    # Room 0717 sent the printed shadow payment after choosing a discounted friendly target.
+    await add(room,actor,'2621101','equipment')
+    await add(room,actor,'3601101','skill_slot')
+    await add(room,actor,'1521002','unit',col=2,row=0)
+    await a.wait_for_function("""() => {
+        const you = window.__arcaneDebug.gameState.value.you;
+        return you.skills.some(c => c?.number === '3601101') && you.units[2][0]?.number === '1521002';
+    }""")
+    feast=next(c for c in (await state(a))['you']['skills'] if c and c['number']=='3601101')
+    for shadow in (1,0):
+        api('/api/test-room/elements',dict(room_id=room,player=actor,mode='set',elements={'暗':shadow,'无':0}))
+        api('/api/test-room/card-state',dict(room_id=room,player=actor,instance_id=feast['instance_id'],horizontal=False))
+        await a.wait_for_function("""({shadow, id}) => {
+            const you = window.__arcaneDebug.gameState.value.you;
+            return you.elements['暗'] === shadow && you.skills.some(c => c?.instance_id === id && !c.is_horizontal);
+        }""",arg={'shadow':shadow,'id':feast['instance_id']})
+        await select_cast(a, '鲜血盛宴')
+        await a.locator('.my-board .unit-cell[data-col="2"][data-row="0"].spell-target').click()
+        await a.wait_for_function('window.__arcaneDebug.gameState.value.pending_action?.type === "blood_feast_reward"')
+        cast=await a.evaluate('window.__sent.filter(m => m.action === "cast_spell").at(-1).data')
+        assert cast['target_owner']==actor and not cast.get('payment'),cast
+        assert (await state(a))['you']['elements']['暗']==shadow
+        await a.locator('.pending-card').filter(has_text='人物回复1血').click()
+        await a.get_by_role('button',name='确认选择',exact=True).click()
+        await commit(a)
+        await a.wait_for_function('window.__arcaneDebug.gameState.value.phase === "main"')
+    api('/api/test-room/elements',dict(room_id=room,player=actor,mode='set',elements={'暗':30,'无':30}))
     # Learn via visible skill pool, exercising exact editable payment.
     await a.locator('.dock-tabs').get_by_role('button',name='技能池',exact=True).click()
     await a.locator('.sp-card').filter(has_text='雷击').get_by_role('button',name='学习',exact=True).click()
@@ -80,12 +140,15 @@ async def main():
     api('/api/test-room/card-state',dict(room_id=room,player=actor,instance_id=skill['instance_id'],horizontal=False))
     await add(room,1-actor,'1021011','unit',col=0,row=0)
     # cast from actual button, target actual enemy unit.
-    await a.locator('.my-board .slot').filter(has=a.locator('img[alt="雷击"]')).get_by_role('button',name='施放',exact=True).click()
+    await select_cast(a, '雷击')
     await a.locator('.opponent-board .unit-cell').filter(has_text='屠魔者杀手').click()
     await payment(a); await commit(a)
     await b.wait_for_function('window.__arcaneDebug.showDefenseWindow.value')
+    await a.wait_for_function('window.__castTrails > 0')
     assert await a.locator('.defense-panel').count()==0
-    await decision_views(b, 'defense')
+    if not smoke_only:
+        from frontend_card_visibility import decision_views
+        await decision_views(b, 'defense')
     await b.screenshot(path=str(OUT/'defense-desktop.png'),full_page=True)
     await b.get_by_role('button',name='不防御',exact=True).click()
     await commit(b)
@@ -102,8 +165,26 @@ async def main():
     await a.get_by_role('button',name='求和',exact=True).click(); await commit(a)
     await b.get_by_role('button',name='接受和局',exact=True).click(); await commit(b)
     for page in pages: await page.wait_for_function('window.__arcaneDebug.gameState.value.phase === "game_over"')
+    lobby=await browser.new_page()
+    await lobby.goto(BASE+'/?mode=multiplayer',wait_until='domcontentloaded')
+    room_tile=lobby.locator('.room-tile').filter(has=lobby.get_by_text(room,exact=True))
+    await room_tile.get_by_text('2/2 人').wait_for()
+    await a.close()
+    await lobby.wait_for_function("""async id => (await (await fetch('/api/room/list')).json())
+        .some(room => room.id === id && room.is_finished && room.player_count === 1)""",arg=room)
+    await lobby.get_by_role('button',name='刷新',exact=True).click()
+    await room_tile.get_by_text('1/2 人').wait_for()
+    await b.close()
+    await lobby.wait_for_function("""async id => !(await (await fetch('/api/room/list')).json())
+        .some(room => room.id === id)""",arg=room)
+    await lobby.get_by_role('button',name='刷新',exact=True).click()
+    await room_tile.wait_for(state='hidden')
+    await lobby.close()
     assert not errors,errors
-    print('PASS smoke: mulligan, consume, learn/payment, cast, defense handoff, discard, end-turn, game-over',flush=True)
+    print('PASS smoke: mulligan, consume, learn/payment, sorcery target and effects, target-aware payments, cast, defense, discard, game-over, lobby cleanup',flush=True)
+    if smoke_only:
+        await browser.close()
+        return
     # Representative continuous dynamic selection, first target dies.
     room,pages,errors=await start(browser); actor=(await state(pages[0]))['current_turn']; a=pages[actor]; b=pages[1-actor]
     await add(room,actor,'3611101','skill_slot')
@@ -112,7 +193,7 @@ async def main():
     await add(room,1-actor,'1021002','unit',col=2,row=2)
     api('/api/test-room/elements',dict(room_id=room,player=actor,mode='set',elements={e:30 for e in ['火','水','气','地','光','暗','无']}))
     await a.wait_for_function('window.__arcaneDebug.gameState.value.you.elements["暗"] === 30')
-    await a.locator('.my-board .slot').filter(has=a.locator('img[alt="红月"]')).get_by_role('button',name='施放',exact=True).click()
+    await select_cast(a, '红月')
     await a.get_by_role('button',name='准备施放',exact=True).click()
     await payment(a); await commit(a)
     pa=(await state(a))['pending_action']; first=pa['decision_id']; assert pa['type']=='scarlet_wings_red_moon_damage'

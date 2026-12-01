@@ -566,7 +566,7 @@ func (e *Engine) effectiveSpellPower(playerID int, skill *CardInstance, boostSki
 	if len(targets) > 0 {
 		extra["spell_target"] = targets[0]
 		extra["spell_targets"] = targets
-		if unit := e.spellTargetUnit(1-playerID, targets[0]); unit != nil {
+		if unit := e.spellTargetUnitForCaster(playerID, targets[0]); unit != nil {
 			extra["spell_target_unit"] = unit
 		}
 	}
@@ -602,7 +602,7 @@ func (e *Engine) spellPowerSources(playerID int, skill *CardInstance, boostSkill
 	if len(targets) > 0 {
 		extra["spell_target"] = targets[0]
 		extra["spell_targets"] = targets
-		if unit := e.spellTargetUnit(1-playerID, targets[0]); unit != nil {
+		if unit := e.spellTargetUnitForCaster(playerID, targets[0]); unit != nil {
 			extra["spell_target_unit"] = unit
 		}
 	}
@@ -803,6 +803,9 @@ func (e *Engine) validateSpellTargetWithPierce(playerID int, skill *CardInstance
 		}
 	}
 	if target.Type == "hero" {
+		if skillTargetsOnlyCompanions(skill) {
+			return fmt.Errorf("%s只能选择伙伴", skill.Card.Name)
+		}
 		if friendly, ok := behaviorForNumber(skill.Card.Number).(FriendlySpellTargetBehavior); ok && friendly.HasActiveFriendlySpellTarget(skill) && friendly.AllowsFriendlySpellTarget() {
 			return nil
 		}
@@ -846,10 +849,12 @@ func (e *Engine) validateSpellTargetWithPierce(playerID int, skill *CardInstance
 				}
 			}
 		}
-		if friendly, ok := behaviorForNumber(skill.Card.Number).(FriendlySpellTargetBehavior); ok && friendly.HasActiveFriendlySpellTarget(skill) && friendly.AllowsFriendlySpellTarget() {
-			own := e.State.Players[playerID]
-			if own.Units[target.Position.Col][target.Position.Row] != nil {
-				return nil
+		if target.OwnerID == nil {
+			if friendly, ok := behaviorForNumber(skill.Card.Number).(FriendlySpellTargetBehavior); ok && friendly.HasActiveFriendlySpellTarget(skill) && friendly.AllowsFriendlySpellTarget() {
+				ownUnit := e.State.Players[playerID].Units[target.Position.Col][target.Position.Row]
+				if ownUnit != nil {
+					return e.validateCardSpecificSpellTarget(playerID, skill, target, ownUnit)
+				}
 			}
 		}
 		return fmt.Errorf("no enemy unit at target position")
@@ -894,6 +899,9 @@ func (e *Engine) validateSpellTargetWithPierce(playerID int, skill *CardInstance
 func (e *Engine) validateCardSpecificSpellTarget(playerID int, skill *CardInstance, target SpellTarget, targetUnit *CardInstance) error {
 	if skill == nil || skill.Card == nil {
 		return nil
+	}
+	if skillTargetsOnlyCompanions(skill) && (targetUnit == nil || !targetUnit.Card.IsCompanion()) {
+		return fmt.Errorf("%s只能选择伙伴", skill.Card.Name)
 	}
 	validator, ok := behaviorForNumber(skill.Card.Number).(SpellTargetValidationBehavior)
 	if !ok || !validator.HasActiveSpellTargeting(skill) {

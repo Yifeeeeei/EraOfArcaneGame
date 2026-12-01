@@ -216,7 +216,7 @@
                 >{{ room.players?.map(p=>p.name).join(' · ') || '等待玩家'
                 }}</strong
               ><small
-                >{{ room.players?.length||0 }}/2 人<span
+                >{{ room.player_count }}/2 人<span
                   v-if="room.spectator_count"
                 >
                   · {{ room.spectator_count }} 观战</span
@@ -225,9 +225,9 @@
             </div>
             <span
               class="tag"
-              :class="room.is_started?'tag-active':'tag-waiting'"
+              :class="room.is_started&&!room.is_finished?'tag-active':'tag-waiting'"
               >{{ room.test_mode?'测试 · ':'' }}{{
-              room.is_started?'对局中':'等待中' }}</span
+              room.is_finished?'已结束':room.is_started?'对局中':'等待中' }}</span
             >
             <div class="room-buttons">
               <button

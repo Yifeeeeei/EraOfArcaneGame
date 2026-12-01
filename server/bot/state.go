@@ -6,47 +6,54 @@ import (
 )
 
 type card struct {
-	ID             string         `json:"instance_id"`
-	Number         string         `json:"number"`
-	Name           string         `json:"name"`
-	Tag            string         `json:"tag"`
-	Count          int            `json:"count"`
-	Taunt          bool           `json:"has_taunt"`
-	HasPerTurn     bool           `json:"has_per_turn"`
-	HasPrayer      bool           `json:"has_prayer"`
-	Aura           bool           `json:"-"`
-	Drawn          bool           `json:"-"`
-	Temporary      bool           `json:"-"`
-	CanDefend      bool           `json:"can_defend"`
-	DefenseCost    map[string]int `json:"action_base_defense_cost"`
-	Type           string         `json:"type"`
-	Category       string         `json:"category"`
-	Life           int            `json:"current_life"`
-	MaxLife        int            `json:"life"`
-	Attack         int            `json:"current_attack"`
-	PrintedAttack  int            `json:"attack"`
-	Power          int            `json:"power"`
-	Horizontal     bool           `json:"is_horizontal"`
-	Position       *game.Position `json:"position"`
-	Statuses       map[string]int `json:"statuses"`
-	Gain           map[string]int `json:"elements_gain"`
-	Cost           map[string]int `json:"effective_elements_cost"`
-	LearnCost      map[string]int `json:"effective_learn_cost"`
-	Equipment      bool           `json:"is_equipment"`
-	Scroll         bool           `json:"is_spell_scroll"`
-	Counter        bool           `json:"is_counter_trap"`
-	SetCounter     bool           `json:"is_set_counter"`
-	CanPlace       bool           `json:"can_place_without_replacement"`
-	ReplacementIDs []string       `json:"equipment_replacement_ids"`
-	Subtype        string         `json:"equipment_subtype"`
-	Sorcery        bool           `json:"is_sorcery"`
-	Pierce         bool           `json:"has_pierce"`
-	Stealth        bool           `json:"has_stealth"`
-	Used           int            `json:"used_this_turn"`
-	UltimateUsed   bool           `json:"ultimate_used"`
-	DefensePower   int            `json:"effective_defense_power"`
-	Bound          []*card        `json:"bound_skills"`
-	Area           string         `json:"spell_area"`
+	ID                string         `json:"instance_id"`
+	Number            string         `json:"number"`
+	Name              string         `json:"name"`
+	Tag               string         `json:"tag"`
+	Count             int            `json:"count"`
+	Taunt             bool           `json:"has_taunt"`
+	HasPerTurn        bool           `json:"has_per_turn"`
+	HasPrayer         bool           `json:"has_prayer"`
+	Aura              bool           `json:"-"`
+	Drawn             bool           `json:"-"`
+	Temporary         bool           `json:"-"`
+	CanDefend         bool           `json:"can_defend"`
+	DefenseCost       map[string]int `json:"action_base_defense_cost"`
+	CanDefenseBoost   bool           `json:"can_defense_boost"`
+	DefenseBoostPower int            `json:"effective_defense_boost_power"`
+	DefenseBoostCost  map[string]int `json:"action_base_defense_boost_cost"`
+	CanAttack         bool           `json:"can_attack"`
+	AttackCost        map[string]int `json:"action_base_attack_cost"`
+	AttackPower       int            `json:"effective_attack_power"`
+	Type              string         `json:"type"`
+	Category          string         `json:"category"`
+	Life              int            `json:"current_life"`
+	MaxLife           int            `json:"life"`
+	Attack            int            `json:"current_attack"`
+	PrintedAttack     int            `json:"attack"`
+	Power             int            `json:"power"`
+	Horizontal        bool           `json:"is_horizontal"`
+	Position          *game.Position `json:"position"`
+	Statuses          map[string]int `json:"statuses"`
+	Gain              map[string]int `json:"elements_gain"`
+	Cost              map[string]int `json:"effective_elements_cost"`
+	EntryCost         map[string]int `json:"elements_cost"`
+	LearnCost         map[string]int `json:"effective_learn_cost"`
+	Equipment         bool           `json:"is_equipment"`
+	Scroll            bool           `json:"is_spell_scroll"`
+	Counter           bool           `json:"is_counter_trap"`
+	SetCounter        bool           `json:"is_set_counter"`
+	CanPlace          bool           `json:"can_place_without_replacement"`
+	ReplacementIDs    []string       `json:"equipment_replacement_ids"`
+	Subtype           string         `json:"equipment_subtype"`
+	Sorcery           bool           `json:"is_sorcery"`
+	Pierce            bool           `json:"has_pierce"`
+	Stealth           bool           `json:"has_stealth"`
+	Used              int            `json:"used_this_turn"`
+	UltimateUsed      bool           `json:"ultimate_used"`
+	DefensePower      int            `json:"effective_defense_power"`
+	Bound             []*card        `json:"bound_skills"`
+	Area              string         `json:"spell_area"`
 }
 
 type player struct {
@@ -64,6 +71,8 @@ type player struct {
 	Shield     int            `json:"shield"`
 	SkillSlots int            `json:"skill_slot_capacity"`
 	Deck       []*card        `json:"deck_summary"`
+	DeckCount  int            `json:"deck_count"`
+	Graveyard  []*card        `json:"graveyard"`
 	Duplicates bool           `json:"duplicate_equipment_subtypes"`
 }
 
@@ -102,6 +111,7 @@ type state struct {
 	DrawOffer    int  `json:"draw_offer_by"`
 	IncomingBurn int  `json:"-"`
 	Suppressed   bool `json:"-"`
+	ResumesMain  bool `json:"-"`
 }
 
 type Decision struct {
@@ -110,12 +120,12 @@ type Decision struct {
 }
 
 type Policy struct {
-	profile  string
-	turn     int
-	blocked  map[string]bool
-	steps    int
-	cycled   map[string]bool
-	attacked bool
+	profile      string
+	turn         int
+	blocked      map[string]bool
+	steps        int
+	cycled       map[string]bool
+	dawnFollowUp string
 }
 
 func New() *Policy { return &Policy{blocked: map[string]bool{}} }

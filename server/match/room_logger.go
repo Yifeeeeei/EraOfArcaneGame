@@ -88,18 +88,21 @@ func (l *RoomLogger) Path() string {
 }
 
 func (l *RoomLogger) Close() error {
-	if l == nil || l.file == nil {
+	if l == nil {
 		return nil
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.file == nil {
+		return nil
+	}
 	err := l.file.Close()
 	l.file = nil
 	return err
 }
 
 func (l *RoomLogger) Write(kind string, entry roomLogEntry) {
-	if l == nil || l.file == nil {
+	if l == nil {
 		return
 	}
 	entry.Timestamp = time.Now().UTC().Format(time.RFC3339Nano)
@@ -115,6 +118,9 @@ func (l *RoomLogger) Write(kind string, entry roomLogEntry) {
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.file == nil {
+		return
+	}
 	if _, err := l.file.Write(append(data, '\n')); err != nil {
 		log.Printf("[RoomLog %s] write %s failed: %v", l.roomID, kind, err)
 	}

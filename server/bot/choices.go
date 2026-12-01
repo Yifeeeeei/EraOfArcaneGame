@@ -11,6 +11,13 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 	if pa == nil {
 		return Decision{}
 	}
+	var dawn dawnPosition
+	if p.profile == DawnProfileID {
+		dawn = newDawnPosition(s, opts)
+		if decision, handled := p.dawnSpecialChoice(dawn); handled {
+			return decision
+		}
+	}
 	var candidates []map[string]any
 	for _, c := range pa.Candidates {
 		if c["can_select"] != false && text(c["instance_id"]) != "" {
@@ -41,6 +48,9 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 		}
 		if p.isThunderlight() {
 			score = p.thunderChoiceValue(c, ci, s, score)
+		}
+		if p.profile == DawnProfileID {
+			score = dawn.choiceValue(&ci, c, score)
 		}
 		return score
 	}
@@ -176,6 +186,12 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 		}
 		move := action("resolve_action", data)
 		if !p.blocked[Fingerprint(move)] {
+			if p.profile == DawnProfileID && pa.Type == "permanent_skill_buff_mode" && len(selected) == 1 {
+				if selected[0] == "power" {
+					return Decision{move, "大法师选择加威，打开当回合有明确战果的破晓攻击"}
+				}
+				return Decision{move, "大法师选择加攻，提高破晓整组伤害"}
+			}
 			return Decision{move, "处理选择：已知效果按策略，其他效果使用合法默认项"}
 		}
 	}
@@ -223,32 +239,26 @@ func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 	// new spell's damage/marks, never the marks already on the hero. Shield
 	// absorbs spell attack damage only, not current or newly applied burn.
 	burn := max(0, s.You.Hero.Statuses[game.StatusBurn])
-	remaining := s.You.Hero.Life - max(0, damage-s.You.Shield) - burn - s.IncomingBurn
+	remaining := s.You.Hero.Life - burn
+	if threatensHero {
+		remaining -= max(0, damage-s.You.Shield) + s.IncomingBurn
+	}
 	impact := opts[s.You.Hero.ID].Incoming
 	if impact != nil {
 		remaining = s.You.Hero.Life - impact.Damage - burn - impact.Burn
 		damage = impact.Damage
 	}
-	critical := false
-	for _, c := range s.You.units() {
-		incoming := opts[c.ID].Incoming
-		if incoming == nil {
-			continue
-		}
-		_, light, arcane, _ := thunderResources(s)
-		keyLight := c.Gain["光"] > 0 && light+arcane-c.Gain["光"] <= 0
-		if p.isThunderlight() && c.Type != "人物" && (c.Number == "1321006" || c.Number == "1321010" || keyLight) && (incoming.Damage+incoming.Burn+c.Statuses[game.StatusBurn] >= c.Life || incoming.Stun > 0 && !c.Horizontal) {
-			critical = true
-		}
-		if c.Type == "人物" && incoming.Stun > 0 && !c.Horizontal {
-			critical = true
-		}
+	critical := impact != nil && impact.Stun > 0 && !s.You.Hero.Horizontal
+	heavyHit := false
+	if p.isThunderlight() {
+		critical = critical || thunderBoardThreat(s, opts) || threatensHero && remaining <= 2 && (damage > 0 || s.IncomingBurn > 0)
+		heavyHit = threatensHero && damage >= 3
 	}
 	posture := s.Suppressed && impact != nil && (impact.Damage > 0 || impact.Burn > 0)
 	if !threatensHero && !critical {
 		return decline
 	}
-	if remaining > 1 && s.IncomingBurn == 0 && !critical && !posture {
+	if remaining > 1 && s.IncomingBurn == 0 && !critical && !heavyHit && !posture {
 		return decline
 	}
 	if threatensHero && impact != nil && impact.Damage == 0 && impact.Burn == 0 && !critical {

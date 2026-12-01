@@ -325,8 +325,9 @@
         break;
       case "spell_cast":
       case "spell_hit": {
-        const skill = d.skill,
-          attacker = d.attacker ?? d.cast_player;
+        const skill = d.skill;
+        if (d.is_sorcery || skill?.is_sorcery) break;
+        const attacker = d.attacker ?? d.cast_player;
         const p = targetPoint(d.target, attacker, state, slot, spectator);
         if (evt.type === "spell_cast") {
           const side = spectator ? attacker === 0 : attacker === slot;

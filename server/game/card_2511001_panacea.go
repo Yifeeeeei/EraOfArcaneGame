@@ -47,9 +47,7 @@ func (Card2511001Panacea) OnUseItem(ctx *EffectContext) error {
 							return
 						}
 						target := ctx.Engine.findFieldCardByInstance(ctx.Engine.State.Players[ctx.PlayerID], selected[0])
-						if target != nil {
-							target.IsHorizontal = false
-						}
+						ctx.Engine.resetCard(target)
 					})
 			}
 		})

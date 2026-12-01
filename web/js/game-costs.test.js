@@ -7,7 +7,7 @@ const match = html.match(/\/\* ACTION_COST_PLAN_START \*\/([\s\S]*?)\/\* ACTION_
 assert.ok(match, 'game.html should contain the action cost planner');
 const browserScope = { window: {} };
 vm.runInNewContext(match[1], browserScope);
-const { planActionCost } = browserScope.window.ArcaneActionCostPlan;
+const { planActionCost, targetCostKey } = browserScope.window.ArcaneActionCostPlan;
 
 function plain(value) {
     return JSON.parse(JSON.stringify(value));
@@ -71,5 +71,22 @@ const stormFury = card('storm-fury', {
 assert.deepEqual(plain(planActionCost([
     { kind: 'skill', purpose: 'attack', card: stormFury },
 ], [])), { 气: 1 });
+
+const feast = card('feast', { type: '技能', action_base_attack_cost: { 暗: 1 } });
+const friendly = { target_type: 'unit', target_owner: 0, target_col: 1, target_row: 0 };
+const enemy = { ...friendly, target_owner: 1 };
+const wandCosts = { '0:1:0': { 暗: 0 } };
+const feastUse = target => ({
+    kind: 'skill', purpose: 'attack', card: feast, baseCost: wandCosts[targetCostKey(target)],
+});
+assert.deepEqual(plain(planActionCost([feastUse(friendly)], [])), {});
+assert.deepEqual(plain(planActionCost([feastUse(enemy)], [])), { 暗: 1 });
+assert.deepEqual(plain(planActionCost([feastUse({ target_type: 'none' })], [])), { 暗: 1 });
+
+const nextSkillDiscount = [{ type: 'next_skill_use_cost_minus', element: '水', amount: 1, remaining_uses: 1 }];
+assert.deepEqual(plain(planActionCost([
+    feastUse(friendly),
+    { kind: 'skill', purpose: 'attack_boost', card: hail },
+], nextSkillDiscount)), { 水: 2 });
 
 console.log('game-costs tests passed');

@@ -6,6 +6,7 @@ import (
 	"eraofarcane/cards"
 	"eraofarcane/game"
 	"eraofarcane/match"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -49,6 +50,12 @@ func connectWS(t *testing.T, server *httptest.Server, roomID, playerID, playerNa
 	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
 	if err != nil {
 		t.Fatalf("WebSocket dial failed: %v", err)
+	}
+	// Fixture requests can queue several full states before the test reads them.
+	if tcp, ok := conn.UnderlyingConn().(*net.TCPConn); ok {
+		if err := tcp.SetReadBuffer(1 << 20); err != nil {
+			t.Fatalf("set WebSocket test receive buffer: %v", err)
+		}
 	}
 	return conn
 }

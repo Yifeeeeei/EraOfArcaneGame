@@ -9451,6 +9451,56 @@ func TestRoyalConflictBlackPineWandReducesFriendlyTargetSpellCost(t *testing.T) 
 	}
 }
 
+func TestBlackPineWandPublishesTheFreeBloodFeastPayment(t *testing.T) {
+	for _, bound := range []bool{false, true} {
+		label := "learned"
+		if bound {
+			label = "bound"
+		}
+		t.Run(label, func(t *testing.T) {
+			e := setupEffectTest(t)
+			p := e.State.Players[0]
+			feast := readySkill(baseCard(t, "3601101"), 0)
+			if bound {
+				p.Hero.BoundSkills = []*CardInstance{feast}
+			} else {
+				p.Skills[0] = feast
+			}
+			wand := NewCardInstance(baseCard(t, "2621101"), 0, e.State.TurnNumber)
+			p.Equipment[0] = wand
+			placeUnit(baseCard(t, "1521001"), 0, 0, 0, e)
+			placeUnit(baseCard(t, "1521001"), 1, 0, 0, e)
+			p.Elements[model.ElementShadow] = 1
+
+			owner := e.GetStateForPlayer(0)["you"].(map[string]any)
+			prices, _ := owner["attack_target_costs"].(map[string]map[string]map[string]int)
+			if cost, ok := prices[feast.InstanceID]["0:0:0"]; !ok || totalElementCost(cost) != 0 {
+				t.Fatalf("friendly Blood Feast should publish a zero-cost override: %v", prices)
+			}
+			if _, ok := prices[feast.InstanceID]["1:0:0"]; ok {
+				t.Fatal("the mirrored enemy slot must not use the friendly override")
+			}
+			if opponentView := e.GetStateForPlayer(1)["opponent"].(map[string]any); opponentView["attack_target_costs"] != nil {
+				t.Fatal("attack cost overrides belong to the acting player")
+			}
+
+			if err := e.HandleAction(0, ActionMessage{
+				Action: "cast_spell",
+				Data: map[string]any{
+					"instance_id": feast.InstanceID,
+					"target_type": "unit", "target_owner": float64(0),
+					"target_col": float64(0), "target_row": float64(0),
+				},
+			}); err != nil {
+				t.Fatalf("free Blood Feast: %v", err)
+			}
+			if p.Elements[model.ElementShadow] != 1 || e.State.PendingAction == nil || e.State.PendingAction.Type != "blood_feast_reward" {
+				t.Fatal("free cast should leave the element pool intact and reach the reward")
+			}
+		})
+	}
+}
+
 func TestRoyalConflictBloodRoseContractBindsOwnSpellToEarthOrShadowCompanion(t *testing.T) {
 	engine := setupEffectTest(t)
 	p0 := engine.State.Players[0]

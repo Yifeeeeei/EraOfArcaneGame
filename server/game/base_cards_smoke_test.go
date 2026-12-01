@@ -393,6 +393,10 @@ func TestEverySupportedCardHasRunnablePrimaryAction(t *testing.T) {
 						placeUnit(cards.PlayableCardDB["1021001"], 0, 1, 0, engine)
 						targetRow = 0
 					}
+					if skillTargetsOnlyCompanions(instance) {
+						placeUnit(cards.PlayableCardDB["1021001"], 1, 1, 0, engine)
+						targetRow = 0
+					}
 					setAllElements(ps, 99)
 					err := engine.HandleAction(0, ActionMessage{
 						Action: "cast_spell",

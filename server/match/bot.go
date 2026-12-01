@@ -68,7 +68,7 @@ func (r *Room) startBot() {
 		return
 	}
 	r.mu.Lock()
-	if r.botCancel != nil || r.Engine == nil || r.Players[1] == nil || !r.Players[1].IsBot {
+	if r.isFinished || r.botCancel != nil || r.Engine == nil || r.Players[1] == nil || !r.Players[1].IsBot {
 		r.mu.Unlock()
 		return
 	}

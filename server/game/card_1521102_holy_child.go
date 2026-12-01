@@ -37,8 +37,8 @@ func (e *Engine) triggerHolyChildBonus(playerID int, child *CardInstance) {
 		return
 	}
 	choices := []map[string]any{
-		{"instance_id": "gain_light_load", "name": "额外获得负载+1光", "zone": "choice", "side": "own"},
-		{"instance_id": "gain_life", "name": "额外获得+1血", "zone": "choice", "side": "own"},
+		{"instance_id": "gain_light_load", "name": "额外获得负载+1光", "zone": "choice", "side": "own", "source_instance_id": child.InstanceID},
+		{"instance_id": "gain_life", "name": "额外获得+1血", "zone": "choice", "side": "own", "source_instance_id": child.InstanceID},
 	}
 	e.SetPendingAction(playerID, "holy_child_bonus",
 		"神圣之子:选择额外获得负载或生命", choices, 1, 1,

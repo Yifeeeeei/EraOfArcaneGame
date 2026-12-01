@@ -79,6 +79,54 @@ func TestJoinRoomDuringStartDoesNotReplacePlayers(t *testing.T) {
 	}
 }
 
+func TestFinishedRoomWaitsForCurrentPlayerConnectionsToLeave(t *testing.T) {
+	manager := NewRoomManager()
+	room := manager.CreateRoom()
+	t.Cleanup(func() { manager.RemoveRoom(room.ID) })
+
+	first, err := room.JoinRoom("p1", "Player 1", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := room.JoinRoom("p2", "Player 2", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	room.IsStarted = true
+
+	second.Disconnect()
+	if manager.GetRoom(room.ID) != room || room.RoomInfo()["player_count"] != 1 {
+		t.Fatal("an active match should keep its reserved seat and count online players")
+	}
+	reconnected, err := room.JoinRoom("p2", "Player 2", nil, nil)
+	if err != nil || !reconnected.Reconnected || reconnected.Slot != second.Slot {
+		t.Fatalf("rejoin did not restore the reserved seat: %v", err)
+	}
+	second.Disconnect()
+	if room.RoomInfo()["player_count"] != 2 {
+		t.Fatal("an old disconnect should not affect the new connection")
+	}
+
+	if err := room.JoinSpectator("viewer", "Spectator", nil); err != nil {
+		t.Fatal(err)
+	}
+	room.sendGameEvent(game.GameEvent{Type: "game_over", Player: -1}, -1)
+	first.Disconnect()
+	if manager.GetRoom(room.ID) != room {
+		t.Fatal("finished match disappeared before the last player left")
+	}
+	if info := room.RoomInfo(); info["player_count"] != 1 || info["is_finished"] != true {
+		t.Fatalf("unexpected finished room info: %v", info)
+	}
+	reconnected.Disconnect()
+	if manager.GetRoom(room.ID) != nil || len(manager.ListRooms()) != 0 {
+		t.Fatal("finished match should be removed even while a spectator is connected")
+	}
+	if _, err := room.JoinRoom("p1", "Player 1", nil, nil); err == nil {
+		t.Fatal("a stale room reference should not accept a new connection after cleanup")
+	}
+}
+
 func TestSendGameEventSnapshotsBeforeSending(t *testing.T) {
 	room := &Room{
 		ID:         "event-send",

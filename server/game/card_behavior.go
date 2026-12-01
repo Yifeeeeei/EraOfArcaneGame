@@ -342,6 +342,10 @@ type SpellTargetValidationBehavior interface {
 	ValidateSpellTarget(*EffectContext, SpellTarget, *CardInstance) error
 }
 
+type CompanionOnlySpellTargetBehavior interface {
+	HasCompanionOnlySpellTarget(*CardInstance) bool
+}
+
 type SpellAreaBehavior interface {
 	HasActiveSpellArea(*CardInstance) bool
 	SpellArea() SpellArea

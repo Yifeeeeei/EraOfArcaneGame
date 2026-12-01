@@ -358,6 +358,138 @@ func TestThunderlightReservesAttackBeforeFurtherLearning(t *testing.T) {
 	}
 }
 
+func TestThunderlightCompletesSetBeforeAttacking(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		canEquip   bool
+		enemyLife  int
+		wantAction string
+	}{
+		{"affordable third piece", true, 3, "equip"},
+		{"piece is unaffordable", false, 3, "cast_spell"},
+		{"winning attack is available", true, 1, "cast_spell"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, p := thunderScenario(t)
+			player := e.State.Players[0]
+			player.Hero.IsHorizontal = true
+			for i, n := range []string{"2321101", "2321104"} {
+				item := game.NewCardInstance(cards.PlayableCardDB[n], 0, 1)
+				item.IsHorizontal = true
+				player.Equipment[i] = item
+			}
+			armor := handCard(t, e, "2321105")
+			spell := put(t, e, "3321002", 0, 0, 0)
+			player.Elements["气"] = 1
+			if tc.canEquip {
+				for element, amount := range armor.Card.ElementsCost {
+					player.Elements[element] = max(player.Elements[element], amount)
+				}
+			}
+			e.State.Players[1].Hero.CurrentLife = tc.enemyLife
+			expected := armor.InstanceID
+			if tc.wantAction == "cast_spell" {
+				expected = spell.InstanceID
+			}
+			d := applyNext(t, e, p)
+			if d.Action.Action != tc.wantAction || text(d.Action.Data["instance_id"]) != expected {
+				t.Fatalf("got %+v, want %s %s", d, tc.wantAction, expected)
+			}
+		})
+	}
+}
+
+func TestThunderlightDefendsThreateningSpell(t *testing.T) {
+	for _, tc := range []struct {
+		life, damageBonus int
+		want              string
+	}{
+		{6, 0, "no_defend"},
+		{4, 1, "defend"},
+		{6, 2, "defend"},
+	} {
+		e, p := thunderScenario(t)
+		player := e.State.Players[0]
+		player.Hero.CurrentLife = tc.life
+		player.Elements["气"] = 1
+		put(t, e, "3321002", 0, 0, 0)
+		incomingHeroSpell(t, e, "3121001")
+		e.State.PendingSpell.Skill.AttackBonus = tc.damageBonus
+		d := applyNext(t, e, p)
+		if d.Action.Action != tc.want {
+			t.Fatalf("hero life=%d with damage bonus=%d: got %+v, want %s", tc.life, tc.damageBonus, d, tc.want)
+		}
+	}
+}
+
+func TestThunderlightTreatsDisarmAsTech(t *testing.T) {
+	t.Run("no equipment and no spare light", func(t *testing.T) {
+		e, p := thunderScenario(t)
+		player := e.State.Players[0]
+		player.Hero.IsHorizontal = true
+		player.Elements["气"] = 6
+		player.SkillPool = []*game.CardInstance{game.NewCardInstance(cards.PlayableCardDB[disarmNumber], 0, 1)}
+		if d := next(t, e, p, 0); d.Action.Action != "end_turn" {
+			t.Fatalf("spent air on disarm without enemy equipment: %+v", d)
+		}
+	})
+	t.Run("learns with spare light and holds it for a useful window", func(t *testing.T) {
+		e, p := thunderScenario(t)
+		player := e.State.Players[0]
+		player.Hero.IsHorizontal = true
+		player.Elements["气"], player.Elements["光"] = 6, 2
+		player.SkillPool = []*game.CardInstance{game.NewCardInstance(cards.PlayableCardDB[disarmNumber], 0, 1)}
+		if d := applyNext(t, e, p); d.Action.Action != "learn_skill" || player.Elements["气"] != 6 || player.Elements["光"] != 0 {
+			t.Fatalf("did not learn disarm using only spare light: %+v", d)
+		}
+		if d := next(t, e, p, 0); d.Action.Action != "end_turn" {
+			t.Fatalf("cast disarm without a target worth removing: %+v", d)
+		}
+	})
+	t.Run("takes spare light from untapped equipment before spending arcane", func(t *testing.T) {
+		e, p := thunderScenario(t)
+		player := e.State.Players[0]
+		player.Hero.IsHorizontal = true
+		player.Elements["无"] = 2
+		for i, n := range []string{"2321101", "2321104"} {
+			player.Equipment[i] = game.NewCardInstance(cards.PlayableCardDB[n], 0, 1)
+			player.Equipment[i].IsHorizontal = false
+		}
+		player.SkillPool = []*game.CardInstance{game.NewCardInstance(cards.PlayableCardDB[disarmNumber], 0, 1)}
+		for step := 0; step < 2; step++ {
+			if d := applyNext(t, e, p); d.Action.Action != "consume" {
+				t.Fatalf("did not gather spare light: %+v", d)
+			}
+		}
+		if d := applyNext(t, e, p); d.Action.Action != "learn_skill" || player.Elements["无"] != 2 || player.Elements["光"] != 0 {
+			t.Fatalf("paid with something other than spare light: %+v", d)
+		}
+	})
+	t.Run("surprise removal of valuable equipment", func(t *testing.T) {
+		e, p := thunderScenario(t)
+		player := e.State.Players[0]
+		player.Hero.IsHorizontal = true
+		player.Elements["气"] = 4
+		player.SkillPool = []*game.CardInstance{game.NewCardInstance(cards.PlayableCardDB[disarmNumber], 0, 1)}
+		other := e.State.Players[1]
+		other.Equipment[0] = game.NewCardInstance(cards.PlayableCardDB["2021105"], 1, 1)
+		other.Equipment[1] = game.NewCardInstance(cards.PlayableCardDB["2321105"], 1, 1)
+		if d := applyNext(t, e, p); d.Action.Action != "learn_skill" {
+			t.Fatalf("missed chance to learn disarm: %+v", d)
+		}
+		if d := applyNext(t, e, p); d.Action.Action != "cast_spell" {
+			t.Fatalf("did not capitalize on available equipment: %+v", d)
+		}
+		if err := e.HandleAction(1, action("no_defend", nil)); err != nil {
+			t.Fatal(err)
+		}
+		applyNext(t, e, p)
+		if other.Equipment[0] == nil || other.Equipment[1] != nil {
+			t.Fatal("did not remove the valuable armor first")
+		}
+	})
+}
+
 func TestThunderlightUsesLimitedBoostForLethal(t *testing.T) {
 	e, p := thunderScenario(t)
 	player := e.State.Players[0]

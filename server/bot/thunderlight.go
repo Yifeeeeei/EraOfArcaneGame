@@ -76,22 +76,49 @@ func (p *Policy) thunderMulligan(s state) bool {
 
 type thunderIntent struct {
 	intent
-	reserve map[string]int
-	devour  []string
+	priority      thunderPriority
+	reserve       map[string]int
+	devour        []string
+	lightRequired int
+}
+
+type thunderPriority int
+
+const (
+	thunderOptional thunderPriority = iota
+	thunderAttack
+	thunderPrepare
+	thunderDevelop
+	thunderFinish
+)
+
+const disarmNumber = "3021008"
+
+func thunderBoardPriority(score int) thunderPriority {
+	// These moves add useful load, protection, card access, or a set piece.
+	// Marginal bodies and incomplete payoffs can wait for spare resources.
+	if score >= 350 {
+		return thunderDevelop
+	}
+	return thunderOptional
 }
 
 func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decision {
 	var moves []thunderIntent
-	add := func(move game.ActionMessage, cost map[string]int, score int, reason string, reserve map[string]int, devour []string) {
-		moves = append(moves, thunderIntent{intent{move, cost, score, reason}, reserve, devour})
+	add := func(priority thunderPriority, move game.ActionMessage, cost map[string]int, score int, reason string, reserve map[string]int, devour []string) {
+		moves = append(moves, thunderIntent{
+			intent: intent{move, cost, score, reason}, priority: priority, reserve: reserve, devour: devour,
+		})
 	}
+	available := thunderAvailable(s, opts, "")
+	defense := publicDefensePower(s)
+	disarmValue := bestDisarmTarget(s.Opponent)
 	air, light, arcane, independent := thunderResources(s)
 	totalAir := air + arcane
 	grow := totalAir < 6 || light+arcane < 2 || independent < 2
 	items, armor := thunderItems(s)
 	beasts := ownCount(s, "1321006")
 	known, airKnown, cheapAirKnown, ready := 0, 0, 0, 0
-	var reserve map[string]int
 	for _, c := range s.You.Skills {
 		if c == nil {
 			continue
@@ -105,17 +132,15 @@ func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decisio
 		}
 		if opts[c.ID].CanCast && !c.Sorcery {
 			ready++
-			cost := opts[c.ID].UseCost
-			if reserve == nil || sum(cost) < sum(reserve) {
-				reserve = cost
-			}
 		}
 	}
 	waitArmorer := false
-	if noEquipment(s) {
+	if noEquipment(s) && deckEquipment(s) > 0 {
 		for _, c := range s.You.Hand {
-			if c.Number == "1021016" && deckEquipment(s) > 0 {
-				waitArmorer = true
+			if c.Number == "1021016" && opts[c.ID].CanSummon {
+				_, placeable := thunderPlacement(s, c, nil)
+				_, payable := thunderPay(s, available, c.Cost)
+				waitArmorer = waitArmorer || placeable && payable
 			}
 		}
 	}
@@ -166,7 +191,6 @@ func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decisio
 				score = 220
 				if airKnown >= 2 {
 					score = 620
-					keep = reserve
 				}
 				if beasts >= 2 {
 					score = 100
@@ -177,7 +201,6 @@ func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decisio
 					devour = p.thunderDevour(s, opts, c)
 					if len(devour) > 0 {
 						score = 610
-						keep = reserve
 					}
 				}
 			case "1321111":
@@ -211,13 +234,12 @@ func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decisio
 				// Build renewable load before spending it on a growing skill pool.
 				score += 110
 			}
-			add(action("summon", map[string]any{"instance_id": c.ID, "col": pos.Col, "row": pos.Row, "devour_ids": devour}), c.Cost, score, "雷光发育：部署伙伴并保护气光来源", keep, devour)
+			add(thunderBoardPriority(score), action("summon", map[string]any{"instance_id": c.ID, "col": pos.Col, "row": pos.Row, "devour_ids": devour}), c.Cost, score, "雷光发育：部署伙伴并保护气光来源", keep, devour)
 		} else if c.Equipment {
 			score := 365
 			if grow {
 				score = 425
 			}
-			keep := map[string]int(nil)
 			if c.Number == "2021104" && light+arcane < 2 {
 				score = 500
 			}
@@ -225,9 +247,8 @@ func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decisio
 				score = 155
 				if items >= 2 {
 					score = 615
-					keep = reserve
 				} else if items == 1 && len(s.You.Hand) >= 4 {
-					score = 340
+					score = 355
 				}
 			}
 			if c.Number == "2021105" {
@@ -255,14 +276,14 @@ func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decisio
 				}
 			}
 			if score > 0 {
-				add(action("equip", map[string]any{"instance_id": c.ID, "replace_id": replace}), c.Cost, score, "部署雷光组件：先检索，按缺件与光负载安排", keep, nil)
+				add(thunderBoardPriority(score), action("equip", map[string]any{"instance_id": c.ID, "replace_id": replace}), c.Cost, score, "部署雷光组件：先检索，按缺件与光负载安排", nil, nil)
 			}
 		} else if c.Number == "2021101" && len(s.You.Deck) > 0 {
 			score := 480
 			if len(s.You.Hand) >= 6 {
 				score = 230
 			}
-			add(action("use_item", map[string]any{"instance_id": c.ID}), c.Cost, score, "银叶花寻找资源与组件，利用弃牌收益", nil, nil)
+			add(thunderBoardPriority(score), action("use_item", map[string]any{"instance_id": c.ID}), c.Cost, score, "银叶花寻找资源与组件，利用弃牌收益", nil, nil)
 		}
 	}
 	for _, c := range s.You.spells() {
@@ -273,7 +294,13 @@ func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decisio
 			if c.Number == "3021101" && !thunderSpareLight(s, opts, target.Cost) {
 				continue
 			}
-			score := p.thunderAttackValue(s, c, target)
+			score := thunderAttackValue(s, target)
+			if c.Number == disarmNumber {
+				if disarmValue == 0 || target.Power <= defense && !thunderSpareLight(s, opts, target.Cost) {
+					continue
+				}
+				score = disarmValue
+			}
 			if score <= 0 {
 				continue
 			}
@@ -286,13 +313,31 @@ func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decisio
 				data["extra_target_col"] = target.ExtraTarget.Col
 				data["extra_target_row"] = target.ExtraTarget.Row
 			}
+			if c.Number == disarmNumber {
+				move := action("cast_spell", data)
+				if target.Power > defense {
+					add(thunderPrepare, move, target.Cost, score, "缴械突袭：趁对手无法有效防御时拆除装备", nil, nil)
+				} else {
+					cost := thunderLightCost(target.Cost)
+					moves = append(moves, thunderIntent{
+						intent:   intent{move, cost, 80, "缴械：用富余光辉争取拆除装备"},
+						priority: thunderOptional, lightRequired: cost["光"],
+					})
+				}
+				continue
+			}
 			plainScore := score
-			if score >= 500 && target.Power <= publicDefensePower(s) {
+			if score >= 500 && target.Power <= defense {
 				plainScore -= 90
 			}
-			add(action("cast_spell", data), target.Cost, plainScore, "雷光进攻：常态清前排与高威胁目标，低血时追击人物", nil, nil)
+			priority := thunderAttack
+			lethal := thunderLethal(s, target)
+			if lethal && target.Power > defense {
+				priority = thunderFinish
+			}
+			add(priority, action("cast_spell", data), target.Cost, plainScore, "雷光进攻：发育空间有限，清前排或追击人物", nil, nil)
 			if score >= 500 {
-				p.thunderBoostMoves(s, opts, c, target, data, score, add)
+				moves = append(moves, thunderBoostMoves(s, opts, c, target, data, score, defense, lethal)...)
 			}
 		}
 	}
@@ -309,15 +354,19 @@ func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decisio
 			if t.Statuses["防止致命"] > 0 && c.Attack >= t.Life {
 				continue
 			}
-			add(action("attack", map[string]any{"attacker_id": c.ID, "target_col": pos.Col, "target_row": pos.Row}), nil, score, "直接攻击前排，保留有攻击价值的伙伴朝向", nil, nil)
+			priority := thunderAttack
+			if t.Type == "人物" && c.Attack >= t.Life {
+				priority = thunderFinish
+			}
+			add(priority, action("attack", map[string]any{"attacker_id": c.ID, "target_col": pos.Col, "target_row": pos.Row}), nil, score, "直接攻击前排，保留有攻击价值的伙伴朝向", nil, nil)
 		}
 		if c.Number == "2321101" && opts[c.ID].CanPerTurn && len(s.Opponent.units()) >= 2 {
 			for _, skill := range s.You.spells() {
-				if skill != nil && strings.Contains(skill.Tag, "驱动") && opts[skill.ID].CanCast && len(opts[skill.ID].Targets) > 0 {
+				if skill != nil && skill.Number != disarmNumber && strings.Contains(skill.Tag, "驱动") && opts[skill.ID].CanCast && len(opts[skill.ID].Targets) > 0 {
 					copy := s
 					copy.You.Elements = thunderAvailable(s, opts, c.ID)
 					if _, ok := payment(copy, copy.You.Elements, opts[skill.ID].UseCost); ok {
-						add(action("use_ability", map[string]any{"instance_id": c.ID, "ability_type": "per_turn"}), nil, 545, "雷之链充能：已有可支付驱动和第二目标", nil, nil)
+						add(thunderAttack, action("use_ability", map[string]any{"instance_id": c.ID, "ability_type": "per_turn"}), nil, 545, "雷之链充能：已有可支付驱动和第二目标", nil, nil)
 						break
 					}
 				}
@@ -328,7 +377,7 @@ func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decisio
 		if c == nil || !opts[c.ID].CanLearn || p.cycled[c.ID] {
 			continue
 		}
-		score := thunderLearnValue(s, c, air, light, arcane, known, beasts)
+		score := thunderLearnValue(s, c, air, light, arcane, beasts)
 		if c.Number == "3021101" && (airKnown < 2 || grow || !thunderSpareLight(s, opts, c.LearnCost)) {
 			continue
 		}
@@ -348,6 +397,27 @@ func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decisio
 		if known == 0 && c.Category == "气" && sum(c.LearnCost) <= 3 {
 			score += 30
 		}
+		priority := thunderOptional
+		reason := "雷光学习：补充有价值的攻防技能"
+		cost := c.LearnCost
+		var reserve map[string]int
+		lightRequired := 0
+		if c.Category == "气" && c.CanDefend && cheapAirKnown < 2 && sum(cost) <= 3 {
+			priority = thunderPrepare
+		}
+		if c.Number == disarmNumber {
+			useCost, canAmbush := disarmCastBudget(s, opts[c.ID].Targets, available, cost, defense)
+			if disarmValue > 0 && canAmbush {
+				priority, score, reserve = thunderPrepare, disarmValue, useCost
+				reason = "缴械预备：对方已有装备，费用够立即施放"
+			} else if known < s.You.SkillSlots && thunderSpareLight(s, opts, cost) {
+				cost, score = thunderLightCost(cost), 80
+				lightRequired = cost["光"]
+				reason = "缴械预备：用富余光辉补充防御或强化"
+			} else {
+				continue
+			}
+		}
 		replace := ""
 		if known >= s.You.SkillSlots {
 			lowest := 10000
@@ -356,7 +426,7 @@ func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decisio
 				if old == nil || p.cycled[id] {
 					continue
 				}
-				value := thunderLearnValue(s, old, air, light, arcane, known, beasts)
+				value := thunderLearnValue(s, old, air, light, arcane, beasts)
 				if value < lowest && score > value+55 {
 					lowest = value
 					replace = id
@@ -367,20 +437,24 @@ func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decisio
 			}
 		}
 		if score > 0 {
-			add(action("learn_skill", map[string]any{"instance_id": c.ID, "replace_id": replace}), c.LearnCost, score, "雷光学习：缺发展时以攻代守，按场面选择五槽", nil, nil)
+			move := action("learn_skill", map[string]any{"instance_id": c.ID, "replace_id": replace})
+			moves = append(moves, thunderIntent{
+				intent: intent{move, cost, score, reason}, priority: priority, reserve: reserve, lightRequired: lightRequired,
+			})
 		}
 	}
-	sort.SliceStable(moves, func(i, j int) bool { return moves[i].score > moves[j].score })
+	sort.SliceStable(moves, func(i, j int) bool {
+		if moves[i].priority != moves[j].priority {
+			return moves[i].priority > moves[j].priority
+		}
+		return moves[i].score > moves[j].score
+	})
 	if p.steps < 100 {
 		for _, m := range moves {
 			if m.score <= 0 {
 				continue
 			}
-			budget := m.reserve
-			if !p.attacked && !s.Suppressed && reserve != nil && m.move.Action != "cast_spell" && m.move.Action != "attack" && sum(reserve) > sum(budget) {
-				budget = reserve
-			}
-			if _, ok := thunderPay(s, thunderAvailable(s, opts, ""), plus(m.cost, budget)); !ok {
+			if _, ok := thunderPay(s, available, plus(m.cost, m.reserve)); !ok {
 				continue
 			}
 			for _, id := range m.devour {
@@ -391,7 +465,7 @@ func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decisio
 					}
 				}
 			}
-			if move, ok := p.thunderFund(s, opts, m.move, m.cost); ok {
+			if move, ok := p.thunderFund(s, opts, m); ok {
 				return Decision{move, m.reason}
 			}
 		}
@@ -417,7 +491,7 @@ func deckEquipment(s state) int {
 	return n
 }
 
-func thunderLearnValue(s state, c *card, air, light, arcane, known, beasts int) int {
+func thunderLearnValue(s state, c *card, air, light, arcane, beasts int) int {
 	switch c.Number {
 	case "3321002":
 		return 440
@@ -458,13 +532,8 @@ func thunderLearnValue(s state, c *card, air, light, arcane, known, beasts int) 
 		return 150
 	case "3021101":
 		return 140
-	case "3021008":
-		for _, item := range s.Opponent.Equipment {
-			if item != nil && !item.SetCounter {
-				return 505
-			}
-		}
-		return 90
+	case disarmNumber:
+		return 80
 	}
 	return 0
 }
@@ -504,7 +573,16 @@ func thunderUnitValue(c *card, s state, damage int) int {
 	return score
 }
 
-func (p *Policy) thunderAttackValue(s state, c *card, t game.DecisionTarget) int {
+func thunderLethal(s state, target game.DecisionTarget) bool {
+	for _, hit := range target.Impacts {
+		if hero := s.Opponent.Hero; hero != nil && hit.InstanceID == hero.ID && hit.Damage >= hero.Life {
+			return true
+		}
+	}
+	return false
+}
+
+func thunderAttackValue(s state, t game.DecisionTarget) int {
 	score, hits := 0, 0
 	for _, hit := range t.Impacts {
 		u := s.Opponent.find(hit.InstanceID)
@@ -524,13 +602,6 @@ func (p *Policy) thunderAttackValue(s state, c *card, t game.DecisionTarget) int
 	}
 	if hits > 1 {
 		score += (hits - 1) * 85
-	}
-	if c.Number == "3021008" {
-		for _, u := range s.Opponent.Equipment {
-			if u != nil && !u.SetCounter {
-				score = max(score, 380+sum(u.Gain)*20)
-			}
-		}
 	}
 	if score == 0 {
 		return 0
