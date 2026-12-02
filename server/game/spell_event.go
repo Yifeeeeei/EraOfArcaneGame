@@ -39,7 +39,9 @@ func (ctx *EffectContext) SpellEvent() SpellEvent {
 	event.DefenseSucceeded = boolFromData(data, "defense_success")
 	event.Timing, _ = data["timing"].(string)
 	event.AffectedUnits, _ = data["affected_units"].([]*CardInstance)
-	if ctx.Target != nil && ctx.Target.Card != nil {
+	if event.Spell != nil && event.Spell.Card != nil {
+		event.Element = event.Spell.Card.Category
+	} else if ctx.Target != nil && ctx.Target.Card != nil {
 		event.Element = ctx.Target.Card.Category
 	} else if skill, ok := data["skill"].(map[string]any); ok {
 		event.Element, _ = skill["category"].(string)

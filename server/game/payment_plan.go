@@ -92,7 +92,7 @@ func (e *Engine) payCostForCardAction(ps *PlayerState, card *CardInstance, stric
 			card.learnPayment = copyElements(payment)
 		}
 		if purpose == paymentPurposeUse {
-			card.usePayment = copyElements(payment)
+			card.usePayment = copyElementCost(payment)
 		}
 	}
 	return true

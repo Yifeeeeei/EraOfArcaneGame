@@ -7,6 +7,13 @@ type spellPaymentPart struct {
 	cost map[string]int
 }
 
+func spellUsePaymentTotal(skill *CardInstance) int {
+	if skill.usePayment != nil {
+		return totalElementCost(skill.usePayment)
+	}
+	return totalElementCost(skillUseCost(skill.Card))
+}
+
 // Attribute a combined payment once. Exact colored requirements are paid
 // first; remaining substitutions and wildcard costs follow main/boost order.
 func (e *Engine) recordSpellUsePayments(ps *PlayerState, parts []spellPaymentPart, payment map[string]int, attribution ...map[string]map[string]int) {
@@ -25,7 +32,7 @@ func (e *Engine) recordSpellUsePayments(ps *PlayerState, parts []spellPaymentPar
 	}
 	for i, part := range parts {
 		if own, ok := assigned[part.card.InstanceID]; ok {
-			part.card.usePayment = copyElements(own)
+			part.card.usePayment = copyElementCost(own)
 			continue
 		}
 		part.card.usePayment = map[string]int{}

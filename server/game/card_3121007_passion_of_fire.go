@@ -15,11 +15,13 @@ func (Card3121007PassionOfFire) HasActiveSpellHit(card *CardInstance) bool {
 }
 
 func (Card3121007PassionOfFire) OnSpellHit(ctx *EffectContext) error {
-	if ctx.Target == nil || ctx.Target.Card == nil {
-		return nil
-	}
-	if !ctx.Target.Card.IsSkill() || ctx.Target.Card.Category != model.ElementFire {
+	event := ctx.SpellEvent()
+	if !isFireCombatSpell(event.Spell) || !isFriendlySpellHit(ctx) {
 		return nil
 	}
 	return DrawCards(1)(ctx)
+}
+
+func isFireCombatSpell(card *CardInstance) bool {
+	return card != nil && isCombatSpellCard(card.Card) && card.Card.Category == model.ElementFire
 }

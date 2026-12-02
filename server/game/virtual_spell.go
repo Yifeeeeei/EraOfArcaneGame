@@ -65,6 +65,7 @@ func (e *Engine) startVirtualSpellCastNoBoost(playerID int, skill *CardInstance,
 	e.consumeNextSpellPowerBonuses(e.State.Players[playerID], skill)
 
 	isSorcery := isSorcerySkill(skill.Card)
+	skill.usePayment = map[string]int{}
 	e.recordSpellAttack(playerID, skill)
 	e.triggerMagicMothAfterFocusSpellCast(playerID, skill)
 	spellCastData := map[string]any{
@@ -126,6 +127,7 @@ func (e *Engine) startVirtualSpellCastWithBoosts(playerID int, skill *CardInstan
 	totalPower := e.effectiveSpellPower(playerID, skill, boostSkills, target)
 	powerSources := e.spellPowerSources(playerID, skill, boostSkills, totalPower, target)
 	isSorcery := isSorcerySkill(skill.Card)
+	skill.usePayment = map[string]int{}
 	e.recordSpellAttack(playerID, skill)
 	e.triggerMagicMothAfterFocusSpellCast(playerID, skill)
 	spellCastData := map[string]any{

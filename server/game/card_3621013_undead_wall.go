@@ -16,10 +16,7 @@ func (Card3621013UndeadWall) OnFriendlyDeath(ctx *EffectContext) error {
 	return nil
 }
 
-func (Card3621013UndeadWall) ModifySkillContribution(ctx *EffectContext, stats *SpellStats) {
-	if ctx.ExtraData["purpose"] != string(skillPurposeDefend) {
-		return
-	}
+func (Card3621013UndeadWall) ModifyIntrinsicSpellStats(ctx *EffectContext, stats *SpellStats) {
 	if ctx.Source == nil || ctx.Source.Statuses[recentFriendlyDeathStatus] <= 0 {
 		return
 	}

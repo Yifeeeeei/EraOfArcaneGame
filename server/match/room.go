@@ -424,18 +424,20 @@ func (r *Room) sendGameEvent(event game.GameEvent, targetPlayer int) {
 		r.botCancel = nil
 	}
 
-	sendFns := make([]func(game.GameEvent), 0, 3)
+	sendFns := make([]func(game.GameEvent), 0, 2)
+	var spectatorFns []func(game.GameEvent)
+	var publicEvent game.GameEvent
 	if targetPlayer == -1 {
 		for i := 0; i < 2; i++ {
 			if r.Players[i] != nil && r.Players[i].SendFn != nil {
 				sendFns = append(sendFns, r.Players[i].SendFn)
 			}
 		}
-		if r.IsStarted && r.Engine != nil && isPublicSpectatorEvent(event) {
-			for _, spectator := range r.Spectators {
-				if spectator != nil && spectator.SendFn != nil {
-					sendFns = append(sendFns, spectator.SendFn)
-				}
+		if r.IsStarted && r.Engine != nil && len(r.Spectators) > 0 {
+			var ok bool
+			publicEvent, ok = spectatorGameEvent(event)
+			if ok {
+				spectatorFns = r.spectatorSendFnsLocked()
 			}
 		}
 	} else if targetPlayer >= 0 && targetPlayer < 2 {
@@ -453,6 +455,9 @@ func (r *Room) sendGameEvent(event game.GameEvent, targetPlayer int) {
 	}
 	for _, sendFn := range sendFns {
 		sendFn(event)
+	}
+	for _, sendFn := range spectatorFns {
+		sendFn(publicEvent)
 	}
 }
 
@@ -579,16 +584,49 @@ func (r *Room) RoomInfo() map[string]any {
 	return info
 }
 
-func isPublicSpectatorEvent(event game.GameEvent) bool {
+func spectatorGameEvent(event game.GameEvent) (game.GameEvent, bool) {
 	switch event.Type {
 	case "game_setup", "game_start", "phase_change", "turn_start", "spell_cast", "spell_reaction",
 		"defense_success", "spell_hit", "unit_attack", "unit_moved", "unit_destroyed",
 		"unit_returned", "game_over", "ability_used", "defense_attempt", "discard",
 		"use_item", "place_terrain", "consume", "counter_revealed", "item_cancelled",
 		"spell_hit_cancelled", "card_removed_from_game", "summon":
-		return true
+		return event, true
+	case "learn_skill", "equip":
+		card, _ := event.Data["card"].(map[string]any)
+		if len(card) == 0 || card["is_set_counter"] == true {
+			return game.GameEvent{}, false
+		}
+		event.Data = map[string]any{
+			"player": event.Data["player"],
+			"slot":   event.Data["slot"],
+			"card": map[string]any{
+				"instance_id": card["instance_id"],
+				"name":        card["name"],
+				"category":    card["category"],
+				"owner":       card["owner"],
+			},
+		}
+		return event, true
+	case "damage_prevented":
+		target, _ := event.Data["target"].(map[string]any)
+		position, _ := target["position"].(*game.Position)
+		if position == nil || !position.Valid() {
+			return game.GameEvent{}, false
+		}
+		// Only the result on the public battlefield is needed for the cue.
+		event.Data = map[string]any{
+			"amount": event.Data["amount"],
+			"target": map[string]any{
+				"instance_id": target["instance_id"],
+				"name":        target["name"],
+				"owner":       target["owner"],
+				"position":    *position,
+			},
+		}
+		return event, true
 	default:
-		return false
+		return game.GameEvent{}, false
 	}
 }
 

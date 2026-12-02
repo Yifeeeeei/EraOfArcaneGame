@@ -11,7 +11,7 @@ func (Card1121112SparkMoth) ID() string { return "1121112" }
 func (Card1121112SparkMoth) Name() string { return "火花飞蛾" }
 
 func (e *Engine) triggerSparkMothAfterSpellHit(skill *CardInstance) {
-	if skill == nil || skill.Card == nil || skill.Card.Category != model.ElementFire || !isSpellLikeCard(skill.Card) {
+	if !isFireCombatSpell(skill) {
 		return
 	}
 	for playerID := range e.State.Players {

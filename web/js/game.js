@@ -155,6 +155,12 @@
             const mySlot = ref(-1);
             const mulliganSubmitted = ref(false);
             const resultDismissed = ref(false);
+            const resultRevealTimer = ref(null);
+            let endedByHeroDefeat = false;
+            function revealResult() {
+                clearTimeout(resultRevealTimer.value);
+                resultRevealTimer.value = null;
+            }
             const waitingHero = ref(null);
             const waitingCounts = ref({ main: 0, skills: 0 });
             async function loadWaitingProfile() {
@@ -663,6 +669,29 @@
                     Number(pos?.owner_id) === ownerID && Number(pos?.col) === col && Number(pos?.row) === row
                 );
             }
+            const pendingSpellAreas = computed(() => {
+                const affected = pendingSpellView.value?.affected_positions || [];
+                if (affected.length < 2) return [];
+                const boards = [
+                    { owner: myBoardOwnerID(), side: 'own', label: '己方' },
+                    { owner: opponentBoardOwnerID(), side: 'enemy', label: '对方' },
+                ];
+                const areas = [];
+                for (const board of boards) {
+                    const positions = affected.filter(pos => Number(pos?.owner_id) === board.owner)
+                        .map(pos => ({ col: Number(pos.col), row: Number(pos.row) }));
+                    if (positions.length === 0) continue;
+                    const cells = ArcaneBoardView.cells(board.side, positions).map(cell => ({
+                        ...cell, center: isPendingSpellCenter(board.owner, cell.col, cell.row),
+                    }));
+                    const coordinates = positions.map(({ col, row }) => `第 ${col + 1} 列第 ${row + 1} 排`);
+                    areas.push({
+                        ...board, cells, count: positions.length, hasCenter: cells.some(cell => cell.center),
+                        accessibleLabel: `${board.label}受击范围 ${coordinates.join('、')}`,
+                    });
+                }
+                return areas;
+            });
             function pendingSpellTargetOwnerState() {
                 const spell = pendingSpellView.value;
                 if (!spell) return myState.value;
@@ -718,11 +747,12 @@
             }
             function allMyFieldCards() {
                 const cards = [];
-                if (myState.value.hero) cards.push(myState.value.hero);
+                const hero = myState.value.hero;
+                if (hero) cards.push(hero);
                 for (let col = 0; col < 3; col++) {
                     for (let row = 0; row < 3; row++) {
                         const unit = getMyUnit(col, row);
-                        if (unit && unit !== myState.value.hero) cards.push(unit);
+                        if (unit && unit.instance_id !== hero?.instance_id) cards.push(unit);
                     }
                 }
                 for (const equipment of myEquipment.value) {
@@ -3225,6 +3255,7 @@
                 };
                 ws.onclose = () => {
                     window.ArcaneEffects?.clear();
+                    revealResult();
                     connected.value = false;
                     connectionStatus.value = '连接断开';
                     session.disconnect();
@@ -3269,9 +3300,11 @@
                 try { window.ArcaneEffects?.event(evt, gameState.value, mySlot.value, isSpectator); }
                 catch (error) { sendClientLog('warn', 'presentation_event_failed', {error:String(error)}); }
                 if (evt.player === -1 && evt.type !== 'state_sync') {
-                    const labels = {game_setup:'对局准备', game_start:'对局开始', turn_start:'回合开始', turn_end:'回合结束', summon:'召唤', equip:'装备', learn_skill:'学习技能', counter_set:'盖放反制', counter_revealed:'揭示反制', spell_cast:'声明法术', spell_reaction:'法术响应', defense_success:'防御成功', defense_attempt:'尝试防御', spell_hit:'法术命中', unit_attack:'单位攻击', unit_destroyed:'单位死亡', unit_returned:'返回手牌', unit_moved:'单位移动', ability_used:'发动能力', place_terrain:'放置地形', discard:'弃置', use_item:'使用道具', consume:'消耗', game_over:'对局结束', draw_offer:'请求和局', draw_offer_declined:'拒绝和局', effect_trigger:'规则效果'};
-                    const name = d.card?.name || d.skill?.name || d.source?.name || '';
-                    const detail = typeof d.damage === 'number' ? ` · 伤害 ${d.damage}` : typeof d.power === 'number' ? ` · 威力 ${d.power}` : '';
+                    const labels = {game_setup:'对局准备', game_start:'对局开始', turn_start:'回合开始', turn_end:'回合结束', summon:'召唤', equip:'装备', learn_skill:'学习技能', counter_set:'盖放反制', counter_revealed:'揭示反制', spell_cast:'声明法术', spell_reaction:'法术响应', defense_success:'防御成功', defense_attempt:'尝试防御', spell_hit:'法术命中', damage_prevented:'阻止伤害', unit_attack:'单位攻击', unit_destroyed:'单位死亡', unit_returned:'返回手牌', unit_moved:'单位移动', ability_used:'发动能力', place_terrain:'放置地形', discard:'弃置', use_item:'使用道具', consume:'消耗', game_over:'对局结束', draw_offer:'请求和局', draw_offer_declined:'拒绝和局', effect_trigger:'规则效果'};
+                    const prevented = evt.type === 'damage_prevented';
+                    const name = prevented ? d.target?.name : d.card?.name || d.skill?.name || d.source?.name;
+                    const detail = prevented && typeof d.amount === 'number' ? ` · ${d.amount} 点` :
+                        typeof d.damage === 'number' ? ` · 伤害 ${d.damage}` : typeof d.power === 'number' ? ` · 威力 ${d.power}` : '';
                     publicEventLog.value.unshift(`${labels[evt.type] || '规则结算'}${name ? ' · '+name : ''}${detail}`);
                     publicEventLog.value = publicEventLog.value.slice(0,100);
                 }
@@ -3281,6 +3314,10 @@
                         acceptSnapshot(d);
                         try { window.ArcaneEffects?.snapshot(d, gameState.value, mySlot.value, isSpectator); }
                         catch (error) { sendClientLog('warn', 'presentation_snapshot_failed', {error:String(error)}); }
+                        if (d.phase === 'game_over' && gameState.value && gameState.value.phase !== 'game_over' &&
+                            endedByHeroDefeat && window.ArcaneEffects?.hasFinishingImpact()) {
+                            resultRevealTimer.value = setTimeout(revealResult, 850);
+                        }
                         gameState.value = d;
                         if (d.phase === 'mulligan') mulliganSubmitted.value = !!d.mulligan_done?.[mySlot.value];
                         rememberMatch();
@@ -3304,6 +3341,7 @@
                     case 'unit_destroyed': addLog(`${d.card.name} 被摧毁`); break;
                     case 'unit_returned': addLog(`${d.card.name} 返回手牌`); break;
                     case 'game_over':
+                        endedByHeroDefeat = d.reason === 'hero_killed' || d.reason === 'both_heroes_killed';
                         ArcaneMatchSessions.remove(roomID, playerID);
                         if (d.reason === 'surrender') addLog(`玩家${d.actor+1} 投降，玩家${d.winner+1} 获胜`);
                         else if (d.reason === 'draw_agreement') addLog('双方同意和局');
@@ -3475,6 +3513,7 @@
                 if (roomID && playerID && (isSpectator || deckCode)) connect();
             });
             onUnmounted(() => {
+                revealResult();
                 if (typeof window !== 'undefined') {
                     window.removeEventListener('error', onWindowError);
                     window.removeEventListener('unhandledrejection', onUnhandledRejection);
@@ -3485,7 +3524,7 @@
 
             return {
                 tutorial, tutorialDefenseHint, tutorialAllows, tutorialPool, tutorialUnusedSkills, tutorialArchivedHand, continueTutorial, locateTutorial, restartTutorial,
-                crest: ArcaneUI.crest, artAttrs: ArcaneUI.artAttrs, showInspector, defenseReactionCard, resultDismissed, copyRoomLink, returnToLobby,
+                crest: ArcaneUI.crest, artAttrs: ArcaneUI.artAttrs, showInspector, defenseReactionCard, resultDismissed, resultRevealTimer, revealResult, copyRoomLink, returnToLobby,
                 waitingHero, waitingCounts, playerName, resultKind, resultTitle, resultMotto, resultHero, resultSummary, slotStyle, squareAreaCells,
                 fanPage, fanSpread, fanLayout, fanPreviewID, fanPageCount, currentFanPage, fanCards, fanPreviewCard, showFanPreview, previewHand, changeFanPage, activateFanCard, navigateFan, selectedBattleCard,
                 publicEventLog, resourceModes, skillNeedsTarget, castSpellWithoutTarget, railTab, reloadMatch, allocationAmounts, imageFallback, actionDraft, actionBusy, decisionError, workspaceMode, decisionOwnerLabel, draftTitle, draftSummary, commitDraft, cancelDraft, guardInteraction, legacyURL, loadDistribution, setLoadDistribution, paymentAvailable, removePayment,
@@ -3498,7 +3537,7 @@
                 isMyTurn, showDefenseWindow, pendingSpellView, myFrontRow, opponentFrontRow,
                 incomingDrawOffer, outgoingDrawOffer, canUseMatchActions,
                 getCardImage, getElementIcon, getMyUnit, getOpponentUnit, getMyTerrain, getOpponentTerrain, elemFull, costHTML, descriptionHTML, hasCost, hasUseCost, hasGain, playCost, learnCost, entryCostLabel, effectLabels,
-                pendingSpellTargetLabel, pendingSpellExtraTargetLabels, pendingSpellSources,
+                pendingSpellTargetLabel, pendingSpellExtraTargetLabels, pendingSpellSources, pendingSpellAreas,
                 showCardDetail, previewCard, mulligan, selectHandCard, isConsumable, canSummonAt,
                 handleCellClick, canConsumeUnit, consumeCard,
                 handleUnitImageClick, handleTerrainClick,

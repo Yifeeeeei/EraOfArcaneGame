@@ -400,6 +400,14 @@ func (d dawnPosition) choiceValue(c *card, raw map[string]any, fallback int) int
 func (d dawnPosition) rebirthPositionValue(raw map[string]any) int {
 	position := asMap(raw["position"])
 	pos := game.Position{Col: number(position["col"]), Row: number(position["row"])}
+	reviveID := text(d.Pending.Context["reviving_instance_id"])
+	for _, c := range d.You.Graveyard {
+		if c != nil && c.ID == reviveID && c.Number == dawnArchmage {
+			revived := *c
+			revived.Life = max(c.Life, c.MaxLife)
+			return d.placementScore(d.You, &revived, pos, d.needsArchmageLoad(&revived))
+		}
+	}
 	front := d.You.front()
 	if h := d.You.Hero; h != nil && h.Position != nil && front == h.Position.Row && pos.Row < front {
 		return 100 + pos.Row

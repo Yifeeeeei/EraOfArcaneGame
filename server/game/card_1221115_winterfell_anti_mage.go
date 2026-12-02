@@ -10,7 +10,9 @@ func (Card1221115WinterfellAntiMage) ID() string { return "1221115" }
 
 func (Card1221115WinterfellAntiMage) Name() string { return "凛冬城御魔师" }
 
-func (Card1221115WinterfellAntiMage) OnPrayer(ctx *EffectContext) error {
+func (Card1221115WinterfellAntiMage) IsPrayerAbility() bool { return true }
+
+func (Card1221115WinterfellAntiMage) OnPerTurn(ctx *EffectContext) error {
 	ps := ctx.Engine.State.Players[ctx.PlayerID]
 	for _, skill := range ps.Skills {
 		if skill == nil || skill.Card == nil || !skill.Card.IsSkill() {
@@ -28,3 +30,5 @@ func (Card1221115WinterfellAntiMage) OnPrayer(ctx *EffectContext) error {
 	}
 	return nil
 }
+
+var _ PrayerAbility = Card1221115WinterfellAntiMage{}

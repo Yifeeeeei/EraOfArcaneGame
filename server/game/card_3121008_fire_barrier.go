@@ -46,7 +46,7 @@ func fireBarrierIncludesFireSpell(ctx *EffectContext) bool {
 	if ctx == nil {
 		return false
 	}
-	if ctx.Target != nil && ctx.Target.Card != nil && ctx.Target.Card.IsSkill() && ctx.Target.Card.Category == model.ElementFire {
+	if isFireCombatSpell(ctx.SpellEvent().Spell) {
 		return true
 	}
 	if ctx.ExtraData == nil {
@@ -54,7 +54,7 @@ func fireBarrierIncludesFireSpell(ctx *EffectContext) bool {
 	}
 	boosts, _ := ctx.ExtraData["boost_skills"].([]*CardInstance)
 	for _, boost := range boosts {
-		if boost != nil && boost.Card != nil && boost.Card.IsSkill() && boost.Card.Category == model.ElementFire {
+		if isFireCombatSpell(boost) {
 			return true
 		}
 	}

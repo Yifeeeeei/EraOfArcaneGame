@@ -202,7 +202,7 @@ func (e *Engine) triggerPrayerAbilities(playerID int) {
 func (e *Engine) continuePrayerAbilities(playerID int, cards []*CardInstance, start int) {
 	for i := start; i < len(cards); i++ {
 		card := cards[i]
-		if !cardHasActivePrayer(card) || !e.cardStillOnField(card) {
+		if !cardHasActivePrayer(card) || !e.cardStillOnField(card) || e.hasEffectiveStatus(card, StatusPetrify) {
 			continue
 		}
 		if e.executePrayerAbility(playerID, card); e.State.PendingAction != nil {
@@ -217,8 +217,8 @@ func (e *Engine) continuePrayerAbilities(playerID int, cards []*CardInstance, st
 
 func (e *Engine) executePrayerAbility(playerID int, card *CardInstance) {
 	behavior := cardBehavior(card)
-	perTurn, ok := behavior.(PerTurnAbility)
-	if !ok || !perTurn.HasActivePerTurn(card) {
+	prayer, ok := behavior.(PrayerAbility)
+	if !ok || !prayer.HasActivePerTurn(card) {
 		return
 	}
 	ctx := &EffectContext{
@@ -238,7 +238,7 @@ func (e *Engine) executePrayerAbility(playerID int, card *CardInstance) {
 				"player": playerID,
 			},
 		})
-		if err := perTurn.OnPerTurn(ctx); err != nil {
+		if err := prayer.OnPerTurn(ctx); err != nil {
 			e.emit(GameEvent{
 				Type:   "effect_trigger",
 				Player: playerID,

@@ -10,7 +10,7 @@ func (Card3521106ReturningHeart) ID() string { return "3521106" }
 
 func (Card3521106ReturningHeart) Name() string { return "归心" }
 
-func (Card3521106ReturningHeart) ModifySkillContribution(ctx *EffectContext, stats *SpellStats) {
+func (Card3521106ReturningHeart) ModifyIntrinsicSpellStats(ctx *EffectContext, stats *SpellStats) {
 	if ctx == nil || ctx.Engine == nil {
 		return
 	}

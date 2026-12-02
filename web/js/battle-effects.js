@@ -19,8 +19,11 @@
     暗: "dark",
     无: "arcane",
   };
-  let previous = new Map(),
-    timers = new Set();
+  const dawnNumber = "3511010";
+  const statusMarks = Object.freeze(["点燃", "冻结", "隐蔽", "石化", "护盾"]);
+  const timers = new Set();
+  let previous = new Map();
+  let redMoonActive = false;
   function later(fn, ms) {
     const t = setTimeout(() => {
       timers.delete(t);
@@ -44,6 +47,7 @@
   function point(node) {
     if (!node) return null;
     const r = node.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
     return {
       x: r.left + r.width / 2,
       y: r.top + r.height / 2,
@@ -74,40 +78,61 @@
     );
   }
   function center() {
-    const r = document
-      .querySelector(".battlefield-center")
-      ?.getBoundingClientRect();
-    return r
-      ? { x: r.left + r.width / 2, y: r.top + r.height / 2 }
-      : { x: innerWidth / 2, y: innerHeight / 2 };
+    const r = boardBounds();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   }
-  function anchor(card) {
-    if (!card) return center();
+  function boardBounds() {
+    return document.querySelector(".battlefield-center")?.getBoundingClientRect() ||
+      layer()?.getBoundingClientRect() ||
+      { left: 0, top: 0, width: innerWidth, height: innerHeight };
+  }
+  function visibleBoardBounds() {
+    const grids = Array.from(document.querySelectorAll(".battlefield-center .board-grid"))
+      .map((node) => node.getBoundingClientRect())
+      .filter((rect) => rect.width && rect.height);
+    let board = boardBounds();
+    if (grids.length) {
+      const left = Math.min(...grids.map((rect) => rect.left));
+      const top = Math.min(...grids.map((rect) => rect.top));
+      board = {
+        left, top,
+        width: Math.max(...grids.map((rect) => rect.right)) - left,
+        height: Math.max(...grids.map((rect) => rect.bottom)) - top,
+      };
+    }
+    const stage = layer()?.getBoundingClientRect();
+    if (!stage) return board;
+    const left = Math.max(board.left, stage.left);
+    const top = Math.max(board.top, stage.top);
+    const width = Math.min(board.left + board.width, stage.right) - left;
+    const height = Math.min(board.top + board.height, stage.bottom) - top;
+    return width >= 180 && height >= 180 ? { left, top, width, height } : stage;
+  }
+  function cardPoint(card) {
+    if (!card) return null;
     const dom = point(byID(card.instance_id));
     if (dom) return dom;
     const old = previous.get(card.instance_id);
     if (old?.point) return old.point;
-    if (card.position)
-      return (
-        point(
-          atPosition(
-            card.owner ?? card.owner_id,
-            card.position.col,
-            card.position.row,
-          ),
-        ) || center()
-      );
-    return center();
+    return card.position
+      ? point(atPosition(card.owner ?? card.owner_id, card.position.col, card.position.row))
+      : null;
+  }
+  function anchor(card) {
+    return cardPoint(card) || center();
   }
   function add(className, p, color, text, ms = 850) {
     if (!allowed()) return;
     const parent = layer();
     if (!parent) return;
-    while (parent.childElementCount >= 24) parent.firstChild.remove();
+    const stage = parent.getBoundingClientRect();
+    const overlays = parent.querySelectorAll(".arcane-vfx");
+    if (overlays.length >= 24) overlays[0].remove();
     const n = document.createElement("div");
     n.className = "arcane-vfx " + className + (reduced() ? " vfx-static" : "");
-    n.style.left = p.x + "px";
-    n.style.top = p.y + "px";
+    n.setAttribute("aria-hidden", "true");
+    n.style.left = p.x - stage.left + "px";
+    n.style.top = p.y - stage.top + "px";
     n.style.setProperty("--fx", color || colors["无"]);
     if (text) n.textContent = text;
     parent.append(n);
@@ -123,49 +148,74 @@
     );
     if (label) add("vfx-label", p, null, label, 1000);
   }
-  function trail(from, to, element) {
-    if (!allowed()) return;
-    const a = from || center(),
-      b = to || center(),
-      dx = b.x - a.x,
-      dy = b.y - a.y;
-    const n = add(
-      "vfx-trail vfx-" + (kinds[element] || "arcane"),
-      a,
-      colors[element],
-      null,
-      650,
-    );
-    if (!n) return;
-    n.style.width = Math.hypot(dx, dy) + "px";
-    n.style.setProperty("--angle", Math.atan2(dy, dx) + "rad");
-    if (!reduced() && root.ArcaneUI.preferences().effects !== "low") {
-      for (let i = 0; i < 5; i++) {
-        const t = (i + 1) / 6;
-        const p = { x: a.x + dx * t, y: a.y + dy * t };
-        const spark = add("vfx-spark", p, colors[element], null, 650);
-        spark?.style.setProperty("--delay", i * 35 + "ms");
+  function placeInSlot(data, zone, slot, spectator) {
+    const owner = data.player ?? data.card?.owner;
+    const side = owner === (spectator ? 0 : slot) ? "my" : "opponent";
+    const lane = document.querySelector(`[data-slot-lane="${side}-${zone}"]`);
+    if (!lane) return;
+
+    const index = data.slot;
+    const identified = Number.isInteger(index) && index >= 0;
+    const destination = identified
+      ? lane.querySelector(`[data-slot-index="${index}"]`)
+      : byID(data.card?.instance_id);
+    const position = point(destination);
+    const color = colors[data.card?.category];
+    if (position) {
+      const marker = add("vfx-slot-placement", position, color, null, 800);
+      if (marker) {
+        marker.style.width = position.width + "px";
+        marker.style.height = position.height + "px";
       }
+    } else if (identified) {
+      const heading = point(lane.querySelector(".slot-heading"));
+      const label = zone === "skills" ? "技能" : "装备";
+      if (heading) add("vfx-slot-notice", heading, color, `${label} ${index + 1}`, 900);
     }
+  }
+  function spellScene() {
+    return {
+      layer: layer(),
+      reduced: reduced(),
+      low: root.ArcaneUI?.preferences().effects === "low",
+    };
+  }
+  function trail(from, to, element) {
+    root.ArcaneSpellVFX.cast(spellScene(), from, to, element, kinds[element] || "arcane");
+  }
+  function playerBoard(state, player, slot, spectator) {
+    return (spectator ? player === 0 : player === slot) ? state?.you : state?.opponent;
   }
   function targetPoint(target, attacker, state, slot, spectator) {
-    if (!target) return center();
-    const owner = target.owner_id ?? 1 - Number(attacker);
+    if (!target || target.type === "none") return null;
+    const owner = target.owner_id ?? (target.type === "hero" ? attacker : 1 - Number(attacker));
     if (target.type === "hero") {
-      const own = spectator ? owner === 0 : owner === slot;
-      return anchor((own ? state?.you : state?.opponent)?.hero);
+      return cardPoint(playerBoard(state, owner, slot, spectator)?.hero);
     }
-    if (target.position)
-      return (
-        point(atPosition(owner, target.position.col, target.position.row)) ||
-        center()
-      );
-    if (target.instance_id) return anchor(target);
-    return center();
+    const pos = target.type === "unit" ? target.position : target.area_origin;
+    if (pos) return point(atPosition(owner, pos.col, pos.row));
+    return cardPoint(target);
+  }
+  function hitPoints(data, state, slot, spectator) {
+    if (!Array.isArray(data.affected_positions)) {
+      return [targetPoint(data.target, data.attacker, state, slot, spectator)].filter(Boolean);
+    }
+    const seen = new Set();
+    return data.affected_positions.flatMap(({ owner_id, col, row }) => {
+      const key = [owner_id, col, row].join(":");
+      if (seen.has(key)) return [];
+      seen.add(key);
+      const p = point(atPosition(owner_id, col, row));
+      return p ? [p] : [];
+    });
+  }
+  function isLegendary(card) {
+    return String(card?.tag || "").split(/[-,，、\s]+/).includes("传奇");
   }
   function legendary(card) {
-    if (!allowed() || !card?.name) return;
-    document.querySelector(".legendary-arrival")?.remove();
+    const parent = layer();
+    if (!parent || !allowed() || !card?.name) return;
+    parent.querySelector(".legendary-arrival")?.remove();
     const banner = document.createElement("div");
     banner.className =
       "legendary-arrival" + (reduced() ? " legend-static" : "");
@@ -205,7 +255,7 @@
       .filter(Boolean)
       .join(" · ");
     banner.append(halo, label, art, name, identity, skip);
-    document.body.append(banner);
+    parent.append(banner);
     later(() => banner.remove(), reduced() ? 1200 : 1600);
   }
   function cardsIn(state, slot, spectator) {
@@ -239,25 +289,24 @@
     }
     return result;
   }
+  function moonActive(state, field) {
+    if (typeof state?.red_moon_active === "boolean") return state.red_moon_active;
+    return [...field.values()].some(({ card }) =>
+      card.number === "3611101" && Number(card.statuses?.["异能持续"]) > 0 &&
+      !(Number(card.statuses?.["石化"]) > 0)
+    );
+  }
+  function syncMoonScene() {
+    document.documentElement.classList.toggle("red-moon-table", redMoonActive && allowed());
+    if (!redMoonActive) layer()?.querySelector(".vfx-red-moon")?.remove();
+  }
   function snapshot(next, old, slot, spectator) {
     const now = cardsIn(next, slot, spectator),
       oldMap = cardsIn(old, slot, spectator);
-    // This is a visual profile for the released Red Moon card, not a rule
-    // inferred from its text. Duration comes from authoritative instance state.
-    const moon = [...now.values()].find(
-      ({ card }) =>
-        card.number === "3611101" && Number(card.statuses?.["异能持续"]) > 0,
-    );
-    const oldMoon = [...oldMap.values()].find(
-      ({ card }) =>
-        card.number === "3611101" && Number(card.statuses?.["异能持续"]) > 0,
-    );
-    document.documentElement.classList.toggle(
-      "red-moon-table",
-      !!moon && allowed(),
-    );
-    if (moon && !oldMoon && old && allowed()) {
-      add("vfx-red-moon", center(), "#d18077", "红月", 1100);
+    redMoonActive = moonActive(next, now);
+    syncMoonScene();
+    if (redMoonActive && old && !moonActive(old, oldMap) && allowed()) {
+      add("vfx-red-moon", center(), "#d18077", null, 1380);
     }
     if (old && next.revision !== old.revision && allowed())
       for (const [id, entry] of now) {
@@ -284,7 +333,7 @@
         for (const [status, count] of Object.entries(card.statuses || {})) {
           if (
             Number(count) > Number(before.statuses?.[status] || 0) &&
-            ["点燃", "冻结", "隐蔽", "石化", "护盾"].includes(status)
+            statusMarks.includes(status)
           )
             add(
               "vfx-state",
@@ -306,39 +355,42 @@
           point(atPosition(d.player, d.position?.col, d.position?.row)) ||
           anchor(d.card);
         add("vfx-ring vfx-summon", p, colors[d.card?.category]);
-        if (
-          String(d.card?.tag || "")
-            .split(/[-,，、\s]+/)
-            .includes("传奇")
-        )
-          legendary(d.card);
+        if (isLegendary(d.card)) legendary(d.card);
         break;
       }
       case "equip":
+        placeInSlot(d, "equipment", slot, spectator);
+        break;
       case "learn_skill":
+        placeInSlot(d, "skills", slot, spectator);
+        break;
       case "counter_revealed":
-        pulse(
-          d.card,
-          "arcane",
-          evt.type === "counter_revealed" ? d.card?.name : "",
-        );
+        pulse(d.card, "arcane", d.card?.name);
         break;
       case "spell_cast":
       case "spell_hit": {
         const skill = d.skill;
-        if (d.is_sorcery || skill?.is_sorcery) break;
-        const attacker = d.attacker ?? d.cast_player;
-        const p = targetPoint(d.target, attacker, state, slot, spectator);
+        if (!skill || d.is_sorcery || skill.is_sorcery) break;
+        const vfx = root.ArcaneSpellVFX;
+        const scene = spellScene();
+        const element = skill.category;
         if (evt.type === "spell_cast") {
-          const side = spectator ? attacker === 0 : attacker === slot;
-          const source = anchor((side ? state?.you : state?.opponent)?.hero);
-          trail(source, p, skill?.category);
+          if (skill.number === dawnNumber) {
+            vfx.dawnCast(scene, visibleBoardBounds());
+          } else {
+            const attacker = d.attacker ?? d.cast_player;
+            const source = cardPoint(skill) || cardPoint(playerBoard(state, attacker, slot, spectator)?.hero);
+            const target = targetPoint(d.target, attacker, state, slot, spectator);
+            if (target) vfx.cast(scene, source, target, element, kinds[element] || "arcane");
+          }
         } else {
-          add(
-            "vfx-ring vfx-" + (kinds[skill?.category] || "arcane"),
-            p,
-            colors[skill?.category],
-          );
+          const targets = hitPoints(d, state, slot, spectator);
+          if (skill.number === dawnNumber) {
+            scene.layer?.querySelector(".vfx-dawn-cast")?.classList.add("vfx-dawn-out");
+            vfx.dawnHit(scene, visibleBoardBounds(), targets);
+          } else {
+            vfx.hit(scene, targets, element, kinds[element] || "arcane");
+          }
         }
         break;
       }
@@ -373,9 +425,12 @@
             850,
           );
         break;
-      case "defense_success":
-        add("vfx-shield", center(), colors["水"], "防御", 850);
+      case "defense_success": {
+        const spell = state?.pending_spell;
+        const defended = targetPoint(spell?.target, spell?.attacker_id ?? spell?.attacker, state, slot, spectator);
+        add("vfx-shield", defended || center(), colors["水"], "防御", 850);
         break;
+      }
       case "damage_prevented":
         pulse(d.target, "water", "阻止伤害");
         break;
@@ -388,7 +443,7 @@
         pulse(d.card, "air", "返回手牌");
         break;
       case "spell_reaction":
-        pulse(d.card, "arcane", d.card?.name);
+        pulse(d.card, "arcane", isLegendary(d.card) ? "" : d.card?.name);
         break;
       case "turn_start":
         add(
@@ -405,19 +460,31 @@
         break;
     }
   }
-  function clear() {
+  function clearTransients() {
     for (const t of timers) clearTimeout(t);
     timers.clear();
+    root.ArcaneSpellVFX?.clear();
     layer()?.replaceChildren();
-    document.querySelector(".legendary-arrival")?.remove();
-    document.documentElement.classList.remove("red-moon-table");
     document
       .querySelectorAll(".card-tapped")
       .forEach((n) => n.classList.remove("card-tapped"));
   }
-  root.ArcaneEffects = { event, snapshot, clear };
-  root.addEventListener("arcane-preferences", clear);
+  function clear() {
+    redMoonActive = false;
+    clearTransients();
+    syncMoonScene();
+  }
+  function hasFinishingImpact() {
+    return allowed() && !reduced() &&
+      !!layer()?.querySelector(".vfx-spell-hit, .vfx-dawn-hit, .vfx-departure");
+  }
+  root.ArcaneEffects = { event, snapshot, clear, statusMarks, hasFinishingImpact };
+  root.addEventListener("arcane-preferences", () => {
+    clearTransients();
+    syncMoonScene();
+  });
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) clear();
+    if (document.hidden) clearTransients();
+    syncMoonScene();
   });
 })(window);

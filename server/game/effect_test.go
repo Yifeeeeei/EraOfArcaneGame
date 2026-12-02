@@ -1818,7 +1818,11 @@ func TestRoyalConflictLightweightSpellAndItemEffects(t *testing.T) {
 		p0.Skills[0] = exiled
 		p0.Skills[1] = target
 		setAllElements(p0, 99)
-		wantPowerBonus := max(exiled.Card.Power+exiled.PowerBonus, 0)
+		placeUnit(baseCard(t, "1121004"), 0, 1, 0, engine)
+		engine.addTemporaryModifier(0, TemporaryModifier{
+			Type: TempModSkillPowerBonus, TargetInstanceID: exiled.InstanceID, Amount: 5, RemainingUses: 1,
+		})
+		wantPowerBonus := exiled.Card.Power + exiled.PowerBonus + 1
 		wantAttackBonus := max(exiled.Card.Attack+exiled.AttackBonus, 0)
 
 		if err := engine.HandleAction(0, ActionMessage{Action: "use_item", Data: map[string]any{"instance_id": torch.InstanceID}}); err != nil {
@@ -3758,6 +3762,16 @@ func TestRoyalConflictRedMoonBasics(t *testing.T) {
 	p0.Skills[0] = redMoon
 	p0.Skills[1] = willErosion
 
+	checkPublicMoon := func(want bool) {
+		t.Helper()
+		views := []map[string]any{engine.GetStateForPlayer(0), engine.GetStateForPlayer(1), engine.GetStateForSpectator()}
+		for i, view := range views {
+			if view["red_moon_active"] != want {
+				t.Fatalf("view %d shows red moon active=%v, want %v", i, view["red_moon_active"], want)
+			}
+		}
+	}
+	checkPublicMoon(false)
 	if engine.redMoonActive(0) {
 		t.Fatal("red moon should not be active before duration is set")
 	}
@@ -3769,6 +3783,7 @@ func TestRoyalConflictRedMoonBasics(t *testing.T) {
 	}
 
 	redMoon.Statuses[StatusAbilityDuration] = 1
+	checkPublicMoon(true)
 	if !engine.redMoonActive(0) {
 		t.Fatal("red moon should be active while its ability duration mark is present")
 	}
@@ -3787,7 +3802,12 @@ func TestRoyalConflictRedMoonBasics(t *testing.T) {
 		t.Fatalf("scarlet beast should add +2 during red moon, got %d with beast %v", got, cardToInfo(beast))
 	}
 
+	redMoon.Statuses[StatusPetrify] = 1
+	checkPublicMoon(false)
+	delete(redMoon.Statuses, StatusPetrify)
+	checkPublicMoon(true)
 	delete(redMoon.Statuses, StatusAbilityDuration)
+	checkPublicMoon(false)
 	if err := engine.validateSpellTarget(0, willErosion, SpellTarget{Type: "unit", Position: *back.Position}); err == nil {
 		t.Fatalf("will erosion should stop piercing after red moon ends")
 	}
@@ -6752,16 +6772,14 @@ func TestRoyalConflictResetAndTemporaryAbilityEffects(t *testing.T) {
 	t.Run("winterfell anti mage discounts each learned skill's next use by one water", func(t *testing.T) {
 		engine := setupEffectTest(t)
 		p0 := engine.State.Players[0]
-		mage := placeUnit(baseCard(t, "1221115"), 0, 0, 0, engine)
+		placeUnit(baseCard(t, "1221115"), 0, 0, 0, engine)
 		first := readySkill(baseCard(t, "3221106"), 0)
 		second := readySkill(baseCard(t, "3221107"), 0)
 		p0.Skills[0] = first
 		p0.Skills[1] = second
 		p0.Elements = map[string]int{model.ElementWater: 10, model.ElementAir: 10}
 
-		if err := (Card1221115WinterfellAntiMage{}).OnPrayer(&EffectContext{Engine: engine, Source: mage, PlayerID: 0, OpponentID: 1}); err != nil {
-			t.Fatalf("1221115 prayer: %v", err)
-		}
+		engine.triggerPrayerAbilities(0)
 		if len(p0.TempModifiers) != 2 {
 			t.Fatalf("1221115 should add one next-use cost modifier per learned skill, modifiers=%+v", p0.TempModifiers)
 		}
@@ -6796,15 +6814,13 @@ func TestRoyalConflictResetAndTemporaryAbilityEffects(t *testing.T) {
 
 		boostEngine := setupEffectTest(t)
 		boostP0 := boostEngine.State.Players[0]
-		boostMage := placeUnit(baseCard(t, "1221115"), 0, 0, 0, boostEngine)
+		placeUnit(baseCard(t, "1221115"), 0, 0, 0, boostEngine)
 		mainSkill := readySkill(baseCard(t, "3221106"), 0)
 		boostSkill := readySkill(baseCard(t, "3221003"), 0)
 		boostP0.Skills[0] = mainSkill
 		boostP0.Skills[1] = boostSkill
 		boostP0.Elements = map[string]int{model.ElementWater: 10}
-		if err := (Card1221115WinterfellAntiMage{}).OnPrayer(&EffectContext{Engine: boostEngine, Source: boostMage, PlayerID: 0, OpponentID: 1}); err != nil {
-			t.Fatalf("1221115 boost prayer: %v", err)
-		}
+		boostEngine.triggerPrayerAbilities(0)
 		boostTarget := placeUnit(baseCard(t, "1021001"), 1, 0, 0, boostEngine)
 		if err := boostEngine.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
 			"instance_id":  mainSkill.InstanceID,
@@ -6822,7 +6838,7 @@ func TestRoyalConflictResetAndTemporaryAbilityEffects(t *testing.T) {
 
 		zeroEngine := setupEffectTest(t)
 		zeroP0 := zeroEngine.State.Players[0]
-		zeroMage := placeUnit(baseCard(t, "1221115"), 0, 0, 0, zeroEngine)
+		placeUnit(baseCard(t, "1221115"), 0, 0, 0, zeroEngine)
 		zeroMain := readySkill(baseCard(t, "3221106"), 0)
 		zeroBoost := readySkill(baseCard(t, "3221003"), 0)
 		zeroP0.Skills[0] = zeroMain
@@ -6834,9 +6850,7 @@ func TestRoyalConflictResetAndTemporaryAbilityEffects(t *testing.T) {
 			TargetInstanceID: zeroBoost.InstanceID,
 			RemainingUses:    1,
 		})
-		if err := (Card1221115WinterfellAntiMage{}).OnPrayer(&EffectContext{Engine: zeroEngine, Source: zeroMage, PlayerID: 0, OpponentID: 1}); err != nil {
-			t.Fatalf("1221115 zero boost prayer: %v", err)
-		}
+		zeroEngine.triggerPrayerAbilities(0)
 		zeroTarget := placeUnit(baseCard(t, "1021001"), 1, 0, 0, zeroEngine)
 		if err := zeroEngine.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
 			"instance_id":  zeroMain.InstanceID,
@@ -8261,7 +8275,7 @@ func TestRoyalConflictSimpleSkillEffects(t *testing.T) {
 		}
 	})
 
-	t.Run("plundering tide discards and draws for each hit unit", func(t *testing.T) {
+	t.Run("plundering tide rewards only its own hits and counts each hit unit", func(t *testing.T) {
 		engine := setupEffectTest(t)
 		p0 := engine.State.Players[0]
 		p1 := engine.State.Players[1]
@@ -8271,25 +8285,31 @@ func TestRoyalConflictSimpleSkillEffects(t *testing.T) {
 			NewCardInstance(baseCard(t, "1021002"), 1, engine.State.TurnNumber),
 			NewCardInstance(baseCard(t, "1021004"), 1, engine.State.TurnNumber),
 		}
-		unitA := placeUnit(baseCard(t, "1021001"), 1, 0, 0, engine)
-		unitB := placeUnit(baseCard(t, "1021002"), 1, 1, 0, engine)
-		skill := readySkill(baseCard(t, "3221110"), 0)
-		behavior := Card3221110PlunderingTide{}
+		placeUnit(baseCard(t, "1421101"), 1, 0, 0, engine).CurrentLife = 10
+		placeUnit(baseCard(t, "1421101"), 1, 1, 0, engine).CurrentLife = 10
+		tide := readySkill(baseCard(t, "3221110"), 0)
+		flow := readySkill(baseCard(t, "3221105"), 0)
+		p0.Skills[0], p0.Skills[1] = tide, flow
+		setAllElements(p0, 20)
 
-		if err := behavior.OnSpellHitBeforeDamage(&EffectContext{
-			Engine:     engine,
-			Source:     skill,
-			PlayerID:   0,
-			OpponentID: 1,
-			ExtraData:  map[string]any{"affected_units": []*CardInstance{unitA, unitB}, "attacker": 0, "spell_source": skill},
-		}); err != nil {
-			t.Fatalf("3221110 hit before damage: %v", err)
+		hit := func(skill *CardInstance) {
+			t.Helper()
+			if err := engine.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
+				"instance_id": skill.InstanceID, "target_type": "unit", "target_col": 0, "target_row": 0,
+			}}); err != nil {
+				t.Fatalf("cast %s: %v", skill.Card.Name, err)
+			}
+			if err := engine.HandleAction(1, ActionMessage{Action: "no_defend"}); err != nil {
+				t.Fatalf("resolve %s: %v", skill.Card.Name, err)
+			}
 		}
-		if len(p1.Hand) != 1 || len(p1.Graveyard) != 2 {
-			t.Fatalf("3221110 should discard one enemy hand card per hit unit, hand=%d grave=%d", len(p1.Hand), len(p1.Graveyard))
+		hit(flow)
+		if len(p0.Hand) != startHand || len(p1.Hand) != 2 {
+			t.Fatalf("corrosive flow should only discard one card, caster hand=%d opponent hand=%d", len(p0.Hand), len(p1.Hand))
 		}
-		if len(p0.Hand) != startHand+2 {
-			t.Fatalf("3221110 should draw one card per hit unit, hand=%d start=%d", len(p0.Hand), startHand)
+		hit(tide)
+		if len(p0.Hand) != startHand+2 || len(p1.Hand) != 0 {
+			t.Fatalf("plundering tide should draw and discard twice, caster hand=%d opponent hand=%d", len(p0.Hand), len(p1.Hand))
 		}
 	})
 

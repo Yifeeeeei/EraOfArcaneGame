@@ -11,6 +11,7 @@ import (
 type skillPurpose string
 
 const (
+	skillPurposeCurrent      skillPurpose = "current"
 	skillPurposeAttack       skillPurpose = "attack"
 	skillPurposeDefend       skillPurpose = "defend"
 	skillPurposeBoost        skillPurpose = "boost"
@@ -553,14 +554,6 @@ func tapSkills(skills []*CardInstance) {
 	}
 }
 
-func totalSkillPower(skills []*CardInstance) int {
-	total := 0
-	for _, skill := range skills {
-		total += max(skill.Card.Power+skill.PowerBonus, 0)
-	}
-	return total
-}
-
 func (e *Engine) effectiveSpellPower(playerID int, skill *CardInstance, boostSkills []*CardInstance, targets ...SpellTarget) int {
 	extra := map[string]any{"stat": "power"}
 	if len(targets) > 0 {
@@ -646,7 +639,7 @@ func (e *Engine) skillContributionStats(playerID int, skill *CardInstance, targe
 }
 
 func (e *Engine) skillContributionStatsWithData(playerID int, skill *CardInstance, target *CardInstance, purpose skillPurpose, extra map[string]any) SpellStats {
-	stats := SpellStats{PowerBonus: max(skill.Card.Power+skill.PowerBonus, 0)}
+	stats := e.intrinsicSpellStats(playerID, skill)
 	behavior := globalRegistry.GetBehavior(skill.Card.Number)
 	if modifier, ok := behavior.(SkillContributionModifier); ok && modifier.HasActiveSkillContributionModifier(skill) {
 		data := map[string]any{"purpose": string(purpose)}
@@ -667,11 +660,30 @@ func (e *Engine) skillContributionStatsWithData(playerID int, skill *CardInstanc
 	return stats
 }
 
+func (e *Engine) intrinsicSpellStats(playerID int, skill *CardInstance) SpellStats {
+	stats := SpellStats{PowerBonus: max(skill.Card.Power+skill.PowerBonus, 0)}
+	if modifier, ok := cardBehavior(skill).(IntrinsicSpellStatModifier); ok &&
+		modifier.HasActiveIntrinsicSpellStatModifier(skill) && !e.hasEffectiveStatus(skill, StatusPetrify) {
+		modifier.ModifyIntrinsicSpellStats(e.skillContext(playerID, skill), &stats)
+	}
+	return stats
+}
+
+// currentSpellPower reads a spell on the field before any use is declared.
+func (e *Engine) currentSpellPower(skill *CardInstance) int {
+	power := max(e.intrinsicSpellStats(skill.OwnerID, skill).PowerBonus, 0)
+	return e.applySpellPowerModifiers(skill.OwnerID, skill, power, skillPurposeCurrent, map[string]any{"stat": "power"})
+}
+
 func (e *Engine) effectiveSkillPowerForPurposeWithData(playerID int, skill *CardInstance, target *CardInstance, purpose skillPurpose, extra map[string]any) int {
 	if skill == nil || skill.Card == nil {
 		return 0
 	}
 	power := e.skillContributionStatsWithData(playerID, skill, target, purpose, extra).PowerBonus
+	return e.applySpellPowerModifiers(playerID, skill, power, purpose, extra)
+}
+
+func (e *Engine) applySpellPowerModifiers(playerID int, skill *CardInstance, power int, purpose skillPurpose, extra map[string]any) int {
 	power += e.spellStatBonusesWithData(playerID, skill, purpose, extra).PowerBonus
 	power += e.genericSpellBonus(playerID, skill, "威")
 	power += e.temporarySpellPowerBonusForPurpose(playerID, skill, purpose)

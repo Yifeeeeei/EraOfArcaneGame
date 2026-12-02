@@ -344,7 +344,7 @@ func (Card3511102LastStandLight) ValidateSkillUse(ctx *EffectContext, skill *Car
 	}
 	return fmt.Errorf("绝境之光 孤星闪耀只能在你场上单位比对方少时使用")
 }
-func (Card3511102LastStandLight) ModifySkillContribution(ctx *EffectContext, stats *SpellStats) {
+func (Card3511102LastStandLight) ModifyIntrinsicSpellStats(ctx *EffectContext, stats *SpellStats) {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Source.Card == nil || ctx.Source.Card.Number != "3511102" {
 		return
 	}
@@ -477,7 +477,7 @@ func (Card3611102ClawOfErebos) ValidateSkillLearn(ctx *EffectContext, skill *Car
 	}
 	return fmt.Errorf("敌方需要有三个及以上虚弱法术才能学习厄瑞波斯之爪")
 }
-func (Card3611102ClawOfErebos) ModifySkillContribution(ctx *EffectContext, stats *SpellStats) {
+func (Card3611102ClawOfErebos) ModifyIntrinsicSpellStats(ctx *EffectContext, stats *SpellStats) {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Source.Card == nil || ctx.Source.Card.Number != "3611102" {
 		return
 	}
@@ -620,7 +620,7 @@ func (Card2121110OfferingTorch) OnUseItem(ctx *EffectContext) error {
 			if !isFireSpellInstance(exiledSkill) {
 				return
 			}
-			powerBonus := max(exiledSkill.Card.Power+exiledSkill.PowerBonus, 0)
+			powerBonus := ctx.Engine.currentSpellPower(exiledSkill)
 			attackBonus := max(exiledSkill.Card.Attack+exiledSkill.AttackBonus, 0)
 			if !ctx.Engine.exileCard(ctx.PlayerID, exiledSkill) {
 				return
@@ -792,13 +792,13 @@ var _ OnSpellCastBehavior = Card2521108CouncilJudgmentHammer{}
 var _ ElementsGainModifier = Card2521103RedAgateChalice{}
 var _ OnUseItemBehavior = Card2221109QuickIceBullet{}
 var _ SkillUsePermissionModifier = Card3511102LastStandLight{}
-var _ SkillContributionModifier = Card3511102LastStandLight{}
+var _ IntrinsicSpellStatModifier = Card3511102LastStandLight{}
 var _ OnCardEnterBehavior = Card1011101CollectorCoralFenlo{}
 var _ OnUseItemBehavior = Card1011101CollectorCoralFenlo{}
 var _ OnUnitEnterBehavior = Card1521111CouncilConsul{}
 var _ OnCardEnterBehavior = Card4011101PureSpiritOshis{}
 var _ SkillLearnPermissionModifier = Card3611102ClawOfErebos{}
-var _ SkillContributionModifier = Card3611102ClawOfErebos{}
+var _ IntrinsicSpellStatModifier = Card3611102ClawOfErebos{}
 var _ OnSpellCastBehavior = Card3611102ClawOfErebos{}
 var _ SkillContributionModifier = Card3621102Retribution{}
 var _ OnUseItemBehavior = Card2521107PanaceaP{}

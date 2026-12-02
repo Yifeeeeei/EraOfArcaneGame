@@ -436,6 +436,9 @@ func (e *Engine) temporarySpellPowerBonusForPurpose(playerID int, skill *CardIns
 		}
 	}
 	for _, modifier := range e.State.Players[playerID].TempModifiers {
+		if purpose == skillPurposeCurrent && modifier.RemainingUses != 0 {
+			continue
+		}
 		switch modifier.Type {
 		case TempModSkillPowerBonus:
 			if modifier.Element != "" && modifier.Element != skill.Card.Category {

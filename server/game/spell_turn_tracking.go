@@ -18,7 +18,7 @@ func (e *Engine) recordSpellCast(playerID int, skill *CardInstance) {
 	}
 	ps.SpellsCastThisTurn[skill.Card.Category]++
 	ps.SpellsCastByNumberThisTurn[skill.Card.Number]++
-	if skill.Card.Category == model.ElementWater && isSpellLikeCard(skill.Card) && totalElementCost(skillUseCost(skill.Card)) < 3 {
+	if skill.Card.Category == model.ElementWater && isCombatSpellCard(skill.Card) && spellUsePaymentTotal(skill) < 3 {
 		ps.LastLowCostWaterSpell = e.cloneVirtualSpell(skill, playerID, e.State.TurnNumber)
 	}
 }
