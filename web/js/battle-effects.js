@@ -474,7 +474,11 @@
     clearTransients();
     syncMoonScene();
   }
-  root.ArcaneEffects = { event, snapshot, clear, statusMarks };
+  function hasFinishingImpact() {
+    return allowed() && !reduced() &&
+      !!layer()?.querySelector(".vfx-spell-hit, .vfx-dawn-hit, .vfx-departure");
+  }
+  root.ArcaneEffects = { event, snapshot, clear, statusMarks, hasFinishingImpact };
   root.addEventListener("arcane-preferences", () => {
     clearTransients();
     syncMoonScene();

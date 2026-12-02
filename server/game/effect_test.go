@@ -8277,7 +8277,7 @@ func TestRoyalConflictSimpleSkillEffects(t *testing.T) {
 		}
 	})
 
-	t.Run("plundering tide discards and draws for each hit unit", func(t *testing.T) {
+	t.Run("plundering tide rewards only its own hits and counts each hit unit", func(t *testing.T) {
 		engine := setupEffectTest(t)
 		p0 := engine.State.Players[0]
 		p1 := engine.State.Players[1]
@@ -8287,25 +8287,31 @@ func TestRoyalConflictSimpleSkillEffects(t *testing.T) {
 			NewCardInstance(baseCard(t, "1021002"), 1, engine.State.TurnNumber),
 			NewCardInstance(baseCard(t, "1021004"), 1, engine.State.TurnNumber),
 		}
-		unitA := placeUnit(baseCard(t, "1021001"), 1, 0, 0, engine)
-		unitB := placeUnit(baseCard(t, "1021002"), 1, 1, 0, engine)
-		skill := readySkill(baseCard(t, "3221110"), 0)
-		behavior := Card3221110PlunderingTide{}
+		placeUnit(baseCard(t, "1421101"), 1, 0, 0, engine).CurrentLife = 10
+		placeUnit(baseCard(t, "1421101"), 1, 1, 0, engine).CurrentLife = 10
+		tide := readySkill(baseCard(t, "3221110"), 0)
+		flow := readySkill(baseCard(t, "3221105"), 0)
+		p0.Skills[0], p0.Skills[1] = tide, flow
+		setAllElements(p0, 20)
 
-		if err := behavior.OnSpellHitBeforeDamage(&EffectContext{
-			Engine:     engine,
-			Source:     skill,
-			PlayerID:   0,
-			OpponentID: 1,
-			ExtraData:  map[string]any{"affected_units": []*CardInstance{unitA, unitB}, "attacker": 0, "spell_source": skill},
-		}); err != nil {
-			t.Fatalf("3221110 hit before damage: %v", err)
+		hit := func(skill *CardInstance) {
+			t.Helper()
+			if err := engine.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
+				"instance_id": skill.InstanceID, "target_type": "unit", "target_col": 0, "target_row": 0,
+			}}); err != nil {
+				t.Fatalf("cast %s: %v", skill.Card.Name, err)
+			}
+			if err := engine.HandleAction(1, ActionMessage{Action: "no_defend"}); err != nil {
+				t.Fatalf("resolve %s: %v", skill.Card.Name, err)
+			}
 		}
-		if len(p1.Hand) != 1 || len(p1.Graveyard) != 2 {
-			t.Fatalf("3221110 should discard one enemy hand card per hit unit, hand=%d grave=%d", len(p1.Hand), len(p1.Graveyard))
+		hit(flow)
+		if len(p0.Hand) != startHand || len(p1.Hand) != 2 {
+			t.Fatalf("corrosive flow should only discard one card, caster hand=%d opponent hand=%d", len(p0.Hand), len(p1.Hand))
 		}
-		if len(p0.Hand) != startHand+2 {
-			t.Fatalf("3221110 should draw one card per hit unit, hand=%d start=%d", len(p0.Hand), startHand)
+		hit(tide)
+		if len(p0.Hand) != startHand+2 || len(p1.Hand) != 0 {
+			t.Fatalf("plundering tide should draw and discard twice, caster hand=%d opponent hand=%d", len(p0.Hand), len(p1.Hand))
 		}
 	})
 

@@ -27,7 +27,10 @@
 </head>
 <body class="match-page">
     <div id="app" v-cloak>
-        <header class="match-status"><a href="/" class="brand" @click.prevent="returnToLobby"><span v-html="crest"></span><span><strong>奥术纪元</strong><small>ERA OF ARCANE</small></span></a><span>房间 {{ roomID }}<template v-if="gameState"> · <template v-if="gameState.phase === 'mulligan'">起手准备</template><template v-else>第 {{ gameState.turn_number }} 回合</template></template></span><span v-if="gameState && gameState.phase !== 'game_over' && gameState.phase !== 'mulligan'">回合：{{ isSpectator ? '玩家' + ((gameState.current_turn || 0) + 1) : isMyTurn ? '己方' : '对方' }}</span><strong>决策：{{ decisionOwnerLabel }}</strong><span class="connection-dot">{{ connected ? '已连接' : '已断线' }}</span><button class="mini-btn" data-open-settings aria-label="界面设置">⚙</button></header>
+        <header class="match-status"><a href="/" class="brand" @click.prevent="returnToLobby"><span v-html="crest"></span><span><strong>奥术纪元</strong><small>ERA OF ARCANE</small></span></a><span>房间 {{ roomID }}<template v-if="gameState"> · <template v-if="gameState.phase === 'mulligan'">起手准备</template><template v-else>第 {{ gameState.turn_number }} 回合</template></template></span><span v-if="gameState && gameState.phase !== 'game_over' && gameState.phase !== 'mulligan'">回合：{{ isSpectator ? '玩家' + ((gameState.current_turn || 0) + 1) : isMyTurn ? '己方' : '对方' }}</span><strong>决策：{{ decisionOwnerLabel }}</strong><span class="connection-dot">{{ connected ? '已连接' : '已断线' }}</span>
+            <button v-if="resultRevealTimer !== null" class="mini-btn" type="button" @click="revealResult">查看结果</button>
+            <button class="mini-btn" data-open-settings aria-label="界面设置">⚙</button>
+        </header>
 
         <!-- ═══ CONNECTION OVERLAY ═══ -->
         <div v-if="!connected" class="overlay connection-overlay" role="dialog" aria-modal="true" aria-labelledby="connection-title">
@@ -63,7 +66,7 @@
 
         <div class="vfx-layer"></div>
         <!-- ═══ GAME OVER OVERLAY ═══ -->
-        <div v-if="gameState && gameState.phase === 'game_over' && !resultDismissed" class="overlay result-scene match-scene" :class="'result-'+resultKind" role="dialog" aria-modal="true" aria-labelledby="result-title">
+        <div v-if="gameState && gameState.phase === 'game_over' && resultRevealTimer === null && !resultDismissed" class="overlay result-scene match-scene" :class="'result-'+resultKind" role="dialog" aria-modal="true" aria-labelledby="result-title">
             <div class="result-center">
                 <div class="result-crest" v-html="crest"></div>
                 <h2 id="result-title" :class="resultKind">{{ resultTitle }}</h2>

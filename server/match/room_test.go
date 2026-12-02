@@ -2,6 +2,7 @@ package match
 
 import (
 	"eraofarcane/game"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -173,6 +174,57 @@ func TestSendGameEventSkipsSpectatorsBeforeStartPublished(t *testing.T) {
 
 	if called {
 		t.Fatal("setup-time public events should not reach spectators before state_sync baseline is available")
+	}
+}
+
+func TestSendGameEventProjectsPublicSpectatorFeedback(t *testing.T) {
+	var playerEvents, spectatorEvents []game.GameEvent
+	room := &Room{
+		IsStarted: true,
+		Engine:    &game.Engine{},
+		Players: [2]*RoomPlayer{
+			{SendFn: func(e game.GameEvent) { playerEvents = append(playerEvents, e) }},
+		},
+		Spectators: map[string]*RoomSpectator{
+			"watcher": {SendFn: func(e game.GameEvent) { spectatorEvents = append(spectatorEvents, e) }},
+		},
+	}
+	card := map[string]any{"instance_id": "card", "name": "Public card", "category": "气", "owner": 0}
+	placement := map[string]any{"player": 0, "slot": 2, "card": card}
+	for _, kind := range []string{"learn_skill", "equip"} {
+		room.sendGameEvent(game.GameEvent{Type: kind, Player: -1, Data: placement}, -1)
+	}
+	position := &game.Position{Col: 1, Row: 0}
+	room.sendGameEvent(game.GameEvent{Type: "damage_prevented", Player: -1, Data: map[string]any{
+		"source": map[string]any{"name": "Unrevealed prevention source"},
+		"target": map[string]any{
+			"instance_id": "unit", "name": "Public unit", "owner": 1, "position": position,
+			"under_cards": []string{"Other card"},
+		},
+		"amount": 2,
+		"reason": "field_prevention",
+	}}, -1)
+	room.sendGameEvent(game.GameEvent{Type: "equip", Player: -1, Data: map[string]any{
+		"card": map[string]any{"name": "Face-down counter", "is_set_counter": true},
+	}}, -1)
+	room.sendGameEvent(game.GameEvent{Type: "learn_skill", Player: 0, Data: placement}, 0)
+	room.sendGameEvent(game.GameEvent{Type: "pending_action", Player: 0}, 0)
+
+	expected := []game.GameEvent{
+		{Type: "learn_skill", Player: -1, Data: placement},
+		{Type: "equip", Player: -1, Data: placement},
+		{Type: "damage_prevented", Player: -1, Data: map[string]any{
+			"amount": 2,
+			"target": map[string]any{
+				"instance_id": "unit", "name": "Public unit", "owner": 1, "position": *position,
+			},
+		}},
+	}
+	if !reflect.DeepEqual(spectatorEvents, expected) {
+		t.Fatalf("spectator feedback = %#v, want %#v", spectatorEvents, expected)
+	}
+	if len(playerEvents) != 6 || playerEvents[2].Data["source"] == nil {
+		t.Fatalf("player should receive the original events, got %#v", playerEvents)
 	}
 }
 

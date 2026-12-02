@@ -90,8 +90,8 @@ async def watch_slot_placements(page):
             }
         }).observe(document.querySelector('.vfx-layer'), {childList: true});
     }""")
-async def check_slot_placement(a,b,zone,index):
-    for page,side in [(a,'my'),(b,'opponent')]:
+async def check_slot_placement(views,zone,index):
+    for page,side in views:
         await page.wait_for_function("""([lane,index]) => window.__slotPlacements.some(
             placed => placed?.[0] === lane && placed?.[1] === index
         )""",arg=[side+'-'+zone,index])
@@ -188,7 +188,25 @@ async def main():
         await commit(a)
         await a.wait_for_function('window.__arcaneDebug.gameState.value.phase === "main"')
     api('/api/test-room/elements',dict(room_id=room,player=actor,mode='set',elements={'暗':30,'无':30}))
-    for page in pages:
+    # The hero arrives in both the hero summary and the unit grid, with the same instance ID.
+    await a.locator('.my-board .slot').filter(has=a.get_by_text('鲜血盛宴',exact=True)).click()
+    await a.get_by_role('menuitem',name='绑定',exact=True).click()
+    await commit(a)
+    await a.locator('.pending-candidates .pending-card').click()
+    await a.get_by_role('button',name='确认选择',exact=True).click()
+    await payment(a); await commit(a)
+    skill_lane=a.locator('[data-slot-lane="my-skills"]')
+    await skill_lane.get_by_role('button',name='下一页').click()
+    assert await skill_lane.locator(f'.slot[data-instance-id="{feast["instance_id"]}"]').count()==1
+    assert await skill_lane.get_by_text('共 1 张',exact=True).is_visible()
+    await skill_lane.get_by_role('button',name='上一页').click()
+
+    watcher=await browser.new_page(viewport={'width':1440,'height':1000})
+    watcher.on('pageerror',lambda e: errors.append(str(e)))
+    await watcher.goto(BASE+'/game.html?'+urllib.parse.urlencode(dict(room=room,player_id='watcher',role='spectator')))
+    await watcher.locator('.game-layout').wait_for()
+    slot_views=[(a,'my'),(b,'opponent'),(watcher,'my' if actor==0 else 'opponent')]
+    for page,_ in slot_views:
         await watch_slot_placements(page)
     # Learn via visible skill pool, exercising exact editable payment.
     await a.locator('.dock-tabs').get_by_role('button',name='技能池',exact=True).click()
@@ -196,14 +214,15 @@ async def main():
     await payment(a); await commit(a)
     await a.locator('.dock-tabs button').first.click()
     learned_index,skill=next((i,c) for i,c in enumerate((await state(a))['you']['skills']) if c and c['name']=='雷击')
-    await check_slot_placement(a,b,'skills',learned_index)
+    await check_slot_placement(slot_views,'skills',learned_index)
     # Equip via the hand menu, leaving the occupied weapon in the first slot.
     await add(room,actor,'2621105','hand')
     await a.locator('.hand-card[data-card-number="2621105"]').click()
     await a.get_by_role('menuitem',name='使用 / 装备',exact=True).click()
     await payment(a); await commit(a)
     equipment_index=next(i for i,c in enumerate((await state(a))['you']['equipment']) if c and c['number']=='2621105')
-    await check_slot_placement(a,b,'equipment',equipment_index)
+    await check_slot_placement(slot_views,'equipment',equipment_index)
+    await watcher.close()
     api('/api/test-room/card-state',dict(room_id=room,player=actor,instance_id=skill['instance_id'],horizontal=False))
     await add(room,1-actor,'1021011','unit',col=0,row=0)
     # cast from actual button, target actual enemy unit.
@@ -250,7 +269,7 @@ async def main():
     await room_tile.wait_for(state='hidden')
     await lobby.close()
     assert not errors,errors
-    print('PASS smoke: mulligan, consume, learn and equip VFX slots, sorcery, target-aware payments, selected defense area, discard, game-over, lobby cleanup',flush=True)
+    print('PASS smoke: mulligan, consume, bound skill identity, player and spectator slot VFX, sorcery, target-aware payments, selected defense area, discard, game-over, lobby cleanup',flush=True)
     if smoke_only:
         await browser.close()
         return

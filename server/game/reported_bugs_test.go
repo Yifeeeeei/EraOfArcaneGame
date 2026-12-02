@@ -1022,16 +1022,41 @@ func TestHighRiskWaterAndAirCompanionSemantics(t *testing.T) {
 		}
 	})
 
-	t.Run("1221006 水栖狸猫 gains water load when adjacent to two water companions", func(t *testing.T) {
+	t.Run("1221006 水栖狸猫 updates water load immediately when adjacency changes", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
-		tanuki := placeUnit(baseCard(t, "1221006"), 0, 1, 1, engine)
+		p := engine.State.Players[0]
+		tanuki := placeUnit(baseCard(t, "1221006"), 0, 0, 2, engine)
 		placeUnit(baseCard(t, "1221001"), 0, 0, 1, engine)
-		placeUnit(baseCard(t, "1221003"), 0, 1, 0, engine)
+		pirate := NewCardInstance(baseCard(t, "1221003"), 0, engine.State.TurnNumber)
+		p.Hand = []*CardInstance{pirate}
+		p.Elements[model.ElementWater] = 10
 
-		engine.triggerEffects(TriggerOnTurnStart, tanuki, nil, nil)
-
-		if tanuki.ElementsGainBonus[model.ElementWater] != 1 {
-			t.Fatalf("aquatic tanuki should gain +1 water load, bonuses=%v", tanuki.ElementsGainBonus)
+		if got := engine.effectiveElementsGain(tanuki)[model.ElementWater]; got != 1 {
+			t.Fatalf("water load with one neighbor = %d, want 1", got)
+		}
+		if err := engine.HandleAction(0, ActionMessage{Action: "summon", Data: map[string]any{
+			"instance_id": pirate.InstanceID, "col": 1, "row": 2,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		gains := engine.cardToInfoForPlayer(p, tanuki)["elements_gain"].(map[string]int)
+		if got := gains[model.ElementWater]; got != 2 {
+			t.Fatalf("displayed water load after summon = %d, want 2", got)
+		}
+		before := p.Elements[model.ElementWater]
+		if err := engine.HandleAction(0, ActionMessage{Action: "consume", Data: map[string]any{
+			"instance_id": tanuki.InstanceID,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		if got := p.Elements[model.ElementWater] - before; got != 2 {
+			t.Fatalf("water gained by consuming tanuki = %d, want 2", got)
+		}
+		if !engine.moveFriendlyUnitToPosition(0, pirate.InstanceID, Position{Col: 1, Row: 1}) {
+			t.Fatal("could not move the pirate to a diagonal space")
+		}
+		if got := engine.effectiveElementsGain(tanuki)[model.ElementWater]; got != 1 {
+			t.Fatalf("water load after losing adjacency = %d, want 1", got)
 		}
 	})
 
