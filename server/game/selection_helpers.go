@@ -494,11 +494,8 @@ func hasCardTag(card *model.Card, tag string) bool {
 	return card != nil && strings.Contains(card.Tag, tag)
 }
 
-func lowCostSkill(card *CardInstance) bool {
-	if card == nil || !card.Card.IsSkill() {
-		return false
-	}
-	return totalElementCost(skillUseCost(card.Card)) < 3
+func (e *Engine) isLowCostCombatSpell(ps *PlayerState, card *CardInstance) bool {
+	return card != nil && isCombatSpellCard(card.Card) && totalElementCost(e.effectiveSkillUseCost(ps, card)) < 3
 }
 
 func totalElementCost(cost map[string]int) int {

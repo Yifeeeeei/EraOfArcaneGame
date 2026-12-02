@@ -6768,16 +6768,14 @@ func TestRoyalConflictResetAndTemporaryAbilityEffects(t *testing.T) {
 	t.Run("winterfell anti mage discounts each learned skill's next use by one water", func(t *testing.T) {
 		engine := setupEffectTest(t)
 		p0 := engine.State.Players[0]
-		mage := placeUnit(baseCard(t, "1221115"), 0, 0, 0, engine)
+		placeUnit(baseCard(t, "1221115"), 0, 0, 0, engine)
 		first := readySkill(baseCard(t, "3221106"), 0)
 		second := readySkill(baseCard(t, "3221107"), 0)
 		p0.Skills[0] = first
 		p0.Skills[1] = second
 		p0.Elements = map[string]int{model.ElementWater: 10, model.ElementAir: 10}
 
-		if err := (Card1221115WinterfellAntiMage{}).OnPrayer(&EffectContext{Engine: engine, Source: mage, PlayerID: 0, OpponentID: 1}); err != nil {
-			t.Fatalf("1221115 prayer: %v", err)
-		}
+		engine.triggerPrayerAbilities(0)
 		if len(p0.TempModifiers) != 2 {
 			t.Fatalf("1221115 should add one next-use cost modifier per learned skill, modifiers=%+v", p0.TempModifiers)
 		}
@@ -6812,15 +6810,13 @@ func TestRoyalConflictResetAndTemporaryAbilityEffects(t *testing.T) {
 
 		boostEngine := setupEffectTest(t)
 		boostP0 := boostEngine.State.Players[0]
-		boostMage := placeUnit(baseCard(t, "1221115"), 0, 0, 0, boostEngine)
+		placeUnit(baseCard(t, "1221115"), 0, 0, 0, boostEngine)
 		mainSkill := readySkill(baseCard(t, "3221106"), 0)
 		boostSkill := readySkill(baseCard(t, "3221003"), 0)
 		boostP0.Skills[0] = mainSkill
 		boostP0.Skills[1] = boostSkill
 		boostP0.Elements = map[string]int{model.ElementWater: 10}
-		if err := (Card1221115WinterfellAntiMage{}).OnPrayer(&EffectContext{Engine: boostEngine, Source: boostMage, PlayerID: 0, OpponentID: 1}); err != nil {
-			t.Fatalf("1221115 boost prayer: %v", err)
-		}
+		boostEngine.triggerPrayerAbilities(0)
 		boostTarget := placeUnit(baseCard(t, "1021001"), 1, 0, 0, boostEngine)
 		if err := boostEngine.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
 			"instance_id":  mainSkill.InstanceID,
@@ -6838,7 +6834,7 @@ func TestRoyalConflictResetAndTemporaryAbilityEffects(t *testing.T) {
 
 		zeroEngine := setupEffectTest(t)
 		zeroP0 := zeroEngine.State.Players[0]
-		zeroMage := placeUnit(baseCard(t, "1221115"), 0, 0, 0, zeroEngine)
+		placeUnit(baseCard(t, "1221115"), 0, 0, 0, zeroEngine)
 		zeroMain := readySkill(baseCard(t, "3221106"), 0)
 		zeroBoost := readySkill(baseCard(t, "3221003"), 0)
 		zeroP0.Skills[0] = zeroMain
@@ -6850,9 +6846,7 @@ func TestRoyalConflictResetAndTemporaryAbilityEffects(t *testing.T) {
 			TargetInstanceID: zeroBoost.InstanceID,
 			RemainingUses:    1,
 		})
-		if err := (Card1221115WinterfellAntiMage{}).OnPrayer(&EffectContext{Engine: zeroEngine, Source: zeroMage, PlayerID: 0, OpponentID: 1}); err != nil {
-			t.Fatalf("1221115 zero boost prayer: %v", err)
-		}
+		zeroEngine.triggerPrayerAbilities(0)
 		zeroTarget := placeUnit(baseCard(t, "1021001"), 1, 0, 0, zeroEngine)
 		if err := zeroEngine.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
 			"instance_id":  zeroMain.InstanceID,

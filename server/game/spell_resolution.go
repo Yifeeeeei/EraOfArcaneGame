@@ -141,6 +141,7 @@ func (e *Engine) spellDefenderID(attackerID int, skill *CardInstance, target Spe
 // resolveSpellHit applies spell damage to the target. It returns true when a
 // pre-hit counter prompt delayed resolution.
 func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target SpellTarget, boostSkills []*CardInstance, extraTargets []SpellTarget) bool {
+	combatHit := isCombatSpellCard(skill.Card)
 	e.beginResolution()
 	defer e.endResolution()
 
@@ -170,6 +171,9 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 		}
 	}
 	if target.Type == "unit" && len(affectedUnits) == 0 {
+		if !combatHit {
+			return false
+		}
 		e.emit(GameEvent{
 			Type:   "spell_miss",
 			Player: -1,
@@ -248,24 +252,28 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 					})
 				}
 			}
-			e.emit(GameEvent{
-				Type:   "spell_hit",
-				Player: -1,
-				Data: map[string]any{
-					"attacker":           attackerID,
-					"skill":              cardToInfo(skill),
-					"target":             target,
-					"damage":             dmg,
-					"affected_positions": positions,
-				},
-			})
+			if combatHit {
+				e.emit(GameEvent{
+					Type:   "spell_hit",
+					Player: -1,
+					Data: map[string]any{
+						"attacker":           attackerID,
+						"skill":              cardToInfo(skill),
+						"target":             target,
+						"damage":             dmg,
+						"affected_positions": positions,
+					},
+				})
+			}
 
 			hitData["skip_counter_traps"] = true
 			hitData["timing"] = "before_damage"
 			e.triggerEffects(TriggerOnSpellHitBeforeDamage, skill, targetUnit, hitData)
-			e.triggerFieldEffectsWithData(TriggerOnSpellHitBeforeDamage, attackerID, skill, hitData)
-			if !spellSuppressesOpponentResponses(skill) {
-				e.triggerFieldEffectsWithData(TriggerOnSpellHitBeforeDamage, defenderID, skill, hitData)
+			if combatHit {
+				e.triggerFieldEffectsWithData(TriggerOnSpellHitBeforeDamage, attackerID, skill, hitData)
+				if !spellSuppressesOpponentResponses(skill) {
+					e.triggerFieldEffectsWithData(TriggerOnSpellHitBeforeDamage, defenderID, skill, hitData)
+				}
 			}
 			actualSpellDamageByInstance := map[string]int{}
 			actualFriendlySpellDamageByInstance := map[string]int{}
@@ -304,7 +312,9 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 					for _, damage := range actualSpellDamageByInstance {
 						actualDamage += damage
 					}
-					e.recordSpellHitStats(attackerID, len(affectedUnits), actualDamage)
+					if combatHit {
+						e.recordSpellHitStats(attackerID, len(affectedUnits), actualDamage)
+					}
 					resolvedTargetUnit := targetUnit
 					if target.Type != "hero" && !e.unitStillOnField(resolvedTargetUnit) {
 						resolvedTargetUnit = nil
@@ -315,11 +325,15 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 
 					hitData["timing"] = "after_damage"
 					e.triggerEffects(TriggerOnSpellHit, skill, resolvedTargetUnit, hitData)
-					e.triggerFieldEffectsWithData(TriggerOnSpellHit, attackerID, skill, hitData)
-					if !spellSuppressesOpponentResponses(skill) {
-						e.triggerFieldEffectsWithData(TriggerOnSpellHit, defenderID, skill, hitData)
+					// A targeted sorcery may use its own hit handler to resolve
+					// its effect. Field observers see only combat spells hit.
+					if combatHit {
+						e.triggerFieldEffectsWithData(TriggerOnSpellHit, attackerID, skill, hitData)
+						if !spellSuppressesOpponentResponses(skill) {
+							e.triggerFieldEffectsWithData(TriggerOnSpellHit, defenderID, skill, hitData)
+						}
+						e.triggerSparkMothAfterSpellHit(skill)
 					}
-					e.triggerSparkMothAfterSpellHit(skill)
 					if skill.Statuses[StatusNextFrontRowRange] > 0 {
 						skill.Statuses[StatusNextFrontRowRange]--
 					}
@@ -344,7 +358,7 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 				e.checkWinCondition()
 			}
 		}
-		if !spellSuppressesOpponentResponses(skill) && e.promptCounterTrapQueue(e.eligibleCounterTraps(defenderID, TriggerOnSpellHitBeforeDamage, skill, hitData), TriggerOnSpellHitBeforeDamage, skill, hitData, afterCounterWindow) {
+		if combatHit && !spellSuppressesOpponentResponses(skill) && e.promptCounterTrapQueue(e.eligibleCounterTraps(defenderID, TriggerOnSpellHitBeforeDamage, skill, hitData), TriggerOnSpellHitBeforeDamage, skill, hitData, afterCounterWindow) {
 			return true
 		}
 		return finishHit()

@@ -17,10 +17,14 @@ func (Card1211103SeaHeroineCoralWendy) OnSpellCast(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Target == nil || ctx.Target.Card == nil {
 		return nil
 	}
-	if ctx.Source.UsedThisTurn >= perTurnLimit(ctx.Source) || !isFriendlySpellCast(ctx) || !isCombatSpellCard(ctx.Target.Card) || totalElementCost(ctx.Target.Card.ElementsExpense) >= 3 || !ctx.Engine.canResetCard(ctx.Target) {
+	if ctx.Source.UsedThisTurn >= perTurnLimit(ctx.Source) || !isFriendlySpellCast(ctx) || !isCombatSpellCard(ctx.Target.Card) ||
+		spellUsePaymentTotal(ctx.Target) >= 3 || !ctx.Target.IsHorizontal || !ctx.Engine.canResetCard(ctx.Target) {
 		return nil
 	}
 	ps := ctx.Engine.State.Players[ctx.PlayerID]
+	if ctx.Engine.findSkill(ps, ctx.Target.InstanceID) != physicalSpellSource(ctx.Target) {
+		return nil
+	}
 	cost := map[string]int{model.ElementWater: 2}
 	if !ctx.Engine.canPayCost(ps, cost) {
 		return nil
@@ -35,7 +39,7 @@ func (Card1211103SeaHeroineCoralWendy) OnSpellCast(ctx *EffectContext) error {
 				return fmt.Errorf("invalid coral wendy reset")
 			}
 			target := ctx.Engine.findSkill(ctx.Engine.State.Players[ctx.PlayerID], selected[0])
-			if target == nil || target.Card == nil || !target.IsHorizontal || !ctx.Engine.canResetCard(target) || totalElementCost(target.Card.ElementsExpense) >= 3 {
+			if target == nil || target.Card == nil || !target.IsHorizontal || !ctx.Engine.canResetCard(target) {
 				return fmt.Errorf("invalid coral wendy reset")
 			}
 			if !ctx.Engine.payCostForAction(ps, cost, ActionMessage{Data: data}) {

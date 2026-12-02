@@ -342,7 +342,7 @@ func (e *Engine) startFreeSpellCastNoBoost(playerID int, skill *CardInstance, ta
 		return err
 	}
 
-	skill.usePayment = nil
+	skill.usePayment = map[string]int{}
 	skill.IsHorizontal = true
 	if !e.shouldSkipCooldown(ps, skill) {
 		e.ApplyKeywordOnSkillUse(skill)

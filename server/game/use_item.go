@@ -163,9 +163,12 @@ func (e *Engine) useSpellScrollItemWithCost(playerID int, action ActionMessage, 
 	if !e.canPayCost(ps, cost) {
 		return fmt.Errorf("not enough elements")
 	}
-	if !e.payCostForAction(ps, cost, action) {
+	payment, strictArcane, ok := e.paymentPlanForAction(ps, cost, action)
+	if !ok {
 		return fmt.Errorf("invalid payment")
 	}
+	e.spendPaymentPlan(ps, payment, strictArcane)
+	card.usePayment = copyElementCost(payment)
 	e.commitSpellTapCosts(tapCosts)
 	e.notifyCardPlayCostPaid(ps, card)
 	ps.RemoveFromHand(handIdx)

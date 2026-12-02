@@ -409,6 +409,7 @@ type OnMasteryAchievedBehavior interface {
 }
 
 type PrayerAbility interface {
+	PerTurnAbility
 	HasActivePrayer(*CardInstance) bool
 	IsPrayerAbility() bool
 }

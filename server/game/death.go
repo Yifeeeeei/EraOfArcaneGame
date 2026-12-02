@@ -151,6 +151,10 @@ func (e *Engine) destroyUnitWithCause(unit *CardInstance, ownerID int, cause str
 	if cause != "" {
 		data["death_cause"] = cause
 	}
+	if cause == DeathCauseSacrifice || cause == DeathCauseDevour {
+		// These costs are paid with the acting player's own battlefield cards.
+		data["attacker"] = ownerID
+	}
 	e.destroyUnitWithData(unit, ownerID, data)
 }
 
@@ -179,6 +183,7 @@ func (e *Engine) destroyUnitWithData(unit *CardInstance, ownerID int, deathData 
 		Data: map[string]any{
 			"player": ownerID,
 			"card":   cardToInfo(snapshot),
+			"cause":  deathData["death_cause"],
 		},
 	})
 

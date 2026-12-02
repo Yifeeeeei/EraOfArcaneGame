@@ -5126,7 +5126,8 @@ func TestWhimWandConsumesToResetLowCostSkillFromEquipmentSlot(t *testing.T) {
 	wand := NewCardInstance(baseCard(t, "2021003"), 0, 1)
 	wand.IsHorizontal = false
 	p0.Equipment[0] = wand
-	lowCost := readySkill(baseCard(t, "3021005"), 0)
+	lowCost := readySkill(baseCard(t, "3211101"), 0)
+	lowCost.Statuses["使用费用水-1"] = 1
 	lowCost.IsHorizontal = true
 	p0.Skills[0] = lowCost
 
@@ -9852,9 +9853,9 @@ func TestEnemyAndGlobalSpellDamageReducers(t *testing.T) {
 		target.CurrentLife = 3
 		cloak := NewCardInstance(baseCard(t, "2621012"), 1, 1)
 		p1.Equipment[0] = cloak
-		p0.Skills[0] = readySkill(baseCard(t, "3021005"), 0)
-		p0.Skills[1] = readySkill(baseCard(t, "3021005"), 0)
-		p0.Elements[model.ElementArcane] = 4
+		p0.Skills[0] = readySkill(baseCard(t, "3121001"), 0)
+		p0.Skills[1] = readySkill(baseCard(t, "3121001"), 0)
+		p0.Elements[model.ElementFire] = 4
 
 		if damage := engine.effectiveSpellDamage(0, p0.Skills[0], p0.Skills[0].Card.Attack, nil); damage != p0.Skills[0].Card.Attack {
 			t.Fatalf("shadow cloak should not prevent damage during stat calculation, damage=%d", damage)
@@ -9870,7 +9871,10 @@ func TestEnemyAndGlobalSpellDamageReducers(t *testing.T) {
 				"target_col":  float64(1),
 				"target_row":  float64(0),
 			}}); err != nil {
-				t.Fatalf("cast arcane arrow %d into shadow cloak: %v", i+1, err)
+				t.Fatalf("cast fireball %d into shadow cloak: %v", i+1, err)
+			}
+			if err := engine.HandleAction(1, ActionMessage{Action: "no_defend"}); err != nil {
+				t.Fatalf("resolve fireball %d: %v", i+1, err)
 			}
 		}
 		if target.CurrentLife != 2 || cloak.Statuses[shadowCloakUsedStatus] != 1 {

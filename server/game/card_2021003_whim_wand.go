@@ -10,7 +10,10 @@ func (Card2021003WhimWand) OnConsume(ctx *EffectContext) error {
 	if ctx.Target != nil && ctx.Target != ctx.Source {
 		return nil
 	}
-	candidates := ctx.Engine.friendlySkills(ctx.PlayerID, lowCostSkill)
+	ps := ctx.Engine.State.Players[ctx.PlayerID]
+	candidates := ctx.Engine.friendlySkills(ctx.PlayerID, func(skill *CardInstance) bool {
+		return ctx.Engine.isLowCostCombatSpell(ps, skill)
+	})
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -22,7 +25,9 @@ func (Card2021003WhimWand) OnConsume(ctx *EffectContext) error {
 				return
 			}
 			card, _ := ctx.Engine.findFriendlyCandidate(ctx.PlayerID, selected[0])
-			resetCard(card)
+			if ctx.Engine.isLowCostCombatSpell(ps, card) {
+				ctx.Engine.resetCard(card)
+			}
 		})
 	return nil
 }
