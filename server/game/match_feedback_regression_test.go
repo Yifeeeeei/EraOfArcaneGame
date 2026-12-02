@@ -72,6 +72,83 @@ func TestEarthshakerAuraCountsWhenDefending(t *testing.T) {
 	}
 }
 
+func TestEarthshakerAuraUpdatesOutsideSpellCombat(t *testing.T) {
+	e := setupReportedBugEngine(t)
+	player := e.State.Players[0]
+	earthshaker := readySkill(baseCard(t, "3421012"), 0)
+	player.Skills[0] = earthshaker
+	earthshaker.IsHorizontal = true
+
+	checkPower := func(want int) {
+		t.Helper()
+		field := e.GetStateForPlayer(0)["you"].(map[string]any)
+		skills := field["skills"].([]any)
+		if power := skills[0].(map[string]any)["power"]; power != want {
+			t.Errorf("board power = %v, want %d", power, want)
+		}
+		if power := e.enemySkills(1, nil)[0]["power"]; power != want {
+			t.Errorf("selection power = %v, want %d", power, want)
+		}
+	}
+	checkPower(1)
+
+	ally := placeUnit(baseCard(t, "1021002"), 0, 1, 0, e)
+	setElementsGain(ally, map[string]int{model.ElementEarth: 2})
+	enemy := placeUnit(baseCard(t, "1421010"), 1, 1, 0, e)
+	setElementsGain(enemy, map[string]int{model.ElementEarth: 4})
+	checkPower(3)
+
+	e.addElementsGainBonus(ally, 0, model.ElementEarth, 1, nil)
+	checkPower(4)
+	if !e.exileCard(0, ally) {
+		t.Fatal("failed to remove the friendly companion")
+	}
+	checkPower(1)
+}
+
+func TestIceSoulSealChecksEarthshakerAuraAgainstThreshold(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		load int
+	}{
+		{"below five", 3},
+		{"exactly five", 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := setupReportedBugEngine(t)
+			caster, defender := e.State.Players[0], e.State.Players[1]
+			fireball := readySkill(baseCard(t, "3121001"), 0)
+			earthshaker := readySkill(baseCard(t, "3421012"), 0)
+			caster.Skills[0], caster.Skills[1] = fireball, earthshaker
+			caster.Elements[model.ElementFire], caster.Elements[model.ElementEarth] = 5, 5
+			defender.Elements[model.ElementWater] = 1
+			counter := NewCardInstance(baseCard(t, "2221112"), 1, e.State.TurnNumber)
+			counter.IsSetCounter = true
+			defender.Equipment[0] = counter
+			ally := placeUnit(baseCard(t, "1421010"), 0, 1, 0, e)
+			setElementsGain(ally, map[string]int{model.ElementEarth: tc.load})
+			placeUnit(baseCard(t, "1021002"), 1, 1, 0, e)
+
+			if err := e.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
+				"instance_id": fireball.InstanceID, "target_type": "unit", "target_col": 1, "target_row": 0,
+				"boost_ids": []any{earthshaker.InstanceID},
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			pending := e.GetStateForPlayer(1)["pending_spell"].(map[string]any)
+			boost := pending["boost_skills"].([]map[string]any)[0]
+			if power := boost["power"]; power != tc.load+1 {
+				t.Errorf("boost card power = %v, want %d", power, tc.load+1)
+			}
+			wantCounter := tc.load+1 < 5
+			counterOffered := e.State.PendingAction != nil
+			if counterOffered != wantCounter {
+				t.Fatalf("counter offered = %v, want %v", counterOffered, wantCounter)
+			}
+		})
+	}
+}
+
 func TestFriendlyDeathAttributionSurvivesSacrificeAndDevour(t *testing.T) {
 	for _, cause := range []string{DeathCauseSacrifice, DeathCauseDevour} {
 		t.Run(cause, func(t *testing.T) {

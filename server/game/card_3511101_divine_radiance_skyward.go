@@ -10,7 +10,7 @@ func (Card3511101DivineRadianceSkyward) ID() string { return "3511101" }
 
 func (Card3511101DivineRadianceSkyward) Name() string { return "神辉驭空" }
 
-func (Card3511101DivineRadianceSkyward) ModifySkillContribution(ctx *EffectContext, stats *SpellStats) {
+func (Card3511101DivineRadianceSkyward) ModifyIntrinsicSpellStats(ctx *EffectContext, stats *SpellStats) {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Source.Card == nil || ctx.Source.Card.Number != "3511101" {
 		return
 	}

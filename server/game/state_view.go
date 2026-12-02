@@ -111,11 +111,11 @@ func (e *Engine) stateForPlayerLocked(playerID int) map[string]any {
 			if state.PendingSpell != nil {
 				return map[string]any{
 					"attacker":           state.PendingSpell.AttackerID,
-					"skill":              cardToInfo(state.PendingSpell.Skill),
+					"skill":              e.cardToInfo(state.PendingSpell.Skill),
 					"target":             state.PendingSpell.Target,
 					"power":              state.PendingSpell.TotalPower,
 					"power_sources":      state.PendingSpell.PowerSources,
-					"boost_skills":       cardsToInfo(state.PendingSpell.BoostSkills),
+					"boost_skills":       e.cardsToInfo(state.PendingSpell.BoostSkills),
 					"extra_targets":      state.PendingSpell.ExtraTargets,
 					"affected_positions": e.pendingSpellAffectedPositions(state.PendingSpell),
 				}
@@ -170,11 +170,11 @@ func (e *Engine) GetStateForSpectator() map[string]any {
 			if state.PendingSpell != nil {
 				return map[string]any{
 					"attacker":           state.PendingSpell.AttackerID,
-					"skill":              cardToInfo(state.PendingSpell.Skill),
+					"skill":              e.cardToInfo(state.PendingSpell.Skill),
 					"target":             state.PendingSpell.Target,
 					"power":              state.PendingSpell.TotalPower,
 					"power_sources":      state.PendingSpell.PowerSources,
-					"boost_skills":       cardsToInfo(state.PendingSpell.BoostSkills),
+					"boost_skills":       e.cardsToInfo(state.PendingSpell.BoostSkills),
 					"extra_targets":      state.PendingSpell.ExtraTargets,
 					"affected_positions": e.pendingSpellAffectedPositions(state.PendingSpell),
 				}

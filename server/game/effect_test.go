@@ -1818,7 +1818,11 @@ func TestRoyalConflictLightweightSpellAndItemEffects(t *testing.T) {
 		p0.Skills[0] = exiled
 		p0.Skills[1] = target
 		setAllElements(p0, 99)
-		wantPowerBonus := max(exiled.Card.Power+exiled.PowerBonus, 0)
+		placeUnit(baseCard(t, "1121004"), 0, 1, 0, engine)
+		engine.addTemporaryModifier(0, TemporaryModifier{
+			Type: TempModSkillPowerBonus, TargetInstanceID: exiled.InstanceID, Amount: 5, RemainingUses: 1,
+		})
+		wantPowerBonus := exiled.Card.Power + exiled.PowerBonus + 1
 		wantAttackBonus := max(exiled.Card.Attack+exiled.AttackBonus, 0)
 
 		if err := engine.HandleAction(0, ActionMessage{Action: "use_item", Data: map[string]any{"instance_id": torch.InstanceID}}); err != nil {

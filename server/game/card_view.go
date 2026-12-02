@@ -146,6 +146,11 @@ func (e *Engine) cardToInfo(ci *CardInstance) map[string]any {
 	if info == nil {
 		return nil
 	}
+	if isCombatSpellCard(ci.Card) && ci.OwnerID >= 0 && ci.OwnerID < len(e.State.Players) {
+		if owner := e.State.Players[ci.OwnerID]; owner != nil && e.findSkill(owner, ci.InstanceID) == ci {
+			info["power"] = e.currentSpellPower(ci)
+		}
+	}
 	info["elements_gain"] = e.effectiveElementsGain(ci)
 	info["can_attack_from_non_front"] = !e.hasEffectiveStatus(ci, StatusPetrify) && cardCanAttackFromNonFront(ci)
 	if len(ci.BoundSkills) > 0 {

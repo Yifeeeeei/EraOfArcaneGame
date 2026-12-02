@@ -21,6 +21,14 @@ func candidateInfo(card *CardInstance, zone string, side string) map[string]any 
 	return info
 }
 
+func (e *Engine) fieldSkillCandidateInfo(skill *CardInstance, zone, side string) map[string]any {
+	info := candidateInfo(skill, zone, side)
+	if isCombatSpellCard(skill.Card) {
+		info["power"] = e.currentSpellPower(skill)
+	}
+	return info
+}
+
 func (e *Engine) friendlyUnits(playerID int, includeHero bool, predicate func(*CardInstance) bool) []map[string]any {
 	ps := e.State.Players[playerID]
 	candidates := make([]map[string]any, 0)
@@ -119,7 +127,7 @@ func (e *Engine) friendlySkills(playerID int, predicate func(*CardInstance) bool
 		if predicate != nil && !predicate(skill) {
 			continue
 		}
-		candidates = append(candidates, candidateInfo(skill, "skill", "own"))
+		candidates = append(candidates, e.fieldSkillCandidateInfo(skill, "skill", "own"))
 	}
 	return candidates
 }
@@ -138,7 +146,7 @@ func (e *Engine) friendlySkillsIncludingBound(playerID int, predicate func(*Card
 			if predicate != nil && !predicate(skill) {
 				continue
 			}
-			candidates = append(candidates, candidateInfo(skill, "bound_skill", "own"))
+			candidates = append(candidates, e.fieldSkillCandidateInfo(skill, "bound_skill", "own"))
 		}
 	}
 	return candidates
@@ -158,7 +166,7 @@ func (e *Engine) enemySkills(playerID int, predicate func(*CardInstance) bool) [
 		if findSkillSlotCard(ps, skill.InstanceID) != nil {
 			zone = "skill"
 		}
-		candidates = append(candidates, candidateInfo(skill, zone, "enemy"))
+		candidates = append(candidates, e.fieldSkillCandidateInfo(skill, zone, "enemy"))
 	}
 	return candidates
 }

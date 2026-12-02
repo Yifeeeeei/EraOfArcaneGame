@@ -120,6 +120,9 @@ func (AlwaysActive) HasActiveAdjacentNegativeStatusProtection(*CardInstance) boo
 func (AlwaysActive) HasActiveSkillContributionModifier(*CardInstance) bool {
 	return true
 }
+func (AlwaysActive) HasActiveIntrinsicSpellStatModifier(*CardInstance) bool {
+	return true
+}
 
 type OnEnterBehavior interface {
 	HasActiveOnEnter(*CardInstance) bool
@@ -550,6 +553,13 @@ type SpecificNegativeStatusImmunityBehavior interface {
 type AdjacentNegativeStatusProtectionBehavior interface {
 	HasActiveAdjacentNegativeStatusProtection(*CardInstance) bool
 	ProtectsAdjacentFromNegativeStatus() bool
+}
+
+// IntrinsicSpellStatModifier applies a spell's own ongoing stat changes,
+// including auras and markers. The query does not require a spell use.
+type IntrinsicSpellStatModifier interface {
+	HasActiveIntrinsicSpellStatModifier(*CardInstance) bool
+	ModifyIntrinsicSpellStats(*EffectContext, *SpellStats)
 }
 
 // SkillContributionModifier lets a concrete skill card alter its own

@@ -172,7 +172,7 @@ type Card3621107WillErosion struct{ AlwaysActive }
 
 func (Card3621107WillErosion) ID() string   { return "3621107" }
 func (Card3621107WillErosion) Name() string { return "意志侵蚀" }
-func (Card3621107WillErosion) ModifySkillContribution(ctx *EffectContext, stats *SpellStats) {
+func (Card3621107WillErosion) ModifyIntrinsicSpellStats(ctx *EffectContext, stats *SpellStats) {
 	if !ctx.Engine.redMoonActive(ctx.PlayerID) {
 		return
 	}

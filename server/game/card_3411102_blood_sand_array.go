@@ -48,7 +48,7 @@ func (e *Engine) promptBloodSandPayment(playerID int, source *CardInstance, kind
 	})
 }
 
-func (Card3411102BloodSandArray) ModifySkillContribution(ctx *EffectContext, stats *SpellStats) {
+func (Card3411102BloodSandArray) ModifyIntrinsicSpellStats(ctx *EffectContext, stats *SpellStats) {
 	if ctx == nil || ctx.Source == nil {
 		return
 	}
@@ -62,7 +62,7 @@ func (Card3411102BloodSandArray) ModifySkillContribution(ctx *EffectContext, sta
 
 var _ PerTurnAbility = Card3411102BloodSandArray{}
 
-var _ SkillContributionModifier = Card3411102BloodSandArray{}
+var _ IntrinsicSpellStatModifier = Card3411102BloodSandArray{}
 
 const bloodSandArrayMarkerStatus = "蔽天阵 血沙标记物"
 
