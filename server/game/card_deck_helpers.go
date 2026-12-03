@@ -52,12 +52,11 @@ func (e *Engine) promptHeartPiercerAfterPhantomPain(ctx *EffectContext) {
 	if len(candidates) == 0 {
 		return
 	}
-	opponent := e.State.Players[1-owner]
 	e.SetPendingAction(owner, "heart_piercer_phantom_pain_extra", "\"穿心人\":幻痛触发,可以额外选择1个敌方法术虚弱2", candidates, 0, 1, func(selected []string) {
 		if len(selected) == 0 {
 			return
 		}
-		target := e.findSkill(opponent, selected[0])
+		target := e.findEnemySkill(owner, selected[0])
 		if canInstanceBeWeakened(target) {
 			e.addStatus(target, StatusWeaken, 2)
 		}
@@ -65,24 +64,7 @@ func (e *Engine) promptHeartPiercerAfterPhantomPain(ctx *EffectContext) {
 }
 
 func (e *Engine) enemySpellCardCandidates(playerID int) []map[string]any {
-	ps := e.State.Players[1-playerID]
-	candidates := make([]map[string]any, 0)
-	for _, skill := range ps.Skills {
-		if canInstanceBeWeakened(skill) {
-			candidates = append(candidates, candidateInfo(skill, "skill", "enemy"))
-		}
-	}
-	for _, card := range e.getAllFieldCards(ps) {
-		if card == nil {
-			continue
-		}
-		for _, skill := range card.BoundSkills {
-			if canInstanceBeWeakened(skill) {
-				candidates = append(candidates, candidateInfo(skill, "bound_skill", "enemy"))
-			}
-		}
-	}
-	return candidates
+	return e.enemySkills(playerID, canInstanceBeWeakened)
 }
 
 func voodooDollLinkCandidates(ctx *EffectContext) []map[string]any {
@@ -230,8 +212,7 @@ func (e *Engine) summonWaterPhantomCopy(playerID int, targetID string, pos Posit
 	e.triggerEffects(TriggerOnEnter, copyUnit, nil, nil)
 	enterData := map[string]any{"entered_player": playerID}
 	e.notifyCardEntered(playerID, copyUnit, enterData)
-	e.triggerFieldEffectsWithData(TriggerOnUnitEnter, playerID, copyUnit, enterData)
-	e.triggerFieldEffectsWithData(TriggerOnUnitEnter, 1-playerID, copyUnit, enterData)
+	e.triggerAllFields(TriggerOnUnitEnter, playerID, copyUnit, enterData)
 	return copyUnit
 }
 

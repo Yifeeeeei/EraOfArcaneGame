@@ -287,5 +287,6 @@ func (e *Engine) refreshCurrentPendingAction() {
 }
 
 func (e *Engine) pendingActionAvailable(action *PendingAction) bool {
-	return action != nil && e.effectSourceAvailable(action.effectSource) && (action.Available == nil || action.Available())
+	return action != nil && (!e.isTeamGame() || e.liveSeat(action.PlayerID)) &&
+		e.effectSourceAvailable(action.effectSource) && (action.Available == nil || action.Available())
 }

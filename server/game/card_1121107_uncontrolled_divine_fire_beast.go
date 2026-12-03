@@ -13,9 +13,10 @@ func (Card1121107UncontrolledDivineFireBeast) ModifySpellStats(ctx *EffectContex
 	stats.PowerBonus += 2
 }
 
-func (Card1121107UncontrolledDivineFireBeast) ModifyEnemySpellStats(ctx *EffectContext, stats *SpellStats) {
-	if ctx.ExtraData["purpose"] != string(skillPurposeAttack) {
-		return
-	}
-	stats.PowerBonus += 2
+func (b Card1121107UncontrolledDivineFireBeast) ModifyEnemySpellStats(ctx *EffectContext, stats *SpellStats) {
+	b.ModifySpellStats(ctx, stats)
+}
+
+func (b Card1121107UncontrolledDivineFireBeast) ModifyAllySpellStats(ctx *EffectContext, stats *SpellStats) {
+	b.ModifySpellStats(ctx, stats)
 }

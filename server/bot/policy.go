@@ -51,7 +51,7 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 	if hasAttack && !hasDamage {
 		s.Suppressed = true
 	}
-	if s.Phase == "game_over" {
+	if s.Phase == "game_over" || s.You.Defeated {
 		return Decision{}, false, nil
 	}
 	if s.DrawOffer == s.Opponent.ID {
@@ -67,7 +67,7 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 	}
 	var d Decision
 	if s.Phase == "mulligan" {
-		if s.Mulligan[s.You.ID] {
+		if s.You.ID < len(s.Mulligan) && s.Mulligan[s.You.ID] {
 			return Decision{}, false, nil
 		}
 		good := 0
@@ -106,7 +106,7 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 			d.Reason = fmt.Sprintf("破晓光起手：检查前两回合的伙伴与续航，保留=%t", keep)
 		}
 	} else {
-		if s.Decision != s.You.ID {
+		if s.Decision != s.You.ID && !(s.Mode == game.ModeTeams && s.Phase == "main" && s.CanAct) {
 			return Decision{}, false, nil
 		}
 		switch s.Phase {
@@ -132,6 +132,11 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 	}
 	if d.Action.Action == "" {
 		return Decision{}, false, nil
+	}
+	if s.Mode == game.ModeTeams && (d.Action.Action == "attack" || d.Action.Data["target_type"] == "unit") {
+		if _, ok := d.Action.Data["target_owner"]; !ok {
+			d.Action.Data["target_owner"] = float64(s.Opponent.ID)
+		}
 	}
 	p.steps++
 	if (p.isThunderlight() || p.profile == DawnProfileID) && d.Action.Action == "learn_skill" {

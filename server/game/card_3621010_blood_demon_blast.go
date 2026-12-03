@@ -38,7 +38,7 @@ func (Card3621010BloodDemonBlast) OnSpellCast(ctx *EffectContext) error {
 				return
 			}
 			targets := ctx.Engine.enemyUnits(ctx.PlayerID, true, func(card *CardInstance) bool {
-				return card.Position != nil && ctx.Engine.IsInSpellRange(ctx.PlayerID, card.Position.Col, card.Position.Row, false)
+				return card.Position != nil && ctx.Engine.isInSpellRangeOn(ctx.PlayerID, card.OwnerID, card.Position.Col, card.Position.Row, false)
 			})
 			if len(targets) == 0 {
 				return

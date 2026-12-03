@@ -9,7 +9,7 @@ func (Card1111102ExileSotor) ExpandSpellTargets(ctx *EffectContext, target Spell
 	if e == nil || target.Type != "unit" || !target.Position.Valid() || playerID < 0 || playerID >= len(e.State.Players) {
 		return extraTargets
 	}
-	targetOwnerID := 1 - playerID
+	targetOwnerID := e.opponentID(playerID)
 	if target.OwnerID != nil {
 		targetOwnerID = *target.OwnerID
 	}

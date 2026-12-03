@@ -20,16 +20,28 @@ func (Card3411102BloodSandArray) OnPerTurn(ctx *EffectContext) error {
 		return nil
 	}
 	e, source := ctx.Engine, ctx.Source
-	e.promptBloodSandPayment(ctx.PlayerID, source, "blood_sand_array_pay", func(first int) {
-		e.promptBloodSandPayment(ctx.OpponentID, source, "blood_sand_array_pay_opponent", func(second int) {
-			if !e.cardStillOnField(source) {
-				return
-			}
-			diff := bloodSandAbsDiff(first - second)
-			source.Statuses[bloodSandArrayMarkerStatus] += diff
-			e.emit(GameEvent{Type: "effect_trigger", Player: ctx.PlayerID, Data: map[string]any{"source": cardToInfo(source), "effect": "blood_sand_array_markers", "paid_owner": first, "paid_enemy": second, "markers_add": diff, "markers": source.Statuses[bloodSandArrayMarkerStatus]}})
+	payAgainst := func(enemy int) {
+		e.promptBloodSandPayment(ctx.PlayerID, source, "blood_sand_array_pay", func(first int) {
+			e.promptBloodSandPayment(enemy, source, "blood_sand_array_pay_opponent", func(second int) {
+				if !e.cardStillOnField(source) {
+					return
+				}
+				diff := bloodSandAbsDiff(first - second)
+				source.Statuses[bloodSandArrayMarkerStatus] += diff
+				e.emit(GameEvent{Type: "effect_trigger", Player: ctx.PlayerID, Data: map[string]any{"source": cardToInfo(source), "effect": "blood_sand_array_markers", "paid_owner": first, "paid_enemy": second, "markers_add": diff, "markers": source.Statuses[bloodSandArrayMarkerStatus]}})
+			})
 		})
-	})
+	}
+	if enemies := e.enemySeats(ctx.PlayerID); e.isTeamGame() && len(enemies) > 1 {
+		candidates := e.seatCandidates(ctx.PlayerID, enemies)
+		e.SetPendingAction(ctx.PlayerID, "blood_sand_array_opponent", "蔽天阵 血沙：选择一名对手", candidates, 1, 1, func(selected []string) {
+			if enemy := selectedSeat(candidates, firstSelected(selected)); e.liveSeat(enemy) {
+				payAgainst(enemy)
+			}
+		})
+	} else {
+		payAgainst(ctx.OpponentID)
+	}
 	return nil
 }
 

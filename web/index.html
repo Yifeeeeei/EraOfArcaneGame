@@ -148,6 +148,13 @@
             <div v-if="error" class="notice-error" role="alert">
               {{ error }}
             </div>
+            <label v-if="mode==='multiplayer'" class="room-format">
+              对局规模
+              <select class="input-field" v-model="roomMode" aria-label="对局规模">
+                <option value="1v1">1v1 · 单挑</option>
+                <option value="2v2">2v2 · 组队</option>
+              </select>
+            </label>
             <button
               v-if="mode==='multiplayer'"
               class="btn btn-primary enter-match"
@@ -216,7 +223,7 @@
                 >{{ room.players?.map(p=>p.name).join(' · ') || '等待玩家'
                 }}</strong
               ><small
-                >{{ room.player_count }}/2 人<span
+                >{{ room.mode || '1v1' }} · {{ room.player_count }}/{{ room.capacity || 2 }} 人<span
                   v-if="room.spectator_count"
                 >
                   · {{ room.spectator_count }} 观战</span
@@ -231,7 +238,7 @@
             >
             <div class="room-buttons">
               <button
-                v-if="!room.is_started && (room.players?.length||0)<2"
+                v-if="!room.is_started && (room.players?.length||0)<(room.capacity||2)"
                 class="mini-btn"
                 @click="joinRoomID=room.id;joinRoom({testMode:room.test_mode})"
                 :disabled="busy||!selectedDeck"

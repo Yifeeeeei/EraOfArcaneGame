@@ -81,6 +81,5 @@ func (e *Engine) triggerDiscardEffects(playerID int, card *CardInstance) {
 		"discarded_player": playerID,
 		"discarded_card":   card,
 	}
-	e.triggerFieldEffectsWithData(TriggerOnDiscard, playerID, card, data)
-	e.triggerFieldEffectsWithData(TriggerOnDiscard, 1-playerID, card, data)
+	e.triggerAllFields(TriggerOnDiscard, playerID, card, data)
 }

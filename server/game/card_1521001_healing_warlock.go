@@ -10,7 +10,7 @@ func (Card1521001HealingWarlock) IsPrayerAbility() bool { return true }
 
 func (Card1521001HealingWarlock) OnPerTurn(ctx *EffectContext) error {
 	if ctx.ExtraData != nil && ctx.ExtraData["prayer"] == true {
-		candidates := ctx.Engine.friendlyUnits(ctx.PlayerID, true, nil)
+		candidates := ctx.Engine.alliedUnits(ctx.PlayerID, true, nil)
 		if len(candidates) == 0 {
 			return nil
 		}
@@ -20,14 +20,14 @@ func (Card1521001HealingWarlock) OnPerTurn(ctx *EffectContext) error {
 				if len(selected) == 0 {
 					return
 				}
-				target := ctx.Engine.findFieldCardByInstance(ctx.Engine.State.Players[ctx.PlayerID], selected[0])
+				target := selectedUnitFromCandidates(ctx.Engine, selected, candidates)
 				if target != nil {
 					ctx.Engine.healUnit(target, 1, ctx.Source)
 				}
 			})
 		return nil
 	}
-	if ctx.Target == nil || ctx.Target.OwnerID != ctx.PlayerID {
+	if ctx.Target == nil || !ctx.Engine.sameTeam(ctx.Target.OwnerID, ctx.PlayerID) {
 		return nil
 	}
 	ctx.Engine.healUnit(ctx.Target, 1, ctx.Source)

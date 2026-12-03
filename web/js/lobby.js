@@ -45,6 +45,7 @@
         },
       ]);
       const selectedSoloId = ref(soloOpponents[0].id);
+      const roomMode = ref("1v1");
       const selectedSoloOpponent = computed(() =>
         soloOpponents.find((opponent) => opponent.id === selectedSoloId.value),
       );
@@ -218,7 +219,7 @@
           const room = await UI.request(solo ? "/api/solo/create" : "/api/room/create", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(solo ? { profile: selectedSoloOpponent.value.id } : {}),
+            body: JSON.stringify(solo ? { profile: selectedSoloOpponent.value.id } : { mode: roomMode.value }),
           });
           joinRoomID.value = room.room_id;
           enter();
@@ -302,6 +303,7 @@
         selectedDeck,
         soloOpponents,
         selectedSoloId,
+        roomMode,
         selectedSoloOpponent,
         selectedHero,
         selectedCounts,

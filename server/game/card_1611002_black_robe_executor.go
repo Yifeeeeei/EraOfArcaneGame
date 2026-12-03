@@ -17,7 +17,7 @@ func (Card1611002BlackRobeExecutor) OnFriendlyDeath(ctx *EffectContext) error {
 func (Card1611002BlackRobeExecutor) OnUltimate(ctx *EffectContext) error {
 	targets := ctx.Engine.enemyUnits(ctx.PlayerID, false, func(card *CardInstance) bool {
 		return card.Card.IsCompanion() && card.Position != nil &&
-			ctx.Engine.IsInSpellRange(ctx.PlayerID, card.Position.Col, card.Position.Row, cardHasPierce(ctx.Source)) &&
+			ctx.Engine.isInSpellRangeOn(ctx.PlayerID, card.OwnerID, card.Position.Col, card.Position.Row, cardHasPierce(ctx.Source)) &&
 			ctx.Source.Statuses["暗影标记"] >= max(card.CurrentLife, 1)
 	})
 	if len(targets) == 0 {

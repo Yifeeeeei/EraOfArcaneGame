@@ -16,7 +16,7 @@ func (e *Engine) validateAbility(card *CardInstance, trigger EffectTrigger) erro
 	if !ok {
 		return nil
 	}
-	return behavior.ValidateAbility(&EffectContext{Engine: e, Source: card, PlayerID: card.OwnerID, OpponentID: 1 - card.OwnerID}, trigger)
+	return behavior.ValidateAbility(&EffectContext{Engine: e, Source: card, PlayerID: card.OwnerID, OpponentID: e.opponentID(card.OwnerID)}, trigger)
 }
 
 // ItemUseValidationBehavior validates targets and additional costs before an

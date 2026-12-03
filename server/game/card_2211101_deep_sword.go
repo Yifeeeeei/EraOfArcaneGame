@@ -17,12 +17,20 @@ func (Card2211101DeepSword) OnSelfDraw(ctx *EffectContext) error {
 	if drawnPlayer, ok := ctx.ExtraData["drawn_player"].(int); !ok || drawnPlayer != ctx.PlayerID {
 		return nil
 	}
-	if ctx.Engine.currentLearnedSpellPower(ctx.OpponentID) <= ctx.Engine.currentLearnedSpellPower(ctx.PlayerID) {
+	e := ctx.Engine
+	friendly, enemy := 0, 0
+	for _, seat := range e.teamSeats(ctx.PlayerID) {
+		friendly += e.currentLearnedSpellPower(seat)
+	}
+	for _, seat := range e.enemySeats(ctx.PlayerID) {
+		enemy += e.currentLearnedSpellPower(seat)
+	}
+	if enemy <= friendly {
 		return nil
 	}
 	targets := ctx.Engine.enemyUnits(ctx.PlayerID, true, func(card *CardInstance) bool {
 		return card != nil && card.Card != nil && card.Position != nil &&
-			ctx.Engine.isPositionInSpellRange(ctx.PlayerID, card.Position.Col, card.Position.Row, false)
+			ctx.Engine.isPositionInSpellRangeOn(ctx.PlayerID, card.OwnerID, card.Position.Col, card.Position.Row, false)
 	})
 	if len(targets) == 0 {
 		return nil
@@ -40,7 +48,7 @@ func (Card2211101DeepSword) OnSelfDraw(ctx *EffectContext) error {
 			ps.RevealedHand[ctx.Source.InstanceID] = true
 			currentTargets := ctx.Engine.enemyUnits(ctx.PlayerID, true, func(card *CardInstance) bool {
 				return card != nil && card.Card != nil && card.Position != nil &&
-					ctx.Engine.isPositionInSpellRange(ctx.PlayerID, card.Position.Col, card.Position.Row, false)
+					ctx.Engine.isPositionInSpellRangeOn(ctx.PlayerID, card.OwnerID, card.Position.Col, card.Position.Row, false)
 			})
 			for _, info := range currentTargets {
 				id, _ := info["instance_id"].(string)

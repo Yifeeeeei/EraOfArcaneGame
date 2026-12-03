@@ -24,21 +24,10 @@ func (e *Engine) enemyCompanionsInSpellRange(playerID int) []map[string]any {
 	if e == nil || playerID < 0 || playerID >= len(e.State.Players) {
 		return nil
 	}
-	opponent := e.State.Players[1-playerID]
-	candidates := make([]map[string]any, 0)
-	for col := 0; col < 3; col++ {
-		for row := 0; row < 3; row++ {
-			unit := opponent.Units[col][row]
-			if unit == nil || unit.Card == nil || !unit.Card.IsCompanion() {
-				continue
-			}
-			if !e.IsInSpellRange(playerID, col, row, false) {
-				continue
-			}
-			candidates = append(candidates, candidateInfo(unit, "unit", "enemy"))
-		}
-	}
-	return candidates
+	return e.enemyUnits(playerID, false, func(unit *CardInstance) bool {
+		return unit.Card.IsCompanion() && unit.Position != nil &&
+			e.isInSpellRangeOn(playerID, unit.OwnerID, unit.Position.Col, unit.Position.Row, false)
+	})
 }
 
 func (e *Engine) triggerMagicMothAfterFocusSpellCast(playerID int, skill *CardInstance) {
@@ -136,6 +125,11 @@ func selectedSpellTargetFromCandidates(e *Engine, playerID int, skill *CardInsta
 		}
 		if owner, ok := candidate["target_owner"].(int); ok {
 			target.OwnerID = &owner
+		} else if e.isTeamGame() {
+			if unit := e.findUnitByInstanceID(instanceID); unit != nil {
+				owner := unit.OwnerID
+				target.OwnerID = &owner
+			}
 		}
 		if err := e.validateSpellTarget(playerID, skill, target); err != nil {
 			return nil

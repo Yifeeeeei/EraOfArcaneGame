@@ -268,3 +268,4 @@
 .tutorial-outline { margin: 26px 0; padding: 18px 18px 18px 40px; border-block: 1px solid var(--arcane-line); color: #d6c69f; font: 15px/2.3 var(--font-display); }
 @media (max-height:850px) { .mode-home { padding-top: 32px; } .mode-home h1 { font-size: 46px; } .mode-choices { margin-top: 24px; gap: 12px; } .mode-choice { min-height: 98px; padding-block: 14px; } .solo-browser { margin-top: 104px; } }
 @media (max-width:999px) { .lobby-page { min-width: 0; } .lobby-layout, .lobby-layout--tutorial { grid-template-columns: minmax(0,1fr); max-width: 700px; gap: 24px; } .room-browser, .solo-browser { margin-top: 0; max-height: none; } .mode-home { padding: 36px 7vw; } .mode-home h1 { font-size: 42px; } .mode-choice { gap: 16px; padding-inline: 18px; } .mode-number { width: 42px; font-size: 28px; } .mode-copy > strong { font-size: 23px; } }
+.room-format { display: flex; gap: 9px; align-items: center; margin: 4px 0; }

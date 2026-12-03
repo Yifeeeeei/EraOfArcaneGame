@@ -15,7 +15,7 @@ func (Card1411102WhisperElfKingSindariel) OnEnter(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.PlayerID < 0 || ctx.PlayerID >= len(ctx.Engine.State.Players) {
 		return nil
 	}
-	opponentID := 1 - ctx.PlayerID
+	opponentID := ctx.OpponentID
 	opponent := ctx.Engine.State.Players[opponentID]
 	if opponent == nil {
 		return nil

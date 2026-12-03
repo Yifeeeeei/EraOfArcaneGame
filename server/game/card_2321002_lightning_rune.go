@@ -5,7 +5,7 @@ func (Card2321002LightningRune) CounterTriggers() []EffectTrigger {
 }
 
 func (Card2321002LightningRune) CanTriggerCounter(ctx *CounterContext) bool {
-	return ctx.Event.Trigger == TriggerOnConsume && ctx.Event.PlayerID != ctx.Source.OwnerID && ctx.Event.Card != nil && (ctx.Event.Card.Card.IsHero() || ctx.Event.Card.Card.IsCompanion())
+	return ctx.Event.Trigger == TriggerOnConsume && ctx.EventIsEnemy() && ctx.Event.Card != nil && (ctx.Event.Card.Card.IsHero() || ctx.Event.Card.Card.IsCompanion())
 }
 
 type Card2321002LightningRune struct{ AlwaysActive }

@@ -11,8 +11,8 @@ func (Card3621015Siphon) CanReactToSpell(ctx *EffectContext, spell *SpellCast) b
 }
 
 func (Card3621015Siphon) OnSpellReaction(ctx *EffectContext, spell *SpellCast) error {
-	defenderID := ctx.PlayerID
-	affected := ctx.Engine.spellAffectedUnitsWithExtraTargets(defenderID, spell.Skill, spell.Target, spell.ExtraTargets)
+	defenderID := ctx.Engine.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target)
+	affected := ctx.Engine.spellAffectedUnitsWithExtraTargets(defenderID, spell.Skill, spell.Target, ctx.Engine.spellTargetsOnBoard(spell.AttackerID, spell.Target, spell.ExtraTargets))
 	if len(affected) == 0 {
 		return nil
 	}

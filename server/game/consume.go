@@ -91,7 +91,7 @@ func (e *Engine) handleConsume(playerID int, action ActionMessage) error {
 	if e.State.Phase != PhaseMain {
 		return fmt.Errorf("cannot consume now")
 	}
-	if e.State.CurrentTurn != playerID {
+	if !e.mayPlay(playerID) {
 		return fmt.Errorf("not your turn")
 	}
 
@@ -141,11 +141,7 @@ func (e *Engine) handleConsume(playerID int, action ActionMessage) error {
 	e.triggerEffects(TriggerOnConsume, card, nil, map[string]any{
 		"gained": gains,
 	})
-	e.triggerFieldEffectsWithData(TriggerOnConsume, playerID, card, map[string]any{
-		"consumed_player": playerID,
-		"gained":          gains,
-	})
-	e.triggerFieldEffectsWithData(TriggerOnConsume, 1-playerID, card, map[string]any{
+	e.triggerAllFields(TriggerOnConsume, playerID, card, map[string]any{
 		"consumed_player": playerID,
 		"gained":          gains,
 	})

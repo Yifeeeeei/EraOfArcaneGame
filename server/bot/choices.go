@@ -211,7 +211,8 @@ func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 	if p.isThunderlight() {
 		decline.Reason = "雷光保留下一轮资源：此次不防御"
 	}
-	if s.Spell == nil || s.You.Hero == nil {
+	protected := s.defendedBoard()
+	if s.Spell == nil || protected.Hero == nil {
 		return decline
 	}
 	damage := 0
@@ -225,7 +226,7 @@ func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 	}
 	threatensHero := false
 	for _, pos := range s.Spell.Affected {
-		if pos.Owner == s.You.ID && s.You.Hero.Position != nil && pos.Col == s.You.Hero.Position.Col && pos.Row == s.You.Hero.Position.Row {
+		if pos.Owner == protected.ID && protected.Hero.Position != nil && pos.Col == protected.Hero.Position.Col && pos.Row == protected.Hero.Position.Row {
 			threatensHero = true
 		}
 	}
@@ -238,17 +239,17 @@ func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 	// life for all outstanding ticks; a successful defense prevents only the
 	// new spell's damage/marks, never the marks already on the hero. Shield
 	// absorbs spell attack damage only, not current or newly applied burn.
-	burn := max(0, s.You.Hero.Statuses[game.StatusBurn])
-	remaining := s.You.Hero.Life - burn
+	burn := max(0, protected.Hero.Statuses[game.StatusBurn])
+	remaining := protected.Hero.Life - burn
 	if threatensHero {
-		remaining -= max(0, damage-s.You.Shield) + s.IncomingBurn
+		remaining -= max(0, damage-protected.Shield) + s.IncomingBurn
 	}
-	impact := opts[s.You.Hero.ID].Incoming
+	impact := opts[protected.Hero.ID].Incoming
 	if impact != nil {
-		remaining = s.You.Hero.Life - impact.Damage - burn - impact.Burn
+		remaining = protected.Hero.Life - impact.Damage - burn - impact.Burn
 		damage = impact.Damage
 	}
-	critical := impact != nil && impact.Stun > 0 && !s.You.Hero.Horizontal
+	critical := impact != nil && impact.Stun > 0 && !protected.Hero.Horizontal
 	heavyHit := false
 	if p.isThunderlight() {
 		critical = critical || thunderBoardThreat(s, opts) || threatensHero && remaining <= 2 && (damage > 0 || s.IncomingBurn > 0)
@@ -263,6 +264,9 @@ func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 	}
 	if threatensHero && impact != nil && impact.Damage == 0 && impact.Burn == 0 && !critical {
 		return decline
+	}
+	if s.Mode == game.ModeTeams {
+		return p.singleMainDefense(s, opts, 70, decline)
 	}
 	var spells []*card
 	for _, c := range append(s.You.spells(), s.You.Hand...) {

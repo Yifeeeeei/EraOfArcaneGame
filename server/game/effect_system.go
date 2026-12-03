@@ -308,7 +308,7 @@ func (e *Engine) triggerEffects(trigger EffectTrigger, source *CardInstance, tar
 		Source:     source,
 		Target:     target,
 		PlayerID:   source.OwnerID,
-		OpponentID: 1 - source.OwnerID,
+		OpponentID: e.eventOpponent(source.OwnerID, target, extraData),
 		ExtraData:  extraData,
 	}
 
@@ -382,8 +382,7 @@ func (e *Engine) notifyCardEntered(playerID int, card *CardInstance, extraData m
 	data := cloneExtraData(extraData)
 	data["entered_player"] = playerID
 	data["entered_card"] = card
-	e.triggerFieldEffectsWithData(TriggerOnCardEnter, playerID, card, data)
-	e.triggerFieldEffectsWithData(TriggerOnCardEnter, 1-playerID, card, data)
+	e.triggerAllFields(TriggerOnCardEnter, playerID, card, data)
 }
 
 func triggerName(t EffectTrigger) string {

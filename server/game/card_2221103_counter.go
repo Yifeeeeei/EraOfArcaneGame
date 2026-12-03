@@ -5,7 +5,7 @@ func (Card2221103IceLockRune) CounterTriggers() []EffectTrigger {
 }
 
 func (Card2221103IceLockRune) CanTriggerCounter(ctx *CounterContext) bool {
-	return ctx.Event.Trigger == TriggerOnCardEnter && ctx.Event.PlayerID != ctx.Source.OwnerID && ctx.Event.LearnedSkill && ctx.Event.Card != nil && ctx.Event.Card.Card.IsSkill()
+	return ctx.Event.Trigger == TriggerOnCardEnter && ctx.EventIsEnemy() && ctx.Event.LearnedSkill && ctx.Event.Card != nil && ctx.Event.Card.Card.IsSkill()
 }
 
 type Card2221103IceLockRune struct{ AlwaysActive }

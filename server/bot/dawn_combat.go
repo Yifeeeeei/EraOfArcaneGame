@@ -536,7 +536,7 @@ func (d dawnPosition) consumeForGospel(t game.DecisionTarget) (game.ActionMessag
 
 func (d dawnPosition) incomingThreat() int {
 	score := 0
-	for _, u := range d.You.units() {
+	for _, u := range d.defendedBoard().units() {
 		hit := d.options[u.ID].Incoming
 		if hit == nil || hit.Damage == 0 && hit.Burn == 0 && hit.Stun == 0 {
 			continue
@@ -570,6 +570,10 @@ func (p *Policy) dawnDefend(s state, opts map[string]game.DecisionCard) Decision
 	if risk < 35 || s.Spell == nil {
 		return decline
 	}
+	return p.singleMainDefense(s, opts, risk, decline)
+}
+
+func (p *Policy) singleMainDefense(s state, opts map[string]game.DecisionCard, risk int, decline Decision) Decision {
 	var sources []dawnDefenseSource
 	for _, c := range s.You.spells() {
 		if c != nil && (opts[c.ID].CanDefend || opts[c.ID].CanDefenseBoost) {
@@ -597,7 +601,7 @@ func (p *Policy) dawnDefend(s state, opts map[string]game.DecisionCard) Decision
 		}
 		move := action("defend", map[string]any{"skill_ids": []string{main.ID}, "boost_ids": boosts, "overexert_ids": sources, "payment": pay})
 		if penalty < best && (risk >= 70 || penalty < risk) && !p.blocked[Fingerprint(move)] {
-			best, chosen = penalty, Decision{move, "破晓光防守：覆盖人物、关键伙伴或群体伤害"}
+			best, chosen = penalty, Decision{move, "防守：用同一席的主防和强化覆盖来袭威力"}
 		}
 	})
 	return chosen

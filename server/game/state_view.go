@@ -8,7 +8,7 @@ func (e *Engine) pendingSpellAffectedPositions(spell *SpellCast) []map[string]in
 	positions := make([]map[string]int, 0, 9+len(spell.ExtraTargets))
 	seen := make(map[[3]int]bool)
 	addPosition := func(ownerID, col, row int) {
-		if ownerID < 0 || ownerID >= len(e.State.Players) || !validGridPosition(col, row) {
+		if !e.validSeat(ownerID) || !validGridPosition(col, row) || e.isTeamGame() && ownerID != defenderID {
 			return
 		}
 		key := [3]int{ownerID, col, row}
@@ -64,7 +64,7 @@ func (e *Engine) pendingSpellAffectedPositions(spell *SpellCast) []map[string]in
 		}
 	}
 
-	for _, extraTarget := range spell.ExtraTargets {
+	for _, extraTarget := range e.spellTargetsOnBoard(spell.AttackerID, spell.Target, spell.ExtraTargets) {
 		if extraTarget.Type != "unit" || !extraTarget.Position.Valid() {
 			continue
 		}
@@ -87,16 +87,16 @@ func (e *Engine) GetStateForPlayer(playerID int) map[string]any {
 func (e *Engine) stateForPlayerLocked(playerID int) map[string]any {
 
 	state := e.State
-	opponentID := 1 - playerID
+	opponentID := e.opponentID(playerID)
 	ps := state.Players[playerID]
 	op := state.Players[opponentID]
 
-	return map[string]any{
+	info := map[string]any{
 		"game_id":         state.GameID,
 		"tutorial":        e.tutorialInfo(playerID),
 		"revision":        e.revision,
 		"decision_player": e.decisionPlayer(),
-		"mulligan_done":   state.MulliganDone,
+		"mulligan_done":   append([]bool(nil), state.MulliganDone...),
 		"phase":           state.Phase.String(),
 		"current_turn":    state.CurrentTurn,
 		"first_player":    state.FirstPlayer,
@@ -104,24 +104,10 @@ func (e *Engine) stateForPlayerLocked(playerID int) map[string]any {
 		"turn_number":     state.TurnNumber,
 		"winner":          state.Winner,
 		"draw_offer_by":   state.DrawOfferBy,
-		"red_moon_active": e.redMoonActive(0) || e.redMoonActive(1),
+		"red_moon_active": e.anyRedMoonActive(),
 		"you":             e.playerStateToInfo(ps, true),
 		"opponent":        e.playerStateToInfo(op, false),
-		"pending_spell": func() any {
-			if state.PendingSpell != nil {
-				return map[string]any{
-					"attacker":           state.PendingSpell.AttackerID,
-					"skill":              e.cardToInfo(state.PendingSpell.Skill),
-					"target":             state.PendingSpell.Target,
-					"power":              state.PendingSpell.TotalPower,
-					"power_sources":      state.PendingSpell.PowerSources,
-					"boost_skills":       e.cardsToInfo(state.PendingSpell.BoostSkills),
-					"extra_targets":      state.PendingSpell.ExtraTargets,
-					"affected_positions": e.pendingSpellAffectedPositions(state.PendingSpell),
-				}
-			}
-			return nil
-		}(),
+		"pending_spell":   e.pendingSpellInfo(),
 		"pending_action": func() any {
 			if state.PendingAction != nil && state.PendingAction.PlayerID == playerID {
 				return map[string]any{
@@ -141,6 +127,8 @@ func (e *Engine) stateForPlayerLocked(playerID int) map[string]any {
 			return nil
 		}(),
 	}
+	e.addTeamStateInfo(info, playerID)
+	return info
 }
 
 // GetStateForSpectator returns the public game state without either player's
@@ -150,11 +138,11 @@ func (e *Engine) GetStateForSpectator() map[string]any {
 	defer e.mu.Unlock()
 
 	state := e.State
-	return map[string]any{
+	info := map[string]any{
 		"game_id":         state.GameID,
 		"revision":        e.revision,
 		"decision_player": e.decisionPlayer(),
-		"mulligan_done":   state.MulliganDone,
+		"mulligan_done":   append([]bool(nil), state.MulliganDone...),
 		"phase":           state.Phase.String(),
 		"current_turn":    state.CurrentTurn,
 		"first_player":    state.FirstPlayer,
@@ -162,25 +150,11 @@ func (e *Engine) GetStateForSpectator() map[string]any {
 		"turn_number":     state.TurnNumber,
 		"winner":          state.Winner,
 		"draw_offer_by":   state.DrawOfferBy,
-		"red_moon_active": e.redMoonActive(0) || e.redMoonActive(1),
+		"red_moon_active": e.anyRedMoonActive(),
 		"is_spectator":    true,
 		"you":             e.playerStateToInfo(state.Players[0], false),
-		"opponent":        e.playerStateToInfo(state.Players[1], false),
-		"pending_spell": func() any {
-			if state.PendingSpell != nil {
-				return map[string]any{
-					"attacker":           state.PendingSpell.AttackerID,
-					"skill":              e.cardToInfo(state.PendingSpell.Skill),
-					"target":             state.PendingSpell.Target,
-					"power":              state.PendingSpell.TotalPower,
-					"power_sources":      state.PendingSpell.PowerSources,
-					"boost_skills":       e.cardsToInfo(state.PendingSpell.BoostSkills),
-					"extra_targets":      state.PendingSpell.ExtraTargets,
-					"affected_positions": e.pendingSpellAffectedPositions(state.PendingSpell),
-				}
-			}
-			return nil
-		}(),
+		"opponent":        e.playerStateToInfo(state.Players[e.opponentID(0)], false),
+		"pending_spell":   e.pendingSpellInfo(),
 		"pending_action": func() any {
 			if state.PendingAction != nil {
 				return map[string]any{
@@ -192,4 +166,76 @@ func (e *Engine) GetStateForSpectator() map[string]any {
 			return nil
 		}(),
 	}
+	e.addTeamStateInfo(info, -1)
+	return info
+}
+
+func (e *Engine) pendingSpellInfo() any {
+	spell := e.State.PendingSpell
+	if spell == nil {
+		return nil
+	}
+	info := map[string]any{
+		"attacker":           spell.AttackerID,
+		"skill":              e.cardToInfo(spell.Skill),
+		"target":             spell.Target,
+		"power":              spell.TotalPower,
+		"power_sources":      append([]SpellPowerSource(nil), spell.PowerSources...),
+		"boost_skills":       e.cardsToInfo(spell.BoostSkills),
+		"extra_targets":      append([]SpellTarget(nil), e.spellTargetsOnBoard(spell.AttackerID, spell.Target, spell.ExtraTargets)...),
+		"affected_positions": e.pendingSpellAffectedPositions(spell),
+	}
+	if e.isTeamGame() {
+		defender := e.defenseSeat(spell)
+		info["target_player"] = e.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target)
+		info["defender"] = defender
+		info["can_delegate"] = e.alternateDefender(spell, defender) >= 0
+		if spell.defense != nil {
+			info["window_id"] = spell.defense.id
+			info["battle_id"] = spell.defense.battleID
+		}
+	}
+	return info
+}
+
+func (e *Engine) addTeamStateInfo(info map[string]any, seat int) {
+	if !e.isTeamGame() {
+		return
+	}
+	players := make([]map[string]any, 0, len(e.State.Players))
+	for _, ps := range e.State.Players {
+		players = append(players, e.playerStateToInfo(ps, false))
+	}
+	info["mode"] = ModeTeams
+	info["players"] = players
+	info["active_team"] = e.State.Mode.Team(e.State.CurrentTurn)
+	info["first_team"] = e.State.Mode.Team(e.State.FirstPlayer)
+	info["winning_team"] = e.State.Winner
+	info["can_act"] = e.State.Phase == PhaseMain && e.mayPlay(seat)
+	if e.validSeat(seat) {
+		info["your_team"] = e.State.Mode.Team(seat)
+		info["you_voted_draw"] = e.teamDrawVotes[seat]
+		info["team_reaction_ids"] = e.availableTeamReactions(seat)
+		info["you_voted_team_surrender"] = e.teamSurrenderVotes[seat]
+		votes := 0
+		for _, ally := range e.teamSeats(seat) {
+			if e.teamSurrenderVotes[ally] {
+				votes++
+			}
+		}
+		info["team_surrender_votes"] = votes
+		info["turn_order"] = map[string]string{
+			"you":      turnOrderLabel(e.State.Mode.Team(seat), e.State.Mode.Team(e.State.FirstPlayer)),
+			"opponent": turnOrderLabel(1-e.State.Mode.Team(seat), e.State.Mode.Team(e.State.FirstPlayer)),
+		}
+	}
+}
+
+func (e *Engine) anyRedMoonActive() bool {
+	for _, seat := range e.livingSeats() {
+		if e.redMoonActive(seat) {
+			return true
+		}
+	}
+	return false
 }

@@ -44,7 +44,7 @@ func (e *Engine) planDamageModifiers(target *CardInstance, amount, ownerID int, 
 		return plan
 	}
 	context := func(source *CardInstance) *EffectContext {
-		return &EffectContext{Engine: e, Source: source, Target: target, PlayerID: ownerID, OpponentID: 1 - ownerID, ExtraData: data}
+		return &EffectContext{Engine: e, Source: source, Target: target, PlayerID: ownerID, OpponentID: e.opponentID(ownerID), ExtraData: data}
 	}
 	behavior := cardBehavior(target)
 	if modifier, ok := behavior.(DamageAmountModifier); ok && modifier.HasActiveDamageAmountModifier(target) {

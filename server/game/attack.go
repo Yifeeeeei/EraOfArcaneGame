@@ -9,7 +9,7 @@ func (e *Engine) handleAttack(playerID int, action ActionMessage) error {
 	if e.State.Phase != PhaseMain {
 		return fmt.Errorf("not in main phase")
 	}
-	if e.State.CurrentTurn != playerID {
+	if !e.mayPlay(playerID) {
 		return fmt.Errorf("not your turn")
 	}
 	if e.actionRestricted(RuleAttack, nil) {
@@ -25,7 +25,14 @@ func (e *Engine) handleAttack(playerID int, action ActionMessage) error {
 	targetRow := targetPos.Row
 
 	ps := e.State.Players[playerID]
-	opponent := e.State.Players[1-playerID]
+	owner, err := e.targetSeat(playerID, action.Data)
+	if err != nil {
+		return err
+	}
+	if !e.isEnemy(playerID, owner) {
+		return fmt.Errorf("direct attacks require an enemy target")
+	}
+	opponent := e.State.Players[owner]
 
 	// Find attacker
 	attacker := e.findUnitOnGrid(ps, attackerID)
@@ -59,7 +66,7 @@ func (e *Engine) handleAttack(playerID int, action ActionMessage) error {
 	if target == nil {
 		return fmt.Errorf("no unit at target position")
 	}
-	if !e.isInDirectAttackRange(playerID, attacker, attackerIsEquipment, targetCol, targetRow) {
+	if !e.isInDirectAttackRangeOn(playerID, owner, attacker, attackerIsEquipment, targetCol, targetRow) {
 		return fmt.Errorf("target is not in attack range")
 	}
 	if attackCost := e.effectiveAttackCost(ps, attacker); totalElementCost(attackCost) > 0 {
@@ -83,8 +90,7 @@ func (e *Engine) handleAttack(playerID int, action ActionMessage) error {
 	e.triggerEffects(TriggerOnAttack, attacker, target, attackData)
 
 	// Trigger 受攻击时 effects before damage is dealt.
-	e.triggerFieldEffectsWithData(TriggerOnAttacked, 1-playerID, attacker, attackData)
-	e.triggerFieldEffectsWithData(TriggerOnAttacked, playerID, attacker, attackData)
+	e.triggerAllFields(TriggerOnAttacked, owner, attacker, attackData)
 
 	dmg := effectiveCurrentAttack(attacker)
 
@@ -160,14 +166,22 @@ func attackSourceKind(isEquipment bool) string {
 }
 
 func (e *Engine) isInDirectAttackRange(playerID int, attacker *CardInstance, attackerIsEquipment bool, targetCol, targetRow int) bool {
+	return e.isInDirectAttackRangeOn(playerID, e.opponentID(playerID), attacker, attackerIsEquipment, targetCol, targetRow)
+}
+
+func (e *Engine) isInDirectAttackRangeOn(playerID, ownerID int, attacker *CardInstance, attackerIsEquipment bool, targetCol, targetRow int) bool {
 	if attackerIsEquipment {
-		return e.isEnemyFrontRowAttackTarget(playerID, attacker, targetCol, targetRow)
+		return e.isEnemyFrontRowAttackTargetOn(playerID, ownerID, targetCol, targetRow)
 	}
-	return e.IsInAttackRange(playerID, attacker, targetCol, targetRow)
+	return e.isInAttackRangeOn(playerID, ownerID, attacker, targetCol, targetRow)
 }
 
 func (e *Engine) isEnemyFrontRowAttackTarget(playerID int, attacker *CardInstance, targetCol, targetRow int) bool {
-	opponent := e.State.Players[1-playerID]
+	return e.isEnemyFrontRowAttackTargetOn(playerID, e.opponentID(playerID), targetCol, targetRow)
+}
+
+func (e *Engine) isEnemyFrontRowAttackTargetOn(playerID, ownerID, targetCol, targetRow int) bool {
+	opponent := e.State.Players[ownerID]
 	enemyFront := opponent.GetFrontRow()
 	if enemyFront == -1 || targetRow != enemyFront {
 		return false

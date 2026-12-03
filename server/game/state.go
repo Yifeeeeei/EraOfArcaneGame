@@ -131,7 +131,9 @@ const (
 
 // PlayerState holds all state for one player
 type PlayerState struct {
-	PlayerID   int                              `json:"player_id"` // 0 or 1
+	PlayerID   int                              `json:"player_id"`
+	Defeated   bool                             `json:"defeated,omitempty"`
+	TurnReady  bool                             `json:"turn_ready,omitempty"`
 	PlayerName string                           `json:"player_name"`
 	Hero       *CardInstance                    `json:"hero"`
 	Units      [3][3]*CardInstance              `json:"units"`   // [col][row], hero is at [1][1]
@@ -426,17 +428,18 @@ type PendingAction struct {
 
 // GameState holds the entire game state
 type GameState struct {
-	GameID                       string          `json:"game_id"`
-	Players                      [2]*PlayerState `json:"players"`
-	CurrentTurn                  int             `json:"current_turn"` // 0 or 1 (which player's turn)
-	FirstPlayer                  int             `json:"first_player"` // 0 or 1
-	TurnNumber                   int             `json:"turn_number"`
-	Phase                        GamePhase       `json:"phase"`
-	Winner                       int             `json:"winner"` // -2 = draw, -1 = no winner, 0 or 1
-	HandLimit                    int             `json:"hand_limit"`
-	IsFirstTurn                  bool            `json:"is_first_turn"` // first player's first turn
-	CardEnteredGraveyardThisTurn bool            `json:"card_entered_graveyard_this_turn,omitempty"`
-	DrawOfferBy                  int             `json:"draw_offer_by"` // -1 when there is no active draw offer
+	GameID                       string         `json:"game_id"`
+	Mode                         MatchMode      `json:"mode"`
+	Players                      []*PlayerState `json:"players"`
+	CurrentTurn                  int            `json:"current_turn"` // stable representative of the active team
+	FirstPlayer                  int            `json:"first_player"`
+	TurnNumber                   int            `json:"turn_number"`
+	Phase                        GamePhase      `json:"phase"`
+	Winner                       int            `json:"winner"` // -2 = draw, -1 = no winner, 0 or 1
+	HandLimit                    int            `json:"hand_limit"`
+	IsFirstTurn                  bool           `json:"is_first_turn"` // first player's first turn
+	CardEnteredGraveyardThisTurn bool           `json:"card_entered_graveyard_this_turn,omitempty"`
+	DrawOfferBy                  int            `json:"draw_offer_by"` // -1 when there is no active draw offer
 
 	// Combat state
 	PendingSpell *SpellCast `json:"pending_spell,omitempty"`
@@ -445,7 +448,7 @@ type GameState struct {
 	PendingAction *PendingAction `json:"pending_action,omitempty"`
 
 	// Mulligan state
-	MulliganDone [2]bool `json:"mulligan_done"`
+	MulliganDone []bool `json:"mulligan_done"`
 
 	// Phase to resume after pending action resolves
 	ResumePhase        GamePhase        `json:"-"`
@@ -461,6 +464,7 @@ type SpellCast struct {
 	PowerSources []SpellPowerSource `json:"power_sources,omitempty"`
 	BoostSkills  []*CardInstance    `json:"boost_skills"` // skills used to boost
 	ExtraTargets []SpellTarget      `json:"extra_targets,omitempty"`
+	defense      *defenseWindow
 	// Number of earlier casts of this card number, excluding this committed cast.
 	priorSameNumberCasts *int
 	usedDefenseSpells    []*CardInstance
@@ -487,11 +491,14 @@ type SpellTarget struct {
 // NewGameState creates a new game state
 func NewGameState(gameID string) *GameState {
 	return &GameState{
-		GameID:      gameID,
-		Winner:      -1,
-		HandLimit:   5,
-		Phase:       PhaseWaitingPlayers,
-		DrawOfferBy: -1,
+		GameID:       gameID,
+		Mode:         ModeDuel,
+		Players:      make([]*PlayerState, ModeDuel.Seats()),
+		MulliganDone: make([]bool, ModeDuel.Seats()),
+		Winner:       -1,
+		HandLimit:    5,
+		Phase:        PhaseWaitingPlayers,
+		DrawOfferBy:  -1,
 	}
 }
 

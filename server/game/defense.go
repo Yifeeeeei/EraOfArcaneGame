@@ -7,20 +7,17 @@ import (
 
 // handleDefend handles the defender's response to a spell
 func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
-	if e.State.Phase != PhaseDefenseWindow {
-		return fmt.Errorf("not in defense window")
-	}
-	if e.State.PendingSpell == nil {
-		return fmt.Errorf("no pending spell")
-	}
-	if playerID == e.State.PendingSpell.AttackerID {
-		return fmt.Errorf("attacker cannot defend")
+	if err := e.validateDefenseResponder(playerID, action); err != nil {
+		return err
 	}
 
 	defenseIDsRaw, _ := action.Data["skill_ids"].([]any)
 	defenseScrollIDsRaw, _ := action.Data["scroll_ids"].([]any)
 	boostIDsRaw, _ := action.Data["boost_ids"].([]any)
 	overexertIDsRaw, _ := action.Data["overexert_ids"].([]any)
+	if e.isTeamGame() && len(defenseIDsRaw)+len(defenseScrollIDsRaw) > 1 {
+		return fmt.Errorf("2v2 防御只能选择一个主防法术")
+	}
 
 	ps := e.State.Players[playerID]
 	uses := []spellCopyUse{}
@@ -228,7 +225,7 @@ func (e *Engine) promptDefenseSpellCastCounters(attackerID int, defenderID int, 
 				"overexert_units": overexertUnits,
 			}
 			continueAfterFieldEffects := func() {
-				counters := e.eligibleCounterTraps(attackerID, TriggerOnSpellCast, source.card, data)
+				counters := e.enemyCounterTraps(defenderID, TriggerOnSpellCast, source.card, data)
 				if e.promptCounterTrapQueue(counters, TriggerOnSpellCast, source.card, data, func() {
 					promptNext(index, true)
 				}) {
@@ -239,7 +236,7 @@ func (e *Engine) promptDefenseSpellCastCounters(attackerID int, defenderID int, 
 			if e.triggerSpellUseFieldEffectsWithContinuation(defenderID, source.card, data, continueAfterFieldEffects) {
 				return
 			}
-			counters := e.eligibleCounterTraps(attackerID, TriggerOnSpellCast, source.card, data)
+			counters := e.enemyCounterTraps(defenderID, TriggerOnSpellCast, source.card, data)
 			if e.promptCounterTrapQueue(counters, TriggerOnSpellCast, source.card, data, func() {
 				promptNext(index, true)
 			}) {
@@ -396,12 +393,14 @@ func (e *Engine) finishDefenseResolution(playerID int, defenseSkills []*CardInst
 	}
 
 	attackPower := e.State.PendingSpell.TotalPower
+	targetSeat := e.spellDefenderID(e.State.PendingSpell.AttackerID, e.State.PendingSpell.Skill, e.State.PendingSpell.Target)
 
 	e.emit(GameEvent{
 		Type:   "defense_attempt",
 		Player: -1,
 		Data: map[string]any{
 			"defender":      playerID,
+			"target_player": targetSeat,
 			"defense_power": totalDefPower,
 			"attack_power":  attackPower,
 			"skills_used":   len(defenseSkills) + len(boostSkills),
@@ -413,6 +412,7 @@ func (e *Engine) finishDefenseResolution(playerID int, defenseSkills []*CardInst
 	defenseSuccess := totalDefPower >= requiredPower && len(defenseSkills) > 0
 	defendData := map[string]any{
 		"defender":        playerID,
+		"target_player":   targetSeat,
 		"attacker":        e.State.PendingSpell.AttackerID,
 		"defense_power":   totalDefPower,
 		"attack_power":    attackPower,

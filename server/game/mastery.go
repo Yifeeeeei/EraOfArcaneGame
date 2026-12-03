@@ -68,7 +68,7 @@ func (e *Engine) advanceMastery(card *CardInstance, playerID int, amount int) {
 			Engine:     e,
 			Source:     card,
 			PlayerID:   playerID,
-			OpponentID: 1 - playerID,
+			OpponentID: e.opponentID(playerID),
 			ExtraData:  map[string]any{"mastery": level},
 		}
 		_ = behavior.OnMastery(ctx, level)

@@ -14,7 +14,7 @@ func (Card1221016IceSpikeFortress) OnDamaged(ctx *EffectContext, event DamageEve
 		return nil
 	}
 	candidates := ctx.Engine.enemyUnits(ctx.PlayerID, true, func(card *CardInstance) bool {
-		return card.Position != nil && ctx.Engine.IsInSpellRange(ctx.PlayerID, card.Position.Col, card.Position.Row, false)
+		return card.Position != nil && ctx.Engine.isInSpellRangeOn(ctx.PlayerID, card.OwnerID, card.Position.Col, card.Position.Row, false)
 	})
 	if len(candidates) == 0 {
 		return nil

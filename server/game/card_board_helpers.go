@@ -108,8 +108,7 @@ func (e *Engine) placeExistingCompanionAtPosition(playerID int, card *CardInstan
 	if triggerEnter {
 		e.triggerEffects(TriggerOnEnter, card, nil, nil)
 		e.notifyCardEntered(playerID, card, map[string]any{"entered_player": playerID})
-		e.triggerFieldEffectsWithData(TriggerOnUnitEnter, playerID, card, map[string]any{"entered_player": playerID})
-		e.triggerFieldEffectsWithData(TriggerOnUnitEnter, 1-playerID, card, map[string]any{"entered_player": playerID})
+		e.triggerAllFields(TriggerOnUnitEnter, playerID, card, map[string]any{"entered_player": playerID})
 	}
 	return true
 }

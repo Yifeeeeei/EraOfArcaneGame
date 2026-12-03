@@ -148,25 +148,10 @@ func findEnemyCardCandidate(e *Engine, playerID int, instanceID string, candidat
 	if e == nil || instanceID == "" || !candidateContains(candidates, instanceID) {
 		return nil
 	}
-	ps := e.State.Players[1-playerID]
-	if ps == nil {
-		return nil
-	}
-	for _, card := range ps.Equipment {
-		if card != nil && card.InstanceID == instanceID {
-			return card
-		}
-	}
-	for _, card := range ps.Skills {
-		if card != nil && card.InstanceID == instanceID {
-			return card
-		}
-	}
-	for col := 0; col < 3; col++ {
-		for row := 0; row < 3; row++ {
-			unit := ps.Units[col][row]
-			if unit != nil && unit.InstanceID == instanceID {
-				return unit
+	for _, seat := range e.enemySeats(playerID) {
+		for _, card := range e.ruleSources(e.State.Players[seat]) {
+			if card.InstanceID == instanceID {
+				return card
 			}
 		}
 	}

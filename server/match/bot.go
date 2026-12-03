@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"eraofarcane/bot"
 	"eraofarcane/cards"
+	"eraofarcane/game"
 	"eraofarcane/model"
 	"time"
 )
@@ -43,12 +44,12 @@ func (rm *RoomManager) CreateSoloRoomWithProfile(id string) (*Room, error) {
 }
 
 func (r *Room) PlayerStateView(player int) map[string]any {
-	if player < 0 || player > 1 {
+	if player < 0 || player >= r.Capacity() {
 		return nil
 	}
 	r.mu.Lock()
 	engine := r.Engine
-	opponentBot := r.Players[1-player] != nil && r.Players[1-player].IsBot
+	opponentBot := r.Mode != game.ModeTeams && r.Players[1-player] != nil && r.Players[1-player].IsBot
 	failure := r.botError
 	r.mu.Unlock()
 	if engine == nil {

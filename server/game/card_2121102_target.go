@@ -10,7 +10,11 @@ func (Card2121102FireCloudFan) SpellTargetGrant(ctx *EffectContext, skill *CardI
 	if skill.Card.Category != model.ElementFire && skill.Card.Category != model.ElementAir {
 		return SpellTargetGrant{}
 	}
-	opponent := e.State.Players[1-playerID]
+	owner := e.targetBoard(playerID, target)
+	if !e.isEnemy(playerID, owner) || !e.liveSeat(owner) {
+		return SpellTargetGrant{}
+	}
+	opponent := e.State.Players[owner]
 	frontRow := opponent.GetFrontRow()
 	if frontRow < 0 || target.Position.Row <= frontRow {
 		return SpellTargetGrant{}

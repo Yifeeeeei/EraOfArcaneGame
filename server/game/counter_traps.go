@@ -365,8 +365,15 @@ func (e *Engine) cancelBoostSpellWithIceSoulSeal(boost *CardInstance, extraData 
 }
 
 func (e *Engine) promptOpponentCounterTrap(playerID int, trigger EffectTrigger, eventSource *CardInstance, extraData map[string]any, afterDecline func()) bool {
-	opponentID := 1 - playerID
-	return e.promptCounterTrapQueue(e.eligibleCounterTraps(opponentID, trigger, eventSource, extraData), trigger, eventSource, extraData, afterDecline)
+	return e.promptCounterTrapQueue(e.enemyCounterTraps(playerID, trigger, eventSource, extraData), trigger, eventSource, extraData, afterDecline)
+}
+
+func (e *Engine) enemyCounterTraps(playerID int, trigger EffectTrigger, source *CardInstance, data map[string]any) []*CardInstance {
+	var result []*CardInstance
+	for _, seat := range e.enemySeats(playerID) {
+		result = append(result, e.eligibleCounterTraps(seat, trigger, source, data)...)
+	}
+	return result
 }
 
 func (e *Engine) discardCounterTrap(playerID int, counter *CardInstance) {

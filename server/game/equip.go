@@ -9,7 +9,7 @@ func (e *Engine) handleEquip(playerID int, action ActionMessage) error {
 	if e.State.Phase != PhaseMain {
 		return fmt.Errorf("not in main phase")
 	}
-	if e.State.CurrentTurn != playerID {
+	if !e.mayPlay(playerID) {
 		return fmt.Errorf("not your turn")
 	}
 	if e.actionRestricted(RuleEquip, nil) {

@@ -6,7 +6,8 @@ func isFriendlySpellCast(ctx *EffectContext) bool {
 }
 func isEnemySpellCast(ctx *EffectContext) bool {
 	event := ctx.SpellEvent()
-	return event.CasterKnown && ctx != nil && event.Caster != ctx.PlayerID
+	return event.CasterKnown && ctx != nil && (ctx.Engine == nil && event.Caster != ctx.PlayerID ||
+		ctx.Engine != nil && ctx.Engine.isEnemy(ctx.PlayerID, event.Caster))
 }
 func isSpellBeingCast(ctx *EffectContext) bool         { return ctx != nil && ctx.Target == nil }
 func spellUsePurpose(ctx *EffectContext) skillPurpose  { return ctx.SpellEvent().Purpose }
@@ -24,10 +25,7 @@ func (e *Engine) triggerSpellUseFieldEffectsWithContinuation(casterID int, sourc
 	runFieldEffects := func() bool {
 		fieldData := cloneExtraData(extraData)
 		fieldData["skip_counter_traps"] = true
-		e.triggerFieldEffectsWithData(TriggerOnSpellCast, casterID, source, fieldData)
-		if !spellSuppressesOpponentResponses(source) {
-			e.triggerFieldEffectsWithData(TriggerOnSpellCast, 1-casterID, source, fieldData)
-		}
+		e.triggerSpellObservers(TriggerOnSpellCast, casterID, casterID, source, fieldData)
 		if e.State.PendingAction == nil {
 			return false
 		}
@@ -52,16 +50,10 @@ func (e *Engine) triggerSpellCastFieldEffectsWithContinuation(casterID int, sour
 		fieldData := cloneExtraData(extraData)
 		fieldData["skip_counter_traps"] = true
 
-		e.triggerFieldEffectsWithData(TriggerOnSpellCast, casterID, source, fieldData)
-		if !suppressesOpponentResponses {
-			e.triggerFieldEffectsWithData(TriggerOnSpellCast, 1-casterID, source, fieldData)
-		}
+		e.triggerSpellObservers(TriggerOnSpellCast, casterID, casterID, source, fieldData)
 
 		continueAfterFieldEffects := func() {
-			counters := e.eligibleCounterTraps(casterID, TriggerOnSpellCast, source, extraData)
-			if !suppressesOpponentResponses {
-				counters = append(counters, e.eligibleCounterTraps(1-casterID, TriggerOnSpellCast, source, extraData)...)
-			}
+			counters := spellCastCounterCandidates(e, casterID, source, extraData, suppressesOpponentResponses)
 			if e.promptCounterTrapQueue(counters, TriggerOnSpellCast, source, extraData, afterDone) {
 				return
 			}
@@ -101,10 +93,34 @@ func (e *Engine) triggerSpellCastFieldEffectsWithContinuation(casterID int, sour
 
 func spellCastCounterCandidates(e *Engine, casterID int, source *CardInstance, extraData map[string]any, suppressOpponent bool) []*CardInstance {
 	counters := e.eligibleCounterTraps(casterID, TriggerOnSpellCast, source, extraData)
+	for _, seat := range e.teamSeats(casterID) {
+		if seat != casterID {
+			counters = append(counters, e.eligibleCounterTraps(seat, TriggerOnSpellCast, source, extraData)...)
+		}
+	}
 	if !suppressOpponent {
-		counters = append(counters, e.eligibleCounterTraps(1-casterID, TriggerOnSpellCast, source, extraData)...)
+		counters = append(counters, e.enemyCounterTraps(casterID, TriggerOnSpellCast, source, extraData)...)
 	}
 	return counters
+}
+
+func (e *Engine) triggerSpellObservers(trigger EffectTrigger, caster, affected int, skill *CardInstance, data map[string]any) {
+	e.triggerFieldEffectsWithData(trigger, caster, skill, data)
+	suppress := spellSuppressesOpponentResponses(skill)
+	if !e.isTeamGame() {
+		if !suppress {
+			if trigger == TriggerOnSpellCast {
+				affected = e.opponentID(caster)
+			}
+			e.triggerFieldEffectsWithData(trigger, affected, skill, data)
+		}
+		return
+	}
+	for _, seat := range e.livingSeats() {
+		if seat != caster && (!suppress || e.sameTeam(caster, seat)) {
+			e.triggerFieldEffectsWithData(trigger, seat, skill, data)
+		}
+	}
 }
 
 func cloneExtraData(data map[string]any) map[string]any {

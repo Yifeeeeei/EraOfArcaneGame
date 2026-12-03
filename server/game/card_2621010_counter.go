@@ -22,7 +22,7 @@ func (Card2621010DragIntoAbyss) OnUseItem(ctx *EffectContext) error {
 	}
 	damage := ctx.Target.DamageTakenThisTurn
 	candidates := ctx.Engine.enemyUnits(ctx.PlayerID, true, func(card *CardInstance) bool {
-		return card.Position != nil && ctx.Engine.IsInSpellRange(ctx.PlayerID, card.Position.Col, card.Position.Row, false)
+		return card.Position != nil && ctx.Engine.isInSpellRangeOn(ctx.PlayerID, card.OwnerID, card.Position.Col, card.Position.Row, false)
 	})
 	ctx.Engine.SetPendingAction(ctx.PlayerID, "drag_into_abyss_target", "Drag Into Abyss: choose an enemy unit", candidates, 1, 1, func(selected []string) {
 		target := selectedUnitFromCandidates(ctx.Engine, selected, candidates)

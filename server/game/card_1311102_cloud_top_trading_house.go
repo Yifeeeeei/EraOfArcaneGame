@@ -31,7 +31,7 @@ func (e *Engine) drawCardsFromOpponentDeckAsNeutral(playerID int, n int) []*Card
 		return nil
 	}
 	ps := e.State.Players[playerID]
-	opponent := e.State.Players[1-playerID]
+	opponent := e.State.Players[e.opponentID(playerID)]
 	drawn := make([]*CardInstance, 0, n)
 	for i := 0; i < n && len(opponent.Deck) > 0; i++ {
 		card := opponent.Deck[0]

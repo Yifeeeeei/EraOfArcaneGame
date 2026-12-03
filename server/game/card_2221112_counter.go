@@ -11,7 +11,7 @@ func (Card2221112IceSoulSealCancel) CounterTriggers() []EffectTrigger {
 }
 
 func (Card2221112IceSoulSealCancel) CanTriggerCounter(ctx *CounterContext) bool {
-	return ctx.Event.Trigger == TriggerOnSpellCast && ctx.Event.PlayerID != ctx.Source.OwnerID && ctx.Event.Card != nil &&
+	return ctx.Event.Trigger == TriggerOnSpellCast && ctx.EventIsEnemy() && ctx.Event.Card != nil &&
 		ctx.Event.BoostUse && ctx.Event.Power < 5
 }
 

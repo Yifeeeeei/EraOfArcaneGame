@@ -10,7 +10,7 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 	if e.State.Phase != PhaseMain {
 		return fmt.Errorf("not in main phase")
 	}
-	if e.State.CurrentTurn != playerID {
+	if !e.mayPlay(playerID) {
 		return fmt.Errorf("not your turn")
 	}
 	instanceID, _ := action.Data["instance_id"].(string)
@@ -22,6 +22,10 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 		if err != nil {
 			return err
 		}
+	}
+	target := SpellTarget{Type: targetType, Position: targetPos}
+	if err := e.setDeclaredTargetSeat(playerID, action.Data, &target); err != nil {
+		return err
 	}
 	extraTargetPos, hasExtraTarget, err := optionalBoardPosition(action.Data, "extra_target_col", "extra_target_row")
 	if err != nil {
@@ -67,14 +71,6 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 		return err
 	}
 
-	target := SpellTarget{
-		Type:     targetType,
-		Position: targetPos,
-	}
-	if ownerF, ok := action.Data["target_owner"].(float64); ok {
-		ownerID := int(ownerF)
-		target.OwnerID = &ownerID
-	}
 	target, err = e.spellAreaSelection(skill, target, action)
 	if err != nil {
 		return err
@@ -121,7 +117,7 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 	}
 	extraTargets := make([]SpellTarget, 0, 1)
 	if (options.AllowExtraTarget || e.hasNextDriveSpellExtraTarget(ps, skill)) && hasExtraTarget {
-		extra := SpellTarget{Type: "unit", Position: extraTargetPos}
+		extra := SpellTarget{Type: "unit", Position: extraTargetPos, OwnerID: target.OwnerID}
 		if err := e.validateSpellExtraTargetForSkill(playerID, skill, target, extra, hasPierce); err != nil {
 			return err
 		}
@@ -303,8 +299,7 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 			resolveItem := func() {
 				if !cancelled {
 					e.runResolution("copied item use", func() {
-						e.triggerFieldEffectsWithData(TriggerOnUseItem, playerID, handSource, useData)
-						e.triggerFieldEffectsWithData(TriggerOnUseItem, 1-playerID, handSource, useData)
+						e.triggerAllFields(TriggerOnUseItem, playerID, handSource, useData)
 					}, resolveCastAfterTap)
 				} else {
 					e.finishSkillUses(append([]*CardInstance{skill}, boostSources...)...)
@@ -384,7 +379,6 @@ func (e *Engine) promptAttackBoostSpellCastCounters(attackerID int, boostSkills 
 	if len(boostSkills) == 0 || e.State.PendingSpell == nil {
 		return false
 	}
-	defenderID := 1 - attackerID
 	var promptNext func(int, bool)
 	promptNext = func(index int, continuing bool) {
 		for index < len(boostSkills) {
@@ -406,7 +400,7 @@ func (e *Engine) promptAttackBoostSpellCastCounters(attackerID int, boostSkills 
 				"cancel_boost": &cancelled,
 			}
 			continueAfterFieldEffects := func() {
-				counters := e.eligibleCounterTraps(defenderID, TriggerOnSpellCast, boost, data)
+				counters := e.enemyCounterTraps(attackerID, TriggerOnSpellCast, boost, data)
 				if e.promptCounterTrapQueue(counters, TriggerOnSpellCast, boost, data, func() {
 					promptNext(index, true)
 				}) {
@@ -417,7 +411,7 @@ func (e *Engine) promptAttackBoostSpellCastCounters(attackerID int, boostSkills 
 			if e.triggerSpellUseFieldEffectsWithContinuation(attackerID, boost, data, continueAfterFieldEffects) {
 				return
 			}
-			counters := e.eligibleCounterTraps(defenderID, TriggerOnSpellCast, boost, data)
+			counters := e.enemyCounterTraps(attackerID, TriggerOnSpellCast, boost, data)
 			if e.promptCounterTrapQueue(counters, TriggerOnSpellCast, boost, data, func() {
 				promptNext(index, true)
 			}) {

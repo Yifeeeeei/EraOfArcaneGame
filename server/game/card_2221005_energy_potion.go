@@ -5,7 +5,7 @@ func (Card2221005EnergyPotion) CounterTriggers() []EffectTrigger {
 }
 
 func (Card2221005EnergyPotion) CanTriggerCounter(ctx *CounterContext) bool {
-	return ctx.Event.Trigger == TriggerOnTurnEnd && ctx.Event.PlayerID != ctx.Source.OwnerID
+	return ctx.Event.Trigger == TriggerOnTurnEnd && ctx.EventIsEnemy()
 }
 
 type Card2221005EnergyPotion struct{ AlwaysActive }

@@ -182,7 +182,7 @@ func TestSendGameEventProjectsPublicSpectatorFeedback(t *testing.T) {
 	room := &Room{
 		IsStarted: true,
 		Engine:    &game.Engine{},
-		Players: [2]*RoomPlayer{
+		Players: [4]*RoomPlayer{
 			{SendFn: func(e game.GameEvent) { playerEvents = append(playerEvents, e) }},
 		},
 		Spectators: map[string]*RoomSpectator{

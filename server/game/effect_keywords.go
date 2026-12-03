@@ -52,18 +52,35 @@ func (e *Engine) ApplyKeywordOnSkillUse(skill *CardInstance) {
 // 引魔 (Taunt): always in range
 // 屏蔽 (Shielding): blocks enemy pierce
 func (e *Engine) IsInSpellRange(casterID int, targetCol, targetRow int, hasPierce bool) bool {
-	opponent := e.State.Players[1-casterID]
+	return e.isInSpellRangeOn(casterID, e.opponentID(casterID), targetCol, targetRow, hasPierce)
+}
+
+func (e *Engine) isInSpellRangeOn(casterID, ownerID, targetCol, targetRow int, hasPierce bool) bool {
+	if !e.liveSeat(ownerID) {
+		return false
+	}
+	opponent := e.State.Players[ownerID]
 
 	target := opponent.Units[targetCol][targetRow]
 	if target != nil && e.hasStealthFromOpponent(casterID, target) {
 		return false
 	}
 
-	return e.isPositionInSpellRange(casterID, targetCol, targetRow, hasPierce)
+	return e.isPositionInSpellRangeOn(casterID, ownerID, targetCol, targetRow, hasPierce)
 }
 
 func (e *Engine) isPositionInSpellRange(casterID, targetCol, targetRow int, hasPierce bool) bool {
-	opponent := e.State.Players[1-casterID]
+	return e.isPositionInSpellRangeOn(casterID, e.opponentID(casterID), targetCol, targetRow, hasPierce)
+}
+
+func (e *Engine) isPositionInSpellRangeOn(casterID, ownerID, targetCol, targetRow int, hasPierce bool) bool {
+	if !e.liveSeat(ownerID) {
+		return false
+	}
+	if e.sameTeam(casterID, ownerID) {
+		return true
+	}
+	opponent := e.State.Players[ownerID]
 	caster := e.State.Players[casterID]
 	target := opponent.Units[targetCol][targetRow]
 	for _, card := range e.getAllFieldCards(caster) {
@@ -110,8 +127,12 @@ func (e *Engine) isPositionInSpellRange(casterID, targetCol, targetRow int, hasP
 // IsInAttackRange checks if a unit can attack a target
 // Only front row units can attack, and only enemy front row
 func (e *Engine) IsInAttackRange(attackerID int, attacker *CardInstance, targetCol, targetRow int) bool {
+	return e.isInAttackRangeOn(attackerID, e.opponentID(attackerID), attacker, targetCol, targetRow)
+}
+
+func (e *Engine) isInAttackRangeOn(attackerID, targetOwner int, attacker *CardInstance, targetCol, targetRow int) bool {
 	ps := e.State.Players[attackerID]
-	opponent := e.State.Players[1-attackerID]
+	opponent := e.State.Players[targetOwner]
 
 	// Attacker must be in front row unless its own rule says otherwise.
 	frontRow := ps.GetFrontRow()
@@ -176,7 +197,7 @@ func (e *Engine) playerHasActiveCard(ps *PlayerState, number string) bool {
 }
 
 func (e *Engine) hasStealthFromOpponent(playerID int, target *CardInstance) bool {
-	if target == nil || target.OwnerID == playerID {
+	if target == nil || !e.isEnemy(playerID, target.OwnerID) {
 		return false
 	}
 	return e.hasActiveStealth(target)
@@ -196,7 +217,7 @@ func (e *Engine) spellRangeFrontRowAgainst(ps *PlayerState, casterID int) int {
 			if unit == nil {
 				continue
 			}
-			if unit.OwnerID != casterID && e.hasActiveStealth(unit) {
+			if e.hasStealthFromOpponent(casterID, unit) {
 				continue
 			}
 			return row
@@ -275,7 +296,7 @@ func (e *Engine) applyPlayerShieldDamage(target *CardInstance, damage int, damag
 		return damage
 	}
 	attacker, ok := damageData["attacker"].(int)
-	if !ok || attacker == target.OwnerID {
+	if !ok || !e.isEnemy(attacker, target.OwnerID) {
 		return damage
 	}
 	ps := e.State.Players[target.OwnerID]

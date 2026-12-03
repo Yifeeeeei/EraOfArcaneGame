@@ -25,7 +25,7 @@ func (e *Engine) fieldDamagePreventionSource(target *CardInstance, ownerID int, 
 			Source:     source,
 			Target:     target,
 			PlayerID:   ownerID,
-			OpponentID: 1 - ownerID,
+			OpponentID: e.opponentID(ownerID),
 			ExtraData:  damageData,
 		}
 		if behavior.PreventsFieldDamage(ctx) {
@@ -63,7 +63,7 @@ func (e *Engine) resolveDamage(target *CardInstance, amount int, ownerID int, ex
 			Source:     target,
 			Target:     target,
 			PlayerID:   ownerID,
-			OpponentID: 1 - ownerID,
+			OpponentID: e.opponentID(ownerID),
 			ExtraData:  damageData,
 		}
 		if behavior.PreventsDamage(ctx) {
@@ -205,13 +205,10 @@ func (e *Engine) commitDamage(target *CardInstance, amount int, ownerID int, dam
 	for key, value := range extraData {
 		fieldDamageData[key] = value
 	}
-	e.triggerFieldEffectsWithData(TriggerOnDamaged, ownerID, target, fieldDamageData)
-	enemyDamageData := map[string]any{"damaged_player": ownerID, "damage": amount}
-	for key, value := range extraData {
-		enemyDamageData[key] = value
+	e.triggerAllFields(TriggerOnDamaged, ownerID, target, fieldDamageData)
+	for _, ally := range e.teamSeats(ownerID) {
+		e.triggerHiddenFriendlyDamaged(ally, target, fieldDamageData)
 	}
-	e.triggerFieldEffectsWithData(TriggerOnDamaged, 1-ownerID, target, enemyDamageData)
-	e.triggerHiddenFriendlyDamaged(ownerID, target, fieldDamageData)
 	e.promptPainScreamWeakenAfterFriendlyDamage(ownerID, target, amount)
 
 	if target.CurrentLife <= 0 {
@@ -315,7 +312,7 @@ func (e *Engine) triggerHiddenFriendlyDamaged(playerID int, target *CardInstance
 			Source:     card,
 			Target:     target,
 			PlayerID:   playerID,
-			OpponentID: 1 - playerID,
+			OpponentID: e.opponentID(playerID),
 			ExtraData:  extraData,
 		}
 		if group, ok := behavior.(HiddenDamageGroupBehavior); ok {

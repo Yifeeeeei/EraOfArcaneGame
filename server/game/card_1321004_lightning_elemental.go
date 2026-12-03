@@ -10,7 +10,7 @@ func (Card1321004LightningElemental) OnEnter(ctx *EffectContext) error {
 	candidates := append(ctx.Engine.friendlyUnits(ctx.PlayerID, false, func(card *CardInstance) bool {
 		return card != ctx.Source && card.Card.IsCompanion()
 	}), ctx.Engine.enemyUnits(ctx.PlayerID, false, func(card *CardInstance) bool {
-		return card.Card.IsCompanion() && card.Position != nil && ctx.Engine.IsInSpellRange(ctx.PlayerID, card.Position.Col, card.Position.Row, false)
+		return card.Card.IsCompanion() && card.Position != nil && ctx.Engine.isInSpellRangeOn(ctx.PlayerID, card.OwnerID, card.Position.Col, card.Position.Row, false)
 	})...)
 	if len(candidates) == 0 {
 		return nil

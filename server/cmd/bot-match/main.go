@@ -1,4 +1,4 @@
-// bot-match is a local diagnostic match between two production fixed policies.
+// bot-match is a local diagnostic match using the production fixed policies.
 // Its seed and transcripts are private diagnostic artifacts, never HTTP APIs.
 package main
 
@@ -89,7 +89,15 @@ func run() error {
 	gameCommit := flag.String("game-commit", "local-worktree", "exact game commit under test (append +dirty for uncommitted changes)")
 	profileA := flag.String("profile-a", bot.ProfileID, "player 0 policy profile")
 	profileB := flag.String("profile-b", bot.ProfileID, "player 1 policy profile")
+	mode := flag.String("mode", string(game.ModeDuel), "match mode: 1v1 or 2v2")
+	profileC := flag.String("profile-c", bot.DawnProfileID, "player 2 policy in 2v2")
+	profileD := flag.String("profile-d", bot.ProfileID, "player 3 policy in 2v2")
+	firstTeam := flag.Int("first-team", 0, "first team in 2v2, or -1 for seeded selection")
 	flag.Parse()
+	matchMode := game.MatchMode(*mode)
+	if matchMode != game.ModeDuel && matchMode != game.ModeTeams {
+		return fmt.Errorf("unsupported mode %s", matchMode)
+	}
 	if err := os.MkdirAll(*out, 0755); err != nil {
 		return err
 	}
@@ -109,10 +117,10 @@ func run() error {
 	}
 	game.SetCardDB(cards.PlayableCardDB)
 	game.RegisterAllCardEffects()
-	var profiles [2]bot.Profile
-	var decks [2]*model.Deck
-	var policies [2]*bot.Policy
-	for i, id := range []string{*profileA, *profileB} {
+	profiles := make([]bot.Profile, matchMode.Seats())
+	decks := make([]*model.Deck, matchMode.Seats())
+	policies := make([]*bot.Policy, matchMode.Seats())
+	for i, id := range []string{*profileA, *profileB, *profileC, *profileD}[:matchMode.Seats()] {
 		profile, err := bot.LookupProfile(id)
 		if err != nil {
 			return err
@@ -131,30 +139,45 @@ func run() error {
 		}
 	}
 	engine := game.NewEngineWithSeed("fixed-bot-mirror", nil, *seed)
-	if err = engine.SetupGameWithFirstPlayer(profiles[0].Name, decks[0], profiles[1].Name, decks[1], 0); err != nil {
+	if matchMode == game.ModeTeams {
+		var seats [4]game.MatchSeat
+		for i, profile := range profiles {
+			seats[i] = game.MatchSeat{Name: profile.Name, Deck: decks[i]}
+		}
+		err = engine.SetupTeamGame(seats, *firstTeam)
+	} else {
+		err = engine.SetupGameWithFirstPlayer(profiles[0].Name, decks[0], profiles[1].Name, decks[1], 0)
+	}
+	if err != nil {
 		return err
 	}
 	rejections := 0
 	start := time.Now()
-	progress := [2]*dawnProgress{}
+	progress := make([]*dawnProgress, matchMode.Seats())
+	profileIDs := make([]string, len(profiles))
+	revisions := make([]string, len(profiles))
 	for i, profile := range profiles {
+		profileIDs[i], revisions[i] = profile.ID, profile.DeckRevision
 		if profile.ID == bot.DawnProfileID {
 			progress[i] = &dawnProgress{}
 		}
 	}
 	summary := func(step int) map[string]any {
 		return map[string]any{
-			"profiles":       []string{profiles[0].ID, profiles[1].ID},
-			"deck_revisions": []string{profiles[0].DeckRevision, profiles[1].DeckRevision},
+			"mode":           matchMode,
+			"profiles":       profileIDs,
+			"deck_revisions": revisions,
 			"seed":           *seed, "actions": step, "rejections": rejections,
 			"elapsed_ms": time.Since(start).Milliseconds(), "state": engine.GetStateForSpectator(),
 			"game_commit": *gameCommit, "dawn_progress": progress,
 		}
 	}
 	encoder := json.NewEncoder(trace)
+	nextSeat := 0
 	for step := 0; step < *limit; step++ {
 		acted := false
-		for player := 0; player < 2; player++ {
+		for offset := 0; offset < len(policies); offset++ {
+			player := (nextSeat + offset) % len(policies)
 			obs, err := engine.ObserveDecision(player)
 			if err != nil {
 				return err
@@ -180,6 +203,11 @@ func run() error {
 			}
 			_, _, actionErr := engine.HandleActionWithRevision(player, d.Action)
 			record := map[string]any{"step": step, "player": player, "turn": view["turn_number"], "phase": view["phase"], "action": d.Action, "reason": d.Reason}
+			if spell, ok := view["pending_spell"].(map[string]any); matchMode == game.ModeTeams && ok {
+				record["spell_target_player"] = spell["target_player"]
+				record["spell_defender"] = spell["defender"]
+				record["spell_battle_id"] = spell["battle_id"]
+			}
 			if actionErr != nil {
 				rejections++
 				record["error"] = actionErr.Error()
@@ -197,6 +225,9 @@ func run() error {
 				return fmt.Errorf("AI failed a mandatory choice: %s", d.Reason)
 			}
 			acted = true
+			if matchMode == game.ModeTeams {
+				nextSeat = (player + 1) % len(policies)
+			}
 			break
 		}
 		if !acted {

@@ -11,7 +11,7 @@ func (e *Engine) decisionSpellTargets(ps *PlayerState, skill *CardInstance, owne
 				continue
 			}
 			target := SpellTarget{Type: "unit", Position: Position{Col: col, Row: row}}
-			if own {
+			if own || e.isTeamGame() {
 				target.OwnerID = &owner
 			}
 			if e.validateSpellTarget(player, skill, target) != nil {
@@ -92,12 +92,12 @@ func (e *Engine) decisionSpellImpacts(player int, skill *CardInstance, raw int, 
 		area := len(units) > 1
 		// Area resolution spends the player's shield once, before any unit's
 		// damage adjustments. Single-target resolution adjusts first.
-		if area && player != unit.OwnerID {
+		if area && e.isEnemy(player, unit.OwnerID) {
 			damage = max(0, damage-e.State.Players[unit.OwnerID].Shield)
 		}
 		data := (DamageRequest{Source: skill, Target: unit, Amount: damage, Kind: "spell", Element: skill.Card.Category, Spell: skill.Card, SkipPlayerShield: area}).triggerData()
 		data["damage"] = damage
-		ctx := &EffectContext{Engine: e, Source: unit, Target: unit, PlayerID: unit.OwnerID, OpponentID: 1 - unit.OwnerID, ExtraData: data}
+		ctx := &EffectContext{Engine: e, Source: unit, Target: unit, PlayerID: unit.OwnerID, OpponentID: e.opponentID(unit.OwnerID), ExtraData: data}
 		prevented := e.temporaryDamageAndNegativeImmunityActive(unit) || unit.Statuses[scatterAwayUntilPlayerStartStatus] > 0
 		if h, ok := cardBehavior(unit).(DamagePreventionBehavior); ok && h.HasActiveDamagePrevention(unit) && h.PreventsDamage(ctx) {
 			prevented = true

@@ -512,6 +512,13 @@ type SpellStatModifier interface {
 	ModifySpellStats(*EffectContext, *SpellStats)
 }
 
+// AllySpellStatModifier opts an aura into affecting a teammate's spells.
+// Ordinary spell modifiers still apply to the source controller's spells.
+type AllySpellStatModifier interface {
+	HasActiveSpellStatModifier(*CardInstance) bool
+	ModifyAllySpellStats(*EffectContext, *SpellStats)
+}
+
 // EnemySpellStatModifier is evaluated from the non-casting player's field when
 // an enemy spell is resolving. Use this for cards whose text says
 // "敌方法术..." rather than making normal friendly spell bonuses inspect text.

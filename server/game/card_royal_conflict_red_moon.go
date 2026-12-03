@@ -124,7 +124,7 @@ func (e *Engine) triggerScarletWingsAfterRedMoon(playerID int) {
 		visit := fieldVisit(wing)
 		candidateProvider := func() []map[string]any {
 			return append(e.friendlyUnits(playerID, true, nil), e.enemyUnits(playerID, true, func(card *CardInstance) bool {
-				return card != nil && card.Position != nil && e.IsInSpellRange(playerID, card.Position.Col, card.Position.Row, false)
+				return card != nil && card.Position != nil && e.isInSpellRangeOn(playerID, card.OwnerID, card.Position.Col, card.Position.Row, false)
 			})...)
 		}
 		candidates := candidateProvider()

@@ -86,8 +86,7 @@ func (e *Engine) notifyLifeGain(card *CardInstance, source *CardInstance, before
 		"amount":           gained,
 	}
 	e.triggerEffects(TriggerOnLifeGain, card, card, data)
-	e.triggerFieldEffectsWithData(TriggerOnLifeGain, card.OwnerID, card, data)
-	e.triggerFieldEffectsWithData(TriggerOnLifeGain, 1-card.OwnerID, card, data)
+	e.triggerAllFields(TriggerOnLifeGain, card.OwnerID, card, data)
 	return gained
 }
 
@@ -243,10 +242,10 @@ func summonGreatDruidLifeSeedAtPosition(ctx *EffectContext, pos Position) {
 
 func resolveWhiteRobeSageControl(ctx *EffectContext, target *CardInstance, pos Position, cost map[string]int, data map[string]any) error {
 	ps := ctx.Engine.State.Players[ctx.PlayerID]
-	if target == nil || target.Position == nil || !target.Card.IsCompanion() || target.OwnerID != ctx.OpponentID {
+	if target == nil || target.Position == nil || !target.Card.IsCompanion() || !ctx.Engine.isEnemy(ctx.PlayerID, target.OwnerID) {
 		return fmt.Errorf("invalid control target")
 	}
-	if !ctx.Engine.IsInSpellRange(ctx.PlayerID, target.Position.Col, target.Position.Row, cardHasPierce(ctx.Source)) {
+	if !ctx.Engine.isInSpellRangeOn(ctx.PlayerID, target.OwnerID, target.Position.Col, target.Position.Row, cardHasPierce(ctx.Source)) {
 		return fmt.Errorf("target out of range")
 	}
 	if !pos.Valid() || ps.Units[pos.Col][pos.Row] != nil {

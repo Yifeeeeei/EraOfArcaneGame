@@ -17,7 +17,7 @@ func (Card1121113LavaFortHellhound) OnConsume(ctx *EffectContext) error {
 		return nil
 	}
 	candidates := append(ctx.Engine.friendlyUnits(ctx.PlayerID, true, nil), ctx.Engine.enemyUnits(ctx.PlayerID, true, func(card *CardInstance) bool {
-		return card.Position != nil && ctx.Engine.IsInSpellRange(ctx.PlayerID, card.Position.Col, card.Position.Row, false)
+		return card.Position != nil && ctx.Engine.isInSpellRangeOn(ctx.PlayerID, card.OwnerID, card.Position.Col, card.Position.Row, false)
 	})...)
 	if len(candidates) == 0 {
 		return nil
@@ -38,7 +38,7 @@ func (Card1121113LavaFortHellhound) OnConsume(ctx *EffectContext) error {
 				if target == nil || target.Card == nil || target.Position == nil {
 					continue
 				}
-				if target.OwnerID != ctx.PlayerID && !ctx.Engine.IsInSpellRange(ctx.PlayerID, target.Position.Col, target.Position.Row, false) {
+				if target.OwnerID != ctx.PlayerID && !ctx.Engine.isInSpellRangeOn(ctx.PlayerID, target.OwnerID, target.Position.Col, target.Position.Row, false) {
 					continue
 				}
 				ctx.Engine.ApplyDamage(DamageRequest{Target: target, Amount: 1, Kind: "effect", SourcePlayer: ctx.PlayerID, SourceKnown: true, Source: ctx.Source})

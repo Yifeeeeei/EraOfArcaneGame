@@ -7,7 +7,7 @@ func (Card2621003KillingInstinct) CounterTriggers() []EffectTrigger {
 }
 
 func (Card2621003KillingInstinct) CanTriggerCounter(ctx *CounterContext) bool {
-	return ctx.Event.Trigger == TriggerOnUnitEnter && ctx.Event.PlayerID != ctx.Source.OwnerID && ctx.Event.Card != nil && ctx.Event.Card.Card.IsCompanion()
+	return ctx.Event.Trigger == TriggerOnUnitEnter && ctx.EventIsEnemy() && ctx.Event.Card != nil && ctx.Event.Card.Card.IsCompanion()
 }
 
 type Card2621003KillingInstinct struct{ AlwaysActive }

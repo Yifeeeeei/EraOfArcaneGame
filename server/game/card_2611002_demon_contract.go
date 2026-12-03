@@ -41,7 +41,7 @@ func (Card2611002DemonContract) OnUseItem(ctx *EffectContext) error {
 					if target == nil {
 						return
 					}
-					if target.Position == nil || !ctx.Engine.IsInSpellRange(ctx.PlayerID, target.Position.Col, target.Position.Row, false) {
+					if target.Position == nil || !ctx.Engine.isInSpellRangeOn(ctx.PlayerID, target.OwnerID, target.Position.Col, target.Position.Row, false) {
 						return
 					}
 					cost := demonContractExtraCost(sacrifice, target)
@@ -77,7 +77,7 @@ func demonContractPayableTargets(ctx *EffectContext, ps *PlayerState, sacrifice 
 	return ctx.Engine.enemyUnits(ctx.PlayerID, false, func(card *CardInstance) bool {
 		return card.Card.IsCompanion() &&
 			card.Position != nil &&
-			ctx.Engine.IsInSpellRange(ctx.PlayerID, card.Position.Col, card.Position.Row, false) &&
+			ctx.Engine.isInSpellRangeOn(ctx.PlayerID, card.OwnerID, card.Position.Col, card.Position.Row, false) &&
 			ctx.Engine.canPayCost(ps, demonContractExtraCost(sacrifice, card))
 	})
 }
@@ -88,7 +88,7 @@ func (e *Engine) demonContractHasPayablePathAfterEntryCost(playerID int, contrac
 	}
 	ps := e.State.Players[playerID]
 	entryCost := e.effectiveCardPlayCost(ps, contract)
-	opponent := e.State.Players[1-playerID]
+	opponent := e.State.Players[e.opponentID(playerID)]
 	for col := 0; col < 3; col++ {
 		for row := 0; row < 3; row++ {
 			sacrifice := ps.Units[col][row]
@@ -101,7 +101,7 @@ func (e *Engine) demonContractHasPayablePathAfterEntryCost(playerID int, contrac
 					if target == nil || target.Card == nil || !target.Card.IsCompanion() || target.Position == nil {
 						continue
 					}
-					if !e.IsInSpellRange(playerID, target.Position.Col, target.Position.Row, false) {
+					if !e.isInSpellRangeOn(playerID, target.OwnerID, target.Position.Col, target.Position.Row, false) {
 						continue
 					}
 					totalCost := mergeElementCosts(entryCost, demonContractExtraCost(sacrifice, target))

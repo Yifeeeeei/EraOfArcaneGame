@@ -43,7 +43,7 @@ func (Card2521102MoonlightDust) ValidateItemUse(ctx *EffectContext) error {
 }
 
 func (e *Engine) hasEnemySetCounter(playerID int) bool {
-	opponent := e.State.Players[1-playerID]
+	opponent := e.State.Players[e.opponentID(playerID)]
 	if opponent == nil {
 		return false
 	}
@@ -56,7 +56,7 @@ func (e *Engine) hasEnemySetCounter(playerID int) bool {
 }
 
 func (e *Engine) destroyEnemySetCounters(playerID int) {
-	opponentID := 1 - playerID
+	opponentID := e.opponentID(playerID)
 	opponent := e.State.Players[opponentID]
 	if opponent == nil {
 		return
@@ -70,7 +70,7 @@ func (e *Engine) destroyEnemySetCounters(playerID int) {
 }
 
 func (e *Engine) hasEnemyFrontStealth(playerID int) bool {
-	opponent := e.State.Players[1-playerID]
+	opponent := e.State.Players[e.opponentID(playerID)]
 	if opponent == nil {
 		return false
 	}
@@ -88,7 +88,7 @@ func (e *Engine) hasEnemyFrontStealth(playerID int) bool {
 }
 
 func (e *Engine) removeEnemyFrontStealth(playerID int) {
-	opponent := e.State.Players[1-playerID]
+	opponent := e.State.Players[e.opponentID(playerID)]
 	if opponent == nil {
 		return
 	}

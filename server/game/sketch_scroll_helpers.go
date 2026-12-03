@@ -45,15 +45,11 @@ func (e *Engine) resolveSketchScrollSkill(playerID int, skillID string) error {
 				if len(selected) == 0 {
 					return nil
 				}
-				target := selectedUnitFromCandidates(e, selected, targets)
-				if target == nil || target.Position == nil {
+				target := selectedSpellTargetFromCandidates(e, playerID, skill, firstSelected(selected), targets)
+				if target == nil {
 					return fmt.Errorf("invalid sketch scroll target")
 				}
-				spellTarget := SpellTarget{Type: "unit", Position: *target.Position}
-				if err := e.validateSpellTarget(playerID, skill, spellTarget); err != nil {
-					return err
-				}
-				return e.castSkillFromSketchScroll(playerID, skill, spellTarget)
+				return e.castSkillFromSketchScroll(playerID, skill, *target)
 			})
 		return nil
 	}
@@ -62,18 +58,22 @@ func (e *Engine) resolveSketchScrollSkill(playerID int, skillID string) error {
 
 func (e *Engine) spellTargetCandidates(playerID int, skill *CardInstance) []map[string]any {
 	candidates := make([]map[string]any, 0)
-	ps := e.State.Players[1-playerID]
-	for col := 0; col < 3; col++ {
-		for row := 0; row < 3; row++ {
-			unit := ps.Units[col][row]
-			if unit == nil || unit.Position == nil {
-				continue
+	for _, enemy := range e.enemySeats(playerID) {
+		ps := e.State.Players[enemy]
+		for col := 0; col < 3; col++ {
+			for row := 0; row < 3; row++ {
+				unit := ps.Units[col][row]
+				if unit == nil || unit.Position == nil {
+					continue
+				}
+				target := SpellTarget{Type: "unit", Position: *unit.Position, OwnerID: &enemy}
+				if err := e.validateSpellTarget(playerID, skill, target); err != nil {
+					continue
+				}
+				candidate := candidateInfo(unit, "unit", "enemy")
+				candidate["target_owner"] = enemy
+				candidates = append(candidates, candidate)
 			}
-			target := SpellTarget{Type: "unit", Position: *unit.Position}
-			if err := e.validateSpellTarget(playerID, skill, target); err != nil {
-				continue
-			}
-			candidates = append(candidates, candidateInfo(unit, "unit", "enemy"))
 		}
 	}
 	return candidates
@@ -132,9 +132,7 @@ func (e *Engine) castSkillFromSketchScroll(playerID int, skill *CardInstance, ta
 		if e.State.PendingSpell == nil {
 			return
 		}
-		e.State.ResumePhase = PhaseDefenseWindow
-		e.State.Phase = PhaseDefenseWindow
-		e.emit(GameEvent{Type: "defense_window", Player: 1 - playerID, Data: map[string]any{"timeout": 30}})
+		e.openDefenseWindow()
 	}
 	if e.triggerSpellCastFieldEffectsWithContinuation(playerID, skill, spellCastData, openDefenseWindow) {
 		e.State.ResumePhase = PhaseDefenseWindow

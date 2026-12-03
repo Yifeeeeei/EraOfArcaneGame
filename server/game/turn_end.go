@@ -9,11 +9,16 @@ func (e *Engine) handleEndTurn(playerID int, action ActionMessage) error {
 	if e.State.Phase != PhaseMain {
 		return fmt.Errorf("not in main phase")
 	}
-	if e.State.CurrentTurn != playerID {
+	if !e.mayPlay(playerID) {
 		return fmt.Errorf("not your turn")
 	}
 
-	e.endTurn()
+	if e.isTeamGame() {
+		e.State.Players[playerID].TurnReady = true
+		e.advanceIfTeamReady()
+	} else {
+		e.endTurn()
+	}
 	return nil
 }
 
@@ -84,16 +89,14 @@ func (e *Engine) shouldImmediatelyEnforceHandLimit(playerID int) bool {
 	if playerID < 0 || playerID >= len(e.State.Players) {
 		return false
 	}
-	opponentID := 1 - playerID
-	if opponentID < 0 || opponentID >= len(e.State.Players) {
-		return false
-	}
-	for _, source := range e.getAllFieldCards(e.State.Players[opponentID]) {
-		if source == nil || e.hasEffectiveStatus(source, StatusPetrify) {
-			continue
-		}
-		if b, ok := cardBehavior(source).(HandLimitEnforcementBehavior); ok && b.EnforcesHandLimit(source, playerID) {
-			return true
+	for _, seat := range e.enemySeats(playerID) {
+		for _, source := range e.getAllFieldCards(e.State.Players[seat]) {
+			if source == nil || e.hasEffectiveStatus(source, StatusPetrify) {
+				continue
+			}
+			if b, ok := cardBehavior(source).(HandLimitEnforcementBehavior); ok && b.EnforcesHandLimit(source, playerID) {
+				return true
+			}
 		}
 	}
 	return false
@@ -109,8 +112,7 @@ func (e *Engine) finishEndTurn(ps *PlayerState) {
 		func() {
 			// Collect the same batch as before; a choice pauses the next step,
 			// not collection of other triggers from this turn-end event.
-			e.triggerFieldEffectsWithData(TriggerOnTurnEnd, ps.PlayerID, nil, map[string]any{"ended_player": ps.PlayerID})
-			e.triggerFieldEffectsWithData(TriggerOnTurnEnd, 1-ps.PlayerID, nil, map[string]any{"ended_player": ps.PlayerID})
+			e.triggerAllFields(TriggerOnTurnEnd, ps.PlayerID, nil, map[string]any{"ended_player": ps.PlayerID})
 		},
 		func() { e.settleTurnDeaths() },
 		func() { e.applyOpponentTurnEndTemporaryModifiers(ps.PlayerID) },
@@ -136,6 +138,11 @@ func (e *Engine) finishEndTurnAfterOpponentTemp(ps *PlayerState) {
 }
 
 func (e *Engine) advanceTurnAfterCleanup(ps *PlayerState) {
+	e.refreshEndingSeat(ps)
+	e.advanceTurn()
+}
+
+func (e *Engine) refreshEndingSeat(ps *PlayerState) {
 	e.refreshTurnAbilityUses(ps)
 
 	// Clear elements
@@ -144,6 +151,10 @@ func (e *Engine) advanceTurnAfterCleanup(ps *PlayerState) {
 	}
 	clearSpellCastTracking(ps)
 	rollSpellHitTracking(ps)
+	ps.TurnReady = false
+}
+
+func (e *Engine) advanceTurn() {
 	e.clearGraveyardTurnTracking()
 	e.rollFriendlyUnitDamageHistory()
 	for _, player := range e.State.Players {
@@ -171,7 +182,11 @@ func (e *Engine) advanceTurnAfterCleanup(ps *PlayerState) {
 	if e.State.IsFirstTurn && e.State.CurrentTurn == e.State.FirstPlayer {
 		e.State.IsFirstTurn = false
 	}
-	e.State.CurrentTurn = 1 - e.State.CurrentTurn
+	if e.isTeamGame() {
+		e.State.CurrentTurn = (1 - e.State.Mode.Team(e.State.CurrentTurn)) * 2
+	} else {
+		e.State.CurrentTurn = 1 - e.State.CurrentTurn
+	}
 	if e.State.CurrentTurn == e.State.FirstPlayer {
 		e.State.TurnNumber++
 	}

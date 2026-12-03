@@ -9,7 +9,7 @@ func (Card2121104FireRebirthScroll) CounterTriggers() []EffectTrigger {
 }
 
 func (Card2121104FireRebirthScroll) CanTriggerCounter(ctx *CounterContext) bool {
-	return ctx.Event.Trigger == TriggerOnTurnEnd && ctx.Event.PlayerID == 1-ctx.Source.OwnerID &&
+	return ctx.Event.Trigger == TriggerOnTurnEnd && ctx.EventIsEnemy() &&
 		len(ctx.Engine.rebirthScrollReviveCandidates(ctx.Source.OwnerID)) > 0 &&
 		len(ctx.Engine.friendlyEmptyUnitPositions(ctx.Source.OwnerID)) > 0
 }

@@ -63,6 +63,7 @@
         '.unit-cell[data-instance-id="' + escaped + '"]',
       ) ||
       document.querySelector('.slot[data-instance-id="' + escaped + '"]') ||
+      document.querySelector('.team-slot[data-instance-id="' + escaped + '"]') ||
       document.querySelector('[data-defense-card="' + escaped + '"]')
     );
   }
@@ -87,7 +88,7 @@
       { left: 0, top: 0, width: innerWidth, height: innerHeight };
   }
   function visibleBoardBounds() {
-    const grids = Array.from(document.querySelectorAll(".battlefield-center .board-grid"))
+    const grids = Array.from(document.querySelectorAll(".battlefield-center .board-grid, .team-unit-grid"))
       .map((node) => node.getBoundingClientRect())
       .filter((rect) => rect.width && rect.height);
     let board = boardBounds();
@@ -151,7 +152,8 @@
   function placeInSlot(data, zone, slot, spectator) {
     const owner = data.player ?? data.card?.owner;
     const side = owner === (spectator ? 0 : slot) ? "my" : "opponent";
-    const lane = document.querySelector(`[data-slot-lane="${side}-${zone}"]`);
+    const lane = document.querySelector(`[data-slot-lane$="-${zone}"][data-owner-id="${Number(owner)}"]`) ||
+      document.querySelector(`[data-slot-lane="${side}-${zone}"]:not([data-owner-id])`);
     if (!lane) return;
 
     const index = data.slot;
@@ -184,11 +186,16 @@
     root.ArcaneSpellVFX.cast(spellScene(), from, to, element, kinds[element] || "arcane");
   }
   function playerBoard(state, player, slot, spectator) {
+    if (state?.mode === "2v2") return state.players?.find(board => board.player_id === Number(player));
     return (spectator ? player === 0 : player === slot) ? state?.you : state?.opponent;
   }
   function targetPoint(target, attacker, state, slot, spectator) {
     if (!target || target.type === "none") return null;
-    const owner = target.owner_id ?? (target.type === "hero" ? attacker : 1 - Number(attacker));
+    const caster = playerBoard(state, attacker, slot, spectator);
+    const enemy = state?.mode === "2v2"
+      ? state.players?.find(board => board.team !== caster?.team && !board.defeated)?.player_id
+      : 1 - Number(attacker);
+    const owner = target.owner_id ?? (target.type === "hero" ? attacker : enemy);
     if (target.type === "hero") {
       return cardPoint(playerBoard(state, owner, slot, spectator)?.hero);
     }
@@ -260,18 +267,10 @@
   }
   function cardsIn(state, slot, spectator) {
     const result = new Map();
-    for (const [side, p] of [
-      ["you", state?.you],
-      ["opponent", state?.opponent],
-    ]) {
+    const boards = state?.mode === "2v2" ? (state.players || []).map(p => [p.player_id, p]) :
+      [[spectator ? 0 : slot, state?.you], [spectator ? 1 : 1 - slot, state?.opponent]];
+    for (const [owner, p] of boards) {
       if (!p) continue;
-      const owner = spectator
-        ? side === "you"
-          ? 0
-          : 1
-        : side === "you"
-          ? slot
-          : 1 - slot;
       const push = (card, pos) => {
         if (card && !card.is_hidden && !card.hidden && card.instance_id)
           result.set(card.instance_id, {

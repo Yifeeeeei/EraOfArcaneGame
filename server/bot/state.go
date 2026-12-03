@@ -58,6 +58,7 @@ type card struct {
 
 type player struct {
 	ID         int            `json:"player_id"`
+	Defeated   bool           `json:"defeated"`
 	Hero       *card          `json:"hero"`
 	Units      [3][3]*card    `json:"units"`
 	Hand       []*card        `json:"hand"`
@@ -89,20 +90,24 @@ type pending struct {
 }
 
 type state struct {
-	Revision uint64   `json:"revision"`
-	Phase    string   `json:"phase"`
-	Turn     int      `json:"current_turn"`
-	Number   int      `json:"turn_number"`
-	First    int      `json:"first_player"`
-	Decision int      `json:"decision_player"`
-	Mulligan [2]bool  `json:"mulligan_done"`
-	You      player   `json:"you"`
-	Opponent player   `json:"opponent"`
-	Pending  *pending `json:"pending_action"`
+	Mode     game.MatchMode `json:"mode"`
+	CanAct   bool           `json:"can_act"`
+	Boards   []player       `json:"players"`
+	Revision uint64         `json:"revision"`
+	Phase    string         `json:"phase"`
+	Turn     int            `json:"current_turn"`
+	Number   int            `json:"turn_number"`
+	First    int            `json:"first_player"`
+	Decision int            `json:"decision_player"`
+	Mulligan []bool         `json:"mulligan_done"`
+	You      player         `json:"you"`
+	Opponent player         `json:"opponent"`
+	Pending  *pending       `json:"pending_action"`
 	Spell    *struct {
-		Power    int   `json:"power"`
-		Skill    *card `json:"skill"`
-		Affected []struct {
+		TargetPlayer int   `json:"target_player"`
+		Power        int   `json:"power"`
+		Skill        *card `json:"skill"`
+		Affected     []struct {
 			Owner int `json:"owner_id"`
 			Col   int `json:"col"`
 			Row   int `json:"row"`
@@ -112,6 +117,17 @@ type state struct {
 	IncomingBurn int  `json:"-"`
 	Suppressed   bool `json:"-"`
 	ResumesMain  bool `json:"-"`
+}
+
+func (s state) defendedBoard() player {
+	if s.Mode == game.ModeTeams && s.Spell != nil && s.Spell.TargetPlayer != s.You.ID {
+		for _, board := range s.Boards {
+			if board.ID == s.Spell.TargetPlayer {
+				return board
+			}
+		}
+	}
+	return s.You
 }
 
 type Decision struct {

@@ -5,7 +5,7 @@ func (Card2521004HolySanctionScroll) CounterTriggers() []EffectTrigger {
 }
 
 func (Card2521004HolySanctionScroll) CanTriggerCounter(ctx *CounterContext) bool {
-	return ctx.Event.Trigger == TriggerOnSpellCast && ctx.Event.PlayerID != ctx.Source.OwnerID && ctx.Event.Card != nil && isSorcerySkill(ctx.Event.Card.Card)
+	return ctx.Event.Trigger == TriggerOnSpellCast && ctx.EventIsEnemy() && ctx.Event.Card != nil && isSorcerySkill(ctx.Event.Card.Card)
 }
 
 type Card2521004HolySanctionScroll struct{ AlwaysActive }

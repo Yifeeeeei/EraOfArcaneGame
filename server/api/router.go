@@ -7,6 +7,7 @@ import (
 	"eraofarcane/match"
 	"eraofarcane/model"
 	"fmt"
+	"io"
 	"math/rand"
 	"net/http"
 	"strings"
@@ -131,10 +132,14 @@ func handleCreateRoom(rm *match.RoomManager) http.HandlerFunc {
 			return
 		}
 
-		room := rm.CreateRoom()
+		room, err := createRequestedRoom(w, r, rm, false)
+		if err != nil {
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{
 			"room_id": room.ID,
+			"mode":    room.Mode,
 		})
 	}
 }
@@ -146,12 +151,38 @@ func handleCreateTestRoom(rm *match.RoomManager) http.HandlerFunc {
 			return
 		}
 
-		room := rm.CreateTestRoom()
+		room, err := createRequestedRoom(w, r, rm, true)
+		if err != nil {
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{
 			"room_id":   room.ID,
 			"test_mode": true,
+			"mode":      room.Mode,
 		})
+	}
+}
+
+func createRequestedRoom(w http.ResponseWriter, r *http.Request, rm *match.RoomManager, testMode bool) (*match.Room, error) {
+	var req struct {
+		Mode game.MatchMode `json:"mode"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
+		jsonError(w, "invalid room options", http.StatusBadRequest)
+		return nil, err
+	}
+	switch req.Mode {
+	case game.ModeTeams:
+		return rm.CreateTeamRoom(testMode), nil
+	case "", game.ModeDuel:
+		if testMode {
+			return rm.CreateTestRoom(), nil
+		}
+		return rm.CreateRoom(), nil
+	default:
+		jsonError(w, "invalid room mode", http.StatusBadRequest)
+		return nil, fmt.Errorf("invalid room mode")
 	}
 }
 
@@ -175,7 +206,7 @@ func testRoomFromRequest(rm *match.RoomManager, req testRoomRequest) (*match.Roo
 	if !started {
 		return nil, false, "game is not started", http.StatusConflict
 	}
-	if req.Player < 0 || req.Player > 1 {
+	if req.Player < 0 || req.Player >= room.Capacity() {
 		return nil, false, "invalid player", http.StatusBadRequest
 	}
 	return room, true, "", 0

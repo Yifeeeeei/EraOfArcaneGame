@@ -230,7 +230,7 @@ func (e *Engine) triggerRoseProphetAfterOpponentShuffle(shuffledPlayerID int) {
 	if e == nil || shuffledPlayerID < 0 || shuffledPlayerID >= len(e.State.Players) {
 		return
 	}
-	viewerID := 1 - shuffledPlayerID
+	viewerID := e.opponentID(shuffledPlayerID)
 	shuffled := e.State.Players[shuffledPlayerID]
 	if len(shuffled.Deck) == 0 {
 		return

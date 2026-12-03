@@ -8,7 +8,7 @@ func (e *Engine) applyGenericElementGain(playerID int, skill *CardInstance) {
 	if !ok || !behavior.HasActiveSpellElementGain(skill) {
 		return
 	}
-	ctx := &EffectContext{Engine: e, Source: skill, PlayerID: playerID, OpponentID: 1 - playerID}
+	ctx := &EffectContext{Engine: e, Source: skill, PlayerID: playerID, OpponentID: e.opponentID(playerID)}
 	gains := behavior.SpellElementGains(ctx)
 	ps := e.State.Players[playerID]
 	for elem, amount := range gains {
@@ -38,7 +38,7 @@ func (e *Engine) explicitSpellHitStatuses(skill *CardInstance, target *CardInsta
 	behavior, ok := globalRegistry.GetBehavior(skill.Card.Number).(SpellHitStatusBehavior)
 	statuses := traitsForCardNumber(skill.Card.Number).statuses
 	if ok && behavior.HasActiveSpellHitStatus(skill) {
-		ctx := &EffectContext{Engine: e, Source: skill, Target: target, PlayerID: skill.OwnerID, OpponentID: 1 - skill.OwnerID}
+		ctx := &EffectContext{Engine: e, Source: skill, Target: target, PlayerID: skill.OwnerID, OpponentID: e.opponentID(skill.OwnerID)}
 		statuses = behavior.SpellHitStatuses(ctx)
 	}
 	return statuses

@@ -93,7 +93,7 @@ func (e *Engine) validateSpellAreaSelection(skill *CardInstance, target SpellTar
 }
 
 func (e *Engine) isAreaCenterInRange(playerID int, skill *CardInstance, target SpellTarget, pierce bool) bool {
-	ps, op := e.State.Players[playerID], e.State.Players[1-playerID]
+	ps, op := e.State.Players[playerID], e.State.Players[e.targetBoard(playerID, target)]
 	for _, source := range e.getAllFieldCards(ps) {
 		if !e.hasEffectiveStatus(source, StatusPetrify) && cardHasActiveGlobalSpellRange(source) {
 			return true

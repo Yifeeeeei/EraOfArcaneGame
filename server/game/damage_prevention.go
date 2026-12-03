@@ -19,7 +19,7 @@ func (e *Engine) canPreventLethalBySacrifice(source, target *CardInstance, amoun
 		return false
 	}
 	ctx := &EffectContext{Engine: e, Source: source, Target: target, PlayerID: source.OwnerID,
-		OpponentID: 1 - source.OwnerID, ExtraData: data}
+		OpponentID: e.opponentID(source.OwnerID), ExtraData: data}
 	event := damageEventFromContext(ctx)
 	event.Amount = amount
 	return behavior.CanPreventLethalBySacrifice(ctx, event)

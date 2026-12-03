@@ -61,8 +61,7 @@ func (e *Engine) resolveConsumedCardForEffect(playerID int, card *CardInstance, 
 		consumeData["consume_source"] = sourceNumber
 	}
 	e.triggerEffects(TriggerOnConsume, card, nil, consumeData)
-	e.triggerFieldEffectsWithData(TriggerOnConsume, playerID, card, consumeData)
-	e.triggerFieldEffectsWithData(TriggerOnConsume, 1-playerID, card, consumeData)
+	e.triggerAllFields(TriggerOnConsume, playerID, card, consumeData)
 	e.advanceMastery(card, playerID, 1)
 	e.destroyFuyeDoomedCardAfterExert(card)
 }

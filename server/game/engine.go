@@ -18,18 +18,22 @@ type Engine struct {
 	callback         EventCallback
 	log              []GameEvent
 
-	resolutionDepth int
-	resolvingDeaths bool
-	deathQueue      []pendingDeath
-	deathTriggers   []pendingDeathTrigger
-	randomSeed      int64
-	rng             *rand.Rand
-	objectSequence  uint64
-	actionSequence  uint64
-	frameSequence   uint64
-	activeFrame     *resolutionFrame
-	traceSequence   uint64
-	resolutionTrace [resolutionTraceCapacity]ResolutionTraceEntry
+	resolutionDepth      int
+	resolvingDeaths      bool
+	deathQueue           []pendingDeath
+	deathTriggers        []pendingDeathTrigger
+	randomSeed           int64
+	rng                  *rand.Rand
+	objectSequence       uint64
+	actionSequence       uint64
+	teamDrawVotes        map[int]bool
+	teamSurrenderVotes   map[int]bool
+	lastTeamMainSeat     int
+	lastTeamMainRevision uint64
+	frameSequence        uint64
+	activeFrame          *resolutionFrame
+	traceSequence        uint64
+	resolutionTrace      [resolutionTraceCapacity]ResolutionTraceEntry
 }
 
 // NewEngine creates a new game engine
@@ -61,17 +65,18 @@ func (e *Engine) HandleActionWithRevision(playerID int, action ActionMessage) (r
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	defer func() { revision = e.revision }()
-	if action.ExpectedRevision != nil && *action.ExpectedRevision != e.revision {
-		return 0, false, fmt.Errorf("战场已更新，请重新选择 (stale revision)")
-	}
-	if playerID < 0 || playerID > 1 || e.State == nil || e.State.Players[playerID] == nil {
+	if e.State == nil || !e.liveSeat(playerID) {
 		return 0, false, fmt.Errorf("invalid player or game not started")
+	}
+	if action.ExpectedRevision != nil && *action.ExpectedRevision != e.revision &&
+		!e.canRebaseTeamAction(playerID, action, *action.ExpectedRevision) {
+		return 0, false, fmt.Errorf("战场已更新，请重新选择 (stale revision)")
 	}
 	if err := e.validateTutorialAction(playerID, &action); err != nil {
 		return 0, false, err
 	}
 	switch action.Action {
-	case "mulligan", "summon", "consume", "cast_spell", "react_spell", "defend", "no_defend", "attack", "equip", "learn_skill", "use_item", "place_terrain", "use_ability", "resolve_action", "end_turn", "surrender", "offer_draw", "respond_draw_offer":
+	case "mulligan", "summon", "consume", "cast_spell", "react_spell", "defend", "no_defend", "attack", "equip", "learn_skill", "use_item", "place_terrain", "use_ability", "resolve_action", "end_turn", "resume_turn", "delegate_defense", "surrender", "surrender_team", "offer_draw", "respond_draw_offer":
 	case "tutorial_continue":
 		if e.tutorial == nil {
 			return 0, false, fmt.Errorf("not a tutorial game")
@@ -80,7 +85,14 @@ func (e *Engine) HandleActionWithRevision(playerID int, action ActionMessage) (r
 		return 0, false, fmt.Errorf("unknown action: %s", action.Action)
 	}
 	executed = true
-	defer func() { e.revision++ }()
+	startPhase, startTurn := e.State.Phase, e.State.CurrentTurn
+	defer func() {
+		e.revision++
+		if e.isTeamGame() && actionErr == nil && startPhase == PhaseMain && e.State.Phase == PhaseMain &&
+			startTurn == e.State.CurrentTurn && e.isOwnTurn(playerID) {
+			e.lastTeamMainSeat, e.lastTeamMainRevision = playerID, e.revision
+		}
+	}()
 	// Runs after resolution/choice defers, while the engine still owns its lock.
 	defer func() {
 		if actionErr == nil {
@@ -100,6 +112,9 @@ func (e *Engine) HandleActionWithRevision(playerID int, action ActionMessage) (r
 	log.Printf("[Game %s] Player %d action: %s", e.State.GameID, playerID, action.Action)
 
 	e.beginResolution()
+	if e.isTeamGame() {
+		defer e.advanceIfTeamReady()
+	}
 	defer e.refreshCurrentPendingAction()
 	defer e.enforceAllSlotCapacities()
 	defer e.endResolution()
@@ -122,6 +137,8 @@ func (e *Engine) HandleActionWithRevision(playerID int, action ActionMessage) (r
 			return e.handleDefend(playerID, action)
 		case "no_defend":
 			return e.handleNoDefend(playerID, action)
+		case "delegate_defense":
+			return e.handleDelegateDefense(playerID, action)
 		case "attack":
 			return e.handleAttack(playerID, action)
 		case "equip":
@@ -138,8 +155,12 @@ func (e *Engine) HandleActionWithRevision(playerID int, action ActionMessage) (r
 			return e.handleResolveAction(playerID, action)
 		case "end_turn":
 			return e.handleEndTurn(playerID, action)
+		case "resume_turn":
+			return e.handleResumeTurn(playerID)
 		case "surrender":
 			return e.handleSurrender(playerID)
+		case "surrender_team":
+			return e.voteTeamSurrender(playerID)
 		case "offer_draw":
 			return e.handleOfferDraw(playerID)
 		case "respond_draw_offer":

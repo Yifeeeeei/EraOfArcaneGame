@@ -7,12 +7,14 @@ import (
 	"log"
 	"math/rand"
 	"sync"
+	"time"
 )
 
 // Room represents a game room
 type Room struct {
 	ID               string                    `json:"id"`
-	Players          [2]*RoomPlayer            `json:"players"`
+	Players          [4]*RoomPlayer            `json:"players"`
+	Mode             game.MatchMode            `json:"mode"`
 	Spectators       map[string]*RoomSpectator `json:"-"`
 	Engine           *game.Engine              `json:"-"`
 	IsStarted        bool                      `json:"is_started"`
@@ -26,6 +28,10 @@ type Room struct {
 	botError         string
 	botProfile       string
 	tutorialPlayerID string
+	defenseTimer     *time.Timer
+	defenseWindowID  uint64
+	defenseRevision  uint64
+	reconnectTimers  [4]*time.Timer
 	mu               sync.Mutex
 }
 
@@ -34,6 +40,8 @@ type PlayerSeat struct {
 	Slot        int
 	Reconnected bool
 	Disconnect  func()
+	IsCurrent   func() bool
+	Move        func(int) error
 }
 
 // RoomPlayer represents a player in a room
@@ -83,6 +91,16 @@ func (rm *RoomManager) createRoom(testMode bool) *Room {
 }
 
 func (rm *RoomManager) createRoomWithTutorialOwner(testMode bool, owner string) *Room {
+	return rm.createConfiguredRoom(game.ModeDuel, testMode, owner)
+}
+
+func (rm *RoomManager) CreateTeamRoom(testMode bool) *Room {
+	return rm.createConfiguredRoom(game.ModeTeams, testMode, "")
+}
+
+func (r *Room) Capacity() int { return r.Mode.Seats() }
+
+func (rm *RoomManager) createConfiguredRoom(mode game.MatchMode, testMode bool, owner string) *Room {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
 
@@ -94,6 +112,7 @@ func (rm *RoomManager) createRoomWithTutorialOwner(testMode bool, owner string) 
 
 	room := &Room{
 		ID:               id,
+		Mode:             mode,
 		TestMode:         testMode,
 		Spectators:       make(map[string]*RoomSpectator),
 		manager:          rm,
@@ -166,6 +185,7 @@ func (rm *RoomManager) removeRoom(room *Room) {
 	rm.mu.Unlock()
 
 	room.stopBot()
+	room.stopTeamTimers()
 	room.LogRoomEvent("room_removed", nil)
 	if err := room.Logger.Close(); err != nil {
 		log.Printf("[RoomLog %s] close failed: %v", room.ID, err)
@@ -185,6 +205,10 @@ func (rm *RoomManager) ListRooms() []*Room {
 
 // JoinRoom adds a player or updates the connection to a reserved seat.
 func (r *Room) JoinRoom(playerID, name string, deck *model.Deck, sendFn func(game.GameEvent)) (PlayerSeat, error) {
+	return r.JoinRoomAt(playerID, name, deck, -1, sendFn)
+}
+
+func (r *Room) JoinRoomAt(playerID, name string, deck *model.Deck, requested int, sendFn func(game.GameEvent)) (PlayerSeat, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.finishedAndEmptyLocked() {
@@ -196,7 +220,10 @@ func (r *Room) JoinRoom(playerID, name string, deck *model.Deck, sendFn func(gam
 		}
 		deck, _ = game.TutorialDecks()
 	}
-	for slot, player := range r.Players {
+	if requested < -1 || requested >= r.Capacity() {
+		return PlayerSeat{}, fmt.Errorf("invalid room seat")
+	}
+	for slot, player := range r.Players[:r.Capacity()] {
 		if player == nil || player.ID != playerID {
 			continue
 		}
@@ -208,6 +235,10 @@ func (r *Room) JoinRoom(playerID, name string, deck *model.Deck, sendFn func(gam
 		connected.SendFn = sendFn
 		connected.IsConnected = true
 		r.Players[slot] = &connected
+		if timer := r.reconnectTimers[slot]; timer != nil {
+			timer.Stop()
+			r.reconnectTimers[slot] = nil
+		}
 		r.LogPlayerEvent("player_reconnected", slot, playerID, map[string]any{"name": name})
 		return r.playerSeatLocked(slot, r.IsStarted || r.isStarting), nil
 	}
@@ -217,12 +248,19 @@ func (r *Room) JoinRoom(playerID, name string, deck *model.Deck, sendFn func(gam
 	}
 
 	// Normal join for games not yet started
-	slot := -1
-	if r.Players[0] == nil {
-		slot = 0
-	} else if r.Players[1] == nil {
-		slot = 1
-	} else {
+	slot := requested
+	if slot >= 0 && r.Players[slot] != nil {
+		return PlayerSeat{}, fmt.Errorf("这个席位已被占用")
+	}
+	if slot == -1 {
+		for i := 0; i < r.Capacity(); i++ {
+			if r.Players[i] == nil {
+				slot = i
+				break
+			}
+		}
+	}
+	if slot == -1 {
 		return PlayerSeat{}, fmt.Errorf("room is full")
 	}
 
@@ -244,6 +282,17 @@ func (r *Room) playerSeatLocked(slot int, reconnected bool) PlayerSeat {
 		Slot:        slot,
 		Reconnected: reconnected,
 		Disconnect:  func() { r.disconnectPlayer(player.ID, player) },
+		IsCurrent: func() bool {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			for _, p := range r.Players[:r.Capacity()] {
+				if p == player && player.IsConnected {
+					return true
+				}
+			}
+			return false
+		},
+		Move: func(destination int) error { return r.moveTeamSeat(player, destination) },
 	}
 }
 
@@ -264,6 +313,9 @@ func (r *Room) disconnectPlayer(playerID string, connection *RoomPlayer) {
 				player.SendFn = nil
 				player.IsConnected = false
 				r.LogPlayerEvent("player_disconnected", i, playerID, nil)
+				if r.Mode == game.ModeTeams && !r.isFinished {
+					r.scheduleTeamDisconnect(i, player)
+				}
 			} else {
 				// Game not started: remove entirely
 				r.LogPlayerEvent("player_left", i, playerID, nil)
@@ -317,7 +369,9 @@ func (r *Room) LeaveRoom(playerID string) {
 
 // GetPlayerSlot returns the slot index for a player
 func (r *Room) GetPlayerSlot(playerID string) int {
-	for i := 0; i < 2; i++ {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := 0; i < r.Capacity(); i++ {
 		if r.Players[i] != nil && r.Players[i].ID == playerID {
 			return i
 		}
@@ -333,7 +387,26 @@ func (r *Room) IsFull() bool {
 }
 
 func (r *Room) isFullLocked() bool {
-	return r.Players[0] != nil && r.Players[1] != nil
+	for _, player := range r.Players[:r.Capacity()] {
+		if player == nil {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *Room) readyToStartLocked() bool {
+	if !r.isFullLocked() || r.IsStarted || r.isStarting {
+		return false
+	}
+	if r.Mode == game.ModeTeams {
+		for _, player := range r.Players {
+			if !player.Ready || !player.IsConnected {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // ShouldStart reports whether the room has two players and has not started.
@@ -341,7 +414,7 @@ func (r *Room) isFullLocked() bool {
 func (r *Room) ShouldStart() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.isFullLocked() && !r.IsStarted && !r.isStarting
+	return r.readyToStartLocked()
 }
 
 // EngineSnapshot returns the current engine pointer under the room lock. The
@@ -376,8 +449,18 @@ func (r *Room) StartGame() error {
 		r.mu.Unlock()
 		return fmt.Errorf("game already started")
 	}
+	if !r.readyToStartLocked() {
+		r.mu.Unlock()
+		return fmt.Errorf("players have not all readied")
+	}
 	player0 := r.Players[0]
 	player1 := r.Players[1]
+	var seats [4]game.MatchSeat
+	if r.Mode == game.ModeTeams {
+		for i, player := range r.Players {
+			seats[i] = game.MatchSeat{Name: player.Name, Deck: player.Deck}
+		}
+	}
 	isTutorial := r.tutorialPlayerID != ""
 	r.isStarting = true
 
@@ -392,6 +475,8 @@ func (r *Room) StartGame() error {
 	var err error
 	if isTutorial {
 		err = engine.SetupTutorialGame(player0.Name)
+	} else if r.Mode == game.ModeTeams {
+		err = engine.SetupTeamGame(seats, -1)
 	} else {
 		err = engine.SetupGameWithFirstPlayer(player0.Name, player0.Deck, player1.Name, player1.Deck, firstPlayer)
 	}
@@ -424,11 +509,11 @@ func (r *Room) sendGameEvent(event game.GameEvent, targetPlayer int) {
 		r.botCancel = nil
 	}
 
-	sendFns := make([]func(game.GameEvent), 0, 2)
+	sendFns := make([]func(game.GameEvent), 0, r.Capacity())
 	var spectatorFns []func(game.GameEvent)
 	var publicEvent game.GameEvent
 	if targetPlayer == -1 {
-		for i := 0; i < 2; i++ {
+		for i := 0; i < r.Capacity(); i++ {
 			if r.Players[i] != nil && r.Players[i].SendFn != nil {
 				sendFns = append(sendFns, r.Players[i].SendFn)
 			}
@@ -440,7 +525,7 @@ func (r *Room) sendGameEvent(event game.GameEvent, targetPlayer int) {
 				spectatorFns = r.spectatorSendFnsLocked()
 			}
 		}
-	} else if targetPlayer >= 0 && targetPlayer < 2 {
+	} else if targetPlayer >= 0 && targetPlayer < r.Capacity() {
 		if r.Players[targetPlayer] != nil && r.Players[targetPlayer].SendFn != nil {
 			sendFns = append(sendFns, r.Players[targetPlayer].SendFn)
 		}
@@ -451,6 +536,7 @@ func (r *Room) sendGameEvent(event game.GameEvent, targetPlayer int) {
 		cancelBot()
 	}
 	if gameOver {
+		r.stopTeamTimers()
 		r.removeIfFinishedAndEmpty()
 	}
 	for _, sendFn := range sendFns {
@@ -473,8 +559,8 @@ func (r *Room) BroadcastState() {
 		player int
 		sendFn func(game.GameEvent)
 	}
-	players := make([]playerRecipient, 0, 2)
-	for i := 0; i < 2; i++ {
+	players := make([]playerRecipient, 0, r.Capacity())
+	for i := 0; i < r.Capacity(); i++ {
 		if r.Players[i] == nil || r.Players[i].SendFn == nil {
 			continue
 		}
@@ -483,6 +569,7 @@ func (r *Room) BroadcastState() {
 	spectators := r.spectatorSendFnsLocked()
 	r.mu.Unlock()
 
+	r.syncTeamDefenseTimer(engine)
 	for _, recipient := range players {
 		r.LogStateSync(recipient.player)
 		recipient.sendFn(game.GameEvent{
@@ -541,17 +628,19 @@ func (r *Room) RoomInfo() map[string]any {
 		"is_finished": r.isFinished,
 		"test_mode":   r.TestMode,
 		"tutorial":    r.tutorialPlayerID != "",
+		"mode":        r.Mode,
+		"capacity":    r.Capacity(),
 	}
 
 	players := make([]any, 0)
 	playerCount := 0
-	for i := 0; i < 2; i++ {
+	for i := 0; i < r.Capacity(); i++ {
 		if r.Players[i] != nil {
 			if r.Players[i].IsConnected {
 				playerCount++
 			}
 			id := r.Players[i].ID
-			if r.tutorialPlayerID != "" {
+			if r.tutorialPlayerID != "" || r.Mode == game.ModeTeams {
 				id = ""
 			}
 			players = append(players, map[string]any{
@@ -560,6 +649,8 @@ func (r *Room) RoomInfo() map[string]any {
 				"slot":         i,
 				"is_connected": r.Players[i].IsConnected,
 				"is_bot":       r.Players[i].IsBot,
+				"team":         r.Mode.Team(i),
+				"ready":        r.Players[i].Ready,
 			})
 		}
 	}
@@ -587,7 +678,7 @@ func (r *Room) RoomInfo() map[string]any {
 func spectatorGameEvent(event game.GameEvent) (game.GameEvent, bool) {
 	switch event.Type {
 	case "game_setup", "game_start", "phase_change", "turn_start", "spell_cast", "spell_reaction",
-		"defense_success", "spell_hit", "unit_attack", "unit_moved", "unit_destroyed",
+		"defense_success", "defense_delegated", "player_defeated", "spell_hit", "unit_attack", "unit_moved", "unit_destroyed",
 		"unit_returned", "game_over", "ability_used", "defense_attempt", "discard",
 		"use_item", "place_terrain", "consume", "counter_revealed", "item_cancelled",
 		"spell_hit_cancelled", "card_removed_from_game", "summon":

@@ -127,7 +127,7 @@ func enemySpellInstancesIncludingBound(e *Engine, playerID int) []*CardInstance 
 	if e == nil || playerID < 0 || playerID >= len(e.State.Players) {
 		return nil
 	}
-	opponent := e.State.Players[1-playerID]
+	opponent := e.State.Players[e.opponentID(playerID)]
 	if opponent == nil {
 		return nil
 	}
@@ -520,7 +520,7 @@ func enemySkillSlotWeakenedSpellLayers(e *Engine, playerID int) int {
 		return 0
 	}
 	total := 0
-	opponent := e.State.Players[1-playerID]
+	opponent := e.State.Players[e.opponentID(playerID)]
 	if opponent == nil {
 		return 0
 	}
@@ -811,7 +811,7 @@ func (Card3321107HeldBreath) HasActiveSpellStatModifier(card *CardInstance) bool
 
 func enemyWeakenedSpellCount(e *Engine, playerID int) int {
 	count := 0
-	for _, skill := range e.ruleSources(e.State.Players[1-playerID]) {
+	for _, skill := range e.ruleSources(e.State.Players[e.opponentID(playerID)]) {
 		if skill.Card != nil && isCombatSpellCard(skill.Card) && e.hasEffectiveStatus(skill, StatusWeaken) {
 			count++
 		}

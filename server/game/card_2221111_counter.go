@@ -5,7 +5,7 @@ func (Card2221111IceSoulSealForge) CounterTriggers() []EffectTrigger {
 }
 
 func (Card2221111IceSoulSealForge) CanTriggerCounter(ctx *CounterContext) bool {
-	return ctx.Event.Trigger == TriggerOnSpellCast && ctx.Event.PlayerID != ctx.Source.OwnerID && ctx.Event.Card != nil && ctx.Event.Power > 10
+	return ctx.Event.Trigger == TriggerOnSpellCast && ctx.EventIsEnemy() && ctx.Event.Card != nil && ctx.Event.Power > 10
 }
 
 type Card2221111IceSoulSealForge struct{ AlwaysActive }

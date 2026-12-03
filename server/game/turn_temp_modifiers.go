@@ -3,7 +3,7 @@ package game
 func (e *Engine) applyTurnStartTemporaryModifiers(ps *PlayerState) {
 	// Unqualified "next turn" means the next player's turn, regardless of owner.
 	for ownerID, owner := range e.State.Players {
-		if owner == nil {
+		if owner == nil || owner.Defeated {
 			continue
 		}
 		for _, modifier := range append([]TemporaryModifier(nil), owner.TempModifiers...) {
@@ -36,7 +36,7 @@ func (e *Engine) applyTurnStartTemporaryModifiers(ps *PlayerState) {
 
 func (e *Engine) applyOpponentTurnEndTemporaryModifiers(endedPlayerID int) {
 	for ownerID, ps := range e.State.Players {
-		if ownerID == endedPlayerID {
+		if !e.isEnemy(ownerID, endedPlayerID) || ps.Defeated {
 			continue
 		}
 		for _, modifier := range append([]TemporaryModifier(nil), ps.TempModifiers...) {

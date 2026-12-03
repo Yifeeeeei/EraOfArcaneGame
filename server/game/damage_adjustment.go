@@ -13,6 +13,7 @@ type DamageAdjustmentBehavior interface {
 func (AlwaysActive) HasActiveDamageAdjustment(*CardInstance) bool { return true }
 
 func (e *Engine) adjustedDamage(event DamageEvent) int {
+	event.mode = e.State.Mode
 	amount := event.Amount
 	if amount <= 0 {
 		return 0
@@ -26,7 +27,7 @@ func (e *Engine) adjustedDamage(event DamageEvent) int {
 			if !ok || !behavior.HasActiveDamageAdjustment(observer) || !event.Matches(observer, behavior.DamageAdjustmentScope()) {
 				continue
 			}
-			ctx := &EffectContext{Engine: e, Source: observer, Target: event.Target, PlayerID: observer.OwnerID, OpponentID: 1 - observer.OwnerID}
+			ctx := &EffectContext{Engine: e, Source: observer, Target: event.Target, PlayerID: observer.OwnerID, OpponentID: e.opponentID(observer.OwnerID)}
 			amount = max(0, behavior.AdjustDamage(ctx, event, amount))
 		}
 	}

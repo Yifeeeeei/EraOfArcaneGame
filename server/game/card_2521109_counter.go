@@ -10,7 +10,7 @@ func (Card2521109PunishmentRune) CounterTriggers() []EffectTrigger {
 }
 
 func (Card2521109PunishmentRune) CanTriggerCounter(ctx *CounterContext) bool {
-	return ctx.Event.Trigger == TriggerOnSpellCast && ctx.Event.PlayerID != ctx.Source.OwnerID && ctx.Event.Card != nil &&
+	return ctx.Event.Trigger == TriggerOnSpellCast && ctx.EventIsEnemy() && ctx.Event.Card != nil &&
 		!ctx.Event.BoostUse && (ctx.Event.Purpose == "" || ctx.Event.Purpose == skillPurposeAttack) && isCombatSpellCard(ctx.Event.Card.Card) && canUseSkillForPurpose(ctx.Event.Card.Card, skillPurposeAttack) &&
 		ctx.Engine.State.Players[ctx.Event.PlayerID].SpellAttacksThisTurn > 2 &&
 		len(ctx.Engine.friendlyUnits(ctx.Event.PlayerID, false, func(unit *CardInstance) bool {

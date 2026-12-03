@@ -30,7 +30,11 @@ func (e *Engine) fieldSkillCandidateInfo(skill *CardInstance, zone, side string)
 }
 
 func (e *Engine) friendlyUnits(playerID int, includeHero bool, predicate func(*CardInstance) bool) []map[string]any {
-	ps := e.State.Players[playerID]
+	return e.unitCandidates(playerID, "own", includeHero, predicate)
+}
+
+func (e *Engine) unitCandidates(seat int, side string, includeHero bool, predicate func(*CardInstance) bool) []map[string]any {
+	ps := e.State.Players[seat]
 	candidates := make([]map[string]any, 0)
 	for col := 0; col < 3; col++ {
 		for row := 0; row < 3; row++ {
@@ -44,29 +48,25 @@ func (e *Engine) friendlyUnits(playerID int, includeHero bool, predicate func(*C
 			if predicate != nil && !predicate(unit) {
 				continue
 			}
-			candidates = append(candidates, candidateInfo(unit, "unit", "own"))
+			candidates = append(candidates, candidateInfo(unit, "unit", side))
 		}
 	}
 	return candidates
 }
 
 func (e *Engine) enemyUnits(playerID int, includeHero bool, predicate func(*CardInstance) bool) []map[string]any {
-	opponentID := 1 - playerID
-	ps := e.State.Players[opponentID]
 	candidates := make([]map[string]any, 0)
-	for col := 0; col < 3; col++ {
-		for row := 0; row < 3; row++ {
-			unit := ps.Units[col][row]
-			if unit == nil {
-				continue
-			}
-			if !includeHero && unit.Card.IsHero() {
-				continue
-			}
-			if predicate != nil && !predicate(unit) {
-				continue
-			}
-			candidates = append(candidates, candidateInfo(unit, "unit", "enemy"))
+	for _, seat := range e.enemySeats(playerID) {
+		candidates = append(candidates, e.unitCandidates(seat, "enemy", includeHero, predicate)...)
+	}
+	return candidates
+}
+
+func (e *Engine) alliedUnits(playerID int, includeHero bool, predicate func(*CardInstance) bool) []map[string]any {
+	candidates := e.friendlyUnits(playerID, includeHero, predicate)
+	for _, seat := range e.teamSeats(playerID) {
+		if seat != playerID {
+			candidates = append(candidates, e.unitCandidates(seat, "ally", includeHero, predicate)...)
 		}
 	}
 	return candidates
@@ -103,16 +103,17 @@ func (e *Engine) friendlyEquipment(playerID int, predicate func(*CardInstance) b
 }
 
 func (e *Engine) enemyEquipment(playerID int, predicate func(*CardInstance) bool) []map[string]any {
-	ps := e.State.Players[1-playerID]
 	candidates := make([]map[string]any, 0)
-	for _, card := range ps.Equipment {
-		if card == nil {
-			continue
+	for _, seat := range e.enemySeats(playerID) {
+		for _, card := range e.State.Players[seat].Equipment {
+			if card == nil || e.isTeamGame() && card.IsSetCounter {
+				continue
+			}
+			if predicate != nil && !predicate(card) {
+				continue
+			}
+			candidates = append(candidates, candidateInfo(card, "equipment", "enemy"))
 		}
-		if predicate != nil && !predicate(card) {
-			continue
-		}
-		candidates = append(candidates, candidateInfo(card, "equipment", "enemy"))
 	}
 	return candidates
 }
@@ -153,20 +154,22 @@ func (e *Engine) friendlySkillsIncludingBound(playerID int, predicate func(*Card
 }
 
 func (e *Engine) enemySkills(playerID int, predicate func(*CardInstance) bool) []map[string]any {
-	ps := e.State.Players[1-playerID]
 	candidates := make([]map[string]any, 0)
-	for _, skill := range e.ruleSources(ps) {
-		if skill == nil || skill.Card == nil || !skill.Card.IsSkill() || cardImmuneToOtherEffects(skill) {
-			continue
+	for _, seat := range e.enemySeats(playerID) {
+		ps := e.State.Players[seat]
+		for _, skill := range e.ruleSources(ps) {
+			if skill == nil || skill.Card == nil || !skill.Card.IsSkill() || cardImmuneToOtherEffects(skill) {
+				continue
+			}
+			if predicate != nil && !predicate(skill) {
+				continue
+			}
+			zone := "bound_skill"
+			if findSkillSlotCard(ps, skill.InstanceID) != nil {
+				zone = "skill"
+			}
+			candidates = append(candidates, e.fieldSkillCandidateInfo(skill, zone, "enemy"))
 		}
-		if predicate != nil && !predicate(skill) {
-			continue
-		}
-		zone := "bound_skill"
-		if findSkillSlotCard(ps, skill.InstanceID) != nil {
-			zone = "skill"
-		}
-		candidates = append(candidates, e.fieldSkillCandidateInfo(skill, zone, "enemy"))
 	}
 	return candidates
 }
@@ -261,15 +264,24 @@ func (e *Engine) discardFriendlyCandidate(playerID int, instanceID string) bool 
 }
 
 func (e *Engine) destroyEnemyEquipment(playerID int, instanceID string) bool {
-	ps := e.State.Players[1-playerID]
-	for i, card := range ps.Equipment {
-		if card == nil || card.InstanceID != instanceID {
-			continue
+	for _, seat := range e.enemySeats(playerID) {
+		for i, card := range e.State.Players[seat].Equipment {
+			if card != nil && card.InstanceID == instanceID {
+				e.moveEquipmentToGraveyard(seat, i, card)
+				return true
+			}
 		}
-		e.moveEquipmentToGraveyard(1-playerID, i, card)
-		return true
 	}
 	return false
+}
+
+func (e *Engine) findEnemySkill(playerID int, id string) *CardInstance {
+	for _, seat := range e.enemySeats(playerID) {
+		if card := e.findSkill(e.State.Players[seat], id); card != nil {
+			return card
+		}
+	}
+	return nil
 }
 
 func (e *Engine) searchDeckToHand(playerID int, instanceID string) bool {
