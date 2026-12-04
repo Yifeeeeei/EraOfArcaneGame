@@ -2570,12 +2570,34 @@ func TestHighRiskItemSemanticsBatch(t *testing.T) {
 		p0.Equipment[0] = boots
 		placeUnit(baseCard(t, "1221001"), 0, 0, 1, engine)
 		placeUnit(baseCard(t, "1221003"), 0, 1, 0, engine)
-		placeUnit(baseCard(t, "1221006"), 0, 2, 1, engine)
+		baseLoad := boots.Card.ElementsGain[model.ElementWater]
+		load := func() int { return engine.effectiveElementsGain(boots)[model.ElementWater] }
+		if load() != baseLoad {
+			t.Fatal("two water companions must not activate the boots")
+		}
+		third := NewCardInstance(baseCard(t, "1221006"), 0, engine.State.TurnNumber)
+		p0.Hand = append(p0.Hand, third)
+		p0.Elements[model.ElementWater] = 10
+		if err := engine.HandleAction(0, ActionMessage{Action: "summon", Data: map[string]any{
+			"instance_id": third.InstanceID, "col": 2, "row": 1,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		if load() != baseLoad+1 || engine.cardToInfo(boots)["elements_gain"].(map[string]int)[model.ElementWater] != baseLoad+1 {
+			t.Fatal("the load and card view must update on the summoning turn")
+		}
+		boots.IsHorizontal = false
+		before := p0.Elements[model.ElementWater]
+		if err := engine.HandleAction(0, ActionMessage{Action: "consume", Data: map[string]any{"instance_id": boots.InstanceID}}); err != nil {
+			t.Fatal(err)
+		}
+		if p0.Elements[model.ElementWater]-before != baseLoad+1 {
+			t.Fatal("consumption must use the live load")
+		}
 
-		engine.triggerEffects(TriggerOnTurnStart, boots, nil, nil)
-
-		if effectiveElementsGain(boots)[model.ElementWater] != boots.Card.ElementsGain[model.ElementWater]+1 {
-			t.Fatalf("water walking boots should gain +1 water load, load=%v", effectiveElementsGain(boots))
+		engine.destroyUnit(third, 0)
+		if load() != baseLoad || len(boots.ElementsGainBonus) != 0 {
+			t.Fatal("the aura must expire immediately when a companion leaves")
 		}
 	})
 
@@ -5120,7 +5142,7 @@ func TestSoulPriestSacrificesCompanionAndDrawsTwo(t *testing.T) {
 	}
 }
 
-func TestWhimWandConsumesToResetLowCostSkillFromEquipmentSlot(t *testing.T) {
+func TestWhimWandSeparatesNormalConsumeFromActiveReset(t *testing.T) {
 	engine := setupReportedBugEngine(t)
 	p0 := engine.State.Players[0]
 	wand := NewCardInstance(baseCard(t, "2021003"), 0, 1)
@@ -5136,16 +5158,32 @@ func TestWhimWandConsumesToResetLowCostSkillFromEquipmentSlot(t *testing.T) {
 	}}); err != nil {
 		t.Fatalf("consume whim wand: %v", err)
 	}
+	if p0.Elements[model.ElementArcane] != 1 || !wand.IsHorizontal || engine.State.PendingAction != nil || !lowCost.IsHorizontal {
+		t.Fatal("normal consumption only gains the printed load")
+	}
+	useAbility := ActionMessage{Action: "use_ability", Data: map[string]any{
+		"instance_id": wand.InstanceID, "ability_type": "per_turn",
+	}}
+	if err := engine.HandleAction(0, useAbility); err == nil {
+		t.Fatal("a horizontal wand cannot pay its active ability")
+	}
+	wand.IsHorizontal = false
+	if err := engine.HandleAction(0, useAbility); err != nil {
+		t.Fatal(err)
+	}
 	if engine.State.Phase != PhaseWaitingAction {
 		t.Fatalf("expected low-cost skill selection, phase=%v", engine.State.Phase)
+	}
+	if wand.IsHorizontal || !lowCost.IsHorizontal {
+		t.Fatal("the active choice must wait before paying its cost")
 	}
 	if err := engine.HandleAction(0, ActionMessage{Action: "resolve_action", Data: map[string]any{
 		"selected": []any{lowCost.InstanceID},
 	}}); err != nil {
 		t.Fatalf("resolve whim wand: %v", err)
 	}
-	if !wand.IsHorizontal {
-		t.Fatalf("whim wand should tap")
+	if !wand.IsHorizontal || p0.Elements[model.ElementArcane] != 1 {
+		t.Fatal("the ability taps the wand without gaining its load")
 	}
 	if lowCost.IsHorizontal {
 		t.Fatalf("selected low-cost skill should be reset")
@@ -10067,9 +10105,19 @@ func TestReviewCardsLoadReviveAndFriendlyTargetSpells(t *testing.T) {
 		}}); err != nil {
 			t.Fatalf("equip mask: %v", err)
 		}
-		load := effectiveElementsGain(hero)
+		load := engine.effectiveElementsGain(hero)
 		if load[model.ElementArcane] != 3 || load[model.ElementFire] != 0 || load[model.ElementWater] != 0 {
 			t.Fatalf("mask should convert hero load to arcane with same total, load=%v", load)
+		}
+		addElementsGainBonus(hero, model.ElementWater, 1)
+		if load := engine.effectiveElementsGain(hero); load[model.ElementArcane] != 4 {
+			t.Fatalf("mask should also convert the new load, got %v", load)
+		}
+		if !engine.sacrificeEquipment(0, mask.InstanceID) {
+			t.Fatal("could not remove equipped mask")
+		}
+		if load := engine.effectiveElementsGain(hero); load[model.ElementFire] != 1 || load[model.ElementWater] != 3 || load[model.ElementArcane] != 0 {
+			t.Fatalf("mask should stop converting load when it leaves, got %v", load)
 		}
 	})
 

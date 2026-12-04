@@ -17,7 +17,7 @@ func (Card3421013EarthResonance) ModifySkillContribution(ctx *EffectContext, sta
 			if unit == nil || unit.Card == nil {
 				continue
 			}
-			if totalLoad(unit) > 3 || unit.CurrentLife > 3 {
+			if ctx.Engine.totalLoad(unit) > 3 || unit.CurrentLife > 3 {
 				stats.DamageBonus++
 			}
 		}

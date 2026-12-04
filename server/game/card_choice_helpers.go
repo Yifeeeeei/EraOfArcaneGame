@@ -66,11 +66,11 @@ func (e *Engine) resolveConsumedCardForEffect(playerID int, card *CardInstance, 
 	e.destroyFuyeDoomedCardAfterExert(card)
 }
 
-func isThunderlightItem(card *CardInstance) bool {
+func (e *Engine) isThunderlightItem(card *CardInstance) bool {
 	if card == nil || card.Card == nil || !card.Card.IsItem() {
 		return false
 	}
-	gain := effectiveElementsGain(card)
+	gain := e.effectiveElementsGain(card)
 	return gain[model.ElementAir] > 0 && gain[model.ElementLight] > 0
 }
 

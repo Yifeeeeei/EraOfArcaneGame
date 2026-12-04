@@ -166,19 +166,15 @@ func summonHandCompanionFree(ctx *EffectContext, predicate func(*CardInstance) b
 	return nil
 }
 
-func totalFieldLoad(ps *PlayerState) int {
+func (e *Engine) totalFieldLoad(ps *PlayerState) int {
 	total := 0
 	for _, card := range ps.Units {
 		for _, unit := range card {
-			for _, amount := range effectiveElementsGain(unit) {
-				total += amount
-			}
+			total += e.totalLoad(unit)
 		}
 	}
 	for _, card := range ps.Equipment {
-		for _, amount := range effectiveElementsGain(card) {
-			total += amount
-		}
+		total += e.totalLoad(card)
 	}
 	return total
 }

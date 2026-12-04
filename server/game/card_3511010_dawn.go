@@ -20,7 +20,7 @@ func (Card3511010Dawn) OnUnitEnter(ctx *EffectContext) error {
 			return nil
 		}
 	}
-	if effectiveElementsGain(ctx.Target)[model.ElementLight] <= 0 {
+	if ctx.Engine.effectiveElementsGain(ctx.Target)[model.ElementLight] <= 0 {
 		return nil
 	}
 	ctx.Source.PowerBonus++

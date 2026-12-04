@@ -7,10 +7,10 @@ func (e *Engine) decisionSpellTargets(ps *PlayerState, skill *CardInstance, owne
 	for row := 0; row < 3; row++ {
 		for col := 0; col < 3; col++ {
 			unit := e.State.Players[owner].Units[col][row]
-			if unit == nil {
+			target := SpellTarget{Type: "unit", Position: Position{Col: col, Row: row}}
+			if unit == nil && e.spellAreaForTarget(skill, target) != SpellAreaSplashCross {
 				continue
 			}
-			target := SpellTarget{Type: "unit", Position: Position{Col: col, Row: row}}
 			if own || e.isTeamGame() {
 				target.OwnerID = &owner
 			}
@@ -21,11 +21,15 @@ func (e *Engine) decisionSpellTargets(ps *PlayerState, skill *CardInstance, owne
 			if !isSpellScrollCard(skill.Card) {
 				cost = e.effectiveSkillUseCostForPurposeWithData(ps, skill, skillPurposeAttack, map[string]any{"spell_target": target, "spell_target_unit": unit})
 			}
+			var instanceID string
+			if unit != nil {
+				instanceID = unit.InstanceID
+			}
 			for _, variant := range e.decisionTargetVariants(player, skill, target) {
 				attack := skill.Card.Attack + skill.AttackBonus
 				affected := e.spellAffectedUnits(owner, skill, variant)
 				base := DecisionTarget{
-					Type: "unit", Position: variant.Position, AreaOrigin: variant.AreaOrigin, InstanceID: unit.InstanceID, Cost: cost,
+					Type: "unit", Position: variant.Position, AreaOrigin: variant.AreaOrigin, InstanceID: instanceID, Cost: cost,
 					Power:  e.effectiveSpellPower(player, skill, nil, variant),
 					Damage: e.effectiveSpellDamage(player, skill, max(0, attack), nil, affected),
 				}

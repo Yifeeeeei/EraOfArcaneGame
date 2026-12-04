@@ -81,17 +81,16 @@ func (e *Engine) promptSpellRetarget(playerID int, source *CardInstance, extraDa
 	e.SetPendingAction(attackerID, pendingType,
 		prompt, candidates, 1, 1,
 		func(selected []string) {
-			target := selectedUnitFromCandidates(e, selected, candidates)
-			if target == nil || target.Position == nil || e.State.PendingSpell == nil {
+			if e.State.PendingSpell == nil {
 				return
 			}
-			spellTarget := SpellTarget{Type: "unit", Position: *target.Position}
-			if err := e.validateSpellTarget(attackerID, spell.Skill, spellTarget); err != nil {
+			target := selectedSpellTargetFromCandidates(e, attackerID, spell.Skill, firstSelected(selected), candidates)
+			if target == nil {
 				markSpellCastCancelled(extraData)
 				e.cancelPendingSpell(playerID, source, cancelReasonPrefix+"_invalid_retarget")
 				return
 			}
-			e.State.PendingSpell.Target = spellTarget
+			e.State.PendingSpell.Target = *target
 			e.State.PendingSpell.ExtraTargets = nil
 		})
 }

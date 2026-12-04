@@ -840,6 +840,7 @@ func (e *Engine) validateSpellTargetWithPierce(playerID int, skill *CardInstance
 	if !e.liveSeat(targetOwnerID) {
 		return fmt.Errorf("invalid spell target owner")
 	}
+	area := e.spellAreaForTarget(skill, target)
 	if e.sameTeam(playerID, targetOwnerID) {
 		if e.isTeamGame() && targetOwnerID != playerID {
 			friendly, ok := cardBehavior(skill).(FriendlySpellTargetBehavior)
@@ -854,12 +855,24 @@ func (e *Engine) validateSpellTargetWithPierce(playerID int, skill *CardInstance
 			}
 			return nil
 		}
+		if area == SpellAreaSplashCross && len(e.spellAffectedUnits(targetOwnerID, skill, target)) > 0 {
+			return e.validateCardSpecificSpellTarget(playerID, skill, target, nil)
+		}
 		return fmt.Errorf("no friendly unit at target position")
 	}
 
 	opponent := e.State.Players[targetOwnerID]
 	if opponent.Units[target.Position.Col][target.Position.Row] == nil {
-		if e.spellAreaForTarget(skill, target) == SpellAreaColumn {
+		if area == SpellAreaSplashCross && len(e.spellAffectedUnits(targetOwnerID, skill, target)) > 0 {
+			if err := e.validateCardSpecificSpellTarget(playerID, skill, target, nil); err != nil {
+				return err
+			}
+			if target.ignoreRange || e.spellTargetGrants(playerID, skill, target).IgnoreRange || e.isAreaCenterInRange(playerID, skill, target, hasPierce) {
+				return nil
+			}
+			return fmt.Errorf("area center is not in spell range")
+		}
+		if area == SpellAreaColumn {
 			for row := 0; row < 3; row++ {
 				if opponent.Units[target.Position.Col][row] == nil {
 					continue
@@ -888,7 +901,7 @@ func (e *Engine) validateSpellTargetWithPierce(playerID int, skill *CardInstance
 		hasPierce = true
 	}
 
-	if e.spellAreaForTarget(skill, target) == SpellAreaFrontRow {
+	if area == SpellAreaFrontRow {
 		frontRow := opponent.GetFrontRow()
 		if frontRow >= 0 && target.Position.Row != frontRow {
 			return fmt.Errorf("front-row spell target must be in the actual front row")
@@ -898,13 +911,13 @@ func (e *Engine) validateSpellTargetWithPierce(playerID int, skill *CardInstance
 	if e.hasStealthFromOpponent(playerID, targetUnit) && e.spellAllowsStealthTarget(skill) {
 		return nil
 	}
-	if e.spellAreaForTarget(skill, target) == SpellAreaSingle && e.hasStealthFromOpponent(playerID, targetUnit) {
+	if area == SpellAreaSingle && e.hasStealthFromOpponent(playerID, targetUnit) {
 		return fmt.Errorf("single-target spell cannot select a stealthed enemy")
 	}
 	if target.ignoreRange || e.spellTargetGrants(playerID, skill, target).IgnoreRange {
 		return nil
 	}
-	if e.spellAreaForTarget(skill, target) != SpellAreaSingle {
+	if area != SpellAreaSingle {
 		if e.isAreaCenterInRange(playerID, skill, target, hasPierce) {
 			return nil
 		}

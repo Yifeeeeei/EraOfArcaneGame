@@ -10,19 +10,23 @@ func (Card2221012WaterWalkingBoots) ID() string { return "2221012" }
 
 func (Card2221012WaterWalkingBoots) Name() string { return "水行之靴" }
 
-func (Card2221012WaterWalkingBoots) OnTurnStart(ctx *EffectContext) error {
-	hero := ctx.Engine.State.Players[ctx.PlayerID].Hero
+func (Card2221012WaterWalkingBoots) ModifyElementsGain(ctx *EffectContext, target *CardInstance, gains map[string]int) {
+	if target != ctx.Target {
+		return
+	}
+	ps := ctx.Engine.State.Players[ctx.PlayerID]
+	hero := ps.Hero
 	if hero == nil || hero.Position == nil {
-		return nil
+		return
 	}
 	count := 0
-	for _, unit := range adjacentUnits(ctx.Engine.State.Players[ctx.PlayerID], hero.Position) {
+	for _, unit := range adjacentUnits(ps, hero.Position) {
 		if unit.Card.IsCompanion() && unit.Card.Category == model.ElementWater {
 			count++
+			if count == 3 {
+				gains[model.ElementWater]++
+				return
+			}
 		}
 	}
-	if count >= 3 && ctx.Source.ElementsGainBonus[model.ElementWater] < 1 {
-		ctx.Engine.addElementsGainBonus(ctx.Source, ctx.PlayerID, model.ElementWater, 1, ctx.Source)
-	}
-	return nil
 }

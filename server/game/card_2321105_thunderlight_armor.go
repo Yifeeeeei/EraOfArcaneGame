@@ -16,7 +16,7 @@ func (Card2321105ThunderlightArmor) ModifySpellStats(ctx *EffectContext, stats *
 	}
 	count := 0
 	for _, item := range ctx.Engine.State.Players[ctx.PlayerID].Equipment {
-		if isThunderlightItem(item) {
+		if ctx.Engine.isThunderlightItem(item) {
 			count++
 		}
 	}

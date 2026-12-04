@@ -29,6 +29,17 @@ func (e *Engine) resolveSketchScrollSkill(playerID int, skillID string) error {
 	filtered := targets[:0]
 	for _, candidate := range targets {
 		id, _ := candidate["instance_id"].(string)
+		if candidate["zone"] == "area" {
+			if target := selectedSpellTargetFromCandidates(e, playerID, skill, id, targets); target != nil {
+				for _, unit := range e.spellAffectedUnits(e.targetBoard(playerID, *target), skill, *target) {
+					if !unit.Card.IsHero() {
+						filtered = append(filtered, candidate)
+						break
+					}
+				}
+			}
+			continue
+		}
 		unit := e.findUnitByInstanceID(id)
 		if unit != nil && unit.Card != nil && !unit.Card.IsHero() {
 			filtered = append(filtered, candidate)
@@ -63,11 +74,19 @@ func (e *Engine) spellTargetCandidates(playerID int, skill *CardInstance) []map[
 		for col := 0; col < 3; col++ {
 			for row := 0; row < 3; row++ {
 				unit := ps.Units[col][row]
-				if unit == nil || unit.Position == nil {
+				target := SpellTarget{Type: "unit", Position: Position{Col: col, Row: row}, OwnerID: &enemy}
+				if unit == nil && e.spellAreaForTarget(skill, target) != SpellAreaSplashCross {
 					continue
 				}
-				target := SpellTarget{Type: "unit", Position: *unit.Position, OwnerID: &enemy}
 				if err := e.validateSpellTarget(playerID, skill, target); err != nil {
+					continue
+				}
+				if unit == nil {
+					candidates = append(candidates, map[string]any{
+						"instance_id": fmt.Sprintf("splash:%d:%d:%d", enemy, col, row),
+						"name":        fmt.Sprintf("%s · 第%d列第%d排", ps.PlayerName, col+1, row+1),
+						"zone":        "area", "side": "enemy", "target_owner": enemy, "position": target.Position,
+					})
 					continue
 				}
 				candidate := candidateInfo(unit, "unit", "enemy")

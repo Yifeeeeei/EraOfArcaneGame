@@ -1609,6 +1609,10 @@
                 }
                 return -1;
             }
+            function splashCoversUnit(units, col, row) {
+                return [[col, row], [col - 1, row], [col + 1, row], [col, row - 1], [col, row + 1]]
+                    .some(([c, r]) => units?.[c]?.[r]);
+            }
             function teamCellIsTarget(board, col, row) {
                 if (!isMyTurn.value || board.defeated) return false;
                 const unit = board.units?.[col]?.[row];
@@ -1622,14 +1626,15 @@
                 if (selectedAttacker.value) return !friendly && !!unit && !isStealthed(unit) && row === front;
                 const spell = activeTargetSpell();
                 if (!spell || spell.companion_target_only && !unit?.is_companion) return false;
-                if (friendly) return !!spell.allows_friendly_target && !!unit;
-                if (pendingExtraTargetCast.value && spell.extra_target_ignore_range) return !!unit && (!isStealthed(unit) || spell.allows_stealth_target);
                 const area = spell.spell_area || 'single';
+                const splash = !pendingExtraTargetCast.value && area === 'splash_cross' && splashCoversUnit(board.units, col, row);
+                if (friendly) return !!spell.allows_friendly_target && (!!unit || splash);
+                if (pendingExtraTargetCast.value && spell.extra_target_ignore_range) return !!unit && (!isStealthed(unit) || spell.allows_stealth_target);
                 if (area === 'single' && isStealthed(unit) && !spell.allows_stealth_target) return false;
                 if (area === 'front_row') return !!unit && row === front;
                 const inRange = activeTargetSpellHasPierce() || hasGlobalSpellRange() ||
                     (area === 'single' ? row === front : front < 0 || row <= front) || isTauntUnit(unit);
-                return inRange && (!!unit || (area === 'column' && board.units?.[col]?.some(Boolean)));
+                return inRange && (!!unit || splash || (area === 'column' && board.units?.[col]?.some(Boolean)));
             }
             function teamUnitClick(board, col, row, event) {
                 const unit = board.units?.[col]?.[row];
@@ -1875,6 +1880,9 @@
                 }
                 const inRange = activeTargetSpellHasPierce() || hasGlobalSpellRange() || (area !== 'single' ? opponentFrontRow.value < 0 || row <= opponentFrontRow.value : row === opponentFrontRow.value) || isTauntUnit(unit);
                 if (unit) return inRange;
+                if (area === 'splash_cross' && inRange && !pendingExtraTargetCast.value) {
+                    return splashCoversUnit(opponent.value.units, col, row);
+                }
                 if (area === 'column' && inRange) {
                     return opponentColumnHasUnit(col);
                 }
@@ -1913,7 +1921,9 @@
             function isFriendlySpellTarget(col, row) {
                 const spell = activeTargetSpell();
                 const unit = getMyUnit(col, row);
-                if (!spell || !unit || (spell.companion_target_only && !unit.is_companion)) return false;
+                if (!spell || (spell.companion_target_only && !unit?.is_companion)) return false;
+                const splash = !pendingExtraTargetCast.value && spell.spell_area === 'splash_cross' && splashCoversUnit(myState.value.units, col, row);
+                if (!unit && !splash) return false;
                 if (selectedItemSpellScroll.value?.preparation === 'fire_consume' && !selectedSpellScrollConsumeId.value) {
                     return false;
                 }
