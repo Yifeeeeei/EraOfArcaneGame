@@ -1297,7 +1297,7 @@
                 if (!card || card.is_hidden || card.hidden) return [];
                 const labels=statusEntries(card,0).map(s=>s.label);
                 if (card.position && card.position.row === (card.owner === myBoardOwnerID() ? myFrontRow.value : opponentFrontRow.value)) labels.push('前排');
-                if (card.is_defense_only) labels.push('防御技能');
+                if (card.is_defense_only) labels.push('仅防御');
                 if (card.is_sorcery) labels.push('咒术');
                 if (card.is_set_counter) labels.push('己方盖放牌');
                 return labels;

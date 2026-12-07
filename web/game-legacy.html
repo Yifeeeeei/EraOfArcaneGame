@@ -865,7 +865,7 @@
                                                 <img :src="getCardImage(mySkills[i-1])" class="slot-img"
                                                      :class="{horizontal: mySkills[i-1].is_horizontal}">
                                                 <div class="skill-badges">
-                                                    <span v-if="mySkills[i-1].is_defense_only" class="badge badge-defense">防御</span>
+                                                    <span v-if="mySkills[i-1].is_defense_only" class="badge badge-defense">仅防御</span>
                                                     <span v-if="mySkills[i-1].is_sorcery" class="badge badge-sorcery">咒术</span>
                                                 </div>
                                                 <div class="status-badges compact" v-if="statusEntries(mySkills[i-1]).length">

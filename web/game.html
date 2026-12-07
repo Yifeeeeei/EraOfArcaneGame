@@ -622,7 +622,7 @@
                                                 <img @mouseenter="previewCard(entry.card)" @error="imageFallback" v-bind="artAttrs(entry.card)" :alt="entry.card.name" class="slot-img"
                                                      :class="{horizontal: entry.card.is_horizontal}">
                                                 <div class="skill-badges">
-                                                    <span v-if="entry.card.is_defense_only" class="badge badge-defense">防御</span>
+                                                    <span v-if="entry.card.is_defense_only" class="badge badge-defense">仅防御</span>
                                                     <span v-if="entry.card.is_sorcery" class="badge badge-sorcery">咒术</span>
                                                 </div>
                                                 <button v-if="workspaceMode === 'defense'" type="button" class="mini-btn defense-inspect" data-inspect @keydown.stop :aria-label="'查看'+entry.card.name" @click.stop="showCardDetail(entry.card)">查看</button>
