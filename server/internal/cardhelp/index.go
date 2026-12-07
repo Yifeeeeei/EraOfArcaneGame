@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-var defenseOnly = regexp.MustCompile(`(?:^|[.。;；\n])\s*防御(?:$|[.。;；\n,，])`)
+var defenseOnly = regexp.MustCompile(`(?:^|[.。;；\n])\s*(?:仅)?防御(?:$|[.。;；\n,，])`)
 var enterHeader = regexp.MustCompile(`(?:^|[.。;；\n])\s*(?:入场(?:[,，、]遗言)?|遗言[,，、]入场)\s*[:：]`)
 var areaHeader = regexp.MustCompile(`范围\s*[:：]`)
 
@@ -31,7 +31,7 @@ func References(card *model.Card) []string {
 		add(rule.id, strings.Contains(d, rule.word))
 	}
 	limited := defenseOnly.MatchString(d)
-	add("K13", limited)
+	add("K13", limited || strings.Contains(d, "仅防御型"))
 	for _, rule := range []struct{ id, word string }{
 		{"K14", "命中"}, {"K15", "精通"}, {"K16", "检索"}, {"K17", "翻取"},
 		{"K18", "献祭"}, {"K19", "吞噬"}, {"K20", "绑定"},

@@ -81,5 +81,8 @@ func (e *Engine) triggerDiscardEffects(playerID int, card *CardInstance) {
 		"discarded_player": playerID,
 		"discarded_card":   card,
 	}
+	if b, ok := cardBehavior(card).(SelfDiscardBehavior); ok {
+		b.OnSelfDiscard(e.skillContext(playerID, card))
+	}
 	e.triggerAllFields(TriggerOnDiscard, playerID, card, data)
 }

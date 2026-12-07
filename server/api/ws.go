@@ -299,26 +299,45 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 				_ = wsc.SendJSON(map[string]any{"type": "error", "message": "此席位已在另一连接打开"})
 				break
 			}
-			if action.Action == "room_ready" || action.Action == "room_move" {
+			switch action.Action {
+			case "room_ready", "room_move", "room_add_bot", "room_remove_bot":
 				var err error
 				if action.Action == "room_ready" {
-					ready, _ := action.Data["ready"].(bool)
-					err = room.SetReady(slot, playerID, ready)
+					if ready, ok := action.Data["ready"].(bool); ok {
+						err = seat.SetReady(ready)
+					} else {
+						err = fmt.Errorf("invalid ready value")
+					}
 				} else {
 					raw, ok := action.Data["seat"].(float64)
 					to := int(raw)
 					if !ok || raw != float64(to) {
 						err = fmt.Errorf("invalid seat")
-					} else if err = seat.Move(to); err == nil {
-						slot = to
-						wsc.SendJSON(map[string]any{"type": "room_seat", "data": map[string]any{"slot": slot}})
+					} else {
+						switch action.Action {
+						case "room_move":
+							if err = seat.Move(to); err == nil {
+								slot = to
+								wsc.SendJSON(map[string]any{"type": "room_seat", "data": map[string]any{"slot": slot}})
+							}
+						case "room_add_bot":
+							profile, ok := action.Data["profile"].(string)
+							if !ok || profile == "" {
+								err = fmt.Errorf("请选择 AI 卡组")
+							} else {
+								err = seat.AddBot(to, profile)
+							}
+						case "room_remove_bot":
+							err = seat.RemoveBot(to)
+						}
 					}
 				}
 				sendActionResult(wsc, action.RequestID, err)
-				room.BroadcastLobby()
-				if err == nil && room.ShouldStart() && room.StartGame() == nil {
+				if err == nil {
 					room.BroadcastLobby()
-					room.BroadcastState()
+					if room.ShouldStart() && room.StartGame() == nil {
+						room.BroadcastState()
+					}
 				}
 				continue
 			}

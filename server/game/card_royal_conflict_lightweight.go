@@ -276,7 +276,7 @@ func (Card2521108CouncilJudgmentHammer) OnSpellCast(ctx *EffectContext) error {
 	if !isEnemySpellCast(ctx) || spellUsePurpose(ctx) != skillPurposeAttack || isSorcerySkill(ctx.Target.Card) || !useTriggeredTurn(ctx.Source) {
 		return nil
 	}
-	addGeneratedCardsToPlayerDeck(ctx, ctx.OpponentID, "2001102", 3)
+	addGeneratedCardsToPlayerDeck(ctx, ctx.OpponentID, jiuxiaoMarkNumber, 3)
 	return nil
 }
 
@@ -369,41 +369,6 @@ func highestFriendlyLightCompanionLifeAndLoad(e *Engine, playerID int) int {
 	return best
 }
 
-const (
-	collectorEquipTriggeredTurnStatus = "收藏家装备触发回合"
-	collectorItemTriggeredTurnStatus  = "收藏家消耗品触发回合"
-)
-
-type Card1011101CollectorCoralFenlo struct{ AlwaysActive }
-
-func (Card1011101CollectorCoralFenlo) ID() string   { return "1011101" }
-func (Card1011101CollectorCoralFenlo) Name() string { return "收藏家 珊瑚 芬洛" }
-func (Card1011101CollectorCoralFenlo) OnCardEnter(ctx *EffectContext) error {
-	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Target == nil || ctx.Target.Card == nil || ctx.ExtraData == nil {
-		return nil
-	}
-	enteredPlayer, _ := ctx.ExtraData["entered_player"].(int)
-	equipped, _ := ctx.ExtraData["equipped"].(bool)
-	if enteredPlayer != ctx.PlayerID || !equipped || !isEquipmentCard(ctx.Target.Card) || ctx.Source.Statuses[collectorEquipTriggeredTurnStatus] == ctx.Engine.State.TurnNumber {
-		return nil
-	}
-	ctx.Engine.drawCards(ctx.PlayerID, 1)
-	ctx.Source.Statuses[collectorEquipTriggeredTurnStatus] = ctx.Engine.State.TurnNumber
-	return nil
-}
-func (Card1011101CollectorCoralFenlo) OnUseItem(ctx *EffectContext) error {
-	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Target == nil || ctx.Target.Card == nil || ctx.ExtraData == nil {
-		return nil
-	}
-	usedPlayer, _ := ctx.ExtraData["used_player"].(int)
-	if usedPlayer != ctx.PlayerID || !isConsumableCardInstance(ctx.Target) || ctx.Source.Statuses[collectorItemTriggeredTurnStatus] == ctx.Engine.State.TurnNumber {
-		return nil
-	}
-	ctx.Engine.State.Players[ctx.PlayerID].GainElements(map[string]int{model.ElementArcane: 1})
-	ctx.Source.Statuses[collectorItemTriggeredTurnStatus] = ctx.Engine.State.TurnNumber
-	return nil
-}
-
 type Card1521111CouncilConsul struct{ AlwaysActive }
 
 func (Card1521111CouncilConsul) ID() string   { return "1521111" }
@@ -416,7 +381,7 @@ func (Card1521111CouncilConsul) OnUnitEnter(ctx *EffectContext) error {
 	if enteredPlayer != ctx.OpponentID || !ctx.Target.Card.IsCompanion() {
 		return nil
 	}
-	addGeneratedCardsToPlayerDeck(ctx, ctx.OpponentID, "2001102", 3)
+	addGeneratedCardsToPlayerDeck(ctx, ctx.OpponentID, jiuxiaoMarkNumber, 3)
 	return nil
 }
 
@@ -537,10 +502,8 @@ type Card3621102Retribution struct{ AlwaysActive }
 func (Card3621102Retribution) ID() string   { return "3621102" }
 func (Card3621102Retribution) Name() string { return "报应" }
 func (Card3621102Retribution) ModifySkillContribution(ctx *EffectContext, stats *SpellStats) {
-	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Source.Card == nil || ctx.Source.Card.Number != "3621102" {
-		return
-	}
-	if ctx.ExtraData["purpose"] != string(skillPurposeAttack) {
+	purpose := ctx.ExtraData["purpose"]
+	if purpose != string(skillPurposeAttack) && purpose != string(skillPurposeCurrent) {
 		return
 	}
 	ps := ctx.Engine.State.Players[ctx.PlayerID]
@@ -793,8 +756,6 @@ var _ ElementsGainModifier = Card2521103RedAgateChalice{}
 var _ OnUseItemBehavior = Card2221109QuickIceBullet{}
 var _ SkillUsePermissionModifier = Card3511102LastStandLight{}
 var _ IntrinsicSpellStatModifier = Card3511102LastStandLight{}
-var _ OnCardEnterBehavior = Card1011101CollectorCoralFenlo{}
-var _ OnUseItemBehavior = Card1011101CollectorCoralFenlo{}
 var _ OnUnitEnterBehavior = Card1521111CouncilConsul{}
 var _ OnCardEnterBehavior = Card4011101PureSpiritOshis{}
 var _ SkillLearnPermissionModifier = Card3611102ClawOfErebos{}

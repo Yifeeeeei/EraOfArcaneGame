@@ -315,6 +315,7 @@ func (e *Engine) notifyCardPlayCostPaid(ps *PlayerState, card *CardInstance) {
 		paid.OnCardPlayCostPaid(ctx, card)
 	}
 	e.consumeNextCardPlayCostModifiers(ps, card)
+	e.notifyItemCommitted(ps, card)
 }
 
 func mergeElementCosts(costs ...map[string]int) map[string]int {
@@ -397,7 +398,7 @@ func stringsFromAnySlice(values []any) []string {
 	return result
 }
 
-func (e *Engine) collectSkillUses(ps *PlayerState, ids []string, purpose skillPurpose, reserved map[string]bool, copies ...map[string]*CardInstance) ([]*CardInstance, map[string]int, error) {
+func (e *Engine) collectSkillUses(ps *PlayerState, ids []string, purpose skillPurpose, reserved map[string]bool, copies map[string]*CardInstance, mainSpells ...*CardInstance) ([]*CardInstance, map[string]int, error) {
 	skills := make([]*CardInstance, 0, len(ids))
 	totalCost := make(map[string]int)
 	costPlan := newActionCostPlan(ps)
@@ -412,14 +413,11 @@ func (e *Engine) collectSkillUses(ps *PlayerState, ids []string, purpose skillPu
 		}
 		seen[id] = true
 
-		skill := e.findSkill(ps, id)
-		if len(copies) > 0 {
-			skill = spellForm(skill, copies[0])
-		}
+		skill := spellForm(e.findSkill(ps, id), copies)
 		if skill == nil {
 			return nil, nil, fmt.Errorf("skill not found: %s", id)
 		}
-		if err := e.validateSkillForPurpose(skill, purpose); err != nil {
+		if err := e.validateSkillForPurpose(skill, purpose, mainSpells...); err != nil {
 			return nil, nil, fmt.Errorf("skill %s cannot be used for %s: %w", id, purpose, err)
 		}
 
@@ -432,7 +430,7 @@ func (e *Engine) collectSkillUses(ps *PlayerState, ids []string, purpose skillPu
 	return skills, totalCost, nil
 }
 
-func (e *Engine) validateSkillForPurpose(skill *CardInstance, purpose skillPurpose) error {
+func (e *Engine) validateSkillForPurpose(skill *CardInstance, purpose skillPurpose, mainSpells ...*CardInstance) error {
 	if physical := physicalSpellSource(skill); physical != skill {
 		if err := e.validateReadySkill(physical); err != nil {
 			return err
@@ -468,7 +466,7 @@ func (e *Engine) validateSkillForPurpose(skill *CardInstance, purpose skillPurpo
 			return fmt.Errorf("skill cannot be used to defend")
 		}
 	case skillPurposeBoost, skillPurposeAttackBoost, skillPurposeDefenseBoost:
-		if !canUseSkillForPurpose(skill.Card, purpose) {
+		if !canBoostMainSpells(skill.Card, purpose, mainSpells) {
 			return fmt.Errorf("skill cannot be used to boost")
 		}
 	case skillPurposeReaction:
@@ -497,6 +495,11 @@ func (e *Engine) validateSkillForPurpose(skill *CardInstance, purpose skillPurpo
 }
 
 func (e *Engine) validateSkillUsePermissionModifiers(skill *CardInstance, purpose skillPurpose) error {
+	if purpose == skillPurposeDefend && e.State.PendingSpell != nil {
+		if err := e.validateMainSpellDefense(e.State.PendingSpell.Skill, skill); err != nil {
+			return err
+		}
+	}
 	ps := e.State.Players[skill.OwnerID]
 	ctx := &EffectContext{
 		Engine:     e,
@@ -802,7 +805,9 @@ func (e *Engine) spellStatBonusesWithData(playerID int, skill *CardInstance, pur
 func skillIDSet(skills []*CardInstance) map[string]bool {
 	ids := make(map[string]bool, len(skills))
 	for _, skill := range skills {
-		ids[skill.InstanceID] = true
+		if skill != nil {
+			ids[skill.InstanceID] = true
+		}
 	}
 	return ids
 }

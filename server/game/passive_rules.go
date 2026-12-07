@@ -6,6 +6,10 @@ type ShieldDecayBehavior interface {
 	HasActiveShieldDecay(*CardInstance) bool
 	PreventsShieldDecay(*CardInstance, int) bool
 }
+type ShieldGainBehavior interface {
+	HasActiveShieldGain(*CardInstance) bool
+	ModifyShieldGain(*CardInstance, int) int
+}
 type FieldStatusSuppressionBehavior interface {
 	HasActiveFieldStatusSuppression(*CardInstance) bool
 	SuppressesFieldStatus(*EffectContext, *CardInstance, string) bool
@@ -19,6 +23,7 @@ type DeckSearchPermissionBehavior interface {
 }
 
 func (AlwaysActive) HasActiveShieldDecay(*CardInstance) bool            { return true }
+func (AlwaysActive) HasActiveShieldGain(*CardInstance) bool             { return true }
 func (AlwaysActive) HasActiveFieldStatusSuppression(*CardInstance) bool { return true }
 func (AlwaysActive) HasActiveIntrinsicLoad(*CardInstance) bool          { return true }
 

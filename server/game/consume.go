@@ -8,7 +8,7 @@ import (
 // handleConsume handles consuming a card (横置 to gain elements)
 func (e *Engine) elementsGainedFromConsume(playerID int, card *CardInstance, action ActionMessage) (map[string]int, error) {
 	gains := e.effectiveElementsGain(card)
-	if !e.isFirstPlayerFirstTurnHeroConsume(playerID, card) {
+	if !e.openingHeroConsumeLimited(playerID, card) {
 		return gains, nil
 	}
 
@@ -53,12 +53,12 @@ func (e *Engine) elementsGainedFromConsume(playerID int, card *CardInstance, act
 	return selected, nil
 }
 
-func (e *Engine) isFirstPlayerFirstTurnHeroConsume(playerID int, card *CardInstance) bool {
-	if card == nil {
+func (e *Engine) openingHeroConsumeLimited(playerID int, card *CardInstance) bool {
+	if card == nil || !e.State.IsFirstTurn || !e.sameTeam(playerID, e.State.FirstPlayer) {
 		return false
 	}
 	ps := e.State.Players[playerID]
-	return e.State.IsFirstTurn && playerID == e.State.FirstPlayer && ps != nil && card == ps.Hero
+	return ps != nil && card == ps.Hero
 }
 
 func elementMapFromAction(action ActionMessage, key string) map[string]int {

@@ -258,12 +258,13 @@
           </footer>
         </section>
         <section v-if="mode==='solo'" class="solo-browser surface" data-solo-menu>
-          <div class="eyebrow">PRACTICE OPPONENT</div>
-          <h2>选择你的对手</h2>
-          <label class="field-label" for="solo-opponent">AI 对手</label>
+          <h2><label for="solo-opponent">选择 AI 对手</label></h2>
           <select id="solo-opponent" class="input-field" v-model="selectedSoloId" :disabled="busy">
-            <option v-for="opponent in soloOpponents" :key="opponent.id" :value="opponent.id">{{ opponent.name }} · {{ opponent.version }}</option>
+            <option v-for="opponent in soloOpponents" :key="opponent.id" :value="opponent.id">{{ opponent.name }}</option>
           </select>
+          <div v-if="selectedSoloHero" :key="selectedSoloId" class="solo-opponent-cover">
+            <img v-bind="artAttrs(selectedSoloHero)" @error="imageError" :alt="selectedSoloHero.name">
+          </div>
           <p class="solo-description">{{ selectedSoloOpponent?.description }}</p>
           <p v-if="!selectedDeck" class="muted solo-caption">请先在左侧选择出战卡组。</p>
           <button class="btn btn-primary enter-match" @click="createRoom(true)" :disabled="busy || !selectedDeck || !selectedSoloOpponent" data-solo-start>{{ busy ? '正在准备…' : '开始单人对局' }}</button>
@@ -303,6 +304,7 @@
         <span>ERA OF ARCANE</span><span>{{ decks.length }} 套本地卡组</span>
       </footer>
     </div>
+    <script src="js/bot-profiles.js"></script>
     <script src="js/lobby.js"></script>
   </body>
 </html>

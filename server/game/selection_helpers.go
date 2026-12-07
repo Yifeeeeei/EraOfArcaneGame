@@ -431,6 +431,10 @@ func resetCardForPublicSpecialZone(card *CardInstance) {
 	if card == nil || card.Card == nil {
 		return
 	}
+	if card.printedCard != nil {
+		card.Card = card.printedCard
+		card.printedCard = nil
+	}
 	card.fieldLife = nil
 	card.copySource = nil
 	card.learnPayment = nil
@@ -440,6 +444,8 @@ func resetCardForPublicSpecialZone(card *CardInstance) {
 	card.mindSeaRangeTurn = 0
 	card.graveyardFromDeath = false
 	card.spellTapPowerBonus = 0
+	card.spellSacrificeAttack = 0
+	card.spellSacrificePower = 0
 	card.CurrentLife = card.Card.Life
 	card.CurrentAttack = card.Card.Attack
 	card.DamageTakenThisTurn = 0
@@ -449,6 +455,7 @@ func resetCardForPublicSpecialZone(card *CardInstance) {
 	card.ElementsGainSet = nil
 	card.PowerBonus = 0
 	card.AttackBonus = 0
+	card.TurnAttackBonus = 0
 	card.IsSetCounter = false
 	card.Position = nil
 	card.SlotIndex = -1

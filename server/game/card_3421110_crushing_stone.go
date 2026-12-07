@@ -11,7 +11,7 @@ func (Card3421110CrushingStone) ModifySkillContribution(ctx *EffectContext, stat
 		return
 	}
 	target, _ := ctx.ExtraData["spell_target_unit"].(*CardInstance)
-	if target != nil && target.CurrentLife > 2 {
-		stats.PowerBonus++
+	if target != nil && ctx.Engine.hasEffectiveStatus(target, StatusPetrify) {
+		stats.PowerBonus += 2
 	}
 }

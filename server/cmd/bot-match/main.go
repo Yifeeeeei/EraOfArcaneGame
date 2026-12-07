@@ -142,7 +142,7 @@ func run() error {
 	if matchMode == game.ModeTeams {
 		var seats [4]game.MatchSeat
 		for i, profile := range profiles {
-			seats[i] = game.MatchSeat{Name: profile.Name, Deck: decks[i]}
+			seats[i] = game.MatchSeat{Name: profile.Name, Deck: decks[i], IsBot: true}
 		}
 		err = engine.SetupTeamGame(seats, *firstTeam)
 	} else {

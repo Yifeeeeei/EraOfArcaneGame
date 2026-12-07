@@ -6,8 +6,9 @@ import (
 )
 
 type MatchSeat struct {
-	Name string
-	Deck *model.Deck
+	Name  string
+	Deck  *model.Deck
+	IsBot bool
 }
 
 // SetupTeamGame uses seats 0–1 against seats 2–3. A negative first team is
@@ -46,7 +47,7 @@ func (e *Engine) setupGameWithOrder(p1Name string, p1Deck *model.Deck, p2Name st
 	if firstPlayer < 0 || firstPlayer > 1 {
 		firstPlayer = 0
 	}
-	return e.setupMatch(ModeDuel, []MatchSeat{{p1Name, p1Deck}, {p2Name, p2Deck}}, firstPlayer, fixedOrder)
+	return e.setupMatch(ModeDuel, []MatchSeat{{Name: p1Name, Deck: p1Deck}, {Name: p2Name, Deck: p2Deck}}, firstPlayer, fixedOrder)
 }
 
 func (e *Engine) setupMatch(mode MatchMode, seats []MatchSeat, firstPlayer int, fixedOrder bool) error {
@@ -58,6 +59,7 @@ func (e *Engine) setupMatch(mode MatchMode, seats []MatchSeat, firstPlayer int, 
 
 	for i, seat := range seats {
 		e.State.Players[i] = NewPlayerState(i, seat.Name, seat.Deck)
+		e.State.Players[i].IsBot = seat.IsBot
 		e.initPlayerCards(e.State.Players[i], 0)
 	}
 	if fixedOrder {

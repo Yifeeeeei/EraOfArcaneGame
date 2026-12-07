@@ -159,6 +159,9 @@ func (e *Engine) advanceTurn() {
 	e.rollFriendlyUnitDamageHistory()
 	for _, player := range e.State.Players {
 		if player != nil {
+			for _, unit := range e.getAllFieldCards(player) {
+				unit.TurnAttackBonus = 0
+			}
 			kept := player.TempModifiers[:0]
 			for _, modifier := range player.TempModifiers {
 				if modifier.Type != TempModLavaArmorYeYanShieldBreak {

@@ -385,6 +385,19 @@ func (e *Engine) notifyCardEntered(playerID int, card *CardInstance, extraData m
 	e.triggerAllFields(TriggerOnCardEnter, playerID, card, data)
 }
 
+func (e *Engine) notifyItemCommitted(ps *PlayerState, item *CardInstance) {
+	if item == nil || item.Card == nil || !item.Card.IsItem() {
+		return
+	}
+	for _, source := range e.ruleSources(ps) {
+		if b, ok := cardBehavior(source).(ItemCommittedBehavior); ok && !e.hasEffectiveStatus(source, StatusPetrify) {
+			ctx := e.skillContext(ps.PlayerID, source)
+			ctx.Target = item
+			b.OnItemCommitted(ctx)
+		}
+	}
+}
+
 func triggerName(t EffectTrigger) string {
 	switch t {
 	case TriggerOnEnter:

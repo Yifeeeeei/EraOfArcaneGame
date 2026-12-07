@@ -397,6 +397,10 @@ func TestEverySupportedCardHasRunnablePrimaryAction(t *testing.T) {
 						placeUnit(cards.PlayableCardDB["1021001"], 1, 1, 0, engine)
 						targetRow = 0
 					}
+					if card.Number == "3621111" {
+						fuel := placeUnit(cards.PlayableCardDB["1621101"], 0, 0, 0, engine)
+						setElementsGain(fuel, map[string]int{})
+					}
 					setAllElements(ps, 99)
 					err := engine.HandleAction(0, ActionMessage{
 						Action: "cast_spell",
@@ -409,6 +413,12 @@ func TestEverySupportedCardHasRunnablePrimaryAction(t *testing.T) {
 					})
 					if err != nil {
 						t.Fatalf("cast skill failed: %v", err)
+					}
+					if card.Number == "3621111" {
+						resolvePendingSelection(t, engine, 0, engine.State.PendingAction.Candidates[0]["instance_id"].(string))
+						if pending := engine.State.PendingAction; pending != nil {
+							resolvePendingSelection(t, engine, 0, pending.Candidates[0]["instance_id"].(string))
+						}
 					}
 					if engine.State.Phase == PhaseDefenseWindow {
 						if err := engine.HandleAction(1, ActionMessage{Action: "no_defend", Data: map[string]any{}}); err != nil {

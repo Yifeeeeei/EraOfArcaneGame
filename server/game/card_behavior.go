@@ -381,6 +381,14 @@ type OnDiscardBehavior interface {
 	OnDiscard(*EffectContext) error
 }
 
+type SelfDiscardBehavior interface {
+	OnSelfDiscard(*EffectContext)
+}
+
+type ItemCommittedBehavior interface {
+	OnItemCommitted(*EffectContext)
+}
+
 type OnSelfDrawBehavior interface {
 	HasActiveDraw(*CardInstance) bool
 	OnSelfDraw(*EffectContext) error

@@ -102,7 +102,7 @@ func (e *Engine) alternateDefender(spell *SpellCast, current int) int {
 		return -1
 	}
 	for _, seat := range e.teamSeats(current) {
-		if seat != current {
+		if seat != current && !e.State.Players[seat].IsBot {
 			return seat
 		}
 	}

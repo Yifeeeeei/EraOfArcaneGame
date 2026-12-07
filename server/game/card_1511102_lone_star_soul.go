@@ -13,13 +13,13 @@ func (Card1511102LoneStarSoul) OnDamaged(ctx *EffectContext, event DamageEvent) 
 		return nil
 	}
 	attacker, hasAttacker := event.SourcePlayer, event.SourcePlayer >= 0
-	if !hasAttacker || attacker == ctx.PlayerID {
+	if !hasAttacker || !ctx.Engine.isEnemy(ctx.PlayerID, attacker) {
 		return nil
 	}
 	if len(adjacentFriendlyCompanions(ctx)) > 0 {
 		return nil
 	}
 	ctx.Engine.gainPlayerShield(ctx.PlayerID, 1)
-	ctx.Source.AttackBonus++
+	ctx.Source.TurnAttackBonus++
 	return nil
 }

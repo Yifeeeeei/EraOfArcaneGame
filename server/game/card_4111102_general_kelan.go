@@ -15,9 +15,20 @@ func (Card4111102GeneralKelan) OnDefend(ctx *EffectContext) error {
 		return nil
 	}
 	success, _ := ctx.ExtraData["defense_success"].(bool)
-	if !success || !useTriggeredTurn(ctx.Source) {
+	if !success || !triggeredTurnAvailable(ctx.Source) {
 		return nil
 	}
+	ctx.Engine.SetTriggeredTurnAction(ctx.Source, ctx.PlayerID, "general_kelan_flip",
+		"大将军 克兰:是否翻取1张火焰卡牌，然后弃1张手牌",
+		[]map[string]any{candidateInfo(ctx.Source, "unit", "own")}, 0, 1, func(selected []string) {
+			if len(selected) != 0 && useTriggeredTurn(ctx.Source) {
+				resolveKelanFlip(ctx)
+			}
+		})
+	return nil
+}
+
+func resolveKelanFlip(ctx *EffectContext) {
 	ctx.Engine.flipDeckMatchesToHandThen(ctx.PlayerID, 1, 0, isFireCard, func(_ []*CardInstance) {
 		candidates := ctx.Engine.friendlyHandCards(ctx.PlayerID, nil)
 		if len(candidates) == 0 {
@@ -29,7 +40,6 @@ func (Card4111102GeneralKelan) OnDefend(ctx *EffectContext) error {
 				ctx.Engine.discardFriendlyCandidate(ctx.PlayerID, firstSelected(discardSelected))
 			})
 	})
-	return nil
 }
 
 func isFireCard(card *CardInstance) bool {

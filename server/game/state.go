@@ -22,18 +22,21 @@ func (p Position) String() string {
 
 // CardInstance represents a card in play with runtime state
 type CardInstance struct {
-	fieldLife           *fieldLifetime
-	copySource          *CardInstance
-	learnPayment        map[string]int
-	usePayment          map[string]int
-	arcaneOnenessReveal *int
-	mindSeaRange        SpellArea
-	mindSeaRangeTurn    int
-	graveyardFromDeath  bool
-	spellTapPowerBonus  int
-	InstanceID          string      `json:"instance_id"`
-	Card                *model.Card `json:"card"`
-	OwnerID             int         `json:"owner_id"` // 0 or 1
+	printedCard          *model.Card
+	fieldLife            *fieldLifetime
+	copySource           *CardInstance
+	learnPayment         map[string]int
+	usePayment           map[string]int
+	arcaneOnenessReveal  *int
+	mindSeaRange         SpellArea
+	mindSeaRangeTurn     int
+	graveyardFromDeath   bool
+	spellTapPowerBonus   int
+	spellSacrificeAttack int
+	spellSacrificePower  int
+	InstanceID           string      `json:"instance_id"`
+	Card                 *model.Card `json:"card"`
+	OwnerID              int         `json:"owner_id"` // 0 or 1
 
 	// Runtime state
 	CurrentLife         int                `json:"current_life"`
@@ -45,6 +48,7 @@ type CardInstance struct {
 	ElementsGainSet     map[string]int     `json:"elements_gain_set,omitempty"`
 	PowerBonus          int                `json:"power_bonus,omitempty"`
 	AttackBonus         int                `json:"attack_bonus,omitempty"`
+	TurnAttackBonus     int                `json:"-"`
 	IsSetCounter        bool               `json:"is_set_counter,omitempty"`
 	Position            *Position          `json:"position"`               // nil if not on unit grid
 	SlotIndex           int                `json:"slot_index"`             // for skill/equipment slots
@@ -132,6 +136,7 @@ const (
 // PlayerState holds all state for one player
 type PlayerState struct {
 	PlayerID   int                              `json:"player_id"`
+	IsBot      bool                             `json:"-"`
 	Defeated   bool                             `json:"defeated,omitempty"`
 	TurnReady  bool                             `json:"turn_ready,omitempty"`
 	PlayerName string                           `json:"player_name"`
@@ -437,7 +442,7 @@ type GameState struct {
 	Phase                        GamePhase      `json:"phase"`
 	Winner                       int            `json:"winner"` // -2 = draw, -1 = no winner, 0 or 1
 	HandLimit                    int            `json:"hand_limit"`
-	IsFirstTurn                  bool           `json:"is_first_turn"` // first player's first turn
+	IsFirstTurn                  bool           `json:"is_first_turn"` // opening side's first turn
 	CardEnteredGraveyardThisTurn bool           `json:"card_entered_graveyard_this_turn,omitempty"`
 	DrawOfferBy                  int            `json:"draw_offer_by"` // -1 when there is no active draw offer
 
@@ -465,6 +470,7 @@ type SpellCast struct {
 	BoostSkills  []*CardInstance    `json:"boost_skills"` // skills used to boost
 	ExtraTargets []SpellTarget      `json:"extra_targets,omitempty"`
 	defense      *defenseWindow
+	defensePower int
 	// Number of earlier casts of this card number, excluding this committed cast.
 	priorSameNumberCasts *int
 	usedDefenseSpells    []*CardInstance

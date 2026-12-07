@@ -102,9 +102,9 @@ func (e *Engine) effectiveSpellArea(skill *CardInstance) SpellArea {
 	return area
 }
 
-func (e *Engine) applyGenericSpellEffects(attackerID int, defenderID int, skill *CardInstance, targets []*CardInstance, target SpellTarget) {
+func (e *Engine) applyGenericSpellEffects(attackerID int, defenderID int, skill *CardInstance, targets []*CardInstance, target SpellTarget, boosts ...*CardInstance) {
 	e.applyGenericElementGain(attackerID, skill)
 	for _, unit := range targets {
-		e.applyExplicitSpellHitStatuses(skill, unit)
+		e.applyExplicitSpellHitStatuses(skill, unit, boosts...)
 	}
 }

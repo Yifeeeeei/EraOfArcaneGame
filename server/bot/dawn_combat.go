@@ -536,7 +536,7 @@ func (d dawnPosition) consumeForGospel(t game.DecisionTarget) (game.ActionMessag
 
 func (d dawnPosition) incomingThreat() int {
 	score := 0
-	for _, u := range d.defendedBoard().units() {
+	for _, u := range d.You.units() {
 		hit := d.options[u.ID].Incoming
 		if hit == nil || hit.Damage == 0 && hit.Burn == 0 && hit.Stun == 0 {
 			continue

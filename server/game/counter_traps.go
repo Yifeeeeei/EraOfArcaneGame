@@ -93,7 +93,9 @@ func (e *Engine) promptCounterTrapIfEligible(counter *CardInstance, trigger Effe
 			if err := e.payAndRevealCounterTrap(ownerID, counter, cost, data); err != nil {
 				return err
 			}
-			e.executeCounterTrap(counter, trigger, eventSource, extraData)
+			e.runResolution("counter after payment", func() {
+				e.executeCounterTrap(counter, trigger, eventSource, extraData)
+			})
 
 			return nil
 		}, context, available)
@@ -317,6 +319,7 @@ func (e *Engine) payAndRevealCounterTrap(playerID int, counter *CardInstance, co
 	}
 	e.destroyFuyeDoomedAfterExert(overexertUnits)
 	counter.IsSetCounter = false
+	e.notifyItemCommitted(e.State.Players[playerID], counter)
 	e.emit(GameEvent{Type: "counter_revealed", Player: -1, Data: map[string]any{
 		"player": playerID,
 		"card":   cardToInfo(counter),

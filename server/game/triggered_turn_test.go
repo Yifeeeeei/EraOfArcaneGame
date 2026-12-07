@@ -264,8 +264,8 @@ func TestSpellUseEventsCoverBoostAndDefensePurposes(t *testing.T) {
 		if len(p1.Hand) != 1 || medium.UsedThisTurn != 1 {
 			t.Fatalf("wind medium should observe the real defense use, hand=%d used=%d", len(p1.Hand), medium.UsedThisTurn)
 		}
-		if countCardNumber(p1.Deck, "2001102") != 0 || hammer.UsedThisTurn != 0 {
-			t.Fatalf("council judgment hammer must ignore defense uses, marks=%d used=%d", countCardNumber(p1.Deck, "2001102"), hammer.UsedThisTurn)
+		if countCardNumber(p1.Deck, jiuxiaoMarkNumber) != 0 || hammer.UsedThisTurn != 0 {
+			t.Fatalf("council judgment hammer must ignore defense uses, marks=%d used=%d", countCardNumber(p1.Deck, jiuxiaoMarkNumber), hammer.UsedThisTurn)
 		}
 	})
 

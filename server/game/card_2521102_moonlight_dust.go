@@ -15,8 +15,8 @@ func (Card2521102MoonlightDust) OnUseItem(ctx *EffectContext) error {
 	if ctx.Engine.hasEnemySetCounter(ctx.PlayerID) {
 		choices = append(choices, map[string]any{"instance_id": "destroy_counters", "name": "摧毁敌方盖放的所有卡牌", "zone": "choice", "side": "own"})
 	}
-	if ctx.Engine.hasEnemyFrontStealth(ctx.PlayerID) {
-		choices = append(choices, map[string]any{"instance_id": "remove_front_stealth", "name": "使前排敌人失去隐蔽", "zone": "choice", "side": "own"})
+	if len(ctx.Engine.unitsWithStealth()) > 0 {
+		choices = append(choices, map[string]any{"instance_id": "remove_stealth", "name": "使场上所有单位失去隐蔽", "zone": "choice", "side": "own"})
 	}
 	if len(choices) == 0 {
 		return nil
@@ -27,8 +27,10 @@ func (Card2521102MoonlightDust) OnUseItem(ctx *EffectContext) error {
 			switch firstSelected(selected) {
 			case "destroy_counters":
 				ctx.Engine.destroyEnemySetCounters(ctx.PlayerID)
-			case "remove_front_stealth":
-				ctx.Engine.removeEnemyFrontStealth(ctx.PlayerID)
+			case "remove_stealth":
+				for _, unit := range ctx.Engine.unitsWithStealth() {
+					delete(unit.Statuses, StatusStealth)
+				}
 			}
 		})
 	return nil
@@ -36,70 +38,43 @@ func (Card2521102MoonlightDust) OnUseItem(ctx *EffectContext) error {
 
 func (Card2521102MoonlightDust) ValidateItemUse(ctx *EffectContext) error {
 	e, playerID := ctx.Engine, ctx.PlayerID
-	if !e.hasEnemySetCounter(playerID) && !e.hasEnemyFrontStealth(playerID) {
-		return fmt.Errorf("Moonlight Dust requires enemy set counters or stealthy front enemies")
+	if !e.hasEnemySetCounter(playerID) && len(e.unitsWithStealth()) == 0 {
+		return fmt.Errorf("月霞之尘需要敌方有盖牌或场上有隐蔽单位")
 	}
 	return nil
 }
 
 func (e *Engine) hasEnemySetCounter(playerID int) bool {
-	opponent := e.State.Players[e.opponentID(playerID)]
-	if opponent == nil {
-		return false
-	}
-	for _, card := range opponent.Equipment {
-		if card != nil && card.IsSetCounter {
-			return true
+	for _, seat := range e.enemySeats(playerID) {
+		for _, card := range e.State.Players[seat].Equipment {
+			if card != nil && card.IsSetCounter {
+				return true
+			}
 		}
 	}
 	return false
 }
 
 func (e *Engine) destroyEnemySetCounters(playerID int) {
-	opponentID := e.opponentID(playerID)
-	opponent := e.State.Players[opponentID]
-	if opponent == nil {
-		return
-	}
-	for i := range opponent.Equipment {
-		card := opponent.Equipment[i]
-		if card != nil && card.IsSetCounter {
-			e.moveEquipmentToGraveyard(opponentID, i, card)
+	for _, seat := range e.enemySeats(playerID) {
+		for i, card := range e.State.Players[seat].Equipment {
+			if card != nil && card.IsSetCounter {
+				e.moveEquipmentToGraveyard(seat, i, card)
+			}
 		}
 	}
 }
 
-func (e *Engine) hasEnemyFrontStealth(playerID int) bool {
-	opponent := e.State.Players[e.opponentID(playerID)]
-	if opponent == nil {
-		return false
-	}
-	frontRow := opponent.GetFrontRow()
-	if frontRow < 0 || frontRow >= 3 {
-		return false
-	}
-	for col := 0; col < 3; col++ {
-		unit := opponent.Units[col][frontRow]
-		if unit != nil && unit.Statuses[StatusStealth] > 0 {
-			return true
+func (e *Engine) unitsWithStealth() []*CardInstance {
+	var result []*CardInstance
+	for _, player := range e.State.Players {
+		for _, col := range player.Units {
+			for _, unit := range col {
+				if unit != nil && unit.Statuses[StatusStealth] > 0 {
+					result = append(result, unit)
+				}
+			}
 		}
 	}
-	return false
-}
-
-func (e *Engine) removeEnemyFrontStealth(playerID int) {
-	opponent := e.State.Players[e.opponentID(playerID)]
-	if opponent == nil {
-		return
-	}
-	frontRow := opponent.GetFrontRow()
-	if frontRow < 0 || frontRow >= 3 {
-		return
-	}
-	for col := 0; col < 3; col++ {
-		unit := opponent.Units[col][frontRow]
-		if unit != nil {
-			delete(unit.Statuses, StatusStealth)
-		}
-	}
+	return result
 }

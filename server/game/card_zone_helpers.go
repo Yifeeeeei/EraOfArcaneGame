@@ -167,11 +167,6 @@ func (e *Engine) resolveDiscardedCardEffects(playerID int, card *CardInstance) {
 	if card == nil || card.Card == nil {
 		return
 	}
-	if card.Card.Number == "2001102" {
-		if hero := e.playerHeroCard(playerID); hero != nil {
-			e.dealDamage(hero, 2, playerID)
-		}
-	}
 	if card.Card.Number == "2321103" {
 		e.State.Players[playerID].GainElements(map[string]int{model.ElementAir: 1})
 	}

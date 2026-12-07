@@ -157,8 +157,12 @@
             const isTeamMatch = computed(() => gameState.value?.mode === '2v2' || roomInfo.value?.mode === '2v2');
             const teamSelectedSeat = ref(null);
             const teamDefensePreview = ref(false);
-            const roomSeats = computed(() => Array.from({length:4}, (_, slot) =>
+            const roomSeats = computed(() => Array.from({length:roomInfo.value?.capacity ?? 2}, (_, slot) =>
                 ({slot, ...(roomInfo.value?.players || []).find(player => player.slot === slot)})));
+            const roomGroups = computed(() => isTeamMatch.value
+                ? [roomSeats.value.slice(0, 2), roomSeats.value.slice(2, 4)]
+                : roomSeats.value.map(seat => [seat]));
+            const roomRequiresReady = computed(() => !!roomInfo.value?.requires_ready);
             const teamBoards = computed(() => {
                 const boards = gameState.value?.players || [];
                 const ownTeam = gameState.value?.your_team ?? 0;
@@ -171,8 +175,25 @@
                 return teamBoards.value.find(board => board.player_id === Number(seat));
             }
             function teamName(seat) { return teamPlayer(seat)?.player_name || `玩家${Number(seat) + 1}`; }
-            function teamLobbyAction(action, data) {
-                if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({action, data}));
+            function roomLobbyAction(action, data) {
+                if (ws?.readyState === WebSocket.OPEN) {
+                    decisionError.value = '';
+                    ws.send(JSON.stringify({action, data}));
+                }
+            }
+            function chooseRoomBot(seat) {
+                ArcaneUI.dialog('添加 AI',
+                    '<form><label class="setting-row">AI 卡组<select name="profile" required></select></label><div class="dialog-footer"><button type="submit" class="btn btn-primary">添加</button></div></form>',
+                    (host, close) => {
+                        const select = host.querySelector('select');
+                        for (const profile of ArcaneBotProfiles) select.add(new Option(profile.name, profile.id));
+                        host.querySelector('form').addEventListener('submit', event => {
+                            event.preventDefault();
+                            roomLobbyAction('room_add_bot', {seat, profile: select.value});
+                            close();
+                        });
+                        select.focus();
+                    });
             }
             const mulliganSubmitted = ref(false);
             const resultDismissed = ref(false);
@@ -182,16 +203,14 @@
                 clearTimeout(resultRevealTimer.value);
                 resultRevealTimer.value = null;
             }
-            const waitingHero = ref(null);
+            const waitingHero = computed(() => roomSeats.value[mySlot.value]?.hero);
             const waitingCounts = ref({ main: 0, skills: 0 });
-            async function loadWaitingProfile() {
+            function loadWaitingDeckCounts() {
                 if (isSpectator || !deckCode) return;
                 try {
                     const deck = ArcaneDecks.parse(deckCode);
                     waitingCounts.value = { main: deck.main.length, skills: deck.skills.length };
-                    const cards = await ArcaneUI.request('/api/cards');
-                    waitingHero.value = cards[deck.hero] || null;
-                } catch { /* A missing portrait must not prevent joining a match. */ }
+                } catch { /* The server reports an invalid deck when joining. */ }
             }
             const resultKind = computed(() => {
                 if (gameState.value?.winner === -2) return 'draw';
@@ -266,7 +285,13 @@
             const draftTitle = computed(() => actionLabels[actionDraft.value?.action] || '确认行动');
             const decisionOwnerLabel = computed(() => {
                 const s = gameState.value;
-                if (!s) return connected.value ? (isSpectator ? '等待对局开始' : '等待对手落座') : '正在连接';
+                if (!s) {
+                    if (!connected.value) return '正在连接';
+                    const room = roomInfo.value;
+                    if (!room || room.player_count < room.capacity) return '等待玩家入席';
+                    if (!roomRequiresReady.value || roomSeats.value.every(seat => seat.ready)) return '即将开始';
+                    return !isSpectator && !roomSeats.value[mySlot.value]?.ready ? '请确认准备' : '等待其他玩家准备';
+                }
                 if (s.phase === 'game_over') return '对局结束';
                 if (isTeamMatch.value) {
                     if (s.you?.defeated && !isSpectator) return '你已败阵 · 观战';
@@ -1150,13 +1175,9 @@
             }
 
             function isFirstTurnHeroConsumeChoice(unit) {
-                if (!unit || !gameState.value || !myState.value?.hero) return false;
-                if (!gameState.value.is_first_turn) return false;
-                if (gameState.value.current_turn !== gameState.value.first_player) return false;
-                if (mySlot.value !== gameState.value.first_player) return false;
-                if (unit.instance_id !== myState.value.hero.instance_id) return false;
-                const entries = positiveLoadEntries(unit);
-                return entries.length > 1 && totalPositiveLoad(unit) > 1;
+                return !!unit && gameState.value?.hero_consume_limited &&
+                    unit.instance_id === myState.value?.hero?.instance_id &&
+                    positiveLoadEntries(unit).length > 1;
             }
 
             function openConsumeGainChoice(unit) {
@@ -1641,6 +1662,7 @@
                 if (teamCellIsTarget(board,col,row)) handleCellClick(board.player_id,col,row);
                 else if (unit && board.player_id === currentPlayerSlot()) handleUnitImageClick(board.player_id,col,row,unit,event);
                 else if (unit) showCardDetail(unit);
+                else if (board.terrain?.[col]?.[row]) showCardDetail(board.terrain[col][row]);
             }
 
             function handleTerrainClick(owner, col, row, terrain) {
@@ -2015,7 +2037,11 @@
                 if (!selectedSkill.value || !skill) return false;
                 if (selectedSkill.value.can_be_boosted === false) return false;
                 if (skill.instance_id === selectedSkill.value.instance_id) return false;
-                if (skill.type === '道具') {
+                const requiredElement = selectedSkill.value.defense_only_boost_element;
+                if (requiredElement) {
+                    if (!isMatchingDefenseOnlyBoost(skill, requiredElement)) return false;
+                    if (skill.type === '道具' ? !canUseScrollAsDefenseBoost(skill) : !canUseSkillAsDefenseBoost(skill)) return false;
+                } else if (skill.type === '道具') {
                     if (!isSpellScrollItem(skill) || skill.statuses?.['石化'] > 0 || !skill.can_attack_boost) return false;
                 } else if (!canUseSkillAsAttackBoost(skill)) {
                     return false;
@@ -2442,7 +2468,12 @@
                 if (!skill || !showDefenseWindow.value || !hasDefenseSource()) return true;
                 if (defenseSelected.value.includes(skill.instance_id)) return true;
                 if (defenseScrollSelected.value.includes(skill.instance_id)) return true;
-                return currentDefenseSources().some(source => source?.can_be_boosted === false);
+                return currentDefenseSources().some(source => source?.can_be_boosted === false ||
+                    (source?.defense_only_boost_element && !isMatchingDefenseOnlyBoost(skill, source.defense_only_boost_element)));
+            }
+
+            function isMatchingDefenseOnlyBoost(skill, element) {
+                return !!skill.is_defense_only && skill.category === element;
             }
 
             function canOverexertForDefense(unit) {
@@ -3524,6 +3555,7 @@
                         flashGraveyardCard(d.player, d.card);
                         break;
                     case 'search_card': addLog(`检索 ${d.card.name}`); break;
+                    case 'deck_reveal': addLog(`${d.source?.name || '牌库'}翻开：${(d.cards || []).map(card => card.name).join('、')}`); break;
                     case 'place_terrain': addLog(`放置地形 ${d.card.name}`); break;
                     case 'consume': addLog(`消耗 ${d.instance_id}`); break;
                 }
@@ -3613,7 +3645,7 @@
                 await locateTutorial(innerWidth >= 1100);
             });
             onMounted(() => {
-                loadWaitingProfile();
+                loadWaitingDeckCounts();
                 if (typeof window !== 'undefined') {
                     window.addEventListener('error', onWindowError);
                     window.addEventListener('unhandledrejection', onUnhandledRejection);
@@ -3677,7 +3709,8 @@
                 publicEventLog, resourceModes, skillNeedsTarget, castSpellWithoutTarget, railTab, reloadMatch, allocationAmounts, imageFallback, actionDraft, actionBusy, decisionError, workspaceMode, decisionOwnerLabel, draftTitle, draftSummary, commitDraft, cancelDraft, guardInteraction, legacyURL, loadDistribution, setLoadDistribution, paymentAvailable, removePayment,
                 connected, connectionStatus, error,
                 gameState, mySlot, roomID, isSpectator, mulliganSubmitted, detailCard, hoverCard, recentDiscardCard, graveyardFlash, activePreviewCard,
-                isTeamMatch, roomSeats, teamBoards, teamSelectedSeat, teamLobbyAction, teamName, teamFrontRow, teamCellIsTarget, teamUnitClick, delegateDefense, resumeTeamTurn,
+                isTeamMatch, roomSeats, roomGroups, roomRequiresReady, roomLobbyAction, chooseRoomBot,
+                teamBoards, teamSelectedSeat, teamName, teamFrontRow, teamCellIsTarget, teamUnitClick, delegateDefense, resumeTeamTurn,
                 teamReactions, teamReact,
                 ownsDefenseWindow, teamDefensePreview, mayPrepareTeamDefense,
                 selectedHandCard, selectedAttacker, selectedSkill, selectedItemSpellScroll, selectedSpellScrollConsumeId, flameArrayConsumeCandidates, selectFlameArrayCompanion, selectedSpellScrollSupportId, selectedSpellPowerSacrificeId, selectedBoostSkills, pileView, actionLog,

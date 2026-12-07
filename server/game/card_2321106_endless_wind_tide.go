@@ -33,7 +33,7 @@ func (Card2321106EndlessWindTide) OnSpellHit(ctx *EffectContext) error {
 	}
 	source.SlotIndex = -1
 	source.IsHorizontal = true
-	source.PowerBonus += 2
+	source.PowerBonus += 3
 	source.Statuses[endlessWindTideAirCostBonusStatus]++
 	source.Statuses[StatusCannotUseSkillUntilTurn] = ctx.Engine.turnOrdinal()
 	ps.Hand = append(ps.Hand, source)

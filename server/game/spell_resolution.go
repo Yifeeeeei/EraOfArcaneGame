@@ -65,7 +65,7 @@ func (e *Engine) cancelPendingSpell(playerID int, source *CardInstance, reason s
 }
 
 func (e *Engine) promptSpellMissOrCancelledCounters(attackerID int, skill *CardInstance, boostSkills []*CardInstance, extraTargets []SpellTarget, reason string) bool {
-	if e == nil || e.State == nil || skill == nil || attackerID < 0 || attackerID >= len(e.State.Players) {
+	if e == nil || e.State == nil || skill == nil || attackerID < 0 || attackerID >= len(e.State.Players) || spellSuppressesOpponentResponses(skill) {
 		return false
 	}
 	data := map[string]any{
@@ -207,13 +207,16 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 
 	{
 		totalPower := e.effectiveSpellPower(attackerID, skill, boostSkills, target)
+		defensePower := 0
 		if e.State.PendingSpell != nil && e.State.PendingSpell.Skill == skill {
 			totalPower = e.State.PendingSpell.TotalPower
+			defensePower = e.State.PendingSpell.defensePower
 		}
 		hitCancelled := false
 		hitData := map[string]any{
 			"damage":           dmg,
 			"power":            totalPower,
+			"defense_power":    defensePower,
 			"attacker":         attackerID,
 			"spell_source":     skill,
 			"target":           target,
@@ -308,7 +311,7 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 						resolvedTargetUnit = nil
 					}
 					hitData["affected_units"] = resolvedUnits
-					e.applyGenericSpellEffects(attackerID, defenderID, skill, resolvedUnits, target)
+					e.applyGenericSpellEffects(attackerID, defenderID, skill, resolvedUnits, target, boostSkills...)
 					e.applyTemporarySpellHitStatus(attackerID, skill, resolvedUnits)
 
 					hitData["timing"] = "after_damage"
@@ -323,7 +326,13 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 						skill.Statuses[StatusNextFrontRowRange]--
 					}
 				},
-				func() { e.finishMatchingSpellHit(attackerID, skill) },
+				func() {
+					if combatHit && !damageWasDealt(actualSpellDamageByInstance) && !damageWasDealt(actualFriendlySpellDamageByInstance) &&
+						e.promptSpellMissOrCancelledCounters(attackerID, skill, boostSkills, extraTargets, "no_damage") {
+						return
+					}
+					e.finishMatchingSpellHit(attackerID, skill)
+				},
 			)
 			// This frame owns completion even when every step was synchronous.
 			return true
@@ -348,6 +357,15 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 		}
 		return finishHit()
 	}
+}
+
+func damageWasDealt(byTarget map[string]int) bool {
+	for _, damage := range byTarget {
+		if damage > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func (e *Engine) unitsStillOnField(units []*CardInstance) []*CardInstance {

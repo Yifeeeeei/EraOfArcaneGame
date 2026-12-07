@@ -537,11 +537,8 @@ func (CardDef1621114) isCompanionCard() {}
 
 func (CardDef1621115) isCompanionCard() {}
 
-func (CardDef2001101) isItemCard()      {}
-func (CardDef2001101) isEquipmentCard() {}
-
-func (CardDef2001102) isItemCard()       {}
-func (CardDef2001102) isConsumableCard() {}
+func (CardDef2001101) isItemCard()       {}
+func (CardDef2001101) isConsumableCard() {}
 
 func (CardDef2011001) isItemCard()      {}
 func (CardDef2011001) isEquipmentCard() {}
@@ -689,6 +686,10 @@ func (CardDef2021115) isConsumableCard() {}
 
 func (CardDef2021116) isItemCard()       {}
 func (CardDef2021116) isConsumableCard() {}
+
+func (CardDef2021117) isItemCard()      {}
+func (CardDef2021117) isEquipmentCard() {}
+func (CardDef2021117) isArtifactCard()  {}
 
 func (CardDef2111001) isItemCard()      {}
 func (CardDef2111001) isEquipmentCard() {}
@@ -1424,6 +1425,8 @@ func (CardDef3121109) isSkillCard() {}
 
 func (CardDef3121110) isSkillCard() {}
 
+func (CardDef3121111) isSkillCard() {}
+
 func (CardDef3201001) isSkillCard() {}
 
 func (CardDef3201002) isSkillCard() {}
@@ -1481,6 +1484,8 @@ func (CardDef3221108) isSkillCard() {}
 func (CardDef3221109) isSkillCard() {}
 
 func (CardDef3221110) isSkillCard() {}
+
+func (CardDef3221111) isSkillCard() {}
 
 func (CardDef3301001) isSkillCard() {}
 
@@ -1650,6 +1655,8 @@ func (CardDef3521109) isSkillCard() {}
 
 func (CardDef3521110) isSkillCard() {}
 
+func (CardDef3521111) isSkillCard() {}
+
 func (CardDef3601101) isSkillCard() {}
 
 func (CardDef3611101) isSkillCard() {}
@@ -1705,6 +1712,8 @@ func (CardDef3621108) isSkillCard() {}
 func (CardDef3621109) isSkillCard() {}
 
 func (CardDef3621110) isSkillCard() {}
+
+func (CardDef3621111) isSkillCard() {}
 
 func (CardDef4011001) isHeroCard() {}
 

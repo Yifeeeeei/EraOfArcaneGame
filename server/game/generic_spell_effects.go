@@ -1,5 +1,10 @@
 package game
 
+import (
+	"maps"
+	"slices"
+)
+
 func (e *Engine) applyGenericElementGain(playerID int, skill *CardInstance) {
 	if skill == nil || skill.Card == nil {
 		return
@@ -44,8 +49,23 @@ func (e *Engine) explicitSpellHitStatuses(skill *CardInstance, target *CardInsta
 	return statuses
 }
 
-func (e *Engine) applyExplicitSpellHitStatuses(skill *CardInstance, target *CardInstance) {
-	for status, amount := range e.explicitSpellHitStatuses(skill, target) {
+type SpellBoostHitStatusBehavior interface {
+	HasActiveSpellHitStatus(*CardInstance) bool
+	BoostHitStatuses(spell *CardInstance) map[string]int
+}
+
+func (e *Engine) applyExplicitSpellHitStatuses(skill *CardInstance, target *CardInstance, boosts ...*CardInstance) {
+	statuses := make(map[string]int)
+	maps.Copy(statuses, e.explicitSpellHitStatuses(skill, target))
+	for _, boost := range boosts {
+		if b, ok := cardBehavior(boost).(SpellBoostHitStatusBehavior); ok && boost != skill && !e.hasEffectiveStatus(boost, StatusPetrify) && b.HasActiveSpellHitStatus(boost) {
+			for status, amount := range b.BoostHitStatuses(skill) {
+				statuses[status] += amount
+			}
+		}
+	}
+	for _, status := range slices.Sorted(maps.Keys(statuses)) {
+		amount := statuses[status]
 		if amount <= 0 {
 			continue
 		}

@@ -113,7 +113,9 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 		case "waiting_action":
 			d = p.choose(s, observation.Cards)
 		case "defense_window":
-			if p.profile == DawnProfileID {
+			if s.Mode == game.ModeTeams && s.Spell != nil && s.Spell.TargetPlayer != s.You.ID {
+				d = Decision{action("no_defend", nil), "AI 只处理自己战场的防御"}
+			} else if p.profile == DawnProfileID {
 				d = p.dawnDefend(s, observation.Cards)
 			} else {
 				d = p.defend(s, observation.Cards)
@@ -133,7 +135,7 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 	if d.Action.Action == "" {
 		return Decision{}, false, nil
 	}
-	if s.Mode == game.ModeTeams && (d.Action.Action == "attack" || d.Action.Data["target_type"] == "unit") {
+	if s.Mode == game.ModeTeams && (d.Action.Action == "attack" || d.Action.Data["target_type"] == "unit" || d.Action.Data["target_type"] == "area") {
 		if _, ok := d.Action.Data["target_owner"]; !ok {
 			d.Action.Data["target_owner"] = float64(s.Opponent.ID)
 		}

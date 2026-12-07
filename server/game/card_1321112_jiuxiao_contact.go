@@ -11,7 +11,7 @@ func (Card1321112JiuxiaoContact) IsPrayerAbility() bool { return true }
 func (Card1321112JiuxiaoContact) OnPerTurn(ctx *EffectContext) error {
 	opponent := ctx.Engine.State.Players[ctx.OpponentID]
 	if len(opponent.Hand) < ctx.Engine.handLimitForPlayer(opponent) {
-		addGeneratedCardToPlayerHand(ctx, ctx.OpponentID, "2001102")
+		addGeneratedCardToPlayerHand(ctx, ctx.OpponentID, jiuxiaoMarkNumber)
 	}
 	return nil
 }

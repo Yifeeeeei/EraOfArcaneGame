@@ -113,7 +113,7 @@ func (d dawnPosition) deckHas(lightSpirit bool) bool {
 
 func dawnKeepsHand(s state) bool {
 	firstBudget := 4
-	if s.First == s.You.ID {
+	if s.Mode.Team(s.First) == s.Mode.Team(s.You.ID) {
 		firstBudget = 2
 	}
 	for _, first := range s.You.Hand {

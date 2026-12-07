@@ -1,6 +1,7 @@
 package match
 
 import (
+	"eraofarcane/cards"
 	"eraofarcane/game"
 	"eraofarcane/model"
 	"fmt"
@@ -26,12 +27,12 @@ type Room struct {
 	botCancel        func()
 	botDone          chan struct{}
 	botError         string
-	botProfile       string
 	tutorialPlayerID string
 	defenseTimer     *time.Timer
 	defenseWindowID  uint64
 	defenseRevision  uint64
 	reconnectTimers  [4]*time.Timer
+	lobbyMu          sync.Mutex
 	mu               sync.Mutex
 }
 
@@ -41,7 +42,10 @@ type PlayerSeat struct {
 	Reconnected bool
 	Disconnect  func()
 	IsCurrent   func() bool
+	SetReady    func(bool) error
 	Move        func(int) error
+	AddBot      func(int, string) error
+	RemoveBot   func(int) error
 }
 
 // RoomPlayer represents a player in a room
@@ -53,6 +57,7 @@ type RoomPlayer struct {
 	SendFn      func(event game.GameEvent) `json:"-"`
 	IsConnected bool                       `json:"is_connected"`
 	IsBot       bool                       `json:"is_bot"`
+	botProfile  string
 }
 
 // RoomSpectator represents a read-only observer connection in a room.
@@ -292,7 +297,12 @@ func (r *Room) playerSeatLocked(slot int, reconnected bool) PlayerSeat {
 			}
 			return false
 		},
-		Move: func(destination int) error { return r.moveTeamSeat(player, destination) },
+		SetReady: func(ready bool) error { return r.setReady(player, ready) },
+		Move:     func(destination int) error { return r.moveTeamSeat(player, destination) },
+		AddBot:   func(slot int, profile string) error { return r.addTeamBot(player, slot, profile) },
+		RemoveBot: func(slot int) error {
+			return r.setTeamBot(player, slot, nil)
+		},
 	}
 }
 
@@ -399,17 +409,21 @@ func (r *Room) readyToStartLocked() bool {
 	if !r.isFullLocked() || r.IsStarted || r.isStarting {
 		return false
 	}
-	if r.Mode == game.ModeTeams {
-		for _, player := range r.Players {
-			if !player.Ready || !player.IsConnected {
-				return false
-			}
+	requireReady := r.requiresReadyLocked()
+	for _, player := range r.Players[:r.Capacity()] {
+		if !player.IsConnected || requireReady && !player.Ready {
+			return false
 		}
 	}
 	return true
 }
 
-// ShouldStart reports whether the room has two players and has not started.
+func (r *Room) requiresReadyLocked() bool {
+	return r.Mode == game.ModeTeams || !r.TestMode && r.tutorialPlayerID == "" &&
+		(r.Players[1] == nil || !r.Players[1].IsBot)
+}
+
+// ShouldStart reports whether every required seat is connected and ready.
 // The check is atomic with respect to JoinRoom and StartGame callers.
 func (r *Room) ShouldStart() bool {
 	r.mu.Lock()
@@ -458,7 +472,7 @@ func (r *Room) StartGame() error {
 	var seats [4]game.MatchSeat
 	if r.Mode == game.ModeTeams {
 		for i, player := range r.Players {
-			seats[i] = game.MatchSeat{Name: player.Name, Deck: player.Deck}
+			seats[i] = game.MatchSeat{Name: player.Name, Deck: player.Deck, IsBot: player.IsBot}
 		}
 	}
 	isTutorial := r.tutorialPlayerID != ""
@@ -518,7 +532,7 @@ func (r *Room) sendGameEvent(event game.GameEvent, targetPlayer int) {
 				sendFns = append(sendFns, r.Players[i].SendFn)
 			}
 		}
-		if r.IsStarted && r.Engine != nil && len(r.Spectators) > 0 {
+		if (event.Type == "room_update" || r.IsStarted && r.Engine != nil) && len(r.Spectators) > 0 {
 			var ok bool
 			publicEvent, ok = spectatorGameEvent(event)
 			if ok {
@@ -623,13 +637,14 @@ func (r *Room) RoomInfo() map[string]any {
 	defer r.mu.Unlock()
 
 	info := map[string]any{
-		"id":          r.ID,
-		"is_started":  r.IsStarted,
-		"is_finished": r.isFinished,
-		"test_mode":   r.TestMode,
-		"tutorial":    r.tutorialPlayerID != "",
-		"mode":        r.Mode,
-		"capacity":    r.Capacity(),
+		"id":             r.ID,
+		"is_started":     r.IsStarted,
+		"is_finished":    r.isFinished,
+		"test_mode":      r.TestMode,
+		"tutorial":       r.tutorialPlayerID != "",
+		"mode":           r.Mode,
+		"capacity":       r.Capacity(),
+		"requires_ready": r.requiresReadyLocked(),
 	}
 
 	players := make([]any, 0)
@@ -643,7 +658,7 @@ func (r *Room) RoomInfo() map[string]any {
 			if r.tutorialPlayerID != "" || r.Mode == game.ModeTeams {
 				id = ""
 			}
-			players = append(players, map[string]any{
+			seat := map[string]any{
 				"id":           id,
 				"name":         r.Players[i].Name,
 				"slot":         i,
@@ -651,7 +666,15 @@ func (r *Room) RoomInfo() map[string]any {
 				"is_bot":       r.Players[i].IsBot,
 				"team":         r.Mode.Team(i),
 				"ready":        r.Players[i].Ready,
-			})
+			}
+			if deck := r.Players[i].Deck; !r.IsStarted && deck != nil {
+				if hero := cards.PlayableCardDB[deck.HeroID]; hero != nil {
+					seat["hero"] = map[string]string{
+						"number": hero.Number, "name": hero.Name, "type": hero.Type, "output_path": hero.OutputPath,
+					}
+				}
+			}
+			players = append(players, seat)
 		}
 	}
 	info["players"] = players
@@ -677,9 +700,9 @@ func (r *Room) RoomInfo() map[string]any {
 
 func spectatorGameEvent(event game.GameEvent) (game.GameEvent, bool) {
 	switch event.Type {
-	case "game_setup", "game_start", "phase_change", "turn_start", "spell_cast", "spell_reaction",
+	case "room_update", "game_setup", "game_start", "phase_change", "turn_start", "spell_cast", "spell_reaction",
 		"defense_success", "defense_delegated", "player_defeated", "spell_hit", "unit_attack", "unit_moved", "unit_destroyed",
-		"unit_returned", "game_over", "ability_used", "defense_attempt", "discard",
+		"unit_returned", "game_over", "ability_used", "defense_attempt", "discard", "deck_reveal",
 		"use_item", "place_terrain", "consume", "counter_revealed", "item_cancelled",
 		"spell_hit_cancelled", "card_removed_from_game", "summon":
 		return event, true

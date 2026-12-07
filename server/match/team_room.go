@@ -8,18 +8,19 @@ import (
 
 const teamReconnectGrace = 90 * time.Second
 
-func (r *Room) SetReady(slot int, playerID string, ready bool) error {
+func (r *Room) setReady(player *RoomPlayer, ready bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.Mode != game.ModeTeams || r.IsStarted || r.isStarting {
+	if !r.requiresReadyLocked() || r.IsStarted || r.isStarting {
 		return fmt.Errorf("当前不能变更准备状态")
 	}
-	if slot < 0 || slot >= r.Capacity() || r.Players[slot] == nil ||
-		r.Players[slot].ID != playerID || !r.Players[slot].IsConnected {
-		return fmt.Errorf("当前连接没有有效席位")
+	for _, existing := range r.Players[:r.Capacity()] {
+		if existing == player && player.IsConnected && !player.IsBot {
+			player.Ready = ready
+			return nil
+		}
 	}
-	r.Players[slot].Ready = ready
-	return nil
+	return fmt.Errorf("当前连接没有有效席位")
 }
 
 func (r *Room) moveTeamSeat(player *RoomPlayer, destination int) error {
@@ -41,9 +42,54 @@ func (r *Room) moveTeamSeat(player *RoomPlayer, destination int) error {
 	return fmt.Errorf("当前连接没有有效席位")
 }
 
+func (r *Room) addTeamBot(player *RoomPlayer, slot int, profile string) error {
+	ai, _, err := newBotPlayer(profile)
+	if err != nil {
+		return err
+	}
+	return r.setTeamBot(player, slot, ai)
+}
+
+func (r *Room) setTeamBot(player *RoomPlayer, slot int, replacement *RoomPlayer) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Mode != game.ModeTeams || r.IsStarted || r.isStarting {
+		return fmt.Errorf("只能在 2v2 对局开始前调整 AI 席位")
+	}
+	if slot < 0 || slot >= r.Capacity() {
+		return fmt.Errorf("无效席位")
+	}
+	for actor, existing := range r.Players {
+		if existing != player || !player.IsConnected || player.IsBot {
+			continue
+		}
+		current := r.Players[slot]
+		event := "room_bot_added"
+		if replacement == nil {
+			if current == nil || !current.IsBot {
+				return fmt.Errorf("只能移除 AI 玩家")
+			}
+			event = "room_bot_removed"
+		} else if current != nil {
+			return fmt.Errorf("请在空席添加 AI")
+		}
+		r.Players[slot] = replacement
+		ai := replacement
+		if ai == nil {
+			ai = current
+		}
+		r.LogPlayerEvent(event, actor, player.ID, map[string]any{"seat": slot, "profile": ai.botProfile})
+		return nil
+	}
+	return fmt.Errorf("当前连接没有有效席位")
+}
+
 func (r *Room) BroadcastLobby() {
-	if r.Mode == game.ModeTeams {
-		r.sendGameEvent(game.GameEvent{Type: "room_update", Player: -1, Data: r.RoomInfo()}, -1)
+	r.lobbyMu.Lock()
+	defer r.lobbyMu.Unlock()
+	info := r.RoomInfo()
+	if info["is_started"] == false && info["requires_ready"] == true {
+		r.sendGameEvent(game.GameEvent{Type: "room_update", Player: -1, Data: info}, -1)
 	}
 }
 

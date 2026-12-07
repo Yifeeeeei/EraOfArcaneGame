@@ -101,12 +101,12 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 	// Process boost skills (法术强化)
 	boostIDs := stringsFromAnySlice(boostIDsRaw)
 	boostSkillIDs, boostScrollIDs := e.splitBoostIDs(ps, boostIDs)
-	boostSkills, _, err := e.collectSkillUses(ps, boostSkillIDs, skillPurposeAttackBoost, map[string]bool{instanceID: true}, forms)
+	boostSkills, _, err := e.collectSkillUses(ps, boostSkillIDs, skillPurposeAttackBoost, map[string]bool{instanceID: true}, forms, skill)
 	if err != nil {
 		return err
 	}
 	usedBoostIDs := mergeSkillIDSet(map[string]bool{instanceID: true}, skillIDSet(boostSkills))
-	boostScrolls, _, err := e.collectHandBoostScrollUses(ps, boostScrollIDs, usedBoostIDs, skillPurposeAttackBoost, forms)
+	boostScrolls, _, err := e.collectHandBoostScrollUses(ps, boostScrollIDs, usedBoostIDs, skillPurposeAttackBoost, forms, skill)
 	if err != nil {
 		return err
 	}
@@ -168,6 +168,14 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 		return err
 	}
 	tapCosts, handled, err := e.prepareSpellTapCosts(playerID, append([]*CardInstance{skill}, boostSources...), action, func(a ActionMessage) error { return e.handleCastSpell(playerID, a) })
+	if handled || err != nil {
+		return err
+	}
+	reservedSacrificeTargets := []*CardInstance{powerSacrifice}
+	for _, tap := range tapCosts {
+		reservedSacrificeTargets = append(reservedSacrificeTargets, tap.target)
+	}
+	sacrifices, handled, err := e.prepareSpellSacrifices(playerID, append([]*CardInstance{skill}, boostSources...), reservedSacrificeTargets, action, func(a ActionMessage) error { return e.handleCastSpell(playerID, a) })
 	if handled || err != nil {
 		return err
 	}
@@ -255,42 +263,45 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 		if powerSacrifice != nil && powerSacrificeBonus > 0 {
 			e.destroyUnitWithCause(powerSacrifice, playerID, DeathCauseSacrifice)
 		}
-		e.applyCoralBellyFirstSpellAttackBonus(playerID, skill)
-		powerTargets := append([]SpellTarget{target}, extraTargets...)
-		totalPower := e.effectiveSpellPower(playerID, skill, boostSources, powerTargets...)
-		if powerSacrificeSource != nil && powerSacrificeBonus > 0 {
-			totalPower += powerSacrificeBonus
-		}
-		powerSources := e.spellPowerSources(playerID, skill, boostSources, totalPower, powerTargets...)
-		e.consumeNextSpellPowerBonuses(ps, skill)
-		if len(extraTargets) > 0 {
-			e.consumeNextDriveSpellExtraTarget(ps, skill)
-		} else if consumeNextExtraTargetModifier {
-			e.consumeNextSpellExtraTarget(ps, skill)
-		}
+		e.commitSpellSacrifices(playerID, sacrifices)
+		e.runResolution("cast after sacrifice", func() {
+			e.applyCoralBellyFirstSpellAttackBonus(playerID, skill)
+			powerTargets := append([]SpellTarget{target}, extraTargets...)
+			totalPower := e.effectiveSpellPower(playerID, skill, boostSources, powerTargets...)
+			if powerSacrificeSource != nil && powerSacrificeBonus > 0 {
+				totalPower += powerSacrificeBonus
+			}
+			powerSources := e.spellPowerSources(playerID, skill, boostSources, totalPower, powerTargets...)
+			e.consumeNextSpellPowerBonuses(ps, skill)
+			if len(extraTargets) > 0 {
+				e.consumeNextDriveSpellExtraTarget(ps, skill)
+			} else if consumeNextExtraTargetModifier {
+				e.consumeNextSpellExtraTarget(ps, skill)
+			}
 
-		// Check if it's a 咒术 (sorcery - unblockable)
-		isSorcery := isSorcerySkill(skill.Card)
-		e.recordSpellAttack(playerID, skill)
-		e.triggerMagicMothAfterFocusSpellCast(playerID, skill)
-		spellCastData := map[string]any{
-			"cast_player": playerID,
-			"attacker":    playerID,
-			"purpose":     string(skillPurposeAttack),
-			"skill":       cardToInfo(skill),
-			"target":      target,
-			"power":       totalPower,
-			"boost_count": len(boostSources),
-			"is_sorcery":  isSorcery,
-		}
-		e.emit(GameEvent{
-			Type:   "spell_cast",
-			Player: -1,
-			Data:   spellCastData,
+			// Check if it's a 咒术 (sorcery - unblockable)
+			isSorcery := isSorcerySkill(skill.Card)
+			e.recordSpellAttack(playerID, skill)
+			e.triggerMagicMothAfterFocusSpellCast(playerID, skill)
+			spellCastData := map[string]any{
+				"cast_player": playerID,
+				"attacker":    playerID,
+				"purpose":     string(skillPurposeAttack),
+				"skill":       cardToInfo(skill),
+				"target":      target,
+				"power":       totalPower,
+				"boost_count": len(boostSources),
+				"is_sorcery":  isSorcery,
+			}
+			e.emit(GameEvent{
+				Type:   "spell_cast",
+				Player: -1,
+				Data:   spellCastData,
+			})
+			e.triggerEffects(TriggerOnSpellCast, skill, nil, spellCastData)
+			e.dispatchPreparedSpell(&SpellCast{AttackerID: playerID, Skill: skill, Target: target,
+				TotalPower: totalPower, PowerSources: powerSources, BoostSkills: boostSources, ExtraTargets: extraTargets}, spellCastData, false)
 		})
-		e.triggerEffects(TriggerOnSpellCast, skill, nil, spellCastData)
-		e.dispatchPreparedSpell(&SpellCast{AttackerID: playerID, Skill: skill, Target: target,
-			TotalPower: totalPower, PowerSources: powerSources, BoostSkills: boostSources, ExtraTargets: extraTargets}, spellCastData, false)
 	}
 	continueCast := func() {
 		if handSource != nil {

@@ -90,20 +90,20 @@ type pending struct {
 }
 
 type state struct {
-	Mode     game.MatchMode `json:"mode"`
-	CanAct   bool           `json:"can_act"`
-	Boards   []player       `json:"players"`
-	Revision uint64         `json:"revision"`
-	Phase    string         `json:"phase"`
-	Turn     int            `json:"current_turn"`
-	Number   int            `json:"turn_number"`
-	First    int            `json:"first_player"`
-	Decision int            `json:"decision_player"`
-	Mulligan []bool         `json:"mulligan_done"`
-	You      player         `json:"you"`
-	Opponent player         `json:"opponent"`
-	Pending  *pending       `json:"pending_action"`
-	Spell    *struct {
+	Mode               game.MatchMode `json:"mode"`
+	CanAct             bool           `json:"can_act"`
+	Revision           uint64         `json:"revision"`
+	Phase              string         `json:"phase"`
+	Turn               int            `json:"current_turn"`
+	Number             int            `json:"turn_number"`
+	First              int            `json:"first_player"`
+	HeroConsumeLimited bool           `json:"hero_consume_limited"`
+	Decision           int            `json:"decision_player"`
+	Mulligan           []bool         `json:"mulligan_done"`
+	You                player         `json:"you"`
+	Opponent           player         `json:"opponent"`
+	Pending            *pending       `json:"pending_action"`
+	Spell              *struct {
 		TargetPlayer int   `json:"target_player"`
 		Power        int   `json:"power"`
 		Skill        *card `json:"skill"`
@@ -117,17 +117,6 @@ type state struct {
 	IncomingBurn int  `json:"-"`
 	Suppressed   bool `json:"-"`
 	ResumesMain  bool `json:"-"`
-}
-
-func (s state) defendedBoard() player {
-	if s.Mode == game.ModeTeams && s.Spell != nil && s.Spell.TargetPlayer != s.You.ID {
-		for _, board := range s.Boards {
-			if board.ID == s.Spell.TargetPlayer {
-				return board
-			}
-		}
-	}
-	return s.You
 }
 
 type Decision struct {

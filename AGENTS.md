@@ -11,7 +11,7 @@ The current product goal is narrow: make the released card packs playable and te
 ## Current Scope
 
 - Two card packs are supported for live games: `基础包` (base set) and `王权纷争` (Royal Conflict). The authoritative list is `cards.SupportedVersionNames` in `server/cards/loader.go`; treat that constant as the source of truth, not this document.
-- `server/cards/definitions_gen.go` is the compiled Go definition file for all 728 playable cards (393 `基础包` + 335 `王权纷争`).
+- `server/cards/definitions_gen.go` is the compiled Go definition file for all 732 playable cards (393 `基础包` + 339 `王权纷争`).
 - `cards.PlayableCardDB` is the active pool for deck validation and matches. `cards.BaseCardDB` holds only `基础包` and exists for release comparison, not for gameplay.
 - `data/supported_card_infos.json` is the snapshot of both supported packs, used for balance review and regeneration of compiled definitions.
 - Cards from unsupported versions are intentionally absent from the runtime card pool.
@@ -133,9 +133,10 @@ go run ./cmd/agent-player create-room
 
 Use `agent-player validate-deck` before connecting. Each player agent must run a
 separate persistent `agent-player connect` process with a distinct stable
-`player-id` and transcript path. The second connection starts the match; actions
-are newline-delimited JSON written to each client's stdin. `sample-deck` is
-available for a first smoke match.
+`player-id` and transcript path. In a regular room, both clients send
+`{"action":"room_ready","data":{"ready":true}}` before mulligan. Actions are
+newline-delimited JSON written to each client's stdin. `sample-deck` is available
+for a first smoke match.
 
 Do not commit match transcripts, reviews, evolving strategy, deck experiments,
 or the match workbook. They belong under the ignored `agent-data/` directory,
@@ -209,7 +210,7 @@ Use `go run ./cmd/card-impact --card <number>` from `server/` for a conservative
 ### Card numbers already encode collection metadata
 
 A 7-digit card number is self-describing, so per-card filenames lose no grouping information.
-Verified against all 728 supported cards; every digit below is 100% consistent with the card data:
+Verified against all 732 supported cards:
 
 | Position | Meaning | Values |
 | --- | --- | --- |

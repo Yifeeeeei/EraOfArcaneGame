@@ -211,7 +211,7 @@ func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 	if p.isThunderlight() {
 		decline.Reason = "雷光保留下一轮资源：此次不防御"
 	}
-	protected := s.defendedBoard()
+	protected := s.You
 	if s.Spell == nil || protected.Hero == nil {
 		return decline
 	}

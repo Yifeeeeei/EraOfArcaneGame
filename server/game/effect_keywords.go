@@ -234,6 +234,15 @@ func (e *Engine) gainPlayerShield(playerID int, amount int) {
 	if ps == nil || ps.CannotGainShield {
 		return
 	}
+	for _, source := range e.getAllFieldCards(ps) {
+		if b, ok := cardBehavior(source).(ShieldGainBehavior); ok &&
+			!e.hasEffectiveStatus(source, StatusPetrify) && b.HasActiveShieldGain(source) {
+			amount = b.ModifyShieldGain(source, amount)
+		}
+	}
+	if amount <= 0 {
+		return
+	}
 	ps.Shield += amount
 	e.emit(GameEvent{Type: "effect_trigger", Player: playerID, Data: map[string]any{
 		"effect": "gain_shield",

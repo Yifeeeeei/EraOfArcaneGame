@@ -1,7 +1,9 @@
 package game
 
 import (
+	"encoding/json"
 	"eraofarcane/model"
+	"slices"
 	"sync"
 	"testing"
 )
@@ -20,6 +22,59 @@ func setupTeamMatchTest(t *testing.T) *Engine {
 		ps.Hero.IsHorizontal = false
 	}
 	return e
+}
+
+func TestOpeningHeroLoadAppliesToBothSeatsOnEitherFirstTeam(t *testing.T) {
+	for team, name := range []string{"甲队先攻", "乙队先攻"} {
+		t.Run(name, func(t *testing.T) {
+			e := setupTeamMatchTest(t)
+			first := team * 2
+			e.State.FirstPlayer, e.State.CurrentTurn, e.State.IsFirstTurn = first, first, true
+			for seat, ps := range e.State.Players {
+				if seat%2 == 0 {
+					setElementsGain(ps.Hero, map[string]int{model.ElementFire: 3})
+				} else {
+					setElementsGain(ps.Hero, map[string]int{model.ElementFire: 1, model.ElementWater: 4})
+				}
+			}
+
+			for turn, leader := range []int{first, 2 - first, first} {
+				limited := turn == 0
+				for seat := leader; seat <= leader+1; seat++ {
+					ps := e.State.Players[seat]
+					if e.GetStateForPlayer(seat)["hero_consume_limited"] != limited {
+						t.Fatalf("seat %d received the wrong hero load state on turn %d", seat, turn)
+					}
+					data := map[string]any{"instance_id": ps.Hero.InstanceID}
+					if limited && seat == leader+1 {
+						err := e.HandleAction(seat, ActionMessage{Action: "consume", Data: data})
+						if err == nil || ps.Hero.IsHorizontal || totalElementCost(ps.Elements) != 0 {
+							t.Fatal("the second seat must choose its reduced mixed load before paying")
+						}
+						data["gain"] = map[string]int{model.ElementFire: 1, model.ElementWater: 2}
+					}
+					if err := e.HandleAction(seat, ActionMessage{Action: "consume", Data: data}); err != nil {
+						t.Fatal(err)
+					}
+					fire, water := 3, 0
+					if seat == leader+1 {
+						fire, water = 1, 4
+					}
+					if limited {
+						fire, water = (fire+1)/2, water/2
+					}
+					if ps.Elements[model.ElementFire] != fire || ps.Elements[model.ElementWater] != water {
+						t.Fatalf("seat %d on turn %d gained %v, expected %d fire and %d water", seat, turn, ps.Elements, fire, water)
+					}
+				}
+				for seat := leader; seat <= leader+1; seat++ {
+					if err := e.HandleAction(seat, ActionMessage{Action: "end_turn"}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+		})
+	}
 }
 
 func TestTeamTurnAllowsBothSeatsAndKeepsHiddenZonesPrivate(t *testing.T) {
@@ -144,6 +199,70 @@ func TestTeamDefenseUsesOnlyTheAssignedSeatsCardsAndResources(t *testing.T) {
 		p2.Elements[model.ElementShadow] != 0 || p3.Elements[model.ElementShadow] != 3 ||
 		target.CurrentLife != target.Card.Life || other.CurrentLife != other.Card.Life {
 		t.Fatal("a successful delegated defense must use only the defender's resources")
+	}
+}
+
+func TestTeamDecisionOpponentsAndAttackOptionsFollowFacingSeats(t *testing.T) {
+	e := setupTeamMatchTest(t)
+	for seat := range e.State.Players {
+		placeUnit(baseCard(t, "1421010"), seat, seat%2, 0, e).AttackBonus = 3
+		e.State.Players[seat].Skills[0] = readySkill(baseCard(t, "3621011"), seat)
+	}
+	assertOpponent := func(seat, paired int) {
+		t.Helper()
+		snapshot, err := e.ObserveDecision(seat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var view struct {
+			Opponent struct {
+				ID int `json:"player_id"`
+			} `json:"opponent"`
+			Players json.RawMessage `json:"players"`
+		}
+		if err := json.Unmarshal(snapshot.State, &view); err != nil || view.Opponent.ID != paired || view.Players != nil {
+			t.Fatalf("seat %d expected only opponent %d, got %+v (%v)", seat, paired, view, err)
+		}
+		you := e.State.Players[seat]
+		facing := e.State.Players[paired].Units[paired%2][0]
+		attacks := snapshot.Cards[you.Units[seat%2][0].InstanceID].AttackTargets
+		if !slices.Equal(attacks, []Position{*facing.Position}) {
+			t.Fatalf("seat %d has wrong attack targets: %v", seat, attacks)
+		}
+		targets := snapshot.Cards[you.Skills[0].InstanceID].Targets
+		if !slices.ContainsFunc(targets, func(target DecisionTarget) bool { return target.InstanceID == facing.InstanceID }) {
+			t.Fatalf("seat %d cannot cast on its facing opponent", seat)
+		}
+		for _, target := range targets {
+			for _, hit := range target.Impacts {
+				if e.findFieldCardByInstance(e.State.Players[paired], hit.InstanceID) == nil {
+					t.Fatalf("spell target impacts another board: %+v", hit)
+				}
+			}
+		}
+	}
+	for seat := range e.State.Players {
+		assertOpponent(seat, seat^2)
+	}
+	e.State.Players[3].Defeated = true
+	assertOpponent(1, 2)
+}
+
+func TestTeamDefenseCannotBeDelegatedToBot(t *testing.T) {
+	e := setupTeamMatchTest(t)
+	e.State.Players[3].IsBot = true
+	attack := readySkill(baseCard(t, "3621011"), 0)
+	e.State.Players[0].Skills[0] = attack
+	e.State.Players[0].Elements[model.ElementLight], e.State.Players[0].Elements[model.ElementShadow] = 1, 4
+	placeUnit(baseCard(t, "1421010"), 2, 1, 0, e)
+	if err := e.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
+		"instance_id": attack.InstanceID, "target_type": "unit", "target_owner": 2,
+		"target_col": 1, "target_row": 0, "area_col": 1, "area_row": 0,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.HandleAction(2, ActionMessage{Action: "delegate_defense"}); err == nil || e.decisionPlayer() != 2 {
+		t.Fatal("the defense must stay with the attacked player when their teammate is a bot")
 	}
 }
 

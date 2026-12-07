@@ -12,6 +12,11 @@ func (AlwaysActive) HasActiveSkillUseFinished(*CardInstance) bool { return true 
 // Cleanup is lifecycle bookkeeping, and still runs when effects are petrified.
 type SkillUseCleanupBehavior interface{ ClearSkillUseState(*CardInstance) }
 
+type FieldSpellUseFinishedBehavior interface {
+	HasActiveSkillUseFinished(*CardInstance) bool
+	OnFieldSpellUseFinished(*EffectContext, *CardInstance)
+}
+
 func (e *Engine) finishSkillUses(skills ...*CardInstance) {
 	seen := map[*CardInstance]bool{}
 	for _, skill := range skills {
@@ -24,6 +29,16 @@ func (e *Engine) finishSkillUses(skills ...*CardInstance) {
 		}
 		if b, ok := cardBehavior(skill).(SkillUseFinishedBehavior); ok && b.HasActiveSkillUseFinished(skill) && !e.hasEffectiveStatus(skill, StatusPetrify) {
 			b.OnSkillUseFinished(e.skillContext(skill.OwnerID, skill))
+		}
+		if isCombatSpellCard(skill.Card) || isSpellScrollCard(skill.Card) && !isSorcerySkill(skill.Card) {
+			for _, seat := range e.enemySeats(skill.OwnerID) {
+				for _, source := range e.ruleSources(e.State.Players[seat]) {
+					if b, ok := cardBehavior(source).(FieldSpellUseFinishedBehavior); ok &&
+						!e.hasEffectiveStatus(source, StatusPetrify) && b.HasActiveSkillUseFinished(source) {
+						b.OnFieldSpellUseFinished(e.skillContext(seat, source), skill)
+					}
+				}
+			}
 		}
 		skill.usePayment = nil
 	}

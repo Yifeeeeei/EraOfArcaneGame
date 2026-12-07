@@ -150,7 +150,7 @@ func traitsForCardNumber(number string) cardTraits {
 	switch number {
 	case "2121008", "2321003", "2421008", "3121005", "3121010", "3221001", "3321006", "3421007", "3421014", "3621011":
 		t.area = SpellAreaSquare
-	case "2521112", "3221107", "3321102", "3421108", "3521106":
+	case "2521112", "3221107", "3321102", "3421108", "3521106", "3621111":
 		t.area = SpellAreaSquare
 	case "3221006", "3421013":
 		t.area = SpellAreaAll
@@ -512,6 +512,31 @@ func canUseSkillForPurpose(card *model.Card, purpose skillPurpose) bool {
 		return h.CanUseForSkillPurpose(purpose)
 	}
 	return staticCanUseSkillForPurpose(card, traitsForCardNumber(card.Number), purpose)
+}
+
+type DefenseOnlyBoostElementBehavior interface {
+	DefenseOnlyBoostElement() string
+}
+
+func defenseOnlyBoostElement(card *model.Card) string {
+	if card != nil {
+		if b, ok := behaviorForNumber(card.Number).(DefenseOnlyBoostElementBehavior); ok {
+			return b.DefenseOnlyBoostElement()
+		}
+	}
+	return ""
+}
+
+func canBoostMainSpells(boost *model.Card, purpose skillPurpose, mainSpells []*CardInstance) bool {
+	for _, main := range mainSpells {
+		if element := defenseOnlyBoostElement(main.Card); element != "" {
+			if boost.Category != element || !isDefenseOnlySkill(boost) {
+				return false
+			}
+			purpose = skillPurposeDefenseBoost
+		}
+	}
+	return canUseSkillForPurpose(boost, purpose)
 }
 
 func staticCanUseSkillForPurpose(card *model.Card, t cardTraits, purpose skillPurpose) bool {

@@ -24,26 +24,7 @@
       }
       function onPopState() { mode.value = modeFromURL(); error.value = ''; }
       const savedMatches = ref(ArcaneMatchSessions.list());
-      const soloOpponents = Object.freeze([
-        {
-          id: "royal-fire-aggro-v1",
-          name: "快攻火 · 维兰德",
-          version: "王权纷争",
-          description: "前期积累负载，随后以火焰法术连续进攻。",
-        },
-        {
-          id: "royal-thunderlight-midrange-v1",
-          name: "雷光气 · 索兰德",
-          version: "王权纷争",
-          description: "发展气光负载与雷光组件，保护关键伙伴，以大气法术控制战场。",
-        },
-        {
-          id: "royal-dawn-light-v1",
-          name: "破晓光 · 蕾曦娅",
-          version: "王权纷争",
-          description: "召唤伙伴积累破晓，用防守维持场面，再强化并重置破晓清理同属性敌人。",
-        },
-      ]);
+      const soloOpponents = ArcaneBotProfiles;
       const selectedSoloId = ref(soloOpponents[0].id);
       const roomMode = ref("1v1");
       const selectedSoloOpponent = computed(() =>
@@ -101,6 +82,7 @@
         }
       });
       const selectedHero = computed(() => cards.value[selectedData.value.hero]);
+      const selectedSoloHero = computed(() => cards.value[selectedSoloOpponent.value?.heroNumber]);
       const selectedCounts = computed(
         () =>
           `人物 ${selectedData.value.hero ? 1 : 0} · 主卡组 ${selectedData.value.main.length}/30 · 技能 ${selectedData.value.skills.length}/10`,
@@ -305,6 +287,7 @@
         selectedSoloId,
         roomMode,
         selectedSoloOpponent,
+        selectedSoloHero,
         selectedHero,
         selectedCounts,
         selectedGroups,

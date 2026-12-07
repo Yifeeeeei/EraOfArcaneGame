@@ -49,7 +49,7 @@ func incomes(s state, opts map[string]game.DecisionCard, cost map[string]int) []
 			penalty += 5
 		}
 		if o.CanConsume && sum(gain) > 0 {
-			if c.Type == "人物" && s.You.ID == s.First && s.Number == 1 {
+			if c.Type == "人物" && s.HeroConsumeLimited {
 				limit := (sum(c.Gain) + 1) / 2
 				reduced := map[string]int{}
 				if needAir && gain["无"] > 0 {

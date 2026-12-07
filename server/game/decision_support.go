@@ -77,7 +77,18 @@ func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 	if e.State == nil || !e.validSeat(player) || e.State.Players[player] == nil {
 		return DecisionObservation{}, fmt.Errorf("game not started")
 	}
-	view, err := json.Marshal(e.stateForPlayerLocked(player))
+	opponent := e.opponentID(player)
+	// Seats 0 and 2 face each other, as do seats 1 and 3. When the
+	// paired opponent is defeated, use the remaining enemy board.
+	if e.isTeamGame() && e.liveSeat(player^2) {
+		opponent = player ^ 2
+	}
+	state := e.stateForPlayerLocked(player)
+	if e.isTeamGame() {
+		state["opponent"] = e.playerStateToInfo(e.State.Players[opponent], false)
+		delete(state, "players")
+	}
+	view, err := json.Marshal(state)
 	if err != nil {
 		return DecisionObservation{}, err
 	}
@@ -154,7 +165,7 @@ func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 				if isEquip || card.Position != nil && (card.Position.Row == ps.GetFrontRow() || cardCanAttackFromNonFront(card)) {
 					for row := 0; row < 3; row++ {
 						for col := 0; col < 3; col++ {
-							if e.State.Players[e.opponentID(player)].Units[col][row] != nil && e.isInDirectAttackRange(player, card, isEquip, col, row) {
+							if e.State.Players[opponent].Units[col][row] != nil && e.isInDirectAttackRangeOn(player, opponent, card, isEquip, col, row) {
 								opt.AttackTargets = append(opt.AttackTargets, Position{Col: col, Row: row})
 							}
 						}
@@ -193,7 +204,7 @@ func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 			if !skillNeedsTargetInstance(card) {
 				opt.Targets = append(opt.Targets, DecisionTarget{Type: "none", Cost: opt.UseCost})
 			} else {
-				opt.Targets = e.decisionSpellTargets(ps, card, e.opponentID(player), opt.UseCost, considerBuff && onField && isCombatSpellCard(card.Card))
+				opt.Targets = e.decisionSpellTargets(ps, card, opponent, opt.UseCost, considerBuff && onField && isCombatSpellCard(card.Card))
 				if onField && e.isOwnTurn(player) {
 					opt.FriendlyTargets = e.decisionSpellTargets(ps, card, player, opt.UseCost, false)
 				}
@@ -201,7 +212,7 @@ func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 		}
 		result.Cards[card.InstanceID] = opt
 	}
-	for _, unit := range e.getAllFieldCards(e.State.Players[e.opponentID(player)]) {
+	for _, unit := range e.getAllFieldCards(e.State.Players[opponent]) {
 		if unit.IsSetCounter {
 			continue
 		}

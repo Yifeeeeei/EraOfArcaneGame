@@ -2683,7 +2683,7 @@ func TestHighRiskItemSemanticsBatch(t *testing.T) {
 		scroll := NewCardInstance(baseCard(t, "2121011"), 0, 1)
 		p0.Hand = []*CardInstance{scroll}
 
-		boosts, cost, err := engine.collectHandBoostScrollUses(p0, []string{scroll.InstanceID}, nil, skillPurposeDefenseBoost)
+		boosts, cost, err := engine.collectHandBoostScrollUses(p0, []string{scroll.InstanceID}, nil, skillPurposeDefenseBoost, nil)
 		if err != nil {
 			t.Fatalf("collect meteor scroll as defense boost: %v", err)
 		}
@@ -2738,7 +2738,7 @@ func TestHighRiskItemSemanticsBatch(t *testing.T) {
 					p0.Hand = []*CardInstance{first, second}
 					p0.TempModifiers = []TemporaryModifier{testCase.modifier}
 
-					scrolls, cost, err := engine.collectHandBoostScrollUses(p0, []string{first.InstanceID, second.InstanceID}, nil, purpose)
+					scrolls, cost, err := engine.collectHandBoostScrollUses(p0, []string{first.InstanceID, second.InstanceID}, nil, purpose, nil)
 					if err != nil {
 						t.Fatalf("collect hand boost scrolls: %v", err)
 					}

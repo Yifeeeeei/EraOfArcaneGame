@@ -170,8 +170,9 @@ func (e *Engine) promptCounterWindHoleScroll(counter *CardInstance, original *Ca
 			virtual := e.cloneVirtualSpell(original, ownerID, e.State.TurnNumber)
 			boosts := e.cloneSpellInstances(spellInstancesFromData(extraData, "boost_skills"), ownerID, e.State.TurnNumber)
 			target := SpellTarget{Type: "unit", Position: *targetUnit.Position, ignoreRange: true}
-			if targetUnit.OwnerID == ownerID {
-				target.OwnerID = &ownerID
+			if e.isTeamGame() {
+				seat := targetUnit.OwnerID
+				target.OwnerID = &seat
 			}
 			return e.replacePendingSpell(func() error {
 				return e.startVirtualSpellCastWithBoosts(ownerID, virtual, target, boosts, map[string]any{

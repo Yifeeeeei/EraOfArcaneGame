@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"eraofarcane/bot"
 	"eraofarcane/cards"
 	"eraofarcane/game"
@@ -19,28 +18,38 @@ func (rm *RoomManager) CreateSoloRoom() (*Room, error) {
 }
 
 func (rm *RoomManager) CreateSoloRoomWithProfile(id string) (*Room, error) {
-	profile, err := bot.LookupProfile(id)
+	player, profile, err := newBotPlayer(id)
 	if err != nil {
-		return nil, err
-	}
-	deck, err := model.ParseDeckCode(profile.DeckCode)
-	if err != nil {
-		return nil, err
-	}
-	if err = deck.Validate(cards.PlayableCardDB); err != nil {
-		return nil, err
-	}
-	var token [16]byte
-	if _, err = rand.Read(token[:]); err != nil {
 		return nil, err
 	}
 	r := rm.CreateRoom()
 	r.mu.Lock()
-	r.botProfile = profile.ID
-	r.Players[1] = &RoomPlayer{ID: "bot_" + hex.EncodeToString(token[:]), Name: "AI · " + profile.Name, Deck: deck, IsConnected: true, IsBot: true}
+	r.Players[1] = player
 	r.mu.Unlock()
 	r.LogRoomEvent("solo_room_created", map[string]any{"profile": profile.ID, "deck_revision": profile.DeckRevision})
 	return r, nil
+}
+
+func newBotPlayer(id string) (*RoomPlayer, bot.Profile, error) {
+	profile, err := bot.LookupProfile(id)
+	if err != nil {
+		return nil, bot.Profile{}, err
+	}
+	deck, err := model.ParseDeckCode(profile.DeckCode)
+	if err != nil {
+		return nil, bot.Profile{}, err
+	}
+	if err = deck.Validate(cards.PlayableCardDB); err != nil {
+		return nil, bot.Profile{}, err
+	}
+	var token [16]byte
+	if _, err = rand.Read(token[:]); err != nil {
+		return nil, bot.Profile{}, err
+	}
+	return &RoomPlayer{
+		ID: "bot_" + hex.EncodeToString(token[:]), Name: "AI · " + profile.Name, Deck: deck,
+		IsConnected: true, IsBot: true, Ready: true, botProfile: profile.ID,
+	}, profile, nil
 }
 
 func (r *Room) PlayerStateView(player int) map[string]any {
@@ -63,22 +72,47 @@ func (r *Room) PlayerStateView(player int) map[string]any {
 	return view
 }
 
+type roomBot struct {
+	slot    int
+	id      string
+	profile string
+	policy  *bot.Policy
+}
+
 func (r *Room) startBot() {
 	if r.IsTutorial() {
 		r.startTutorial()
 		return
 	}
 	r.mu.Lock()
-	if r.isFinished || r.botCancel != nil || r.Engine == nil || r.Players[1] == nil || !r.Players[1].IsBot {
-		r.mu.Unlock()
+	defer r.mu.Unlock()
+	if r.isFinished || r.botCancel != nil || r.Engine == nil {
+		return
+	}
+	var bots []roomBot
+	for slot, player := range r.Players[:r.Capacity()] {
+		if player == nil || !player.IsBot {
+			continue
+		}
+		policy, err := bot.NewForProfile(player.botProfile)
+		if err != nil {
+			r.LogPlayerEvent("bot_policy_error", slot, player.ID, map[string]any{"error": err.Error()})
+			continue
+		}
+		bots = append(bots, roomBot{slot, player.ID, player.botProfile, policy})
+	}
+	if len(bots) == 0 {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	r.botCancel = cancel
 	done := make(chan struct{})
 	r.botDone = done
-	r.mu.Unlock()
-	go func() { defer close(done); r.runBot(ctx, 450*time.Millisecond) }()
+	engine := r.Engine
+	go func() {
+		defer close(done)
+		r.runBots(ctx, engine, bots)
+	}()
 }
 
 func (r *Room) stopBot() {
@@ -91,69 +125,66 @@ func (r *Room) stopBot() {
 	}
 }
 
-func (r *Room) runBot(ctx context.Context, delay time.Duration) {
-	ticker := time.NewTicker(delay)
+func (r *Room) runBots(ctx context.Context, engine *game.Engine, bots []roomBot) {
+	ticker := time.NewTicker(450 * time.Millisecond)
 	defer ticker.Stop()
-	r.mu.Lock()
-	profile := r.botProfile
-	r.mu.Unlock()
-	policy, err := bot.NewForProfile(profile)
-	if err != nil {
-		return
-	}
-	// Polling avoids doing any rule queries or submitting actions from an
-	// engine callback (callbacks can run while Engine.mu is held).
+	// One scheduler rotates through bot seats and submits at most one action
+	// per tick, keeping allied bots from competing for the same revision.
+	next := 0
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
-		r.mu.Lock()
-		engine := r.Engine
-		humanPresent := r.Players[0] != nil && r.Players[0].IsConnected
-		id := ""
-		if r.Players[1] != nil {
-			id = r.Players[1].ID
-		}
-		r.mu.Unlock()
-		if !humanPresent || engine == nil {
-			continue
-		}
-		observation, err := engine.ObserveDecision(1)
-		if err != nil {
-			r.LogRoomEvent("bot_observation_error", map[string]any{"error": err.Error()})
-			continue
-		}
-		var phase struct {
-			Phase string `json:"phase"`
-		}
-		_ = json.Unmarshal(observation.State, &phase)
-		if phase.Phase == "game_over" {
-			return
-		}
-		decision, act, err := policy.Next(observation)
-		if err != nil {
-			r.LogRoomEvent("bot_policy_error", map[string]any{"error": err.Error()})
-			continue
-		}
-		if !act {
-			continue
-		}
-		if decision.Action.Action == "surrender" {
+		if r.Mode == game.ModeDuel {
 			r.mu.Lock()
-			r.botError = decision.Reason
+			humanPresent := r.Players[0] != nil && r.Players[0].IsConnected
 			r.mu.Unlock()
+			if !humanPresent {
+				continue
+			}
 		}
-		r.LogRoomEvent("bot_decision", map[string]any{"profile": profile, "reason": decision.Reason})
-		r.LogClientAction(1, id, decision.Action)
-		_, _, err = engine.HandleActionWithRevision(1, decision.Action)
-		if err != nil {
-			policy.Reject(decision)
-			r.LogActionError(1, id, decision.Action, err)
-		} else {
-			policy.Accept()
+		for range len(bots) {
+			if ctx.Err() != nil {
+				return
+			}
+			ai := bots[next]
+			next = (next + 1) % len(bots)
+			if r.playBotAction(engine, ai) {
+				break
+			}
 		}
-		r.BroadcastState()
 	}
+}
+
+func (r *Room) playBotAction(engine *game.Engine, ai roomBot) bool {
+	observation, err := engine.ObserveDecision(ai.slot)
+	if err != nil {
+		r.LogRoomEvent("bot_observation_error", map[string]any{"seat": ai.slot, "error": err.Error()})
+		return false
+	}
+	decision, act, err := ai.policy.Next(observation)
+	if err != nil {
+		r.LogRoomEvent("bot_policy_error", map[string]any{"seat": ai.slot, "error": err.Error()})
+		return false
+	}
+	if !act {
+		return false
+	}
+	if r.Mode == game.ModeDuel && decision.Action.Action == "surrender" {
+		r.mu.Lock()
+		r.botError = decision.Reason
+		r.mu.Unlock()
+	}
+	r.LogRoomEvent("bot_decision", map[string]any{"seat": ai.slot, "profile": ai.profile, "reason": decision.Reason})
+	r.LogClientAction(ai.slot, ai.id, decision.Action)
+	if _, _, err = engine.HandleActionWithRevision(ai.slot, decision.Action); err != nil {
+		ai.policy.Reject(decision)
+		r.LogActionError(ai.slot, ai.id, decision.Action, err)
+	} else {
+		ai.policy.Accept()
+	}
+	r.BroadcastState()
+	return true
 }

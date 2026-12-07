@@ -114,6 +114,9 @@ func cardToInfo(ci *CardInstance) map[string]any {
 		info["can_defend"] = canUseSkillForPurpose(ci.Card, skillPurposeDefend)
 		info["can_attack_boost"] = canUseSkillForPurpose(ci.Card, skillPurposeAttackBoost)
 		info["can_defense_boost"] = canUseSkillForPurpose(ci.Card, skillPurposeDefenseBoost)
+		if element := defenseOnlyBoostElement(ci.Card); element != "" {
+			info["defense_only_boost_element"] = element
+		}
 		info["can_react"] = cardHasActiveSpellReaction(ci)
 		info["can_boost"] = info["can_attack_boost"]
 		info["can_be_boosted"] = canSkillBeBoosted(ci)
@@ -138,7 +141,7 @@ func effectiveCurrentAttack(card *CardInstance) int {
 	if card == nil {
 		return 0
 	}
-	return max(max(card.CurrentAttack, 0)+card.AttackBonus, 0)
+	return max(max(card.CurrentAttack, 0)+card.AttackBonus+card.TurnAttackBonus, 0)
 }
 
 func (e *Engine) cardToInfo(ci *CardInstance) map[string]any {
@@ -149,6 +152,10 @@ func (e *Engine) cardToInfo(ci *CardInstance) map[string]any {
 	if isCombatSpellCard(ci.Card) && ci.OwnerID >= 0 && ci.OwnerID < len(e.State.Players) {
 		if owner := e.State.Players[ci.OwnerID]; owner != nil && e.findSkill(owner, ci.InstanceID) == ci {
 			info["power"] = e.currentSpellPower(ci)
+			if damageBonus := e.skillContributionStats(ci.OwnerID, ci, ci, skillPurposeCurrent).DamageBonus; damageBonus != 0 {
+				info["attack"] = max(ci.Card.Attack, 0) + ci.AttackBonus + damageBonus
+				info["current_attack"] = info["attack"]
+			}
 		}
 	}
 	info["elements_gain"] = e.effectiveElementsGain(ci)
@@ -479,6 +486,9 @@ func (e *Engine) cardToInfoForPlayer(ps *PlayerState, card *CardInstance) map[st
 		}
 		info["can_boost"] = info["can_attack_boost"]
 		info["can_be_boosted"] = true
+	} else if info["can_defend"] == true && e.State.Phase == PhaseDefenseWindow && e.State.PendingSpell != nil &&
+		e.validateMainSpellDefense(e.State.PendingSpell.Skill, card) != nil {
+		info["can_defend"] = false
 	}
 	if len(card.BoundSkills) > 0 {
 		boundSkills := make([]map[string]any, len(card.BoundSkills))
