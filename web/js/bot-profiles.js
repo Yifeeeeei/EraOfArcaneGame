@@ -17,4 +17,10 @@ const ArcaneBotProfiles = Object.freeze([
     heroNumber: "4511003",
     description: "召唤伙伴积累破晓，用防守维持场面，再强化并重置破晓清理同属性敌人。",
   },
+  {
+    id: "royal-dream-water-v1",
+    name: "幻梦水 · 沃尔波特",
+    heroNumber: "4211002",
+    description: "积累水负载与防线，用减费和重置连续施放心海迷离，封住对方关键负载。",
+  },
 ]);

@@ -535,31 +535,7 @@ func (d dawnPosition) consumeForGospel(t game.DecisionTarget) (game.ActionMessag
 }
 
 func (d dawnPosition) incomingThreat() int {
-	score := 0
-	for _, u := range d.You.units() {
-		hit := d.options[u.ID].Incoming
-		if hit == nil || hit.Damage == 0 && hit.Burn == 0 && hit.Stun == 0 {
-			continue
-		}
-		remaining := u.Life - hit.Damage - u.Statuses[game.StatusBurn] - hit.Burn
-		if u.Type == "人物" {
-			if remaining <= 0 {
-				return 150
-			}
-			if remaining <= 2 || hit.Damage >= 3 {
-				score += 70
-			} else if hit.Stun > 0 && !u.Horizontal {
-				score += 35
-			}
-		} else if remaining <= 0 {
-			score += 11 + 13*sum(u.Gain)
-			if u.Aura || u.Number == dawnSunwheel && !u.UltimateUsed || u.Number == dawnChild && u.Gain["光"] > 1 {
-				score += 32
-			}
-		} else if hit.Stun > 0 && !u.Horizontal {
-			score += 5 * sum(u.Gain)
-		}
-	}
+	score, _ := incomingSpellThreat(d.state, d.options)
 	return score
 }
 
@@ -583,7 +559,7 @@ func (p *Policy) singleMainDefense(s state, opts map[string]game.DecisionCard, r
 	}
 	best, chosen := 10000, decline
 	eachDawnDefense(sources, func(main *card, boosts []string, cost map[string]int, power int) {
-		if power < s.Spell.Power {
+		if power < s.defensePower() {
 			return
 		}
 		pay, sources, ok := defensivePayment(s, opts, cost, true)
@@ -593,6 +569,9 @@ func (p *Policy) singleMainDefense(s state, opts map[string]game.DecisionCard, r
 		penalty := 4*sum(cost) + 6*len(sources) + 8*len(boosts)
 		if main.Number == dawnSpell {
 			penalty += 12
+		}
+		if p.profile == DreamWaterProfileID && main.Number == dreamMind {
+			penalty += 22
 		}
 		for _, id := range sources {
 			if s.You.Hero != nil && id == s.You.Hero.ID {

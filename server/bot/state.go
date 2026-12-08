@@ -104,19 +104,29 @@ type state struct {
 	Opponent           player         `json:"opponent"`
 	Pending            *pending       `json:"pending_action"`
 	Spell              *struct {
-		TargetPlayer int   `json:"target_player"`
-		Power        int   `json:"power"`
-		Skill        *card `json:"skill"`
+		TargetPlayer int                     `json:"target_player"`
+		Power        int                     `json:"power"`
+		Required     int                     `json:"-"`
+		Skill        *card                   `json:"skill"`
+		Sources      []game.SpellPowerSource `json:"power_sources"`
+		WindowID     uint64                  `json:"window_id"`
 		Affected     []struct {
 			Owner int `json:"owner_id"`
 			Col   int `json:"col"`
 			Row   int `json:"row"`
 		} `json:"affected_positions"`
 	} `json:"pending_spell"`
-	DrawOffer    int  `json:"draw_offer_by"`
-	IncomingBurn int  `json:"-"`
-	Suppressed   bool `json:"-"`
-	ResumesMain  bool `json:"-"`
+	DrawOffer          int                              `json:"draw_offer_by"`
+	IncomingBurn       int                              `json:"-"`
+	Suppressed         bool                             `json:"-"`
+	ResumesMain        bool                             `json:"-"`
+	NextSpellAreas     map[string][]game.DecisionTarget `json:"-"`
+	EnemyDefenseLoad   map[string]int                   `json:"-"`
+	EnemyDefenseStrict int                              `json:"-"`
+}
+
+func (s state) defensePower() int {
+	return max(s.Spell.Power, s.Spell.Required)
 }
 
 type Decision struct {

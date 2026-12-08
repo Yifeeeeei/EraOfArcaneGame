@@ -11,6 +11,11 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 	if pa == nil {
 		return Decision{}
 	}
+	if p.profile == DreamWaterProfileID {
+		if decision, ok := p.dreamChoice(newDreamPosition(s, opts)); ok {
+			return decision
+		}
+	}
 	var dawn dawnPosition
 	if p.profile == DawnProfileID {
 		dawn = newDawnPosition(s, opts)
@@ -51,6 +56,9 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 		}
 		if p.profile == DawnProfileID {
 			score = dawn.choiceValue(&ci, c, score)
+		}
+		if p.profile == DreamWaterProfileID && (pa.Type == "discard" || pa.Type == "discard_hand") {
+			score = -dreamHandValue(s, &ci)
 		}
 		return score
 	}
@@ -215,6 +223,7 @@ func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 	if s.Spell == nil || protected.Hero == nil {
 		return decline
 	}
+	risk, lethal := incomingSpellThreat(s, opts)
 	damage := 0
 	if s.Spell.Skill != nil {
 		damage = max(0, s.Spell.Skill.Attack)
@@ -230,11 +239,6 @@ func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 			threatensHero = true
 		}
 	}
-	if !threatensHero {
-		if !p.isThunderlight() {
-			return decline
-		}
-	}
 	// Burn stacks are future one-point ticks, not immediate damage. Reserve
 	// life for all outstanding ticks; a successful defense prevents only the
 	// new spell's damage/marks, never the marks already on the hero. Shield
@@ -246,10 +250,10 @@ func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 	}
 	impact := opts[protected.Hero.ID].Incoming
 	if impact != nil {
-		remaining = protected.Hero.Life - impact.Damage - burn - impact.Burn
-		damage = impact.Damage
+		remaining = protected.Hero.Life - impact.Damage - impact.EffectDamage - burn - impact.Burn
+		damage = impact.Damage + impact.EffectDamage
 	}
-	critical := impact != nil && impact.Stun > 0 && !protected.Hero.Horizontal
+	critical := lethal || risk >= 35
 	heavyHit := false
 	if p.isThunderlight() {
 		critical = critical || thunderBoardThreat(s, opts) || threatensHero && remaining <= 2 && (damage > 0 || s.IncomingBurn > 0)
@@ -266,7 +270,7 @@ func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 		return decline
 	}
 	if s.Mode == game.ModeTeams {
-		return p.singleMainDefense(s, opts, 70, decline)
+		return p.singleMainDefense(s, opts, max(70, risk), decline)
 	}
 	var spells []*card
 	for _, c := range append(s.You.spells(), s.You.Hand...) {
@@ -302,7 +306,7 @@ func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 				ids = append(ids, c.ID)
 			}
 		}
-		if power < s.Spell.Power {
+		if power < s.defensePower() {
 			continue
 		}
 		pay, overexert, ok := defensivePayment(s, opts, cost, remaining <= 0 || critical || posture)
@@ -328,7 +332,7 @@ func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 		move := action("defend", map[string]any{"skill_ids": ids, "scroll_ids": scrolls, "boost_ids": []string{}, "overexert_ids": overexert, "payment": pay})
 		if penalty < best && !p.blocked[Fingerprint(move)] {
 			best = penalty
-			result = Decision{move, "计入点燃、核心伙伴与伤害限制，选择最低机会成本防御"}
+			result = Decision{move, "比较伤害、负面状态和可用负载后，选择低成本防御"}
 		}
 	}
 	if result.Action.Action != "" {

@@ -246,11 +246,12 @@ func (e *Engine) promptLethalSacrificePrevention(target *CardInstance, amount in
 		return false
 	}
 	prompt := fmt.Sprintf("是否献祭1个伙伴，防止%s受到的%d点伤害", target.Card.Name, amount)
-	e.SetPendingAction(ownerID, "prevent_lethal_sacrifice", prompt, candidates, 0, 1, func(selected []string) {
+	context := map[string]any{"target_id": target.InstanceID}
+	e.SetPendingActionWithErrorAndContext(ownerID, "prevent_lethal_sacrifice", prompt, candidates, 0, 1, nil, false, context, func(selected []string, _ map[string]any) error {
 		dolphin := selectedUnitFromCandidates(e, selected, candidates)
 		if dolphin == nil || dolphin.OwnerID != ownerID || dolphin == target || !e.canPreventLethalBySacrifice(dolphin, target, amount, damageData) {
 			afterDecline()
-			return
+			return nil
 		}
 		e.destroyUnitWithCause(dolphin, ownerID, DeathCauseSacrifice)
 		e.emit(GameEvent{
@@ -263,6 +264,7 @@ func (e *Engine) promptLethalSacrificePrevention(target *CardInstance, amount in
 				"reason": "sacrifice_prevention",
 			},
 		})
+		return nil
 	})
 	return true
 }

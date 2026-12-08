@@ -14,7 +14,7 @@ func (Card3111101FlameInferno) OnSpellHit(ctx *EffectContext) error {
 		return nil
 	}
 	power := intFromData(ctx.ExtraData, "power", 0)
-	burn := max(power, 0) / 8
+	burn := flameInfernoBurn(power, 0)
 	if burn <= 0 {
 		return nil
 	}
@@ -33,7 +33,7 @@ func (Card3111101FlameInferno) OnDefend(ctx *EffectContext) error {
 	}
 	power := intFromData(ctx.ExtraData, "attack_power", 0)
 	defense := intFromData(ctx.ExtraData, "defense_power", 0)
-	burn := max(0, power/8-max(0, defense-power)/4)
+	burn := flameInfernoBurn(power, defense)
 	spell := ctx.Engine.State.PendingSpell
 	if burn == 0 || spell == nil {
 		return nil
@@ -42,4 +42,8 @@ func (Card3111101FlameInferno) OnDefend(ctx *EffectContext) error {
 		ctx.Engine.addStatus(unit, StatusBurn, burn)
 	}
 	return nil
+}
+
+func flameInfernoBurn(power, defense int) int {
+	return max(0, power/8-max(0, defense-power)/4)
 }

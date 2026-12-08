@@ -86,7 +86,7 @@ func (e *Engine) decisionTargetVariants(player int, skill *CardInstance, target 
 
 // This preview queries public, active reductions without committing their
 // consumption. It does not predict optional counters, hidden cards or choices.
-func (e *Engine) decisionSpellImpacts(player int, skill *CardInstance, raw int, units []*CardInstance) []DecisionImpact {
+func (e *Engine) decisionSpellImpacts(player int, skill *CardInstance, raw int, units []*CardInstance, boosts ...*CardInstance) []DecisionImpact {
 	var result []DecisionImpact
 	for _, unit := range units {
 		if unit == nil {
@@ -128,27 +128,16 @@ func (e *Engine) decisionSpellImpacts(player int, skill *CardInstance, raw int, 
 			}
 		}
 		impact := DecisionImpact{InstanceID: unit.InstanceID, Damage: damage}
-		for status, amount := range e.decisionSpellHitStatuses(skill, unit) {
-			if e.rejectsNegativeStatusApplication(unit, status) {
-				continue
-			}
-			if status == StatusBurn {
-				impact.Burn = amount
-			}
-			if status == StatusStun {
-				impact.Stun = amount
-			}
+		for status, amount := range e.decisionSpellHitStatuses(skill, unit, boosts...) {
+			e.addDecisionStatus(unit, &impact, status, amount)
 		}
 		result = append(result, impact)
 	}
 	return result
 }
 
-func (e *Engine) decisionSpellHitStatuses(skill, target *CardInstance) map[string]int {
-	statuses := make(map[string]int)
-	for status, amount := range e.explicitSpellHitStatuses(skill, target) {
-		statuses[status] += amount
-	}
+func (e *Engine) decisionSpellHitStatuses(skill, target *CardInstance, boosts ...*CardInstance) map[string]int {
+	statuses := e.spellHitStatuses(skill, target, boosts...)
 	for _, modifier := range e.temporarySpellHitModifiers(skill.OwnerID, skill) {
 		statuses[modifier.Status] += max(1, modifier.Amount)
 	}

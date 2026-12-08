@@ -22,6 +22,12 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 	s.IncomingBurn = observation.IncomingBurn
 	s.Suppressed = observation.OffenseSuppressed
 	s.ResumesMain = observation.ResumesMain
+	s.NextSpellAreas = observation.NextSpellAreas
+	s.EnemyDefenseLoad = observation.EnemyDefenseLoad
+	s.EnemyDefenseStrict = observation.EnemyDefenseStrict
+	if s.Spell != nil && observation.RequiredDefensePower > 0 {
+		s.Spell.Required = observation.RequiredDefensePower
+	}
 	for _, player := range []*player{&s.You, &s.Opponent} {
 		for _, c := range append(append(append(player.field(), player.Hand...), player.spells()...), player.Pool...) {
 			if c != nil {
@@ -93,7 +99,9 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 			}
 		}
 		keep := good >= 2 && cost <= 5
-		if p.profile == DawnProfileID {
+		if p.profile == DreamWaterProfileID {
+			keep = dreamKeepsHand(s)
+		} else if p.profile == DawnProfileID {
 			keep = dawnKeepsHand(s)
 		} else if p.isThunderlight() {
 			keep = p.thunderMulligan(s)
@@ -105,6 +113,9 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 		if p.profile == DawnProfileID {
 			d.Reason = fmt.Sprintf("破晓光起手：检查前两回合的伙伴与续航，保留=%t", keep)
 		}
+		if p.profile == DreamWaterProfileID {
+			d.Reason = fmt.Sprintf("幻梦水起手：检查可负担的水源和续航，保留=%t", keep)
+		}
 	} else {
 		if s.Decision != s.You.ID && !(s.Mode == game.ModeTeams && s.Phase == "main" && s.CanAct) {
 			return Decision{}, false, nil
@@ -115,13 +126,17 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 		case "defense_window":
 			if s.Mode == game.ModeTeams && s.Spell != nil && s.Spell.TargetPlayer != s.You.ID {
 				d = Decision{action("no_defend", nil), "AI 只处理自己战场的防御"}
+			} else if p.profile == DreamWaterProfileID {
+				d = p.dreamDefend(s, observation.Cards)
 			} else if p.profile == DawnProfileID {
 				d = p.dawnDefend(s, observation.Cards)
 			} else {
 				d = p.defend(s, observation.Cards)
 			}
 		case "main":
-			if p.profile == DawnProfileID {
+			if p.profile == DreamWaterProfileID {
+				d = p.dreamMain(s, observation.Cards)
+			} else if p.profile == DawnProfileID {
 				d = p.dawnMain(s, observation.Cards)
 			} else if p.isThunderlight() {
 				d = p.thunderMain(s, observation.Cards)
@@ -141,7 +156,7 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 		}
 	}
 	p.steps++
-	if (p.isThunderlight() || p.profile == DawnProfileID) && d.Action.Action == "learn_skill" {
+	if (p.isThunderlight() || p.profile == DawnProfileID || p.profile == DreamWaterProfileID) && d.Action.Action == "learn_skill" {
 		p.cycled[text(d.Action.Data["instance_id"])] = true
 		p.cycled[text(d.Action.Data["replace_id"])] = true
 	}

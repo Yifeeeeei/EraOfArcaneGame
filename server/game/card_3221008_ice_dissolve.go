@@ -6,6 +6,8 @@ func (Card3221008IceDissolve) ID() string { return "3221008" }
 
 func (Card3221008IceDissolve) Name() string { return "冰封消解" }
 
+func (Card3221008IceDissolve) CanNullifyDefensePower(*CardInstance) bool { return true }
+
 func (Card3221008IceDissolve) CanReactToSpell(ctx *EffectContext, spell *SpellCast) bool {
 	return ctx != nil && spell != nil && spell.AttackerID != ctx.PlayerID && spell.TotalPower > 0
 }

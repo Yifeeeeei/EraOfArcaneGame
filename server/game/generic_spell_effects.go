@@ -54,7 +54,7 @@ type SpellBoostHitStatusBehavior interface {
 	BoostHitStatuses(spell *CardInstance) map[string]int
 }
 
-func (e *Engine) applyExplicitSpellHitStatuses(skill *CardInstance, target *CardInstance, boosts ...*CardInstance) {
+func (e *Engine) spellHitStatuses(skill, target *CardInstance, boosts ...*CardInstance) map[string]int {
 	statuses := make(map[string]int)
 	maps.Copy(statuses, e.explicitSpellHitStatuses(skill, target))
 	for _, boost := range boosts {
@@ -64,6 +64,11 @@ func (e *Engine) applyExplicitSpellHitStatuses(skill *CardInstance, target *Card
 			}
 		}
 	}
+	return statuses
+}
+
+func (e *Engine) applyExplicitSpellHitStatuses(skill *CardInstance, target *CardInstance, boosts ...*CardInstance) {
+	statuses := e.spellHitStatuses(skill, target, boosts...)
 	for _, status := range slices.Sorted(maps.Keys(statuses)) {
 		amount := statuses[status]
 		if amount <= 0 {
