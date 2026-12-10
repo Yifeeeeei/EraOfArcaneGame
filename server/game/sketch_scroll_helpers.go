@@ -114,7 +114,7 @@ func (e *Engine) castSkillFromSketchScroll(playerID int, skill *CardInstance, ta
 	e.advanceMasteryForUsedSkills(playerID, skill)
 	e.notifySkillUseCommitted(playerID, skill)
 	e.applyCoralBellyFirstSpellAttackBonus(playerID, skill)
-	totalPower := e.effectiveSpellPower(playerID, skill, nil, target)
+	totalPower, powerSources, powerBonuses := e.commitAttackSpellPower(playerID, skill, nil, 0, target)
 	isSorcery := isSorcerySkill(skill.Card)
 	spellCastData := map[string]any{
 		"cast_player": playerID,
@@ -140,11 +140,13 @@ func (e *Engine) castSkillFromSketchScroll(playerID int, skill *CardInstance, ta
 		return nil
 	}
 	e.State.PendingSpell = &SpellCast{
-		AttackerID:  playerID,
-		Skill:       skill,
-		Target:      target,
-		TotalPower:  totalPower,
-		BoostSkills: nil,
+		AttackerID:         playerID,
+		Skill:              skill,
+		Target:             target,
+		TotalPower:         totalPower,
+		PowerSources:       powerSources,
+		attackPowerBonuses: powerBonuses,
+		BoostSkills:        nil,
 	}
 	e.capturePriorSpellCasts(e.State.PendingSpell)
 	openDefenseWindow := func() {

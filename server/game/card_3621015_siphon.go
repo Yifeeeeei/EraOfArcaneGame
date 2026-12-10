@@ -6,31 +6,21 @@ func (Card3621015Siphon) ID() string { return "3621015" }
 
 func (Card3621015Siphon) Name() string { return "虹吸" }
 
-func (Card3621015Siphon) CanReactToSpell(ctx *EffectContext, spell *SpellCast) bool {
-	return ctx != nil && spell != nil && spell.AttackerID != ctx.PlayerID && spell.Skill != nil
-}
-
-func (Card3621015Siphon) OnSpellReaction(ctx *EffectContext, spell *SpellCast) error {
-	defenderID := ctx.Engine.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target)
-	affected := ctx.Engine.spellAffectedUnitsWithExtraTargets(defenderID, spell.Skill, spell.Target, ctx.Engine.spellTargetsOnBoard(spell.AttackerID, spell.Target, spell.ExtraTargets))
-	if len(affected) == 0 {
+func (Card3621015Siphon) OnSpellHitBeforeDamage(ctx *EffectContext) error {
+	damage, _ := ctx.ExtraData["damage_ptr"].(*int)
+	hit := ctx.SpellEvent()
+	if !isEnemySpellCast(ctx) || damage == nil || len(hit.AffectedUnits) == 0 {
 		return nil
 	}
-	baseDamage := max(spell.Skill.Card.Attack+spell.Skill.AttackBonus, 0)
-	if override, ok := globalRegistry.SpellDamage(spell.Skill.Card.Number, &EffectContext{
-		Engine:     ctx.Engine,
-		Source:     spell.Skill,
-		Target:     affected[0],
-		PlayerID:   spell.AttackerID,
-		OpponentID: defenderID,
-		ExtraData:  map[string]any{"target": spell.Target},
-	}); ok {
-		baseDamage = max(override, 0)
-	}
-	damage := ctx.Engine.effectiveSpellDamage(spell.AttackerID, spell.Skill, baseDamage, spell.BoostSkills)
-	for _, unit := range affected {
-		ctx.Engine.healUnit(unit, damage, ctx.Source)
-	}
-	ctx.Engine.cancelPendingSpell(ctx.PlayerID, ctx.Source, "siphon")
+	e := ctx.Engine
+	e.offerSpellHitReaction(ctx, "siphon_convert_damage", "虹吸:是否支付费用将本次法术伤害转为治疗",
+		func() bool { return *damage > 0 }, func() {
+			healing := *damage
+			*damage = 0
+			ctx.ExtraData["damage"] = 0
+			for _, unit := range e.unitsStillOnField(hit.AffectedUnits) {
+				e.healUnit(unit, healing, ctx.Source)
+			}
+		})
 	return nil
 }

@@ -93,7 +93,32 @@ func (e *Engine) startTurn() {
 	// not be the rule point that removes remaining elements.
 	e.applyTurnStartTemporaryModifiers(ps)
 
-	e.continuePreDrawTurnStartEffects(ps, e.getAllFieldCards(ps), 0, e.continueStartTurnAfterPreDraw)
+	e.runResolution("turn start",
+		func() { e.resolveTurnStartObservers(ps.PlayerID) },
+		func() {
+			e.continuePreDrawTurnStartEffects(ps, e.getAllFieldCards(ps), 0, e.continueStartTurnAfterPreDraw)
+		},
+	)
+}
+
+type turnStartObserver interface {
+	OnTurnStartFor(*EffectContext, int)
+}
+
+func (e *Engine) resolveTurnStartObservers(playerID int) {
+	var steps []func()
+	for _, seat := range e.livingSeats() {
+		for _, card := range e.ruleSources(e.State.Players[seat]) {
+			if observer, ok := cardBehavior(card).(turnStartObserver); ok {
+				steps = append(steps, func() {
+					if e.liveSeat(playerID) && e.cardStillOnField(card) && !e.hasEffectiveStatus(card, StatusPetrify) {
+						observer.OnTurnStartFor(e.skillContext(seat, card), playerID)
+					}
+				})
+			}
+		}
+	}
+	e.runResolution("turn start observers", steps...)
 }
 
 func (e *Engine) continueStartTurnAfterPreDraw(ps *PlayerState) {

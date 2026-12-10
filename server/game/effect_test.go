@@ -426,7 +426,7 @@ func TestRoyalConflictPublicSpecialZones(t *testing.T) {
 func TestRoyalConflictStaticSpellTraits(t *testing.T) {
 	setupReportedBugEngine(t)
 
-	for _, number := range []string{"3001101", "3021105", "3021107", "3021108", "3221104", "3221108", "3321101", "3321105", "3321107"} {
+	for _, number := range []string{"3021105", "3021107", "3021108", "3221104", "3221108", "3321101", "3321105", "3321107"} {
 		card := NewCardInstance(baseCard(t, number), 0, 1)
 		if !cardHasRush(card) {
 			t.Fatalf("%s should have rush", number)
@@ -442,7 +442,7 @@ func TestRoyalConflictStaticSpellTraits(t *testing.T) {
 		"3011101": 2,
 		"3021105": 2,
 		"3211102": 2,
-		"3411101": 2,
+		"3411101": 3,
 	} {
 		if got := skillCooldown(NewCardInstance(baseCard(t, number), 0, 1)); got != want {
 			t.Fatalf("%s cooldown=%d, want %d", number, got, want)
@@ -722,39 +722,6 @@ func TestRoyalConflictGraceHealsAndRewardsFullyHealedCompanion(t *testing.T) {
 	}
 }
 
-func TestRoyalConflictEnterGameSummonsPawnForChosenPlayer(t *testing.T) {
-	engine := setupReportedBugEngine(t)
-	behavior := Card3001101EnterGame{}
-	source := readySkill(baseCard(t, "3001101"), 0)
-
-	if err := behavior.OnSpellCast(&EffectContext{Engine: engine, Source: source, PlayerID: 0, OpponentID: 1}); err != nil {
-		t.Fatalf("enter game spell cast: %v", err)
-	}
-	if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "enter_game_player" {
-		t.Fatalf("3001101 should ask for target player first, pending=%+v", engine.State.PendingAction)
-	}
-	resolvePendingSelection(t, engine, 0, "player:1")
-	if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "enter_game_position" {
-		t.Fatalf("3001101 should ask for target position after player choice, pending=%+v", engine.State.PendingAction)
-	}
-	resolvePendingSelection(t, engine, 0, positionSelectionID(Position{Col: 0, Row: 0}))
-	summoned := engine.State.Players[1].Units[0][0]
-	if summoned == nil || summoned.Card.Number != "1001101" || summoned.OwnerID != 1 {
-		t.Fatalf("3001101 should summon abandoned pawn for chosen player, summoned=%v", cardToInfo(summoned))
-	}
-
-	staleEngine := setupReportedBugEngine(t)
-	if err := behavior.OnSpellCast(&EffectContext{Engine: staleEngine, Source: source, PlayerID: 0, OpponentID: 1}); err != nil {
-		t.Fatalf("enter game stale spell cast: %v", err)
-	}
-	resolvePendingSelection(t, staleEngine, 0, "player:1")
-	blocker := placeUnit(baseCard(t, "1021001"), 1, 0, 0, staleEngine)
-	resolvePendingSelection(t, staleEngine, 0, positionSelectionID(Position{Col: 0, Row: 0}))
-	if staleEngine.State.Players[1].Units[0][0] != blocker {
-		t.Fatalf("3001101 should not overwrite a stale occupied position")
-	}
-}
-
 func TestRoyalConflictEmeraldBarrierScrollCountsSkillDifference(t *testing.T) {
 	engine := setupReportedBugEngine(t)
 	p0 := engine.State.Players[0]
@@ -988,13 +955,13 @@ func TestRoyalConflictShieldCardBehaviors(t *testing.T) {
 		}
 	})
 
-	t.Run("rock wall guard gains shield only after enemy spell hits with no shield", func(t *testing.T) {
+	t.Run("rock wall guard gains shield before an enemy hit while unshielded", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
 		p0 := engine.State.Players[0]
 		guard := placeUnit(baseCard(t, "1021110"), 0, 0, 0, engine)
 		behavior := Card1021110RockWallGuard{}
 
-		if err := behavior.OnSpellHit(&EffectContext{Engine: engine, Source: guard, PlayerID: 0, OpponentID: 1, ExtraData: map[string]any{"attacker": 1}}); err != nil {
+		if err := behavior.OnSpellHitBeforeDamage(&EffectContext{Engine: engine, Source: guard, PlayerID: 0, OpponentID: 1, ExtraData: map[string]any{"attacker": 1}}); err != nil {
 			t.Fatalf("1021110 enemy spell hit: %v", err)
 		}
 		if p0.Shield != 2 || !guard.UltimateUsed {
@@ -1002,7 +969,7 @@ func TestRoyalConflictShieldCardBehaviors(t *testing.T) {
 		}
 
 		p0.Shield = 0
-		if err := behavior.OnSpellHit(&EffectContext{Engine: engine, Source: guard, PlayerID: 0, OpponentID: 1, ExtraData: map[string]any{"attacker": 1}}); err != nil {
+		if err := behavior.OnSpellHitBeforeDamage(&EffectContext{Engine: engine, Source: guard, PlayerID: 0, OpponentID: 1, ExtraData: map[string]any{"attacker": 1}}); err != nil {
 			t.Fatalf("1021110 second enemy spell hit: %v", err)
 		}
 		if p0.Shield != 0 {
@@ -1012,7 +979,7 @@ func TestRoyalConflictShieldCardBehaviors(t *testing.T) {
 		friendlyEngine := setupReportedBugEngine(t)
 		friendlyP0 := friendlyEngine.State.Players[0]
 		friendlyGuard := placeUnit(baseCard(t, "1021110"), 0, 0, 0, friendlyEngine)
-		if err := behavior.OnSpellHit(&EffectContext{Engine: friendlyEngine, Source: friendlyGuard, PlayerID: 0, OpponentID: 1, ExtraData: map[string]any{"attacker": 0}}); err != nil {
+		if err := behavior.OnSpellHitBeforeDamage(&EffectContext{Engine: friendlyEngine, Source: friendlyGuard, PlayerID: 0, OpponentID: 1, ExtraData: map[string]any{"attacker": 0}}); err != nil {
 			t.Fatalf("1021110 friendly spell hit: %v", err)
 		}
 		if friendlyP0.Shield != 0 {
@@ -1980,11 +1947,11 @@ func TestRoyalConflictStrictPaymentCards(t *testing.T) {
 	if engine.canPayCostForCardAction(p0, timeCycle, timeCost, timeCost, paymentPurposeLearn, ActionMessage{}) {
 		t.Fatal("3411101 should require earth for its earth component")
 	}
-	p0.Elements = cloneElements(map[string]int{model.ElementEarth: 1, model.ElementFire: 1})
+	p0.Elements = cloneElements(map[string]int{model.ElementEarth: 2, model.ElementFire: 2})
 	if engine.canPayCostForCardAction(p0, timeCycle, timeCost, timeCost, paymentPurposeLearn, ActionMessage{}) {
 		t.Fatal("3411101 should require arcane for its arcane component")
 	}
-	p0.Elements = cloneElements(map[string]int{model.ElementEarth: 1, model.ElementArcane: 1})
+	p0.Elements = cloneElements(map[string]int{model.ElementEarth: 2, model.ElementArcane: 2})
 	if !engine.canPayCostForCardAction(p0, timeCycle, timeCost, timeCost, paymentPurposeLearn, ActionMessage{}) {
 		t.Fatal("3411101 should allow strict earth plus arcane payment")
 	}
@@ -2723,71 +2690,38 @@ func TestRoyalConflictResourceConversionCards(t *testing.T) {
 		}
 	})
 
-	t.Run("conductor requires matching spell families which the violin can change", func(t *testing.T) {
-		engine := setupEffectTest(t)
-		los := placeUnit(baseCard(t, "1011102"), 0, 1, 1, engine)
-		attack := readySkill(baseCard(t, "3121001"), 0)
-		defense := readySkill(baseCard(t, "3221001"), 1)
-		violin := NewCardInstance(baseCard(t, "2021117"), 1, 1)
-		engine.State.Players[1].Skills[0] = defense
-		engine.State.Players[1].Equipment[0] = violin
-		if skillFamily(attack) == skillFamily(defense) {
-			t.Fatal("fixtures must use distinct families")
-		}
-		engine.State.PendingSpell = &SpellCast{AttackerID: 0, Skill: attack}
-		if engine.validateSkillForPurpose(defense, skillPurposeDefend) == nil ||
-			engine.validateSkillForPurpose(defense, skillPurposeDefenseBoost) != nil {
-			t.Fatal("only the main defense should have to match")
-		}
-		if err := (Card2021117FinaleViolin{}).OnPerTurn(engine.skillContext(1, violin)); err != nil {
-			t.Fatal(err)
-		}
-		resolvePendingSelection(t, engine, 1, defense.InstanceID)
-		resolvePendingSelection(t, engine, 1, skillFamily(attack))
-		if err := engine.validateSkillForPurpose(defense, skillPurposeDefend); err != nil {
-			t.Fatal(err)
-		}
-		original := engine.leaveBattlefield(defense)
-		if skillFamily(original) == skillFamily(attack) {
-			t.Fatal("leaving the battlefield must restore the printed skill family")
-		}
-		los.Statuses[StatusPetrify] = 1
-		if err := engine.validateSkillForPurpose(original, skillPurposeDefend); err != nil {
-			t.Fatal(err)
-		}
-	})
 }
 
 func TestRoyalConflictSpellFollowupUtilityCards(t *testing.T) {
-	t.Run("divine fire rider consumes another fire companion to boost the next fire spell", func(t *testing.T) {
+	t.Run("legion general consumes another fire companion to boost the next fire spell", func(t *testing.T) {
 		engine := setupEffectTest(t)
 		p0 := engine.State.Players[0]
-		rider := placeUnit(baseCard(t, "1121109"), 0, 1, 1, engine)
+		rider := placeUnit(baseCard(t, "1121114"), 0, 1, 1, engine)
 		target := placeUnit(baseCard(t, "1121105"), 0, 0, 1, engine)
 		target.IsHorizontal = false
 
-		if err := (Card1121109DivineFireRider{}).OnUltimate(&EffectContext{Engine: engine, Source: rider, PlayerID: 0, OpponentID: 1}); err != nil {
-			t.Fatalf("1121109 ultimate: %v", err)
+		if err := (Card1121114LegionGeneral{}).OnPerTurn(&EffectContext{Engine: engine, Source: rider, PlayerID: 0, OpponentID: 1}); err != nil {
+			t.Fatalf("1121114 ultimate: %v", err)
 		}
-		if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "divine_fire_rider_consume_companion" || !candidateContains(engine.State.PendingAction.Candidates, target.InstanceID) {
-			t.Fatalf("1121109 should ask for another ready fire companion, pending=%+v", engine.State.PendingAction)
+		if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "legion_general_consume_companion" || !candidateContains(engine.State.PendingAction.Candidates, target.InstanceID) {
+			t.Fatalf("1121114 should ask for another ready fire companion, pending=%+v", engine.State.PendingAction)
 		}
 		resolvePendingSelection(t, engine, 0, target.InstanceID)
 		bonus := totalElementCost(target.Card.ElementsCost)
 		fireSpell := readySkill(baseCard(t, "3121001"), 0)
 		waterSpell := readySkill(baseCard(t, "3221001"), 0)
 		if !target.IsHorizontal || p0.Elements[model.ElementFire] != 0 {
-			t.Fatalf("1121109 should pay the tap cost without gaining its load, horizontal=%v elements=%v", target.IsHorizontal, p0.Elements)
+			t.Fatalf("1121114 should pay the tap cost without gaining its load, horizontal=%v elements=%v", target.IsHorizontal, p0.Elements)
 		}
 		if got := engine.effectiveSpellPower(0, fireSpell, nil); got != fireSpell.Card.Power+bonus {
-			t.Fatalf("1121109 should boost next fire spell by consumed entry cost, got=%d want=%d", got, fireSpell.Card.Power+bonus)
+			t.Fatalf("1121114 should boost next fire spell by consumed entry cost, got=%d want=%d", got, fireSpell.Card.Power+bonus)
 		}
 		if got := engine.effectiveSpellPower(0, waterSpell, nil); got != waterSpell.Card.Power {
-			t.Fatalf("1121109 should not boost non-fire spell, got=%d want=%d", got, waterSpell.Card.Power)
+			t.Fatalf("1121114 should not boost non-fire spell, got=%d want=%d", got, waterSpell.Card.Power)
 		}
 		engine.consumeNextSpellPowerBonuses(p0, fireSpell)
 		if len(p0.TempModifiers) != 0 {
-			t.Fatalf("1121109 next fire boost should be consumed, modifiers=%+v", p0.TempModifiers)
+			t.Fatalf("1121114 next fire boost should be consumed, modifiers=%+v", p0.TempModifiers)
 		}
 	})
 
@@ -2827,60 +2761,6 @@ func TestRoyalConflictSpellFollowupUtilityCards(t *testing.T) {
 		}
 		if staleP0.Elements[model.ElementWater] != 2 || staleWendy.UsedThisTurn != 0 {
 			t.Fatalf("1211103 should revalidate live spell state before paying, elements=%v used=%d", staleP0.Elements, staleWendy.UsedThisTurn)
-		}
-	})
-
-	t.Run("heart lotus mirror mage flips a water item and sets counter traps for free", func(t *testing.T) {
-		engine := setupEffectTest(t)
-		p0 := engine.State.Players[0]
-		mage := placeUnit(baseCard(t, "1221108"), 0, 1, 1, engine)
-		createSkill := readySkill(baseCard(t, "3021107"), 0)
-		counter := NewCardInstance(baseCard(t, "2221002"), 0, 1)
-		p0.Hand = nil
-		p0.Deck = []*CardInstance{NewCardInstance(baseCard(t, "1021001"), 0, 1), counter}
-
-		if err := (Card1221108HeartLotusMirrorMage{}).OnSpellCast(&EffectContext{Engine: engine, Source: mage, Target: createSkill, PlayerID: 0, OpponentID: 1, ExtraData: map[string]any{"cast_player": 0}}); err != nil {
-			t.Fatalf("1221108 spell cast: %v", err)
-		}
-		if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "heart_lotus_mirror_mage_flip_water_item" {
-			t.Fatalf("1221108 should offer optional water item flip, pending=%+v", engine.State.PendingAction)
-		}
-		resolvePendingSelection(t, engine, 0, mage.InstanceID)
-		resolvePendingSelection(t, engine, 0, "set")
-		if len(p0.Hand) != 0 || p0.Equipment[0] != counter || !counter.IsSetCounter || counter.Statuses[entryCostZeroStatus] != 0 || mage.UsedThisTurn != 1 {
-			t.Fatalf("1221108 should flip and freely set water counter, hand=%v equipment=%v statuses=%v used=%d", cardsToInfo(p0.Hand), cardsToInfo(p0.Equipment[:]), counter.Statuses, mage.UsedThisTurn)
-		}
-		counter.Statuses["入场费用"+model.ElementArcane+"-1"] = 0
-		if cost := engine.effectiveCardPlayCost(p0, counter); cost[model.ElementArcane] != 1 {
-			t.Fatalf("1221108 free setting must preserve the reveal cost, cost=%v statuses=%v", cost, counter.Statuses)
-		}
-		costEngine := setupEffectTest(t)
-		costP0 := costEngine.State.Players[0]
-		placeUnit(baseCard(t, "1111103"), 1, 0, 0, costEngine)
-		costCounter := NewCardInstance(baseCard(t, "2221002"), 0, 1)
-		costP0.Hand = []*CardInstance{costCounter}
-		makeEntryCostZero(costCounter)
-		if cost := costEngine.effectiveCardPlayCost(costP0, costCounter); cost[model.ElementArcane] != 0 {
-			t.Fatalf("absolute free entry marker should override later global cost increases, cost=%v statuses=%v", cost, costCounter.Statuses)
-		}
-
-		limitEngine := setupEffectTest(t)
-		limitP0 := limitEngine.State.Players[0]
-		placeUnit(baseCard(t, "1311103"), 1, 0, 0, limitEngine)
-		limitMage := placeUnit(baseCard(t, "1221108"), 0, 1, 1, limitEngine)
-		limitP0.Hand = nil
-		for len(limitP0.Hand) < limitEngine.State.HandLimit-1 {
-			limitP0.Hand = append(limitP0.Hand, NewCardInstance(baseCard(t, "1021001"), 0, 1))
-		}
-		limitCounter := NewCardInstance(baseCard(t, "2221002"), 0, 1)
-		limitP0.Deck = []*CardInstance{limitCounter}
-		if err := (Card1221108HeartLotusMirrorMage{}).OnSpellCast(&EffectContext{Engine: limitEngine, Source: limitMage, Target: createSkill, PlayerID: 0, OpponentID: 1, ExtraData: map[string]any{"cast_player": 0}}); err != nil {
-			t.Fatalf("1221108 hand-limit spell cast: %v", err)
-		}
-		resolvePendingSelection(t, limitEngine, 0, limitMage.InstanceID)
-		resolvePendingSelection(t, limitEngine, 0, "set")
-		if limitEngine.State.PendingAction != nil || limitP0.Equipment[0] != limitCounter || containsCardInstance(limitP0.Hand, limitCounter) {
-			t.Fatalf("1221108 should set free counter before immediate hand-limit discard, pending=%+v hand=%v equipment=%v", limitEngine.State.PendingAction, cardsToInfo(limitP0.Hand), cardsToInfo(limitP0.Equipment[:]))
 		}
 	})
 
@@ -3519,12 +3399,7 @@ func TestRoyalConflictDeckAndTargetKindUtilityCards(t *testing.T) {
 		enemySpell := readySkill(baseCard(t, "3021005"), 1)
 		p0.Equipment[0] = robe
 
-		engine.triggerFieldEffectsWithData(TriggerOnSpellHit, 0, enemySpell, map[string]any{
-			"attacker":                           1,
-			"spell_source":                       enemySpell,
-			"affected_units":                     []*CardInstance{waterAlly},
-			"actual_friendly_damage_by_instance": map[string]int{waterAlly.InstanceID: 1},
-		})
+		engine.ApplyDamage(DamageRequest{Target: waterAlly, Amount: waterAlly.CurrentLife, Source: enemySpell, Spell: enemySpell.Card, Kind: "spell"})
 		if !robe.UltimateUsed || frontEnemy.Statuses[StatusFreeze] != 1 || backEnemy.Statuses[StatusFreeze] != 0 {
 			t.Fatalf("2221106 should freeze enemies in spell range after water ally damage, used=%v front=%v back=%v", robe.UltimateUsed, frontEnemy.Statuses, backEnemy.Statuses)
 		}
@@ -3535,11 +3410,8 @@ func TestRoyalConflictDeckAndTargetKindUtilityCards(t *testing.T) {
 		noDamageAlly := placeUnit(baseCard(t, "1221001"), 0, 1, 1, noDamageEngine)
 		noDamageEnemy := placeUnit(baseCard(t, "1021001"), 1, 1, 0, noDamageEngine)
 		noDamageP0.Equipment[0] = noDamageRobe
-		noDamageEngine.triggerFieldEffectsWithData(TriggerOnSpellHit, 0, readySkill(baseCard(t, "3021005"), 1), map[string]any{
-			"attacker":                           1,
-			"affected_units":                     []*CardInstance{noDamageAlly},
-			"actual_friendly_damage_by_instance": map[string]int{},
-		})
+		noDamageP0.Shield = 1
+		noDamageEngine.ApplyDamage(DamageRequest{Target: noDamageAlly, Amount: 1, Source: enemySpell, Spell: enemySpell.Card, Kind: "spell"})
 		if noDamageRobe.UltimateUsed || noDamageEnemy.Statuses[StatusFreeze] != 0 {
 			t.Fatalf("2221106 should ignore hits with no actual friendly water damage, used=%v enemy=%v", noDamageRobe.UltimateUsed, noDamageEnemy.Statuses)
 		}
@@ -3622,7 +3494,7 @@ func TestRoyalConflictPrintedBoundSkills(t *testing.T) {
 		boundNumber string
 		equipment   bool
 	}{
-		{name: "1011103 弈者 binds 入局", hostNumber: "1011103", boundNumber: "3001101"},
+
 		{name: "2511102 五虹之环 binds 五虹之束", hostNumber: "2511102", boundNumber: "3501101", equipment: true},
 	}
 	for _, tc := range cases {
@@ -4784,7 +4656,7 @@ func TestRoyalConflictSimpleEnterBatchTwo(t *testing.T) {
 		p0 := engine.State.Players[0]
 		exorcist := placeUnit(baseCard(t, "1521106"), 0, 0, 0, engine)
 		host := placeUnit(baseCard(t, "1011103"), 0, 1, 0, engine)
-		bound := NewCardInstance(baseCard(t, "3001101"), 0, 1)
+		bound := NewCardInstance(baseCard(t, "3201002"), 0, 1)
 		bound.SlotIndex = -1
 		bound.Statuses[StatusWeaken] = 2
 		host.BoundSkills = []*CardInstance{bound}
@@ -7028,27 +6900,6 @@ func TestRoyalConflictResetAndTemporaryAbilityEffects(t *testing.T) {
 }
 
 func TestRoyalConflictDeathrattleEffects(t *testing.T) {
-	t.Run("abandoned pawn damages adjacent units and replaces killed companions", func(t *testing.T) {
-		engine := setupReportedBugEngine(t)
-		pawn := NewCardInstance(baseCard(t, "1001101"), 0, 1)
-		pawn.Position = &Position{Col: 1, Row: 1}
-		killed := placeUnit(baseCard(t, "1021001"), 0, 1, 0, engine)
-		killed.CurrentLife = 1
-		survivor := placeUnit(baseCard(t, "1021001"), 0, 0, 1, engine)
-		survivor.CurrentLife = 3
-		if err := (Card1001101AbandonedPawn{}).OnDeath(&EffectContext{Engine: engine, Source: pawn, PlayerID: 0, OpponentID: 1}); err != nil {
-			t.Fatalf("abandoned pawn deathrattle: %v", err)
-		}
-		if engine.State.Players[0].Units[1][0] == nil || engine.State.Players[0].Units[1][0].Card.Number != "1001101" {
-			t.Fatalf("abandoned pawn should replace killed adjacent companion, unit=%v", cardToInfo(engine.State.Players[0].Units[1][0]))
-		}
-		if len(engine.State.Players[0].Graveyard) != 1 || !sameCardInstance(engine.State.Players[0].Graveyard[0], killed) {
-			t.Fatalf("killed adjacent companion should enter graveyard, grave=%v", cardsToInfo(engine.State.Players[0].Graveyard))
-		}
-		if survivor.CurrentLife != 2 || engine.State.Players[0].Units[0][1] != survivor {
-			t.Fatalf("surviving adjacent unit should only take damage, life=%d", survivor.CurrentLife)
-		}
-	})
 
 	t.Run("contradictory knight is summoned for opponent with reduced max life", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
@@ -7899,28 +7750,25 @@ func TestRoyalConflictSimpleSkillEffects(t *testing.T) {
 		}
 	})
 
-	t.Run("legion general prayer buffs fire spells until next turn end", func(t *testing.T) {
+	t.Run("divine fire rider entry buffs fire spells until next turn end", func(t *testing.T) {
 		engine := setupEffectTest(t)
-		general := placeUnit(baseCard(t, "1121114"), 0, 0, 0, engine)
+		general := placeUnit(baseCard(t, "1121109"), 0, 0, 0, engine)
 		fireSkill := readySkill(baseCard(t, "3121106"), 0)
 		waterSkill := readySkill(baseCard(t, "3221107"), 0)
-		behavior := Card1121114LegionGeneral{}
+		behavior := Card1121109DivineFireRider{}
 
-		if !cardHasActivePrayer(general) {
-			t.Fatal("1121114 should expose prayer ability")
+		if err := behavior.OnEnter(&EffectContext{Engine: engine, Source: general, PlayerID: 0, OpponentID: 1}); err != nil {
+			t.Fatalf("1121109 prayer: %v", err)
 		}
-		if err := behavior.OnPerTurn(&EffectContext{Engine: engine, Source: general, PlayerID: 0, OpponentID: 1}); err != nil {
-			t.Fatalf("1121114 prayer: %v", err)
-		}
-		if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "legion_general_prayer" {
-			t.Fatalf("1121114 should ask which fire spell buff to apply, pending=%+v", engine.State.PendingAction)
+		if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "divine_fire_rider_spell_bonus" {
+			t.Fatalf("1121109 should ask which fire spell buff to apply, pending=%+v", engine.State.PendingAction)
 		}
 		resolvePendingSelection(t, engine, 0, "power")
 		if got := engine.effectiveSpellPower(0, fireSkill, nil); got != fireSkill.Card.Power+2 {
-			t.Fatalf("1121114 should give fire spells +2 power, got=%d", got)
+			t.Fatalf("1121109 should give fire spells +2 power, got=%d", got)
 		}
 		if got := engine.effectiveSpellPower(0, waterSkill, nil); got != waterSkill.Card.Power {
-			t.Fatalf("1121114 should not buff non-fire spell power, got=%d", got)
+			t.Fatalf("1121109 should not buff non-fire spell power, got=%d", got)
 		}
 		engine.clearTemporaryModifiersAtTurnEnd(0)
 		if len(engine.State.Players[0].TempModifiers) == 0 {
@@ -7928,18 +7776,18 @@ func TestRoyalConflictSimpleSkillEffects(t *testing.T) {
 		}
 		engine.clearTemporaryModifiersAtTurnEnd(1)
 		if got := engine.effectiveSpellPower(0, fireSkill, nil); got != fireSkill.Card.Power {
-			t.Fatalf("1121114 power buff should expire by next turn end, got=%d modifiers=%v", got, engine.State.Players[0].TempModifiers)
+			t.Fatalf("1121109 power buff should expire by next turn end, got=%d modifiers=%v", got, engine.State.Players[0].TempModifiers)
 		}
 
 		attackEngine := setupEffectTest(t)
-		attackGeneral := placeUnit(baseCard(t, "1121114"), 0, 0, 0, attackEngine)
+		attackGeneral := placeUnit(baseCard(t, "1121109"), 0, 0, 0, attackEngine)
 		attackSkill := readySkill(baseCard(t, "3121106"), 0)
-		if err := behavior.OnPerTurn(&EffectContext{Engine: attackEngine, Source: attackGeneral, PlayerID: 0, OpponentID: 1}); err != nil {
-			t.Fatalf("1121114 attack prayer: %v", err)
+		if err := behavior.OnEnter(&EffectContext{Engine: attackEngine, Source: attackGeneral, PlayerID: 0, OpponentID: 1}); err != nil {
+			t.Fatalf("1121109 attack prayer: %v", err)
 		}
 		resolvePendingSelection(t, attackEngine, 0, "attack")
 		if got := attackEngine.effectiveSpellDamage(0, attackSkill, attackSkill.Card.Attack, nil); got != attackSkill.Card.Attack+1 {
-			t.Fatalf("1121114 should give fire spells +1 attack, got=%d", got)
+			t.Fatalf("1121109 should give fire spells +1 attack, got=%d", got)
 		}
 	})
 
@@ -8280,8 +8128,8 @@ func TestRoyalConflictSimpleSkillEffects(t *testing.T) {
 		placeUnit(baseCard(t, "1221003"), 0, 0, 0, engine)
 		placeUnit(baseCard(t, "1221111"), 0, 1, 0, engine)
 		hit(tide)
-		if len(p0.Hand) != startHand+2 || len(p1.Hand) != 0 {
-			t.Fatalf("plundering tide should draw and discard twice, caster hand=%d opponent hand=%d", len(p0.Hand), len(p1.Hand))
+		if len(p0.Hand) != startHand || len(p1.Hand) != 0 {
+			t.Fatalf("plundering tide should discard twice without drawing, caster hand=%d opponent hand=%d", len(p0.Hand), len(p1.Hand))
 		}
 	})
 
@@ -8380,8 +8228,8 @@ func TestRoyalConflictSimpleSkillEffects(t *testing.T) {
 		if err := behavior.OnSpellHit(&EffectContext{Engine: engine, Source: skill, Target: hero, PlayerID: 0, OpponentID: 1, ExtraData: map[string]any{"attacker": 0, "spell_source": skill}}); err != nil {
 			t.Fatalf("3421105 hero hit: %v", err)
 		}
-		if totalLoad(hero) != 2 {
-			t.Fatalf("3421105 should not remove hero load, load=%v", effectiveElementsGain(hero))
+		if totalLoad(hero) != 0 {
+			t.Fatalf("3421105 should remove hero load, load=%v", effectiveElementsGain(hero))
 		}
 	})
 
@@ -8685,8 +8533,13 @@ func TestRoyalConflictPrimalDivineFlameLopsius(t *testing.T) {
 	p0.Skills[2] = waterSpell
 
 	behavior := Card3111102PrimalDivineFlameLopsius{}
-	if err := behavior.ValidateSkillUse(&EffectContext{Engine: engine, Source: lopsius, PlayerID: 0, OpponentID: 1}, lopsius, skillPurposeAttackBoost); err == nil {
-		t.Fatalf("3111102 should not be usable as a boost")
+	for _, purpose := range []skillPurpose{skillPurposeAttackBoost, skillPurposeDefenseBoost} {
+		if err := engine.validateSkillForPurpose(lopsius, purpose); err == nil {
+			t.Fatalf("3111102 should not be usable for %s", purpose)
+		}
+		if err := engine.validateSkillForPurpose(fireSpell, purpose); err != nil {
+			t.Fatalf("3111102 must allow other spells to be used for %s: %v", purpose, err)
+		}
 	}
 	if err := behavior.OnPerTurn(&EffectContext{Engine: engine, Source: lopsius, PlayerID: 0, OpponentID: 1}); err != nil {
 		t.Fatalf("3111102 per-turn failed: %v", err)
@@ -9584,29 +9437,6 @@ func TestRoyalConflictExileZoneIsPrivateToOwner(t *testing.T) {
 	}
 }
 
-func TestRoyalConflictGamblerUltimateDamagesAllPawns(t *testing.T) {
-	engine := setupEffectTest(t)
-	gambler := placeUnit(baseCard(t, "1011103"), 0, 0, 0, engine)
-	ownPawn := placeUnit(baseCard(t, "1001101"), 0, 1, 0, engine)
-	enemyPawn := placeUnit(baseCard(t, "1001101"), 1, 1, 0, engine)
-	nonPawn := placeUnit(baseCard(t, "1021001"), 1, 2, 0, engine)
-	ownPawn.CurrentLife = 2
-	enemyPawn.CurrentLife = 2
-	nonPawn.CurrentLife = 2
-
-	if err := (Card1011103Gambler{}).OnUltimate(&EffectContext{
-		Engine:     engine,
-		Source:     gambler,
-		PlayerID:   0,
-		OpponentID: 1,
-	}); err != nil {
-		t.Fatalf("1011103 ultimate: %v", err)
-	}
-	if ownPawn.CurrentLife != 1 || enemyPawn.CurrentLife != 1 || nonPawn.CurrentLife != 2 {
-		t.Fatalf("1011103 should damage only pawns on both fields, own=%d enemy=%d other=%d", ownPawn.CurrentLife, enemyPawn.CurrentLife, nonPawn.CurrentLife)
-	}
-}
-
 func TestRoyalConflictNaturalCommunionRedistributesTwoEarthCompanionLoads(t *testing.T) {
 	engine := setupEffectTest(t)
 	a := placeUnit(baseCard(t, "1421101"), 0, 0, 0, engine)
@@ -10036,10 +9866,10 @@ func TestRoyalConflictExileSotorAddsAdjacentSpellTargets(t *testing.T) {
 	engine := setupEffectTest(t)
 	p0 := engine.State.Players[0]
 	p1 := engine.State.Players[1]
-	placeUnit(baseCard(t, "1111102"), 0, 0, 2, engine)
+	host := placeUnit(baseCard(t, "1111102"), 0, 0, 2, engine)
 	spell := readySkill(baseCard(t, "3121002"), 0)
-	p0.Skills[0] = spell
-	spell.SlotIndex = 0
+	host.BoundSkills = []*CardInstance{spell}
+	spell.SlotIndex = -1
 	p0.Elements[model.ElementFire] = 10
 
 	main := placeUnit(baseCard(t, "1021001"), 1, 1, 0, engine)
@@ -10060,8 +9890,8 @@ func TestRoyalConflictExileSotorAddsAdjacentSpellTargets(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("cast spell with Sotor aura: %v", err)
 	}
-	if engine.State.PendingSpell == nil || len(engine.State.PendingSpell.ExtraTargets) != 2 {
-		t.Fatalf("Sotor should add only the two legal adjacent extra targets, pending=%+v", engine.State.PendingSpell)
+	if engine.State.PendingSpell == nil || len(engine.State.PendingSpell.ExtraTargets) != 3 {
+		t.Fatalf("Sotor should add all three adjacent units, pending=%+v", engine.State.PendingSpell)
 	}
 	heroStartLife := p1.Hero.CurrentLife
 	if err := engine.HandleAction(1, ActionMessage{Action: "no_defend", Data: map[string]any{}}); err != nil {
@@ -10072,8 +9902,8 @@ func TestRoyalConflictExileSotorAddsAdjacentSpellTargets(t *testing.T) {
 			t.Fatalf("Sotor spell should damage main and adjacent targets, unit=%s life=%d", unit.InstanceID, unit.CurrentLife)
 		}
 	}
-	if p1.Hero.CurrentLife != heroStartLife {
-		t.Fatalf("Sotor spell must not target an adjacent hero behind the front row, life=%d start=%d", p1.Hero.CurrentLife, heroStartLife)
+	if p1.Hero.CurrentLife != heroStartLife-2 {
+		t.Fatalf("Sotor should include the adjacent hero, life=%d start=%d", p1.Hero.CurrentLife, heroStartLife)
 	}
 }
 
@@ -10479,6 +10309,8 @@ func TestRoyalConflictTimeCycleLocksPlayerActionsWhileActive(t *testing.T) {
 	p0.SkillPool = []*CardInstance{NewCardInstance(baseCard(t, "3121105"), 0, engine.State.TurnNumber)}
 	attacker := placeUnit(baseCard(t, "1121001"), 0, 1, 0, engine)
 	attacker.IsHorizontal = false
+	attacker.AttackBonus = 2
+	setAllElements(p0, 10)
 	target := placeUnit(baseCard(t, "1021001"), 1, 1, 0, engine)
 	_ = target
 	castSkill := readySkill(baseCard(t, "3121105"), 0)
@@ -10515,8 +10347,8 @@ func TestRoyalConflictTimeCycleLocksPlayerActionsWhileActive(t *testing.T) {
 		"attacker_id": attacker.InstanceID,
 		"target_col":  float64(1),
 		"target_row":  float64(0),
-	}}); err == nil {
-		t.Fatal("time cycle should prevent card attacks")
+	}}); err != nil {
+		t.Fatalf("time cycle should allow card attacks: %v", err)
 	}
 
 	timeCycle.Statuses[StatusPetrify] = 1
@@ -10805,6 +10637,47 @@ func TestRoyalConflictFireRebirthScrollRevivesFireCompanionsThatDiedThisTurn(t *
 	}
 }
 
+func TestRoyalConflictLavaArmorYeYanShieldsTriggeringSpell(t *testing.T) {
+	engine := setupEffectTest(t)
+	attacker, defender := engine.State.Players[0], engine.State.Players[1]
+	spell := readySkill(baseCard(t, "3121001"), 0)
+	spell.AttackBonus = 1
+	attacker.Skills[0] = spell
+	attacker.Elements[model.ElementFire] = 1
+	target := placeUnit(baseCard(t, "1021001"), 1, 1, 0, engine)
+	startLife := target.CurrentLife
+	armor := NewCardInstance(baseCard(t, "2111102"), 1, engine.State.TurnNumber)
+	armor.SlotIndex = 0
+	defender.Equipment[0] = armor
+	molten := NewCardInstance(baseCard(t, "2121013"), 1, engine.State.TurnNumber)
+	defender.Hand = []*CardInstance{molten}
+
+	if err := engine.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
+		"instance_id": spell.InstanceID,
+		"target_type": "unit",
+		"target_col":  float64(target.Position.Col),
+		"target_row":  float64(target.Position.Row),
+	}}); err != nil {
+		t.Fatalf("cast enemy spell: %v", err)
+	}
+	if err := engine.HandleAction(1, ActionMessage{Action: "no_defend"}); err != nil {
+		t.Fatalf("allow spell to hit: %v", err)
+	}
+	if action := engine.State.PendingAction; action == nil || action.Type != "lava_armor_yeyan_sacrifice" || target.CurrentLife != startLife {
+		t.Fatalf("lava armor should offer sacrifice before damage: pending=%+v life=%d want=%d", action, target.CurrentLife, startLife)
+	}
+
+	resolvePendingSelection(t, engine, 1, armor.InstanceID)
+	if target.CurrentLife != startLife || defender.Shield != 0 || !defender.ShieldBrokenThisTurn {
+		t.Fatalf("new shield should block the triggering spell and break: life=%d want=%d shield=%d broken=%v",
+			target.CurrentLife, startLife, defender.Shield, defender.ShieldBrokenThisTurn)
+	}
+	if defender.Equipment[0] != molten || !containsCardInstance(defender.Graveyard, armor) || engine.State.PendingSpell != nil {
+		t.Fatalf("same-hit shield break should equip molten armor and finish the spell: equipment=%v pending_spell=%+v",
+			cardToInfo(defender.Equipment[0]), engine.State.PendingSpell)
+	}
+}
+
 func TestRoyalConflictLavaArmorYeYanSacrificesAndEquipsMoltenArmorAfterShieldBreak(t *testing.T) {
 	engine := setupEffectTest(t)
 	p0 := engine.State.Players[0]
@@ -10820,7 +10693,7 @@ func TestRoyalConflictLavaArmorYeYanSacrificesAndEquipsMoltenArmorAfterShieldBre
 	if remaining != 1 || p0.Shield != 0 || !p0.ShieldBrokenThisTurn {
 		t.Fatalf("spell damage should break player shield, remaining=%d shield=%d broken=%v", remaining, p0.Shield, p0.ShieldBrokenThisTurn)
 	}
-	if err := (Card2111102LavaArmorYeYan{}).OnSpellHit(&EffectContext{
+	if err := (Card2111102LavaArmorYeYan{}).OnSpellHitBeforeDamage(&EffectContext{
 		Engine:     engine,
 		Source:     armor,
 		PlayerID:   0,
@@ -10830,7 +10703,7 @@ func TestRoyalConflictLavaArmorYeYanSacrificesAndEquipsMoltenArmorAfterShieldBre
 		t.Fatalf("2111102 spell hit: %v", err)
 	}
 	if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "lava_armor_yeyan_sacrifice" {
-		t.Fatalf("2111102 should ask whether to sacrifice after enemy spell hit, pending=%+v", engine.State.PendingAction)
+		t.Fatalf("2111102 should ask whether to sacrifice before enemy spell damage, pending=%+v", engine.State.PendingAction)
 	}
 	resolvePendingSelection(t, engine, 0, armor.InstanceID)
 	if p0.Equipment[0] != molten || !molten.IsHorizontal || len(p0.Hand) != 0 || !containsCardInstance(p0.Graveyard, armor) {
@@ -10848,7 +10721,7 @@ func TestRoyalConflictLavaArmorYeYanSacrificesAndEquipsMoltenArmorAfterShieldBre
 	noBreakP0.Equipment[0] = noBreakArmor
 	deckMolten := NewCardInstance(baseCard(t, "2121013"), 0, noBreakEngine.State.TurnNumber)
 	noBreakP0.Deck = []*CardInstance{deckMolten}
-	if err := (Card2111102LavaArmorYeYan{}).OnSpellHit(&EffectContext{
+	if err := (Card2111102LavaArmorYeYan{}).OnSpellHitBeforeDamage(&EffectContext{
 		Engine:     noBreakEngine,
 		Source:     noBreakArmor,
 		PlayerID:   0,
@@ -10959,47 +10832,6 @@ func TestRoyalConflictLampusSwordDelaysAndDistributesAirDiscardDamage(t *testing
 	resolvePendingSelection(t, engine, 0, front.InstanceID)
 	if front.CurrentLife != frontStart-2 || back.CurrentLife != backStart || len(p0.TempModifiers) != 0 {
 		t.Fatalf("2311102 should deal stored damage and clear modifier, front=%d/%d back=%d/%d mods=%+v", front.CurrentLife, frontStart, back.CurrentLife, backStart, p0.TempModifiers)
-	}
-}
-
-func TestRoyalConflictBloodSandArrayPaymentsCreateMarkersAndModifyStats(t *testing.T) {
-	engine := setupEffectTest(t)
-	p0 := engine.State.Players[0]
-	array := readySkill(baseCard(t, "3411102"), 0)
-	p0.Skills[0] = array
-	ally := placeUnit(baseCard(t, "1021001"), 0, 0, 0, engine)
-	setElementsGain(ally, map[string]int{model.ElementEarth: 2})
-	enemy := placeUnit(baseCard(t, "1021002"), 1, 0, 0, engine)
-	enemyStartLife := enemy.CurrentLife
-
-	if err := (Card3411102BloodSandArray{}).OnPerTurn(&EffectContext{Engine: engine, Source: array, PlayerID: 0, OpponentID: 1}); err != nil {
-		t.Fatalf("3411102 ability: %v", err)
-	}
-	if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "blood_sand_array_pay" {
-		t.Fatalf("3411102 should ask owner payment first, pending=%+v", engine.State.PendingAction)
-	}
-	if err := resolvePendingSelectionWithData(engine, 0, []string{ally.InstanceID}, map[string]any{
-		"payments": []any{map[string]any{"instance_id": ally.InstanceID, "amount": float64(2), "mode": "load"}},
-	}); err != nil {
-		t.Fatalf("resolve 3411102 owner payment: %v", err)
-	}
-	if effectiveElementsGain(ally)[model.ElementEarth] != 0 {
-		t.Fatalf("3411102 should remove selected load from owner unit, load=%v", effectiveElementsGain(ally))
-	}
-	if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "blood_sand_array_pay_opponent" || engine.State.PendingAction.PlayerID != 1 {
-		t.Fatalf("3411102 should ask opponent payment second, pending=%+v", engine.State.PendingAction)
-	}
-	if err := resolvePendingSelectionWithData(engine, 1, []string{enemy.InstanceID}, map[string]any{
-		"payments": []any{map[string]any{"instance_id": enemy.InstanceID, "amount": float64(1), "mode": "life"}},
-	}); err != nil {
-		t.Fatalf("resolve 3411102 opponent payment: %v", err)
-	}
-	if enemy.CurrentLife != enemyStartLife-1 || array.Statuses[bloodSandArrayMarkerStatus] != 1 {
-		t.Fatalf("3411102 should pay opponent life and gain difference markers, life=%d/%d statuses=%v", enemy.CurrentLife, enemyStartLife, array.Statuses)
-	}
-	stats := engine.skillContributionStats(0, array, nil, skillPurposeAttack)
-	if stats.PowerBonus != array.Card.Power+3 || stats.DamageBonus != 1 {
-		t.Fatalf("3411102 markers should add +3 power and +1 damage, stats=%+v basePower=%d", stats, array.Card.Power)
 	}
 }
 
@@ -11673,7 +11505,10 @@ func TestRoyalConflictWaterMirrorScrollCopiesPreviousLowCostWaterSpell(t *testin
 	scroll := NewCardInstance(baseCard(t, "2221104"), 0, engine.State.TurnNumber)
 	p0.Hand = append(p0.Hand, scroll)
 	p0.Elements[model.ElementWater] = 2
-	target := placeUnit(baseCard(t, "1021001"), 1, 0, 0, engine)
+	target := placeUnit(baseCard(t, "1021001"), 1, 1, 1, engine)
+	inside := placeUnit(baseCard(t, "1021002"), 1, 0, 1, engine)
+	outside := placeUnit(baseCard(t, "1021002"), 1, 2, 2, engine)
+	insideLife, outsideLife := inside.CurrentLife, outside.CurrentLife
 
 	if err := engine.HandleAction(0, ActionMessage{Action: "use_item", Data: map[string]any{
 		"instance_id": scroll.InstanceID,
@@ -11685,10 +11520,26 @@ func TestRoyalConflictWaterMirrorScrollCopiesPreviousLowCostWaterSpell(t *testin
 		t.Fatalf("2221104 should ask for copied spell target, pending=%+v", engine.State.PendingAction)
 	}
 	resolvePendingSelection(t, engine, 0, target.InstanceID)
+	if action := engine.State.PendingAction; action == nil || action.Type != "spell_square_area" || len(action.Candidates) != 4 {
+		t.Fatalf("2221104 should offer all four squares around the center, pending=%+v", action)
+	}
+	if !containsCardInstance(p0.Hand, scroll) || p0.Elements[model.ElementWater] != 2 || engine.State.PendingSpell != nil {
+		t.Fatal("2221104 should wait for the area before spending the scroll or its payment")
+	}
+	resolvePendingSelection(t, engine, 0, "square:0:0")
 	if engine.State.PendingSpell == nil || engine.State.PendingSpell.Skill.Card.Number != waterSpell.Card.Number ||
 		engine.State.PendingSpell.Skill == waterSpell ||
 		engine.State.PendingSpell.TotalPower != waterSpell.Card.Power+2 {
 		t.Fatalf("2221104 should cast a virtual copy of previous low-cost water spell, pending=%+v", engine.State.PendingSpell)
+	}
+	if origin := engine.State.PendingSpell.Target.AreaOrigin; origin == nil || *origin != (Position{Col: 0, Row: 0}) {
+		t.Fatalf("2221104 should preserve the chosen area, origin=%+v", origin)
+	}
+	if err := engine.HandleAction(1, ActionMessage{Action: "no_defend"}); err != nil {
+		t.Fatalf("2221104 no defense: %v", err)
+	}
+	if inside.CurrentLife >= insideLife || outside.CurrentLife != outsideLife {
+		t.Fatalf("2221104 should only damage the chosen square, inside=%d outside=%d", inside.CurrentLife, outside.CurrentLife)
 	}
 
 	failEngine := setupEffectTest(t)

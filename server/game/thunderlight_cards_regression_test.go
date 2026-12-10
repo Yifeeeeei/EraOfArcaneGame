@@ -124,7 +124,6 @@ func TestDurationDamageProtectionsAreContinuous(t *testing.T) {
 				if got := e.effectiveSpellDamage(first, spell, 1, nil); got != 0 {
 					t.Fatalf("%s stopped protecting after %d casts", source, tick)
 				}
-				e.consumeAllSpellDamageZero(e.State.Players[first], spell)
 			}
 			mod := e.State.Players[first].TempModifiers[0]
 			want := e.turnOrdinal() + 1

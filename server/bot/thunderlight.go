@@ -350,15 +350,22 @@ func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decisio
 			if t == nil {
 				continue
 			}
-			score := thunderUnitValue(t, s, c.Attack) + 45
-			if t.Statuses["防止致命"] > 0 && c.Attack >= t.Life {
+			damage := max(0, c.Attack-s.Opponent.Shield)
+			if damage == 0 || t.Statuses["防止致命"] > 0 && damage >= t.Life {
 				continue
 			}
+			score := thunderUnitValue(t, s, damage) + 45
 			priority := thunderAttack
-			if t.Type == "人物" && c.Attack >= t.Life {
-				priority = thunderFinish
+			if damage >= t.Life {
+				if t.Type == "人物" {
+					priority = thunderFinish
+				} else if !grow {
+					// A direct attack can remove the blocker immediately and
+					// leave every ready spell available for the follow-up.
+					score += 260
+				}
 			}
-			add(priority, action("attack", map[string]any{"attacker_id": c.ID, "target_col": pos.Col, "target_row": pos.Row}), nil, score, "直接攻击前排，保留有攻击价值的伙伴朝向", nil, nil)
+			add(priority, action("attack", map[string]any{"attacker_id": c.ID, "target_col": pos.Col, "target_row": pos.Row}), opts[c.ID].DirectAttackCost, score, "直接攻击前排，保留后续法术", nil, nil)
 		}
 		if c.Number == "2321101" && opts[c.ID].CanPerTurn && len(s.Opponent.units()) >= 2 {
 			for _, skill := range s.You.spells() {

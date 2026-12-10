@@ -10,9 +10,8 @@ func (Card1521105RadiantCityPriest) OnSpellHitBeforeDamage(ctx *EffectContext) e
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.ExtraData == nil || ctx.Source.UltimateUsed {
 		return nil
 	}
-	attacker, ok := ctx.ExtraData["attacker"].(int)
 	damagePtr, hasDamage := ctx.ExtraData["damage_ptr"].(*int)
-	if !ok || attacker == ctx.PlayerID || !hasDamage || damagePtr == nil || *damagePtr <= 0 {
+	if !isEnemySpellCast(ctx) || !hasDamage || damagePtr == nil || *damagePtr <= 0 {
 		return nil
 	}
 	source := ctx.Source

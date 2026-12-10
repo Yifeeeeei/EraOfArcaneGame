@@ -348,6 +348,9 @@ func dawnCast(c *card, target game.DecisionTarget, owner *int, boosts []string) 
 	if owner != nil {
 		data["target_owner"] = *owner
 	}
+	if target.Area != "" {
+		data["area"] = string(target.Area)
+	}
 	if target.AreaOrigin != nil {
 		data["area_col"], data["area_row"] = target.AreaOrigin.Col, target.AreaOrigin.Row
 	}

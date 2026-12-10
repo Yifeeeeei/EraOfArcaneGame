@@ -16,6 +16,7 @@ type DecisionObservation struct {
 	NextSpellAreas       map[string][]DecisionTarget `json:"next_spell_areas,omitempty"`
 	EnemyDefenseLoad     map[string]int              `json:"enemy_defense_load,omitempty"`
 	EnemyDefenseStrict   int                         `json:"enemy_defense_strict,omitempty"`
+	EnemyDefensePower    *int                        `json:"enemy_defense_power,omitempty"`
 	RequiredDefensePower int                         `json:"required_defense_power,omitempty"`
 }
 
@@ -55,6 +56,7 @@ type DecisionCard struct {
 }
 
 type DecisionTarget struct {
+	Area            SpellArea        `json:"area,omitempty"`
 	AreaOrigin      *Position        `json:"area_origin,omitempty"`
 	ExtraTarget     *Position        `json:"extra_target,omitempty"`
 	Impacts         []DecisionImpact `json:"impacts"`
@@ -240,6 +242,9 @@ func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 	}
 	result.EnemyDefenseLoad = e.availableElementsWithOverexert(enemy, enemyPayers)
 	result.EnemyDefenseStrict = e.availableStrictArcaneWithOverexert(enemy, enemyPayers)
+	if e.isOwnTurn(player) {
+		result.EnemyDefensePower = e.decisionDefenseWithOneShotBonuses(enemy, result.EnemyDefenseLoad, result.EnemyDefenseStrict)
+	}
 	if pending != nil && pending.PlayerID == player && pending.Type == "mind_sea_maze_next_area" {
 		result.NextSpellAreas = e.decisionMindSeaAreas(ps, opponent)
 	}

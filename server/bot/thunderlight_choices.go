@@ -77,12 +77,19 @@ func (p *Policy) thunderChoiceValue(raw map[string]any, c card, s state, score i
 
 func (p *Policy) thunderWarriorChoice(s state) Decision {
 	front := 0
+	frontRow := 3
+	warriorRow := 3
 	for _, c := range s.You.units() {
+		frontRow = min(frontRow, c.Position.Row)
+		if c.Number == "1321111" && c.Attack <= 0 {
+			warriorRow = min(warriorRow, c.Position.Row)
+		}
 		if c.Type != "人物" && c.Position.Row <= 1 && c.Life >= 2 {
 			front++
 		}
 	}
-	_, light, arcane, _ := thunderResources(s)
+	air, light, arcane, _ := thunderResources(s)
+	canPressure := warriorRow < 3 && warriorRow == frontRow && air+arcane >= 7 && len(s.Opponent.units()) > 0
 	selected := []string{}
 	for i := 0; i < s.Pending.Min; i++ {
 		reward := "air"
@@ -91,16 +98,21 @@ func (p *Policy) thunderWarriorChoice(s state) Decision {
 		} else if light+arcane < 2 {
 			reward = "light"
 			light++
+		} else if canPressure {
+			reward = "attack"
 		}
 		id := fmt.Sprintf("%s#%d", reward, i)
 		selected = append(selected, id)
 	}
-	return Decision{action("resolve_action", map[string]any{"decision_id": s.Pending.ID, "selected": selected}), "雷光战士按前排需求和气光缺口选择奖励"}
+	return Decision{action("resolve_action", map[string]any{"decision_id": s.Pending.ID, "selected": selected}), "雷光战士按前排位置、气光缺口和直接攻击机会选择奖励"}
 }
 
 // Only public ready spells and visible resource sources contribute to this
 // estimate. Hidden scrolls, reactions and future draws are not inspected.
 func publicDefensePower(s state) int {
+	if s.EnemyDefensePower != nil {
+		return *s.EnemyDefensePower
+	}
 	available := plus(s.Opponent.Elements, nil)
 	for _, c := range s.Opponent.field() {
 		if c != nil && !c.Horizontal && c.Statuses["眩晕"] == 0 {

@@ -2993,7 +2993,7 @@
             }
 
             function isPendingPositionCandidate(candidate) {
-                return candidate?.zone === 'unit_position' || !!pendingCandidatePosition(candidate);
+                return candidate?.zone === 'unit_position' || !!candidate?.area_origin || !!pendingCandidatePosition(candidate);
             }
 
             function pendingPositionLabel(candidate) {
@@ -3013,6 +3013,9 @@
             }
 
             function pendingPositionCells(candidate) {
+                if (candidate.area_origin) {
+                    return ArcaneBoardView.cells(pendingPositionSide(candidate), ArcaneBoardView.square(candidate.area_origin), pendingAction.value?.context?.center);
+                }
                 const pos = pendingCandidatePosition(candidate);
                 return ArcaneBoardView.cells(pendingPositionSide(candidate), pos ? [pos] : []);
             }

@@ -60,9 +60,7 @@ func (e *Engine) startVirtualSpellCastNoBoost(playerID int, skill *CardInstance,
 	}
 	e.notifySkillUseCommitted(playerID, skill)
 	e.applyCoralBellyFirstSpellAttackBonus(playerID, skill)
-	totalPower := e.effectiveSpellPower(playerID, skill, nil, target)
-	powerSources := e.spellPowerSources(playerID, skill, nil, totalPower, target)
-	e.consumeNextSpellPowerBonuses(e.State.Players[playerID], skill)
+	totalPower, powerSources, powerBonuses := e.commitAttackSpellPower(playerID, skill, nil, 0, target)
 
 	isSorcery := isSorcerySkill(skill.Card)
 	skill.usePayment = map[string]int{}
@@ -84,7 +82,7 @@ func (e *Engine) startVirtualSpellCastNoBoost(playerID int, skill *CardInstance,
 	e.emit(GameEvent{Type: "spell_cast", Player: -1, Data: spellCastData})
 	e.triggerEffects(TriggerOnSpellCast, skill, nil, spellCastData)
 	e.dispatchPreparedSpell(&SpellCast{AttackerID: playerID, Skill: skill, Target: target,
-		TotalPower: totalPower, PowerSources: powerSources, BoostSkills: nil, ExtraTargets: nil}, spellCastData, true)
+		TotalPower: totalPower, PowerSources: powerSources, attackPowerBonuses: powerBonuses}, spellCastData, true)
 	return nil
 }
 
@@ -124,8 +122,7 @@ func (e *Engine) startVirtualSpellCastWithBoosts(playerID int, skill *CardInstan
 		e.notifySkillUseCommitted(playerID, boost)
 	}
 	e.applyCoralBellyFirstSpellAttackBonus(playerID, skill)
-	totalPower := e.effectiveSpellPower(playerID, skill, boostSkills, target)
-	powerSources := e.spellPowerSources(playerID, skill, boostSkills, totalPower, target)
+	totalPower, powerSources, powerBonuses := e.commitAttackSpellPower(playerID, skill, boostSkills, 0, target)
 	isSorcery := isSorcerySkill(skill.Card)
 	skill.usePayment = map[string]int{}
 	e.recordSpellAttack(playerID, skill)
@@ -147,6 +144,6 @@ func (e *Engine) startVirtualSpellCastWithBoosts(playerID int, skill *CardInstan
 	e.emit(GameEvent{Type: "spell_cast", Player: -1, Data: spellCastData})
 	e.triggerEffects(TriggerOnSpellCast, skill, nil, spellCastData)
 	e.dispatchPreparedSpell(&SpellCast{AttackerID: playerID, Skill: skill, Target: target,
-		TotalPower: totalPower, PowerSources: powerSources, BoostSkills: boostSkills, ExtraTargets: nil}, spellCastData, true)
+		TotalPower: totalPower, PowerSources: powerSources, BoostSkills: boostSkills, attackPowerBonuses: powerBonuses}, spellCastData, true)
 	return nil
 }

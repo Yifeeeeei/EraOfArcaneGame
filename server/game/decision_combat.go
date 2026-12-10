@@ -1,13 +1,28 @@
 package game
 
 func (e *Engine) decisionSpellTargets(ps *PlayerState, skill *CardInstance, owner int, scrollCost map[string]int, considerBuff bool) []DecisionTarget {
+	if !ps.dreamWaterChallenge {
+		return e.decisionSpellTargetsInArea(ps, skill, owner, scrollCost, considerBuff, "")
+	}
+	areas := e.spellAreaChoices(skill)
+	if len(areas) == 0 {
+		return e.decisionSpellTargetsInArea(ps, skill, owner, scrollCost, considerBuff, "")
+	}
+	var targets []DecisionTarget
+	for _, area := range areas {
+		targets = append(targets, e.decisionSpellTargetsInArea(ps, skill, owner, scrollCost, considerBuff, area)...)
+	}
+	return targets
+}
+
+func (e *Engine) decisionSpellTargetsInArea(ps *PlayerState, skill *CardInstance, owner int, scrollCost map[string]int, considerBuff bool, area SpellArea) []DecisionTarget {
 	player := ps.PlayerID
 	own := owner == player
 	var targets []DecisionTarget
 	for row := 0; row < 3; row++ {
 		for col := 0; col < 3; col++ {
 			unit := e.State.Players[owner].Units[col][row]
-			target := SpellTarget{Type: "unit", Position: Position{Col: col, Row: row}}
+			target := SpellTarget{Type: "unit", Position: Position{Col: col, Row: row}, Area: area}
 			if unit == nil && e.spellAreaForTarget(skill, target) != SpellAreaSplashCross {
 				continue
 			}
@@ -29,7 +44,7 @@ func (e *Engine) decisionSpellTargets(ps *PlayerState, skill *CardInstance, owne
 				attack := skill.Card.Attack + skill.AttackBonus
 				affected := e.spellAffectedUnits(owner, skill, variant)
 				base := DecisionTarget{
-					Type: "unit", Position: variant.Position, AreaOrigin: variant.AreaOrigin, InstanceID: instanceID, Cost: cost,
+					Type: "unit", Position: variant.Position, Area: variant.Area, AreaOrigin: variant.AreaOrigin, InstanceID: instanceID, Cost: cost,
 					Power:  e.effectiveSpellPower(player, skill, nil, variant),
 					Damage: e.effectiveSpellDamage(player, skill, max(0, attack), nil, affected),
 				}

@@ -21,6 +21,7 @@ const (
 	TriggerOnHit                                       // 命中: attack hits (not defended)
 	TriggerOnDamaged                                   // 受伤时: card takes damage
 	TriggerOnSpellCast                                 // 施法时: spell is cast
+	TriggerOnSpellHitCancellation                      // 即将命中时: cancel the hit before its other effects
 	TriggerOnSpellHitBeforeDamage                      // 法术命中时: before hit damage is dealt
 	TriggerOnSpellHit                                  // 法术命中后: spell hit after damage
 	TriggerOnSpellMissOrCancelled                      // 法术未命中或被无效后
@@ -426,6 +427,10 @@ func triggerName(t EffectTrigger) string {
 		return "on_damaged"
 	case TriggerOnSpellCast:
 		return "on_spell_cast"
+	case TriggerOnSpellHitCancellation:
+		return "on_spell_hit_cancellation"
+	case TriggerOnSpellHitBeforeDamage:
+		return "on_spell_hit_before_damage"
 	case TriggerOnSpellHit:
 		return "on_spell_hit"
 	case TriggerOnSpellMissOrCancelled:

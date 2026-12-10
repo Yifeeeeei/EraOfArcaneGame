@@ -11,7 +11,7 @@ func (Card2521010ShiningCrystal) ID() string { return "2521010" }
 func (Card2521010ShiningCrystal) Name() string { return "闪耀水晶" }
 
 func (Card2521010ShiningCrystal) OnSpellHit(ctx *EffectContext) error {
-	if ctx.Target == nil || ctx.Target.Card == nil || !ctx.Target.Card.IsSkill() || ctx.Target.Card.Category != model.ElementLight {
+	if !isFriendlySpellHit(ctx) || ctx.Target == nil || ctx.Target.Card == nil || ctx.Target.Card.Category != model.ElementLight {
 		return nil
 	}
 	for _, unit := range affectedUnitsFromHit(ctx) {

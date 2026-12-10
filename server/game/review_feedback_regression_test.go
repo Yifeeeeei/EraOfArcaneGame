@@ -114,19 +114,19 @@ func TestReviewFeedbackArcaneImpactUsesActualPayments(t *testing.T) {
 func TestReviewFeedbackBloodSandChoosesLoadAndCanPayLastLife(t *testing.T) {
 	e := setupEffectTest(t)
 	source := readySkill(baseCard(t, "3411102"), 0)
+	e.State.Players[0].Skills[0] = source
 	unit := placeUnit(baseCard(t, "1021001"), 0, 0, 0, e)
 	unit.CurrentLife = 1
 	unit.ElementsGainBonus = map[string]int{model.ElementFire: 1, model.ElementWater: 1}
-	paid, err := e.applyBloodSandPayments(0, []string{unit.InstanceID}, map[string]any{"payments": []any{
-		map[string]any{"instance_id": unit.InstanceID, "amount": float64(1), "mode": "load", "element": model.ElementWater},
-		map[string]any{"instance_id": unit.InstanceID, "amount": float64(1), "mode": "life"},
-	}}, source)
-	if err != nil || paid != 2 || unit.CurrentLife != 0 || e.effectiveElementsGain(unit)[model.ElementWater] != 0 || e.effectiveElementsGain(unit)[model.ElementFire] != 1 {
-		t.Fatalf("payment=%d err=%v", paid, err)
+	e.resolveTurnStartObservers(0)
+	resolvePendingSelection(t, e, 0, unit.InstanceID+":"+model.ElementWater)
+	if unit.CurrentLife != 1 || e.effectiveElementsGain(unit)[model.ElementWater] != 0 || e.effectiveElementsGain(unit)[model.ElementFire] != 1 {
+		t.Fatal("only the chosen load should be lost")
 	}
-	e.settleTurnDeaths()
-	if e.State.Players[0].Units[0][0] != nil {
-		t.Fatal("a zero-life payer must die")
+	e.resolveTurnStartObservers(0)
+	resolvePendingSelection(t, e, 0, unit.InstanceID+":")
+	if e.State.Players[0].Units[0][0] != nil || source.Statuses[bloodSandArrayMarkerStatus] != 2 {
+		t.Fatal("a zero-life payer must die and the array must count both payments")
 	}
 }
 
@@ -418,22 +418,6 @@ func TestReviewFeedbackUseSnapshotClearsAfterPetrifyOrReplacement(t *testing.T) 
 				t.Fatal("per-use snapshot must not survive the completed use")
 			}
 		})
-	}
-}
-
-func TestReviewFeedbackPawnNeverDamagesTheOtherGrid(t *testing.T) {
-	e := setupEffectTest(t)
-	pawn := e.newCardInstance(baseCard(t, "1001101"), 0, 1)
-	pawn.Position = &Position{Col: 1, Row: 1}
-	own := placeUnit(baseCard(t, "1021001"), 0, 0, 1, e)
-	own.CurrentLife = 3
-	enemy := placeUnit(baseCard(t, "1021001"), 1, 0, 1, e)
-	enemy.CurrentLife = 3
-	if err := (Card1001101AbandonedPawn{}).OnDeath(e.skillContext(0, pawn)); err != nil {
-		t.Fatal(err)
-	}
-	if own.CurrentLife != 2 || enemy.CurrentLife != 3 {
-		t.Fatal("adjacency must remain inside the pawn owner's grid")
 	}
 }
 

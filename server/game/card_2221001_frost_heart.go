@@ -6,30 +6,25 @@ func (Card2221001FrostHeart) ID() string { return "2221001" }
 
 func (Card2221001FrostHeart) Name() string { return "冰霜之心" }
 
-func (Card2221001FrostHeart) CanReactToSpell(ctx *EffectContext, spell *SpellCast) bool {
-	return ctx != nil && spell != nil && spell.AttackerID != ctx.PlayerID
-}
-
-func (Card2221001FrostHeart) OnSpellReaction(ctx *EffectContext, spell *SpellCast) error {
-	targetInstanceID := ""
-	if spell != nil && spell.Skill != nil {
-		targetInstanceID = spell.Skill.InstanceID
+func (Card2221001FrostHeart) OnSpellHitBeforeDamage(ctx *EffectContext) error {
+	damage, _ := ctx.ExtraData["damage_ptr"].(*int)
+	if !isEnemySpellCast(ctx) || damage == nil {
+		return nil
 	}
-	targetSeat := ctx.PlayerID
-	if spell != nil {
-		targetSeat = ctx.Engine.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target)
+	e, heart := ctx.Engine, ctx.Source
+	available := func() bool {
+		return equipmentSlotOf(e.State.Players[ctx.PlayerID], heart) >= 0
 	}
-	ctx.Engine.addTemporaryModifier(targetSeat, TemporaryModifier{
-		Type:             TempModAllSpellDamageZero,
-		TargetInstanceID: targetInstanceID,
-		RemainingUses:    1,
-		ExpiresTurn:      ctx.Engine.State.TurnNumber + 1,
-	})
-	ctx.Engine.discardFriendlyCandidate(ctx.PlayerID, ctx.Source.InstanceID)
-	ctx.Engine.emit(GameEvent{Type: "spell_reaction", Player: -1, Data: map[string]any{
-		"player": ctx.PlayerID,
-		"card":   cardToInfo(ctx.Source),
-		"effect": "damage_zero",
-	}})
+	e.setPendingActionWithOptions(ctx.PlayerID, "frost_heart_sacrifice",
+		"冰霜之心:是否献祭此卡，使本次法术伤害变为0",
+		[]map[string]any{candidateInfo(heart, "equipment", "own")}, 0, 1, nil, false,
+		func(selected []string) {
+			if len(selected) == 0 {
+				return
+			}
+			e.moveEquipmentToGraveyard(ctx.PlayerID, equipmentSlotOf(e.State.Players[ctx.PlayerID], heart), heart)
+			*damage = 0
+			ctx.ExtraData["damage"] = 0
+		}, nil, nil, nil, available)
 	return nil
 }

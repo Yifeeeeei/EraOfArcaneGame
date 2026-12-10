@@ -932,9 +932,9 @@
                                 <span v-for="cell in pendingPositionCells(candidate)" :key="cell.key"
                                       class="pending-position-cell"
                                       :data-col="cell.col" :data-row="cell.row"
-                                      :class="{ active: cell.active, front: cell.row === 0 }"></span>
+                                      :class="{ active: cell.active, center: cell.center, front: cell.row === 0 }"></span>
                             </div>
-                            <span>{{ pendingPositionLabel(candidate) }}</span>
+                            <span v-if="!candidate.area_origin">{{ pendingPositionLabel(candidate) }}</span>
                         </div>
                         <span v-if="candidate.number" class="interaction-detail-link" @click.stop="showCardDetail(candidate)">查看</span>
                         <div class="pending-card-name">{{ pendingSelected.includes(candidate.instance_id) ? "✓ " : "" }}{{ candidate.name }}</div>

@@ -260,8 +260,6 @@ func resolveWhiteRobeSageControl(ctx *EffectContext, target *CardInstance, pos P
 
 const archmageStaffStoredSkillStatus = "archmage_staff_stored_skill"
 
-const kingRobeReductionStatus = "君王法袍绝技减攻"
-
 const nurEyeFireMark = "nur_eye_fire_mark"
 
 const winterBowWaterMark = "winter_bow_water_mark"

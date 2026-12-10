@@ -212,12 +212,9 @@ func (e *Engine) useSpellScrollItemWithCost(playerID int, action ActionMessage, 
 }
 
 func (e *Engine) startSpellScrollCast(playerID int, scroll *CardInstance, target SpellTarget) {
-	ps := e.State.Players[playerID]
 	boostSkills := []*CardInstance{}
 	e.applyCoralBellyFirstSpellAttackBonus(playerID, scroll)
-	totalPower := e.effectiveSpellPower(playerID, scroll, boostSkills, target)
-	powerSources := e.spellPowerSources(playerID, scroll, boostSkills, totalPower, target)
-	e.consumeNextSpellPowerBonuses(ps, scroll)
+	totalPower, powerSources, powerBonuses := e.commitAttackSpellPower(playerID, scroll, boostSkills, 0, target)
 
 	e.recordSpellAttack(playerID, scroll)
 	spellCastData := map[string]any{
@@ -235,12 +232,13 @@ func (e *Engine) startSpellScrollCast(playerID int, scroll *CardInstance, target
 	e.triggerEffects(TriggerOnSpellCast, scroll, nil, spellCastData)
 
 	e.State.PendingSpell = &SpellCast{
-		AttackerID:   playerID,
-		Skill:        scroll,
-		Target:       target,
-		TotalPower:   totalPower,
-		PowerSources: powerSources,
-		BoostSkills:  boostSkills,
+		AttackerID:         playerID,
+		Skill:              scroll,
+		Target:             target,
+		TotalPower:         totalPower,
+		PowerSources:       powerSources,
+		attackPowerBonuses: powerBonuses,
+		BoostSkills:        boostSkills,
 	}
 	openDefenseWindow := func() {
 		if e.State.PendingSpell == nil {

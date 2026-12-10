@@ -495,12 +495,14 @@ func (e *Engine) validateSkillForPurpose(skill *CardInstance, purpose skillPurpo
 }
 
 func (e *Engine) validateSkillUsePermissionModifiers(skill *CardInstance, purpose skillPurpose) error {
-	if purpose == skillPurposeDefend && e.State.PendingSpell != nil {
-		if err := e.validateMainSpellDefense(e.State.PendingSpell.Skill, skill); err != nil {
-			return err
+	ps := e.State.Players[skill.OwnerID]
+	if purpose == skillPurposeDefend || purpose == skillPurposeDefenseBoost {
+		for _, modifier := range ps.TempModifiers {
+			if modifier.Type == TempModCannotDefendWithSpells {
+				return fmt.Errorf("?????????????")
+			}
 		}
 	}
-	ps := e.State.Players[skill.OwnerID]
 	ctx := &EffectContext{
 		Engine:     e,
 		Target:     skill,
@@ -558,19 +560,9 @@ func tapSkills(skills []*CardInstance) {
 }
 
 func (e *Engine) effectiveSpellPower(playerID int, skill *CardInstance, boostSkills []*CardInstance, targets ...SpellTarget) int {
-	extra := map[string]any{"stat": "power"}
-	if len(targets) > 0 {
-		extra["spell_target"] = targets[0]
-		extra["spell_targets"] = targets
-		if unit := e.spellTargetUnitForCaster(playerID, targets[0]); unit != nil {
-			extra["spell_target_unit"] = unit
-		}
-	}
-	power := e.effectiveSkillPowerForPurposeWithData(playerID, skill, skill, skillPurposeAttack, extra)
-	for _, boostSkill := range boostSkills {
-		power += e.effectiveSkillPowerForPurposeWithData(playerID, boostSkill, skill, skillPurposeAttackBoost, extra)
-	}
-	return max(power, 0)
+	bonuses := e.allocateSpellPowerBonuses(playerID, []*CardInstance{skill}, boostSkills, skillPurposeAttack, skillPurposeAttackBoost, false)
+	power, _ := e.attackSpellPower(playerID, skill, boostSkills, bonuses, 0, targets...)
+	return power
 }
 
 func (e *Engine) effectiveSpellDamage(playerID int, skill *CardInstance, baseDamage int, boostSkills []*CardInstance, affectedUnitGroups ...[]*CardInstance) int {
@@ -594,7 +586,7 @@ func (e *Engine) effectiveSpellDamage(playerID int, skill *CardInstance, baseDam
 	return max(damage, 0)
 }
 
-func (e *Engine) spellPowerSources(playerID int, skill *CardInstance, boostSkills []*CardInstance, totalPower int, targets ...SpellTarget) []SpellPowerSource {
+func (e *Engine) attackSpellPower(playerID int, skill *CardInstance, boosts []*CardInstance, bonuses spellPowerBonuses, extraPower int, targets ...SpellTarget) (int, []SpellPowerSource) {
 	extra := map[string]any{"stat": "power"}
 	if len(targets) > 0 {
 		extra["spell_target"] = targets[0]
@@ -603,20 +595,15 @@ func (e *Engine) spellPowerSources(playerID int, skill *CardInstance, boostSkill
 			extra["spell_target_unit"] = unit
 		}
 	}
-
-	mainPower := e.effectiveSkillPowerForPurposeWithData(playerID, skill, skill, skillPurposeAttack, extra)
-	sources := []SpellPowerSource{spellPowerSourceForCard(skill, max(mainPower, 0), true)}
-	sum := sources[0].Power
-	for _, boostSkill := range boostSkills {
-		boostPower := e.effectiveSkillPowerForPurposeWithData(playerID, boostSkill, skill, skillPurposeAttackBoost, extra)
-		source := spellPowerSourceForCard(boostSkill, max(boostPower, 0), false)
-		sources = append(sources, source)
-		sum += source.Power
+	mainPower := e.effectiveSkillPowerForPurposeWithData(playerID, skill, skill, skillPurposeAttack, extra, bonuses) + extraPower
+	total := mainPower
+	sources := []SpellPowerSource{spellPowerSourceForCard(skill, mainPower, true)}
+	for _, boost := range boosts {
+		power := e.effectiveSkillPowerForPurposeWithData(playerID, boost, skill, skillPurposeAttackBoost, extra, bonuses)
+		total += power
+		sources = append(sources, spellPowerSourceForCard(boost, power, false))
 	}
-	if len(sources) > 0 && totalPower != sum {
-		sources[0].Power = max(sources[0].Power+totalPower-sum, 0)
-	}
-	return sources
+	return total, sources
 }
 
 func spellPowerSourceForCard(card *CardInstance, power int, isMain bool) SpellPowerSource {
@@ -628,14 +615,6 @@ func spellPowerSourceForCard(card *CardInstance, power int, isMain bool) SpellPo
 		}
 	}
 	return source
-}
-
-func (e *Engine) totalEffectiveSkillPower(playerID int, skills []*CardInstance, purpose skillPurpose) int {
-	total := 0
-	for _, skill := range skills {
-		total += e.effectiveSkillPowerForPurposeWithData(playerID, skill, nil, purpose, map[string]any{"stat": "power"})
-	}
-	return max(total, 0)
 }
 
 func (e *Engine) skillContributionStats(playerID int, skill *CardInstance, target *CardInstance, purpose skillPurpose) SpellStats {
@@ -679,18 +658,18 @@ func (e *Engine) currentSpellPower(skill *CardInstance) int {
 	return e.applySpellPowerModifiers(skill.OwnerID, skill, power, skillPurposeCurrent, map[string]any{"stat": "power"})
 }
 
-func (e *Engine) effectiveSkillPowerForPurposeWithData(playerID int, skill *CardInstance, target *CardInstance, purpose skillPurpose, extra map[string]any) int {
+func (e *Engine) effectiveSkillPowerForPurposeWithData(playerID int, skill *CardInstance, target *CardInstance, purpose skillPurpose, extra map[string]any, allocated ...spellPowerBonuses) int {
 	if skill == nil || skill.Card == nil {
 		return 0
 	}
 	power := e.skillContributionStatsWithData(playerID, skill, target, purpose, extra).PowerBonus
-	return e.applySpellPowerModifiers(playerID, skill, power, purpose, extra)
+	return e.applySpellPowerModifiers(playerID, skill, power, purpose, extra, allocated...)
 }
 
-func (e *Engine) applySpellPowerModifiers(playerID int, skill *CardInstance, power int, purpose skillPurpose, extra map[string]any) int {
+func (e *Engine) applySpellPowerModifiers(playerID int, skill *CardInstance, power int, purpose skillPurpose, extra map[string]any, allocated ...spellPowerBonuses) int {
 	power += e.spellStatBonusesWithData(playerID, skill, purpose, extra).PowerBonus
 	power += e.genericSpellBonus(playerID, skill, "威")
-	power += e.temporarySpellPowerBonusForPurpose(playerID, skill, purpose)
+	power += e.temporarySpellPowerBonusForPurpose(playerID, skill, purpose, allocated...)
 	power = e.scaleSpellPower(playerID, skill, power)
 	if weak := skill.Statuses[StatusWeaken]; weak > 0 && e.hasEffectiveStatus(skill, StatusWeaken) {
 		power -= weak
@@ -783,20 +762,12 @@ func (e *Engine) spellStatBonusesWithData(playerID int, skill *CardInstance, pur
 	opponent := e.State.Players[opponentID]
 	for _, owner := range []*PlayerState{ps, opponent} {
 		for _, modifier := range owner.TempModifiers {
-			if (modifier.Type == TempModAllSpellDamageZero && modifier.RemainingUses != 0 || modifier.Type == TempModAllSpellDamageZeroUntilEnd) && data["stat"] == "damage" {
+			if modifier.Type == TempModAllSpellDamageZeroUntilEnd && data["stat"] == "damage" {
 				if modifier.TargetInstanceID != "" && (skill == nil || modifier.TargetInstanceID != skill.InstanceID) {
 					continue
 				}
 				stats.DamageBonus -= 99
 			}
-		}
-	}
-	for _, modifier := range opponent.TempModifiers {
-		if modifier.Type == TempModFriendlySpellDamageMinus && modifier.RemainingUses != 0 && data["stat"] == "damage" {
-			if modifier.TargetInstanceID != "" && modifier.TargetInstanceID != skill.InstanceID {
-				continue
-			}
-			stats.DamageBonus -= modifier.Amount
 		}
 	}
 	return stats

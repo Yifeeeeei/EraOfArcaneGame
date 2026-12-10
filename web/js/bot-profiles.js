@@ -19,8 +19,8 @@ const ArcaneBotProfiles = Object.freeze([
   },
   {
     id: "royal-dream-water-v1",
-    name: "幻梦水 · 沃尔波特",
+    name: "幻梦水 · 沃尔波特（挑战）",
     heroNumber: "4211002",
-    description: "积累水负载与防线，用减费和重置连续施放心海迷离，封住对方关键负载。",
+    description: "老手挑战。AI 学习心海迷离少花费 1 水，且每局第一次施放就能选择范围。",
   },
 ]);

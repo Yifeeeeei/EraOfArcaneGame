@@ -43,6 +43,9 @@ func (e *Engine) startTeamTurn() {
 	e.clearGraveyardTurnTracking()
 	seats := e.teamSeats(e.State.CurrentTurn)
 	steps := e.teamPhase(seats, func(ps *PlayerState) {
+		e.resolveTurnStartObservers(ps.PlayerID)
+	})
+	steps = append(steps, e.teamPhase(seats, func(ps *PlayerState) {
 		clearSpellCastTracking(ps)
 		ps.DrawCountThisTurn, ps.DiscardedHandCountThisTurn = 0, 0
 		e.applyTurnStartTemporaryModifiers(ps)
@@ -54,7 +57,7 @@ func (e *Engine) startTeamTurn() {
 				e.drawCards(player.PlayerID, 1)
 			}
 		})
-	})
+	})...)
 	steps = append(steps, e.teamPhase(seats, func(ps *PlayerState) {
 		for _, card := range e.getAllFieldCards(ps) {
 			e.triggerEffects(TriggerOnTurnStart, card, nil, nil)

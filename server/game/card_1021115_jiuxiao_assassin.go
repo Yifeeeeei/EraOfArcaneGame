@@ -2,7 +2,7 @@ package game
 
 type Card1021115JiuxiaoAssassin struct{ AlwaysActive }
 
-const jiuxiaoMarkNumber = "2001101"
+const jiuxiaoMarkNumber = "2001102"
 
 func (Card1021115JiuxiaoAssassin) ID() string { return "1021115" }
 

@@ -269,8 +269,9 @@
 
             function runSelfTest() {
                 const problems = [];
-                const expected = { '人物': 34, '伙伴': 268, '技能': 194, '道具': 232 };
-                if (cards.value.length !== 728) problems.push(`支持卡牌应为 728，实际 ${cards.value.length}`);
+                const expected = { '人物': 34, '伙伴': 267, '技能': 198, '道具': 232 };
+                const total = Object.values(expected).reduce((sum, count) => sum + count, 0);
+                if (cards.value.length !== total) problems.push(`支持卡牌应为 ${total}，实际 ${cards.value.length}`);
                 for (const [type, count] of Object.entries(expected)) {
                     const actual = typeCount(type);
                     if (actual !== count) problems.push(`${type} 应为 ${count}，实际 ${actual}`);

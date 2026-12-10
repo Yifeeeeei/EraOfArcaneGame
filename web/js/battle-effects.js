@@ -20,6 +20,8 @@
     无: "arcane",
   };
   const dawnNumber = "3511010";
+  const mindSeaNumber = "3211101";
+  const primalFlameNumber = "3111102";
   const statusMarks = Object.freeze(["点燃", "冻结", "隐蔽", "石化", "护盾"]);
   const timers = new Set();
   let previous = new Map();
@@ -181,6 +183,11 @@
       reduced: reduced(),
       low: root.ArcaneUI?.preferences().effects === "low",
     };
+  }
+  function fadeLegendaryCasts() {
+    for (const canvas of layer()?.querySelectorAll(".vfx-mind-sea-cast, .vfx-primal-cast") || []) {
+      canvas.classList.add("vfx-cast-out");
+    }
   }
   function trail(from, to, element) {
     root.ArcaneSpellVFX.cast(spellScene(), from, to, element, kinds[element] || "arcane");
@@ -374,10 +381,15 @@
         const scene = spellScene();
         const element = skill.category;
         if (evt.type === "spell_cast") {
+          const attacker = d.attacker ?? d.cast_player;
           if (skill.number === dawnNumber) {
             vfx.dawnCast(scene, visibleBoardBounds());
+          } else if (skill.number === mindSeaNumber) {
+            vfx.mindSeaCast(scene, visibleBoardBounds());
+          } else if (skill.number === primalFlameNumber) {
+            const source = cardPoint(skill) || cardPoint(playerBoard(state, attacker, slot, spectator)?.hero);
+            vfx.primalCast(scene, visibleBoardBounds(), source, skill.attack);
           } else {
-            const attacker = d.attacker ?? d.cast_player;
             const source = cardPoint(skill) || cardPoint(playerBoard(state, attacker, slot, spectator)?.hero);
             const target = targetPoint(d.target, attacker, state, slot, spectator);
             if (target) vfx.cast(scene, source, target, element, kinds[element] || "arcane");
@@ -387,6 +399,12 @@
           if (skill.number === dawnNumber) {
             scene.layer?.querySelector(".vfx-dawn-cast")?.classList.add("vfx-dawn-out");
             vfx.dawnHit(scene, visibleBoardBounds(), targets);
+          } else if (skill.number === mindSeaNumber) {
+            scene.layer?.querySelector(".vfx-mind-sea-cast")?.classList.add("vfx-cast-out");
+            vfx.mindSeaHit(scene, targets);
+          } else if (skill.number === primalFlameNumber) {
+            scene.layer?.querySelector(".vfx-primal-cast")?.classList.add("vfx-cast-out");
+            vfx.primalHit(scene, targets, skill.attack);
           } else {
             vfx.hit(scene, targets, element, kinds[element] || "arcane");
           }
@@ -425,11 +443,16 @@
           );
         break;
       case "defense_success": {
+        fadeLegendaryCasts();
         const spell = state?.pending_spell;
         const defended = targetPoint(spell?.target, spell?.attacker_id ?? spell?.attacker, state, slot, spectator);
         add("vfx-shield", defended || center(), colors["水"], "防御", 850);
         break;
       }
+      case "spell_cancelled":
+      case "spell_miss":
+        fadeLegendaryCasts();
+        break;
       case "damage_prevented":
         pulse(d.target, "water", "阻止伤害");
         break;
@@ -456,6 +479,11 @@
       case "effect_trigger":
         if (d.effect === "gain_shield")
           pulse(d.source, "water", "护盾 +" + d.amount);
+        if (d.effect === "mind_sea_maze_reform")
+          root.ArcaneSpellVFX.mindSeaReform(spellScene(), anchor(d.source), d.area);
+        break;
+      case "primal_divine_flame_growth":
+        root.ArcaneSpellVFX.primalGrowth(spellScene(), anchor(d.source), cardPoint({ instance_id: d.exiled }));
         break;
     }
   }

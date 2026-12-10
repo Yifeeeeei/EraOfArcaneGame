@@ -30,6 +30,171 @@ func TestDreamWaterPinnedDeckMatchesWebCatalog(t *testing.T) {
 	t.Fatal("missing 幻梦水 in the catalog")
 }
 
+func TestDreamKeepsWaterSourcesBehindHealthyHero(t *testing.T) {
+	hero := &card{Type: "人物", Life: 5, Position: &game.Position{Col: 1, Row: 1}}
+	d := dreamPosition{state: state{You: player{Hero: hero}}, spellDamage: 2, pressure: 5}
+	d.You.Units[1][1] = hero
+	for _, id := range []string{dreamWolf, dreamMammoth, dreamAntimage} {
+		pos, ok := d.placement(&card{Number: id})
+		if !ok || pos.Row != 2 {
+			t.Fatalf("%s should develop behind the hero, got %+v", id, pos)
+		}
+	}
+	pos, ok := d.placement(&card{Number: dreamFish})
+	if !ok || pos.Row != 0 {
+		t.Fatalf("flying fish should take the exposed front: %+v", pos)
+	}
+	for col := 0; col < 3; col++ {
+		for row := 1; row <= 2; row++ {
+			if d.You.Units[col][row] == nil {
+				d.You.Units[col][row] = &card{Position: &game.Position{Col: col, Row: row}}
+			}
+		}
+	}
+	for _, id := range []string{dreamWolf, dreamMammoth} {
+		if pos, ok := d.placement(&card{Number: id}); ok {
+			t.Fatalf("%s should wait when the only vacancies are in front of the hero: %+v", id, pos)
+		}
+	}
+}
+
+func TestDreamLearnsMindWhenDiscountAndRefreshAreBudgeted(t *testing.T) {
+	mind := &card{Number: dreamMind, LearnCost: map[string]int{"水": 6}}
+	d := dreamPosition{nextWater: 9, available: map[string]int{"水": 7}}
+	if d.learnValue(mind) > 0 {
+		t.Fatal("excess water alone should not trigger learning Mind Sea")
+	}
+	d.You.Hand = append(d.You.Hand, &card{Number: dreamSpring, Cost: map[string]int{"水": 1}})
+	if d.learnValue(mind) > 0 {
+		t.Fatal("discount without a payable refresh should not trigger learning")
+	}
+	d.You.Hand = append(d.You.Hand, &card{Number: dreamWendy, Cost: map[string]int{"水": 6}})
+	if d.learnValue(mind) > 0 {
+		t.Fatal("next turn cannot summon Wendy and afford both casts and the reset")
+	}
+	d.You.Hand[1] = &card{Number: dreamMage, Cost: map[string]int{"水": 3}}
+	if d.learnValue(mind) <= 0 {
+		t.Fatal("the spring, mage and two paid casts fit the schedule")
+	}
+}
+
+func TestDreamUsesCheapSpellToCompleteAnExposedHeroFinish(t *testing.T) {
+	e := scenario(t)
+	icicle := put(t, e, dreamIcicle, 0, 0, 0)
+	mind := put(t, e, dreamMind, 0, 0, 0)
+	e.State.Players[0].Skills[1] = icicle
+	mind.Statuses["使用费用水-1"] = 1
+	e.State.Players[0].Elements["水"] = 3
+	e.State.Players[1].Hero.CurrentLife = 2
+	p, _ := NewForProfile(DreamWaterProfileID)
+	d := next(t, e, p, 0)
+	if d.Action.Action != "cast_spell" || d.Action.Data["instance_id"] != icicle.InstanceID {
+		t.Fatalf("ice spike and mind sea together finish the exposed hero: %+v", d)
+	}
+	if err := e.HandleAction(0, d.Action); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.HandleAction(1, action("no_defend", nil)); err != nil {
+		t.Fatal(err)
+	}
+	d = next(t, e, p, 0)
+	if d.Action.Action != "cast_spell" || d.Action.Data["instance_id"] != mind.InstanceID {
+		t.Fatalf("the remaining water should pay for mind sea: %+v", d)
+	}
+}
+
+func TestDreamRecyclesRippleForTheExposedHero(t *testing.T) {
+	hero := &card{ID: "enemy-hero", Type: "人物", Life: 3, Position: &game.Position{Col: 1, Row: 1}}
+	d := dreamPosition{state: state{Opponent: player{Hero: hero}}}
+	d.Opponent.Units[1][1] = hero
+	ripple := &card{Number: dreamRipple}
+	setup := &card{Number: dreamSpring}
+	if d.recoveryValue(ripple) <= d.recoveryValue(setup) {
+		t.Fatal("the three points to finish the exposed hero outweigh another discount")
+	}
+}
+
+func TestDreamSeeksWallKeeperOnlyUnderSpellPressure(t *testing.T) {
+	guard := &card{Number: dreamGuard, Type: "伙伴", Cost: map[string]int{"水": 7}, Gain: map[string]int{"水": 3}}
+	mage := &card{Number: dreamMage, Type: "伙伴", Cost: map[string]int{"水": 3}}
+	d := dreamPosition{state: state{You: player{Hero: &card{Life: 6}}}, nextWater: 9, defense: 5}
+	if d.summonValue(guard) > 0 || d.searchValue(guard) >= d.searchValue(mage) {
+		t.Fatal("no damaging spell to cover, so Wall Keeper should wait")
+	}
+	d.spellDamage, d.pressure = 4, 8
+	if d.summonValue(guard) < 800 || d.searchValue(guard) <= d.searchValue(mage) {
+		t.Fatal("visible lethal pressure should prioritize finding and deploying Wall Keeper")
+	}
+	d.guardActive = true
+	if d.summonValue(guard) > 0 {
+		t.Fatal("already protected through the next turn should preserve the next copy")
+	}
+}
+
+func TestDreamCanCombineTwoDedicatedDefensesInDuel(t *testing.T) {
+	e := scenario(t)
+	e.State.CurrentTurn = 1
+	defender := e.State.Players[0]
+	wall := put(t, e, dreamMirrorWall, 0, 0, 0)
+	put(t, e, dreamRivers, 0, 0, 0)
+	defender.Skills[1] = wall
+	defender.Elements["水"] = 3
+	defender.Hero.CurrentLife = 1
+	strike := put(t, e, dreamMind, 1, 0, 0)
+	strike.PowerBonus = 2
+	e.State.Players[1].Elements["水"] = 3
+	cast := action("cast_spell", map[string]any{"instance_id": strike.InstanceID, "target_type": "unit", "target_col": 1, "target_row": 1})
+	if err := e.HandleAction(1, cast); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := NewForProfile(DreamWaterProfileID)
+	d := next(t, e, p, 0)
+	if mains, ok := d.Action.Data["skill_ids"].([]any); d.Action.Action != "defend" || !ok || len(mains) != 2 {
+		t.Fatalf("the only adequate defense uses both main spells: %+v", d)
+	}
+	if err := e.HandleAction(0, d.Action); err != nil {
+		t.Fatal(err)
+	}
+	if defender.Hero.CurrentLife != 1 || defender.Hero.Statuses[game.StatusStun] > 0 {
+		t.Fatal("combined defense did not protect the hero")
+	}
+}
+
+func TestDreamRetainsPaymentForDefenseAfterIceDissolve(t *testing.T) {
+	e := scenario(t)
+	e.State.CurrentTurn = 1
+	defender := e.State.Players[0]
+	wall := put(t, e, dreamMirrorWall, 0, 0, 0)
+	ice := put(t, e, dreamDispel, 0, 0, 0)
+	put(t, e, dreamRivers, 0, 0, 0)
+	defender.Skills[1], defender.Skills[2] = wall, ice
+	defender.Elements["水"] = 5
+	defender.Hero.CurrentLife = 1
+	cold := put(t, e, dreamCold, 1, 0, 0)
+	icicle := put(t, e, dreamIcicle, 1, 0, 0)
+	icicle.PowerBonus = 1
+	strike := put(t, e, dreamMind, 1, 0, 0)
+	e.State.Players[1].Skills[1], e.State.Players[1].Skills[2] = cold, icicle
+	e.State.Players[1].Elements["水"] = 5
+	cast := action("cast_spell", map[string]any{"instance_id": strike.InstanceID, "target_type": "unit", "target_col": 1, "target_row": 1, "boost_ids": []string{cold.InstanceID, icicle.InstanceID}})
+	if err := e.HandleAction(1, cast); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := NewForProfile(DreamWaterProfileID)
+	for _, expected := range []string{"react_spell", "resolve_action", "defend"} {
+		d := next(t, e, p, 0)
+		if d.Action.Action != expected {
+			t.Fatalf("expected %s in the defense sequence, got %+v", expected, d)
+		}
+		if err := e.HandleAction(0, d.Action); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if defender.Hero.CurrentLife != 1 || defender.Hero.Statuses[game.StatusStun] != 0 {
+		t.Fatal("the reaction and both main defenses should prevent the hit")
+	}
+}
+
 func TestDreamDefenseCountsRemainingPublicLoad(t *testing.T) {
 	e := scenario(t)
 	put(t, e, dreamRivers, 1, 0, 0)
@@ -156,12 +321,24 @@ func TestDreamDispelCanOpenHitAgainstDefense(t *testing.T) {
 	dispel := put(t, e, dreamDispel, 0, 0, 0)
 	mind := put(t, e, dreamMind, 0, 0, 0)
 	attacker.Skills[1] = dispel
-	attacker.Elements["水"] = 5
+	attacker.Elements["水"] = 3
+	attacker.Hero.ElementsGainBonus["水"] = 2
 	guard := put(t, e, dreamRivers, 1, 0, 0)
-	guard.PowerBonus = 2
+	guard.PowerBonus = 8
 	defender.Elements["水"] = 1
-	cast := action("cast_spell", map[string]any{"instance_id": mind.InstanceID, "target_type": "unit", "target_col": 1, "target_row": 1})
-	if err := e.HandleAction(0, cast); err != nil {
+	p, _ := NewForProfile(DreamWaterProfileID)
+	prepare := next(t, e, p, 0)
+	if prepare.Action.Action != "consume" {
+		t.Fatalf("should reserve the cost of ice dispel before committing a blockable spell: %+v", prepare)
+	}
+	if err := e.HandleAction(0, prepare.Action); err != nil {
+		t.Fatal(err)
+	}
+	cast := next(t, e, p, 0)
+	if cast.Action.Action != "cast_spell" || cast.Action.Data["instance_id"] != mind.InstanceID {
+		t.Fatalf("expected the funded Mind Sea Maze: %+v", cast)
+	}
+	if err := e.HandleAction(0, cast.Action); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.HandleAction(1, action("defend", map[string]any{"skill_ids": []string{guard.InstanceID}})); err != nil {
@@ -170,7 +347,6 @@ func TestDreamDispelCanOpenHitAgainstDefense(t *testing.T) {
 	if e.State.PendingAction == nil || e.State.PendingAction.Type != "dispel_defense_spell" {
 		t.Fatal("missing offensive 冰封消解 window")
 	}
-	p, _ := NewForProfile(DreamWaterProfileID)
 	d := next(t, e, p, 0)
 	startingLife := defender.Hero.CurrentLife
 	if err := e.HandleAction(0, d.Action); err != nil {

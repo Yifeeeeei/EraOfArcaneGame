@@ -486,9 +486,6 @@ func (e *Engine) cardToInfoForPlayer(ps *PlayerState, card *CardInstance) map[st
 		}
 		info["can_boost"] = info["can_attack_boost"]
 		info["can_be_boosted"] = true
-	} else if info["can_defend"] == true && e.State.Phase == PhaseDefenseWindow && e.State.PendingSpell != nil &&
-		e.validateMainSpellDefense(e.State.PendingSpell.Skill, card) != nil {
-		info["can_defend"] = false
 	}
 	if len(card.BoundSkills) > 0 {
 		boundSkills := make([]map[string]any, len(card.BoundSkills))
@@ -535,6 +532,5 @@ func (e *Engine) refreshPendingSpellPowerForModifiedSkill(playerID int, skill *C
 		}
 	}
 	powerTargets := append([]SpellTarget{spell.Target}, spell.ExtraTargets...)
-	spell.TotalPower = e.effectiveSpellPower(playerID, spell.Skill, spell.BoostSkills, powerTargets...)
-	spell.PowerSources = e.spellPowerSources(playerID, spell.Skill, spell.BoostSkills, spell.TotalPower, powerTargets...)
+	spell.TotalPower, spell.PowerSources = e.attackSpellPower(playerID, spell.Skill, spell.BoostSkills, spell.attackPowerBonuses, spell.attackPowerExtra, powerTargets...)
 }

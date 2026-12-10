@@ -1,6 +1,9 @@
 package game
 
-import "eraofarcane/model"
+import (
+	"eraofarcane/model"
+	"sort"
+)
 
 type Card1011101CollectorCoralFenlo struct{ AlwaysActive }
 
@@ -28,21 +31,34 @@ func (Card1011101CollectorCoralFenlo) onOwnItem(ctx *EffectContext, player int) 
 
 func (Card1011101CollectorCoralFenlo) OnDeath(ctx *EffectContext) error {
 	e := ctx.Engine
-	ps := e.State.Players[ctx.PlayerID]
+	e.runResolution("collector topdeck", func() {
+		promptCollectorItemToTop(e, ctx.PlayerID)
+	}, func() {
+		promptCollectorItemToTop(e, ctx.OpponentID)
+	})
+	return nil
+}
+
+func promptCollectorItemToTop(e *Engine, playerID int) {
+	if !e.liveSeat(playerID) {
+		return
+	}
 	var candidates []map[string]any
-	for _, card := range ps.Deck {
-		// This rearranges the deck. It leaves the chosen item to be drawn normally.
+	for _, card := range e.State.Players[playerID].Deck {
+		// The selected item stays in the deck for the next normal draw.
 		if card != nil && card.Card.IsItem() {
 			candidates = append(candidates, candidateInfo(card, "deck", "own"))
 		}
 	}
 	if len(candidates) == 0 {
-		return nil
+		return
 	}
-	e.SetPendingAction(ctx.PlayerID, "collector_item_to_top", "收藏家 珊瑚 芬洛:选择1张道具牌放到牌库顶", candidates, 1, 1, func(selected []string) {
-		e.moveDeckCardToTop(ctx.PlayerID, func(card *CardInstance) bool {
+	sort.Slice(candidates, func(i, j int) bool {
+		return candidates[i]["instance_id"].(string) < candidates[j]["instance_id"].(string)
+	})
+	e.SetPendingAction(playerID, "collector_item_to_top", "收藏家 珊瑚 芬洛:选择1张道具牌放到牌库顶", candidates, 1, 1, func(selected []string) {
+		e.moveDeckCardToTop(playerID, func(card *CardInstance) bool {
 			return card.InstanceID == firstSelected(selected) && card.Card.IsItem()
 		})
 	})
-	return nil
 }

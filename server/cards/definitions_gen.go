@@ -13,36 +13,6 @@ type CardDefinition interface {
 	Card() model.Card
 }
 
-type CardDef1001101 struct{}
-
-func (CardDef1001101) ID() string      { return "1001101" }
-func (CardDef1001101) Name() string    { return "弃子" }
-func (CardDef1001101) Kind() string    { return "伙伴" }
-func (CardDef1001101) Element() string { return "无" }
-
-func (CardDef1001101) Card() model.Card {
-	return model.Card{
-		Number:          "1001101",
-		Type:            "伙伴",
-		Name:            "弃子",
-		Category:        "无",
-		Tag:             "衍生-造物",
-		Description:     "遗言:对周围单位造成1点伤害,如果有单位因此死亡,在该位置召唤1个弃子",
-		Quote:           "弃子非懦,舍得非怯",
-		ElementsCost:    map[string]int{},
-		ElementsGain:    map[string]int{},
-		ElementsExpense: map[string]int{},
-		VersionNum:      "1",
-		VersionName:     "王权纷争",
-		Attack:          -1,
-		Life:            1,
-		Duration:        -1,
-		Power:           -1,
-		Spawns:          []string{},
-		OutputPath:      "output\\王权纷争\\伙伴\\无\\1001101.jpg",
-	}
-}
-
 type CardDef1011001 struct{}
 
 func (CardDef1011001) ID() string      { return "1011001" }
@@ -147,15 +117,15 @@ func (CardDef1011101) Card() model.Card {
 		Name:            "收藏家 珊瑚 芬洛",
 		Category:        "无",
 		Tag:             "传奇-人类",
-		Description:     "诱发回合技:每当你使用或装备1个道具牌,获得1\\无.遗言:从卡组中选择1张道具牌放在你的卡组顶",
+		Description:     "诱发回合技:每当你使用或装备1个道具牌,获得1\\无.遗言:双方玩家各自从卡组中选择1张道具牌放在卡组顶",
 		Quote:           "\"没错啊,小岛上全是我的收藏品,不过这些东西加一起都比不上我的宝贝女儿\"",
-		ElementsCost:    map[string]int{"无": 1},
+		ElementsCost:    map[string]int{"无": 2},
 		ElementsGain:    map[string]int{},
 		ElementsExpense: map[string]int{},
 		VersionNum:      "1",
 		VersionName:     "王权纷争",
 		Attack:          -1,
-		Life:            1,
+		Life:            2,
 		Duration:        -1,
 		Power:           -1,
 		Spawns:          []string{},
@@ -177,18 +147,18 @@ func (CardDef1011102) Card() model.Card {
 		Name:            "\"指挥家\" 洛斯",
 		Category:        "无",
 		Tag:             "传奇-人类",
-		Description:     "引魔.光环:双方法术只能被同种类型的法术防御(强化不受影响).",
+		Description:     "诱发:每当场上有7张卡牌被消耗,可以为你装备一件落幕提琴.主动:消耗此卡才能发动,重置你的所有落幕提琴.",
 		Quote:           "在曾经辉煌的大厅,一人继续排练着无人能听到的乐章",
-		ElementsCost:    map[string]int{"无": 3},
-		ElementsGain:    map[string]int{},
+		ElementsCost:    map[string]int{"无": 7},
+		ElementsGain:    map[string]int{"无": 2},
 		ElementsExpense: map[string]int{},
 		VersionNum:      "1",
 		VersionName:     "王权纷争",
 		Attack:          -1,
-		Life:            2,
+		Life:            3,
 		Duration:        -1,
 		Power:           -1,
-		Spawns:          []string{},
+		Spawns:          []string{"2001101"},
 		OutputPath:      "output\\王权纷争\\伙伴\\无\\1011102.jpg",
 	}
 }
@@ -196,7 +166,7 @@ func (CardDef1011102) Card() model.Card {
 type CardDef1011103 struct{}
 
 func (CardDef1011103) ID() string      { return "1011103" }
-func (CardDef1011103) Name() string    { return "\"弈者\"" }
+func (CardDef1011103) Name() string    { return "\"断指\" " }
 func (CardDef1011103) Kind() string    { return "伙伴" }
 func (CardDef1011103) Element() string { return "无" }
 
@@ -204,21 +174,21 @@ func (CardDef1011103) Card() model.Card {
 	return model.Card{
 		Number:          "1011103",
 		Type:            "伙伴",
-		Name:            "\"弈者\"",
+		Name:            "\"断指\" ",
 		Category:        "无",
-		Tag:             "传奇-人类",
-		Description:     "引魔.绑定技能:入局.主动绝技:对场上所有弃子造成1点伤害",
-		Quote:           "世事如棋,步步谋局;权争似弈,胜负难明",
-		ElementsCost:    map[string]int{"无": 3},
-		ElementsGain:    map[string]int{},
+		Tag:             "传奇-巫师",
+		Description:     "引魔.入场:本局游戏你不能再使用法术防御.光环:你的法术获得+1\\威+1\\攻",
+		Quote:           "你说这是离经叛道,我看这是绝处逢生",
+		ElementsCost:    map[string]int{"无": 2, "暗": 1},
+		ElementsGain:    map[string]int{"光": 1, "无": 1},
 		ElementsExpense: map[string]int{},
 		VersionNum:      "1",
 		VersionName:     "王权纷争",
 		Attack:          -1,
-		Life:            2,
+		Life:            3,
 		Duration:        -1,
 		Power:           -1,
-		Spawns:          []string{"1001101", "3001101"},
+		Spawns:          []string{},
 		OutputPath:      "output\\王权纷争\\伙伴\\无\\1011103.jpg",
 	}
 }
@@ -1208,7 +1178,7 @@ func (CardDef1021115) Card() model.Card {
 		Life:            1,
 		Duration:        -1,
 		Power:           -1,
-		Spawns:          []string{"2001101"},
+		Spawns:          []string{"2001102"},
 		OutputPath:      "output\\王权纷争\\伙伴\\无\\1021115.jpg",
 	}
 }
@@ -1347,10 +1317,10 @@ func (CardDef1111102) Card() model.Card {
 		Name:            "\"流放者\" 索拓尔",
 		Category:        "火",
 		Tag:             "传奇-巫师",
-		Description:     "光环:你的火焰法术额外选择与原本目标相邻的所有单位为目标(不能重复).入场:从你的技能池学习焚风并作为此卡的绑定技能,无需入场花费",
+		Description:     "入场:从你的技能池学习1个入场花费小于6并且包含\\火和\\气的法术作为此卡的绑定技能,无需入场花费,该法术和被该法术强化的火焰法术会额外选择与原本目标相邻的所有单位为目标(不能重复)",
 		Quote:           "传说凯尔特草原曾是繁茂的森林,直到索拓尔用漫天的火焰将其焚烧殆尽,尔后万物复苏,草原遂成",
-		ElementsCost:    map[string]int{"无": 1, "气": 2, "火": 4},
-		ElementsGain:    map[string]int{"气": 1, "火": 2},
+		ElementsCost:    map[string]int{"无": 1, "气": 2, "火": 5},
+		ElementsGain:    map[string]int{"气": 1, "火": 1},
 		ElementsExpense: map[string]int{},
 		VersionNum:      "1",
 		VersionName:     "王权纷争",
@@ -2127,15 +2097,15 @@ func (CardDef1121109) Card() model.Card {
 		Name:            "神火兽骑手",
 		Category:        "火",
 		Tag:             "人类",
-		Description:     "主动绝技:消耗1个友方其他火焰伙伴才能发动,下一次你的火焰法术\\威上升其入场花费元素的数值",
+		Description:     "入场:直到下个回合结束,你的所有火焰法术获得+2\\威或+1\\攻",
 		Quote:           "",
-		ElementsCost:    map[string]int{"火": 5},
-		ElementsGain:    map[string]int{"气": 1, "火": 2},
+		ElementsCost:    map[string]int{"火": 3},
+		ElementsGain:    map[string]int{"气": 1, "火": 1},
 		ElementsExpense: map[string]int{},
 		VersionNum:      "1",
 		VersionName:     "王权纷争",
 		Attack:          -1,
-		Life:            3,
+		Life:            2,
 		Duration:        -1,
 		Power:           -1,
 		Spawns:          []string{},
@@ -2277,15 +2247,15 @@ func (CardDef1121114) Card() model.Card {
 		Name:            "军团将星",
 		Category:        "火",
 		Tag:             "人类",
-		Description:     "引魔.祈咒:直到下个回合结束,你的所有火焰法术获得+2\\威或+1\\攻",
+		Description:     "主动回合技:消耗1个友方其他火焰伙伴才能发动,下一次你的火焰法术\\威上升其入场花费元素的数值",
 		Quote:           "",
-		ElementsCost:    map[string]int{"地": 1, "气": 1, "火": 2},
-		ElementsGain:    map[string]int{},
+		ElementsCost:    map[string]int{"地": 1, "气": 1, "火": 5},
+		ElementsGain:    map[string]int{"无": 1, "火": 2},
 		ElementsExpense: map[string]int{},
 		VersionNum:      "1",
 		VersionName:     "王权纷争",
-		Attack:          -1,
-		Life:            3,
+		Attack:          2,
+		Life:            4,
 		Duration:        -1,
 		Power:           -1,
 		Spawns:          []string{},
@@ -3237,7 +3207,7 @@ func (CardDef1221108) Card() model.Card {
 		Name:            "心莲镜魔师",
 		Category:        "水",
 		Tag:             "巫师",
-		Description:     "引魔.回合技:在你使用1个创造种类的技能后,可以翻取1张水纹属性道具牌,如果是反制卡牌可以立刻盖放在场上并且入场费用变为0",
+		Description:     "引魔.诱发回合技:在你使用1个创造种类的技能后,释放一次水占术的效果(查看牌堆顶4张牌并检索其中1张水纹卡牌,其余按任意顺序置于牌堆顶或牌堆底)",
 		Quote:           "",
 		ElementsCost:    map[string]int{"水": 5},
 		ElementsGain:    map[string]int{"水": 2},
@@ -3447,7 +3417,7 @@ func (CardDef1221115) Card() model.Card {
 		Name:            "凛冬城御魔师",
 		Category:        "水",
 		Tag:             "巫师",
-		Description:     "祈咒:使你已学习的所有技能下一次使用花费-1\\水",
+		Description:     "引魔.祈咒:使你已学习的所有技能下一次使用花费-1\\水",
 		Quote:           "",
 		ElementsCost:    map[string]int{"水": 7},
 		ElementsGain:    map[string]int{"水": 3},
@@ -4478,7 +4448,7 @@ func (CardDef1321112) Card() model.Card {
 		Life:            2,
 		Duration:        -1,
 		Power:           -1,
-		Spawns:          []string{"2001101"},
+		Spawns:          []string{"2001102"},
 		OutputPath:      "output\\王权纷争\\伙伴\\气\\1321112.jpg",
 	}
 }
@@ -4508,7 +4478,7 @@ func (CardDef1321113) Card() model.Card {
 		Life:            1,
 		Duration:        -1,
 		Power:           -1,
-		Spawns:          []string{"2001101"},
+		Spawns:          []string{"2001102"},
 		OutputPath:      "output\\王权纷争\\伙伴\\气\\1321113.jpg",
 	}
 }
@@ -6758,7 +6728,7 @@ func (CardDef1521110) Card() model.Card {
 		Life:            1,
 		Duration:        -1,
 		Power:           -1,
-		Spawns:          []string{"2001101"},
+		Spawns:          []string{"2001102"},
 		OutputPath:      "output\\王权纷争\\伙伴\\光\\1521110.jpg",
 	}
 }
@@ -6788,7 +6758,7 @@ func (CardDef1521111) Card() model.Card {
 		Life:            3,
 		Duration:        -1,
 		Power:           -1,
-		Spawns:          []string{"2001101"},
+		Spawns:          []string{"2001102"},
 		OutputPath:      "output\\王权纷争\\伙伴\\光\\1521111.jpg",
 	}
 }
@@ -6810,15 +6780,15 @@ func (CardDef1521112) Card() model.Card {
 		Description:     "诱发回合技:敌方使用法术后,将2张九霄印记洗入对手卡组",
 		Quote:           "",
 		ElementsCost:    map[string]int{"光": 3, "气": 1},
-		ElementsGain:    map[string]int{"光": 1, "气": 1},
+		ElementsGain:    map[string]int{"光": 2},
 		ElementsExpense: map[string]int{},
 		VersionNum:      "1",
 		VersionName:     "王权纷争",
 		Attack:          -1,
-		Life:            2,
+		Life:            3,
 		Duration:        -1,
 		Power:           -1,
-		Spawns:          []string{"2001101"},
+		Spawns:          []string{"2001102"},
 		OutputPath:      "output\\王权纷争\\伙伴\\光\\1521112.jpg",
 	}
 }
@@ -8056,13 +8026,43 @@ func (CardDef1621115) Card() model.Card {
 type CardDef2001101 struct{}
 
 func (CardDef2001101) ID() string      { return "2001101" }
-func (CardDef2001101) Name() string    { return "九霄印记" }
+func (CardDef2001101) Name() string    { return "落幕提琴" }
 func (CardDef2001101) Kind() string    { return "道具" }
 func (CardDef2001101) Element() string { return "无" }
 
 func (CardDef2001101) Card() model.Card {
 	return model.Card{
 		Number:          "2001101",
+		Type:            "道具",
+		Name:            "落幕提琴",
+		Category:        "无",
+		Tag:             "衍生-装备",
+		Description:     "此卡攻击时需额外支付1\\无",
+		Quote:           "\"乐曲终会完结,你总要走出这里\"",
+		ElementsCost:    map[string]int{},
+		ElementsGain:    map[string]int{},
+		ElementsExpense: map[string]int{},
+		VersionNum:      "1",
+		VersionName:     "王权纷争",
+		Attack:          1,
+		Life:            -1,
+		Duration:        -1,
+		Power:           -1,
+		Spawns:          []string{},
+		OutputPath:      "output\\王权纷争\\道具\\无\\2001101.jpg",
+	}
+}
+
+type CardDef2001102 struct{}
+
+func (CardDef2001102) ID() string      { return "2001102" }
+func (CardDef2001102) Name() string    { return "九霄印记" }
+func (CardDef2001102) Kind() string    { return "道具" }
+func (CardDef2001102) Element() string { return "无" }
+
+func (CardDef2001102) Card() model.Card {
+	return model.Card{
+		Number:          "2001102",
 		Type:            "道具",
 		Name:            "九霄印记",
 		Category:        "无",
@@ -8079,7 +8079,7 @@ func (CardDef2001101) Card() model.Card {
 		Duration:        -1,
 		Power:           -1,
 		Spawns:          []string{},
-		OutputPath:      "output\\王权纷争\\道具\\无\\2001101.jpg",
+		OutputPath:      "output\\王权纷争\\道具\\无\\2001102.jpg",
 	}
 }
 
@@ -9387,7 +9387,7 @@ func (CardDef2021116) Card() model.Card {
 		Name:            "奥能炸弹",
 		Category:        "无",
 		Tag:             "消耗品",
-		Description:     "对法力范围内的1个单位造成2点伤害",
+		Description:     "对敌方前排的1个单位造成2点伤害",
 		Quote:           "",
 		ElementsCost:    map[string]int{"无": 3},
 		ElementsGain:    map[string]int{},
@@ -9400,36 +9400,6 @@ func (CardDef2021116) Card() model.Card {
 		Power:           -1,
 		Spawns:          []string{},
 		OutputPath:      "output\\王权纷争\\道具\\无\\2021116.jpg",
-	}
-}
-
-type CardDef2021117 struct{}
-
-func (CardDef2021117) ID() string      { return "2021117" }
-func (CardDef2021117) Name() string    { return "落幕提琴" }
-func (CardDef2021117) Kind() string    { return "道具" }
-func (CardDef2021117) Element() string { return "无" }
-
-func (CardDef2021117) Card() model.Card {
-	return model.Card{
-		Number:          "2021117",
-		Type:            "道具",
-		Name:            "落幕提琴",
-		Category:        "无",
-		Tag:             "装备-神器",
-		Description:     "主动回合技:选择自己场上1个技能,改变该技能类型(创造、驱动、幻变、聚能、灵媒、神秘)",
-		Quote:           "\"乐曲终会完结,你总要走出这里\"",
-		ElementsCost:    map[string]int{"无": 2},
-		ElementsGain:    map[string]int{"无": 1},
-		ElementsExpense: map[string]int{},
-		VersionNum:      "1",
-		VersionName:     "王权纷争",
-		Attack:          -1,
-		Life:            -1,
-		Duration:        -1,
-		Power:           -1,
-		Spawns:          []string{},
-		OutputPath:      "output\\王权纷争\\道具\\无\\2021117.jpg",
 	}
 }
 
@@ -11249,7 +11219,7 @@ func (CardDef2221110) Card() model.Card {
 		Tag:             "消耗品-法术卷轴-幻变",
 		Description:     "范围:全场.本回合你每使用过1个水纹法术,此卡获得+3\\威",
 		Quote:           "",
-		ElementsCost:    map[string]int{"水": 6},
+		ElementsCost:    map[string]int{"水": 5},
 		ElementsGain:    map[string]int{},
 		ElementsExpense: map[string]int{},
 		VersionNum:      "1",
@@ -12068,7 +12038,7 @@ func (CardDef2321107) Card() model.Card {
 		Life:            -1,
 		Duration:        -1,
 		Power:           -1,
-		Spawns:          []string{"2001101"},
+		Spawns:          []string{"2001102"},
 		OutputPath:      "output\\王权纷争\\道具\\气\\2321107.jpg",
 	}
 }
@@ -12329,7 +12299,7 @@ func (CardDef2411102) Card() model.Card {
 		Tag:             "传奇-装备-神器",
 		Description:     "诱发:双方玩家每使用2个法术,该玩家必须移除自己场上1点负载.诱发:如果此卡失去所有负载,摧毁此卡",
 		Quote:           "这还算是原来的那个古树之心吗?",
-		ElementsCost:    map[string]int{"地": 5},
+		ElementsCost:    map[string]int{"地": 4, "无": 1},
 		ElementsGain:    map[string]int{"地": 2, "暗": 1},
 		ElementsExpense: map[string]int{},
 		VersionNum:      "1",
@@ -13928,7 +13898,7 @@ func (CardDef2521108) Card() model.Card {
 		Life:            -1,
 		Duration:        -1,
 		Power:           -1,
-		Spawns:          []string{"2001101"},
+		Spawns:          []string{"2001102"},
 		OutputPath:      "output\\王权纷争\\道具\\光\\2521108.jpg",
 	}
 }
@@ -15070,36 +15040,6 @@ func (CardDef3001002) Card() model.Card {
 		Power:           -1,
 		Spawns:          []string{},
 		OutputPath:      "output\\基础包\\技能\\无\\3001002.jpg",
-	}
-}
-
-type CardDef3001101 struct{}
-
-func (CardDef3001101) ID() string      { return "3001101" }
-func (CardDef3001101) Name() string    { return "入局" }
-func (CardDef3001101) Kind() string    { return "技能" }
-func (CardDef3001101) Element() string { return "无" }
-
-func (CardDef3001101) Card() model.Card {
-	return model.Card{
-		Number:          "3001101",
-		Type:            "技能",
-		Name:            "入局",
-		Category:        "无",
-		Tag:             "衍生-咒术-驱动",
-		Description:     "速攻.为任意玩家召唤1个弃子(由你决定位置)",
-		Quote:           "棋至困局,破者得道,乱者失机",
-		ElementsCost:    map[string]int{},
-		ElementsGain:    map[string]int{},
-		ElementsExpense: map[string]int{"无": 1},
-		VersionNum:      "1",
-		VersionName:     "王权纷争",
-		Attack:          -1,
-		Life:            -1,
-		Duration:        -1,
-		Power:           -1,
-		Spawns:          []string{},
-		OutputPath:      "output\\王权纷争\\技能\\无\\3001101.jpg",
 	}
 }
 
@@ -16617,7 +16557,7 @@ func (CardDef3121111) Card() model.Card {
 		Name:            "火墙术",
 		Category:        "火",
 		Tag:             "法术-创造",
-		Description:     "此卡攻击或防御时,只能用仅防御型火焰法术来强化.此卡攻击或防御成功后,每超过敌方法术4\\威,对敌方所有前排单位造成1点伤害",
+		Description:     "此卡攻击或防御时,只能用仅防御型火焰法术来强化.诱发:此卡攻击或防御成功后,每超过敌方法术4\\威,对敌方所有前排单位造成1点伤害",
 		Quote:           "",
 		ElementsCost:    map[string]int{"火": 4},
 		ElementsGain:    map[string]int{},
@@ -17487,7 +17427,7 @@ func (CardDef3221110) Card() model.Card {
 		Name:            "劫掠之潮",
 		Category:        "水",
 		Tag:             "法术-驱动",
-		Description:     "范围:前排.命中:你的场上每有1个名字带有掠夺者的伙伴,随机弃置敌方1张手牌并且你抽1张牌",
+		Description:     "范围:前排.命中:你的场上每有1个名字带有掠夺者的伙伴,随机弃置敌方1张手牌,然后对目标额外造成手牌不足的数量伤害",
 		Quote:           "",
 		ElementsCost:    map[string]int{"暗": 1, "水": 4},
 		ElementsGain:    map[string]int{},
@@ -18373,6 +18313,36 @@ func (CardDef3321110) Card() model.Card {
 	}
 }
 
+type CardDef3321111 struct{}
+
+func (CardDef3321111) ID() string      { return "3321111" }
+func (CardDef3321111) Name() string    { return "云霄庆宴" }
+func (CardDef3321111) Kind() string    { return "技能" }
+func (CardDef3321111) Element() string { return "气" }
+
+func (CardDef3321111) Card() model.Card {
+	return model.Card{
+		Number:          "3321111",
+		Type:            "技能",
+		Name:            "云霄庆宴",
+		Category:        "气",
+		Tag:             "咒术-幻变",
+		Description:     "双方各自抽1张牌(次序由你选择)",
+		Quote:           "",
+		ElementsCost:    map[string]int{"无": 1, "气": 1},
+		ElementsGain:    map[string]int{},
+		ElementsExpense: map[string]int{"气": 1},
+		VersionNum:      "1",
+		VersionName:     "王权纷争",
+		Attack:          -1,
+		Life:            -1,
+		Duration:        -1,
+		Power:           -1,
+		Spawns:          []string{},
+		OutputPath:      "output\\王权纷争\\技能\\气\\3321111.jpg",
+	}
+}
+
 type CardDef3411101 struct{}
 
 func (CardDef3411101) ID() string      { return "3411101" }
@@ -18387,9 +18357,9 @@ func (CardDef3411101) Card() model.Card {
 		Name:            "时岁轮转",
 		Category:        "地",
 		Tag:             "传奇-咒术-幻变",
-		Description:     "冷却2.异能:双方玩家不能打出、召唤任何卡牌,不能学习、使用任何法术,不能使用卡牌攻击.此卡的学习和使用花费必须严格为地脉和奥术元素",
+		Description:     "冷却3.异能:双方玩家不能打出、召唤任何卡牌,不能学习、使用任何法术.此卡的学习和使用花费必须严格为地脉和奥术元素",
 		Quote:           "\"你看起来,还和我记忆中一样\"",
-		ElementsCost:    map[string]int{"地": 1, "无": 1},
+		ElementsCost:    map[string]int{"地": 2, "无": 2},
 		ElementsGain:    map[string]int{},
 		ElementsExpense: map[string]int{"地": 1, "无": 1},
 		VersionNum:      "1",
@@ -18417,14 +18387,14 @@ func (CardDef3411102) Card() model.Card {
 		Name:            "蔽天阵 血沙",
 		Category:        "地",
 		Tag:             "传奇-法术-创造",
-		Description:     "冷却1.范围:全场.主动回合技:双方各自选择支付自己场上单位的最多3点负载或生命值(由你先进行),在此卡上放置差值数量的标记物.每一点标记物此卡获得+3\\威和+1\\攻",
+		Description:     "冷却1.范围:全场.诱发:双方回合开始时,必须支付各自场上的1点负载或\\血.诱发:每当有卡牌因效果失去1点负载或\\血,此卡获得+1\\威",
 		Quote:           "遮沙蔽风了",
-		ElementsCost:    map[string]int{"地": 5, "暗": 2},
+		ElementsCost:    map[string]int{"地": 4, "暗": 2},
 		ElementsGain:    map[string]int{},
-		ElementsExpense: map[string]int{"地": 4, "暗": 1},
+		ElementsExpense: map[string]int{"地": 3, "暗": 1},
 		VersionNum:      "1",
 		VersionName:     "王权纷争",
-		Attack:          0,
+		Attack:          1,
 		Life:            -1,
 		Duration:        -1,
 		Power:           1,
@@ -19017,7 +18987,7 @@ func (CardDef3421105) Card() model.Card {
 		Name:            "苍老之触",
 		Category:        "地",
 		Tag:             "法术-幻变",
-		Description:     "命中:如果目标为伙伴,使其失去所有负载",
+		Description:     "命中:使目标失去所有负载",
 		Quote:           "",
 		ElementsCost:    map[string]int{"地": 3, "暗": 1},
 		ElementsGain:    map[string]int{},
@@ -20067,11 +20037,11 @@ func (CardDef3521111) Card() model.Card {
 		Name:            "九霄敕令",
 		Category:        "光",
 		Tag:             "咒术-创造",
-		Description:     "冷却1.翻开对方卡组顶5张牌,每有1张九霄印记使你获得1\\无并抽1张牌,然后对方重洗卡组",
+		Description:     "冷却1.诱发:对方使用法术攻击时才能使用此卡,翻开对方卡组顶5张牌,每有1张九霄印记使你获得1\\无和护盾1,然后对方重洗卡组",
 		Quote:           "",
 		ElementsCost:    map[string]int{"光": 1, "气": 1},
 		ElementsGain:    map[string]int{},
-		ElementsExpense: map[string]int{},
+		ElementsExpense: map[string]int{"光": 1},
 		VersionNum:      "1",
 		VersionName:     "王权纷争",
 		Attack:          -1,
@@ -21974,7 +21944,6 @@ func (CardDef4611102) Card() model.Card {
 }
 
 var compiledCardDefinitions = []CardDefinition{
-	CardDef1001101{},
 	CardDef1011001{},
 	CardDef1011002{},
 	CardDef1011003{},
@@ -22243,6 +22212,7 @@ var compiledCardDefinitions = []CardDefinition{
 	CardDef1621114{},
 	CardDef1621115{},
 	CardDef2001101{},
+	CardDef2001102{},
 	CardDef2011001{},
 	CardDef2011002{},
 	CardDef2011003{},
@@ -22287,7 +22257,6 @@ var compiledCardDefinitions = []CardDefinition{
 	CardDef2021114{},
 	CardDef2021115{},
 	CardDef2021116{},
-	CardDef2021117{},
 	CardDef2111001{},
 	CardDef2111002{},
 	CardDef2111101{},
@@ -22476,7 +22445,6 @@ var compiledCardDefinitions = []CardDefinition{
 	CardDef2621112{},
 	CardDef3001001{},
 	CardDef3001002{},
-	CardDef3001101{},
 	CardDef3011101{},
 	CardDef3021001{},
 	CardDef3021002{},
@@ -22586,6 +22554,7 @@ var compiledCardDefinitions = []CardDefinition{
 	CardDef3321108{},
 	CardDef3321109{},
 	CardDef3321110{},
+	CardDef3321111{},
 	CardDef3411101{},
 	CardDef3411102{},
 	CardDef3421001{},

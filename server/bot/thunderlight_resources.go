@@ -66,7 +66,7 @@ func (p *Policy) thunderFund(s state, opts map[string]game.DecisionCard, plan th
 	}
 	sort.SliceStable(choices, func(i, j int) bool { return score(choices[i]) > score(choices[j]) })
 	for _, i := range choices {
-		if needLight > 0 && i.gain["光"] == 0 {
+		if i.source.ID == text(move.Data["attacker_id"]) || needLight > 0 && i.gain["光"] == 0 {
 			continue
 		}
 		if !p.blocked[Fingerprint(i.move)] {

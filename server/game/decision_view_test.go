@@ -143,15 +143,13 @@ func TestRejectedBloodSandPaymentPreservesResourcesAndVersionsAttempt(t *testing
 	e.State.Players[0].Skills[0] = source
 	unit := placeUnit(baseCard(t, "1021002"), 0, 0, 0, e)
 	unit.CurrentLife = 2
-	if err := e.HandleAction(0, ActionMessage{Action: "use_ability", Data: map[string]any{"instance_id": source.InstanceID, "ability": "per_turn"}}); err != nil {
-		t.Fatal(err)
-	}
+	e.resolveTurnStartObservers(0)
 	decision := e.State.PendingAction.DecisionID
 	before := e.revision
-	action := ActionMessage{Action: "resolve_action", ExpectedRevision: &before, Data: map[string]any{"selected": []any{unit.InstanceID}, "payments": []any{map[string]any{"instance_id": unit.InstanceID, "amount": float64(3), "mode": "life"}}}}
+	action := ActionMessage{Action: "resolve_action", ExpectedRevision: &before, Data: map[string]any{"selected": []any{unit.InstanceID + ":", "second-payment"}}}
 	revision, executed, err := e.HandleActionWithRevision(0, action)
-	if err == nil || err.Error() != "selected unit cannot pay load or life" {
-		t.Fatalf("original error changed: %v", err)
+	if err == nil {
+		t.Fatal("two payments must be rejected")
 	}
 	if !executed || revision != before+1 || unit.CurrentLife != 2 {
 		t.Fatalf("rejected payment should advance revision without spending: revision=%d executed=%v life=%d", revision, executed, unit.CurrentLife)

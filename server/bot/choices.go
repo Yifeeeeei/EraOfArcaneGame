@@ -3,6 +3,7 @@ package bot
 import (
 	"encoding/json"
 	"eraofarcane/game"
+	"maps"
 	"sort"
 )
 
@@ -283,6 +284,18 @@ func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 	}
 	best := 100000
 	var result Decision
+	preferredPayment := opts
+	if p.isThunderlight() {
+		front := s.You.front()
+		for _, c := range s.You.units() {
+			if c.Attack > 0 && c.Position != nil && c.Position.Row == front && opts[c.ID].CanOverexert {
+				if len(preferredPayment) == len(opts) {
+					preferredPayment = maps.Clone(opts)
+				}
+				delete(preferredPayment, c.ID)
+			}
+		}
+	}
 	for mask := 1; mask < (1 << len(spells)); mask++ {
 		power := 0
 		cost := map[string]int{}
@@ -309,7 +322,11 @@ func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 		if power < s.defensePower() {
 			continue
 		}
-		pay, overexert, ok := defensivePayment(s, opts, cost, remaining <= 0 || critical || posture)
+		allowHero := remaining <= 0 || critical || posture
+		pay, overexert, ok := defensivePayment(s, preferredPayment, cost, allowHero)
+		if !ok && len(preferredPayment) < len(opts) {
+			pay, overexert, ok = defensivePayment(s, opts, cost, allowHero)
+		}
 		if !ok {
 			continue
 		}

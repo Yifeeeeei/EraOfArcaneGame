@@ -178,7 +178,8 @@
   border: 1px solid #b7e3e7c0;
   border-radius: inherit;
 }
-.vfx-dawn-out {
+.vfx-dawn-out,
+.vfx-cast-out {
   animation: fx-dawn-out 0.22s ease-out both;
 }
 .vfx-departure {

@@ -26,7 +26,7 @@ func (Card3121008FireBarrier) ModifySpellStats(ctx *EffectContext, stats *SpellS
 }
 
 func (Card3121008FireBarrier) OnSpellHit(ctx *EffectContext) error {
-	if !fireBarrierIncludesFireSpell(ctx) {
+	if !isFriendlySpellHit(ctx) || !fireBarrierIncludesFireSpell(ctx) {
 		return nil
 	}
 	for _, unit := range affectedUnitsFromHit(ctx) {

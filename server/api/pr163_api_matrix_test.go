@@ -893,7 +893,7 @@ func TestPR163APIPainScreamPromptOverWebSocket(t *testing.T) {
 		col, row int
 	}{
 		{card: "1121113", col: 0, row: 0},
-		{card: "1121109", col: 1, row: 0},
+		{card: "1121114", col: 1, row: 0},
 		{card: "1021002", col: 2, row: 0},
 	} {
 		pr163PostJSON(t, server.URL, "/api/test-room/add-card", map[string]any{
@@ -937,24 +937,24 @@ func TestPR163APIPainScreamPromptOverWebSocket(t *testing.T) {
 	}
 	riderUnit, _ := units[1].([]any)
 	riderCard, _ := riderUnit[0].(map[string]any)
-	if riderCard["name"] != "神火兽骑手" {
-		t.Fatalf("unexpected rider fixture: %v", riderCard)
+	if riderCard["name"] != "军团将星" {
+		t.Fatalf("unexpected general fixture: %v", riderCard)
 	}
 	if err := actorConn.WriteJSON(map[string]any{
 		"action": "use_ability", "request_id": "pr163-pain-trigger", "data": map[string]any{
-			"instance_id": fmt.Sprint(riderCard["instance_id"]), "ability_type": "ultimate",
+			"instance_id": fmt.Sprint(riderCard["instance_id"]), "ability_type": "per_turn",
 		},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if result := pr163ReadActionResult(t, actorConn, "pr163-pain-trigger"); result["ok"] != true {
-		t.Fatalf("Divine Fire Rider trigger was rejected: %v", result)
+		t.Fatalf("Legion General trigger was rejected: %v", result)
 	}
 	actorState = pr163ReadStateSync(t, actorConn)
 	_ = pr163ReadStateSync(t, opponentConn)
 	consumePrompt, ok := actorState["pending_action"].(map[string]any)
-	if !ok || consumePrompt["type"] != "divine_fire_rider_consume_companion" {
-		t.Fatalf("Divine Fire Rider consume prompt missing: %v", actorState)
+	if !ok || consumePrompt["type"] != "legion_general_consume_companion" {
+		t.Fatalf("Legion General consume prompt missing: %v", actorState)
 	}
 	units, _ = actorState["you"].(map[string]any)["units"].([]any)
 	hellhoundUnit, _ := units[0].([]any)

@@ -148,6 +148,9 @@ func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
 		if !e.payDefenseCostWithOptions(ps, totalCost, action, overexertUnits, e.playerHasLightWildcard(ps)) {
 			return fmt.Errorf("invalid payment")
 		}
+		mains := append(append([]*CardInstance{}, defenseSkills...), defenseScrolls...)
+		boosts := append(append([]*CardInstance{}, boostSkills...), boostScrolls...)
+		e.State.PendingSpell.defensePowerBonuses = e.allocateSpellPowerBonuses(playerID, mains, boosts, skillPurposeDefend, skillPurposeDefenseBoost, true)
 		e.commitSpellTapCosts(tapCosts)
 		e.recordSpellUsePayments(ps, paymentParts, actualPayment, assignedPayments)
 		e.destroyFuyeDoomedAfterExert(overexertUnits)
@@ -398,13 +401,19 @@ func (e *Engine) moveHandSpellScrollsToGraveyard(ps *PlayerState, cards []*CardI
 func (e *Engine) finishDefenseResolution(playerID int, defenseSkills []*CardInstance, boostSkills []*CardInstance, overexerted int, powerBonusSource *CardInstance, powerBonus int, nullified ...*CardInstance) {
 	defenseSkills = e.filterIceSoulSealCancelledBoosts(defenseSkills)
 	boostSkills = e.filterIceSoulSealCancelledBoosts(boostSkills)
-	totalDefPower := e.totalEffectiveSkillPower(playerID, defenseSkills, skillPurposeDefend) +
-		e.totalEffectiveSkillPower(playerID, boostSkills, skillPurposeDefenseBoost)
-	if powerBonusSource != nil && (cardInstanceInSlice(defenseSkills, powerBonusSource) || cardInstanceInSlice(boostSkills, powerBonusSource)) {
-		totalDefPower += max(powerBonus, 0)
+	spell := e.State.PendingSpell
+	if spell.defensePowerBonuses == nil {
+		spell.defensePowerBonuses = e.allocateSpellPowerBonuses(playerID, defenseSkills, boostSkills, skillPurposeDefend, skillPurposeDefenseBoost, true)
 	}
-	if len(nullified) > 0 && (cardInstanceInSlice(defenseSkills, nullified[0]) || cardInstanceInSlice(boostSkills, nullified[0])) {
-		totalDefPower -= e.defenseSourcePower(playerID, nullified[0], defenseSkills, powerBonusSource, powerBonus)
+	totalDefPower := 0
+	var powerSources []SpellPowerSource
+	for _, source := range append(append([]*CardInstance{}, defenseSkills...), boostSkills...) {
+		power := e.defenseSourcePower(playerID, source, defenseSkills, powerBonusSource, powerBonus)
+		if len(nullified) > 0 && source == nullified[0] {
+			power = 0
+		}
+		totalDefPower += power
+		powerSources = append(powerSources, spellPowerSourceForCard(source, power, cardInstanceInSlice(defenseSkills, source)))
 	}
 
 	attackPower := e.State.PendingSpell.TotalPower
@@ -418,6 +427,7 @@ func (e *Engine) finishDefenseResolution(playerID int, defenseSkills []*CardInst
 			"defender":      playerID,
 			"target_player": targetSeat,
 			"defense_power": totalDefPower,
+			"power_sources": powerSources,
 			"attack_power":  attackPower,
 			"skills_used":   len(defenseSkills) + len(boostSkills),
 			"overexerted":   overexerted,
@@ -519,7 +529,7 @@ func (e *Engine) defenseSourcePower(playerID int, source *CardInstance, mains []
 	if cardInstanceInSlice(mains, source) {
 		purpose = skillPurposeDefend
 	}
-	power := e.effectiveSkillPowerForPurpose(playerID, source, purpose)
+	power := e.effectiveSkillPowerForPurposeWithData(playerID, source, nil, purpose, map[string]any{"stat": "power"}, e.State.PendingSpell.defensePowerBonuses)
 	if source == bonusSource {
 		power += max(bonus, 0)
 	}

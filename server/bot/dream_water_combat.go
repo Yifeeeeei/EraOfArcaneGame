@@ -4,17 +4,24 @@ import "eraofarcane/game"
 
 func (d dreamPosition) impactValue(t game.DecisionTarget) int {
 	value := 0
+	front := d.Opponent.front()
+	behindFront := d.Opponent.Hero != nil && d.Opponent.Hero.Position != nil && d.Opponent.Hero.Position.Row > front
+	finishControl := d.mind != nil && d.discounted() && d.nextWater >= 8
 	for _, hit := range t.Impacts {
 		unit := d.Opponent.find(hit.InstanceID)
 		if unit == nil {
 			continue
 		}
 		damage := hit.Damage + hit.EffectDamage
+		blocker := behindFront && unit.Position != nil && unit.Position.Row == front && !unit.Stealth
 		if damage > 0 && damage >= unit.Life {
 			if unit.Type == "人物" {
 				return 500
 			}
 			value += 29 + 10*sum(unit.Gain) + 5*max(0, unit.Attack)
+			if blocker {
+				value += 24
+			}
 			continue
 		}
 		value += spellStatusLoss(unit, hit, d.opts[unit.ID].CanOverexert)
@@ -25,6 +32,9 @@ func (d dreamPosition) impactValue(t game.DecisionTarget) int {
 			}
 		} else {
 			value += 3 * damage
+			if blocker && finishControl {
+				value += damage * max(5, 26-6*unit.Life)
+			}
 		}
 	}
 	return value
@@ -50,17 +60,27 @@ func (d dreamPosition) attackMoves(add dreamMoveAdder) {
 		for _, target := range d.opts[c.ID].Targets {
 			value := d.impactValue(target)
 			if c.Number == dreamMind {
-				if value < 15 && (d.mindFollowup(target.Cost) == 0 || d.enemyDefense >= target.Power) {
+				follow := d.mindFollowup(target.Cost)
+				if value < 15 && follow < 2 {
 					continue
 				}
-				base := 385
-				if target.Power > d.enemyDefense {
+				base, plainValue := 385, value
+				switch {
+				case target.Power > d.enemyDefense:
 					base += 55
-				} else if d.mindFollowup(target.Cost) == 0 && !d.canOpenWithDispel(target) {
+				case follow == 0:
 					base -= 180
-					value /= 3
+					plainValue /= 3
+					if reserve := d.dispelReserve(target); reserve != nil {
+						add(dawnCast(c, target, nil, nil), target.Cost, 440+value, "先留费用用冰封消解拆掉最强防御来源", reserve)
+					}
+				default:
+					base += 34 * min(3, follow)
 				}
-				add(dawnCast(c, target, nil, nil), target.Cost, base+value, "用心海迷离切断可见的行动与负载")
+				add(dawnCast(c, target, nil, nil), target.Cost, base+plainValue, "用心海迷离切断可见的行动与负载")
+				if reserve := d.wendyReserve(target.Cost); reserve != nil && (value >= 24 || target.Power <= d.enemyDefense) {
+					add(dawnCast(c, target, nil, nil), target.Cost, base+value+48, "用心海迷离打开雯迪连发窗口", reserve)
+				}
 				for _, boost := range d.You.spells() {
 					if boost != nil && boost != c && d.opts[boost.ID].CanAttackBoost && target.Power <= d.enemyDefense && target.Power+d.opts[boost.ID].AttackBoostPower > d.enemyDefense && value >= 26 {
 						add(dawnCast(c, target, nil, []string{boost.ID}), plus(target.Cost, d.opts[boost.ID].AttackBoostCost), 465+value, "强化恰好跨过公开防御威力")
@@ -70,6 +90,10 @@ func (d dreamPosition) attackMoves(add dreamMoveAdder) {
 			}
 			if value >= 500 && target.Power > d.enemyDefense {
 				add(dawnCast(c, target, nil, nil), target.Cost, 1350, "公开防御过不了斩杀法术")
+				continue
+			}
+			if dreamStarter(c) && d.supportSpellCompletesHeroFinish(target) {
+				add(dawnCast(c, target, nil, nil), target.Cost, 940, "先用低费法术补伤害，留足心海迷离收尾")
 				continue
 			}
 			if d.waveRefreshCost(c) > 0 && d.mind != nil && d.mind.Horizontal && d.opts[d.mind.ID].CanCastAfterReset {
@@ -101,13 +125,63 @@ func (d dreamPosition) attackMoves(add dreamMoveAdder) {
 	}
 }
 
-func (d dreamPosition) canOpenWithDispel(target game.DecisionTarget) bool {
-	c := dawnFind(d.You.Skills, dreamDispel)
-	if c == nil || !dawnReady(c) || target.Power <= 0 {
+func (d dreamPosition) supportSpellCompletesHeroFinish(target game.DecisionTarget) bool {
+	hero := d.Opponent.Hero
+	if d.mind == nil || hero == nil || hero.Life > 4 || target.Power <= d.enemyDefense || !d.opts[d.mind.ID].CanCast {
 		return false
 	}
-	_, ok := payment(d.state, d.available, plus(target.Cost, d.opts[c.ID].UseCost))
-	return ok && target.Power+4 >= d.enemyDefense
+	finishingDamage := 0
+	for _, hit := range target.Impacts {
+		if hit.InstanceID == hero.ID {
+			finishingDamage = hit.Damage
+		}
+	}
+	if finishingDamage <= 0 {
+		return false
+	}
+	for _, next := range d.opts[d.mind.ID].Targets {
+		if next.Power <= d.enemyDefense {
+			continue
+		}
+		for _, hit := range next.Impacts {
+			if hit.InstanceID != hero.ID || hit.Damage <= 0 {
+				continue
+			}
+			combined := plus(target.Cost, next.Cost)
+			if _, ok := payment(d.state, d.available, combined); ok &&
+				finishingDamage+hit.Damage*(1+d.mindFollowup(combined)) >= hero.Life {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (d dreamPosition) wendyReserve(castCost map[string]int) map[string]int {
+	wendy := dawnFind(d.You.units(), dreamWendy)
+	if wendy == nil || wendy.Used >= 2 || wendy.Statuses[game.StatusPetrify] > 0 || sum(castCost) >= 3 {
+		return nil
+	}
+	reserve := plus(castCost, map[string]int{"水": 2})
+	// The next-use prayer is consumed by the first cast. Budget with the
+	// recurring cost when it exceeds the currently quoted one-shot cost.
+	second := max(d.opts[d.mind.ID].UseCost["水"], d.mind.AttackCost["水"])
+	if _, ok := payment(d.state, d.available, plus(reserve, map[string]int{"水": second})); ok {
+		return reserve
+	}
+	return nil
+}
+
+func (d dreamPosition) dispelReserve(target game.DecisionTarget) map[string]int {
+	c := dawnFind(d.You.Skills, dreamDispel)
+	if !dawnReady(c) || target.Power <= d.afterDispel {
+		return nil
+	}
+	reserve := plus(target.Cost, d.opts[c.ID].UseCost)
+	if _, ok := payment(d.state, d.available, reserve); ok {
+		return reserve
+	}
+	return nil
 }
 
 func (d dreamPosition) waveRefreshCost(cast *card) int {
@@ -126,37 +200,61 @@ func (d dreamPosition) mindFollowup(firstCost map[string]int) int {
 	if d.mind == nil || d.bestTarget(d.opts[d.mind.ID].Targets) == 0 {
 		return 0
 	}
-	use := d.opts[d.mind.ID].UseCost
-	if sum(use) < 3 {
-		for _, c := range d.You.field() {
-			if c == nil {
-				continue
+	use := d.mind.AttackCost
+	if use == nil {
+		use = d.opts[d.mind.ID].UseCost
+	}
+	budget, available := firstCost, d.available
+	repeats := 0
+	tryAdd := func(cost map[string]int) {
+		next := plus(budget, cost)
+		if _, ok := payment(d.state, available, next); ok {
+			budget = next
+			repeats++
+		}
+	}
+	for _, c := range d.You.field() {
+		if c == nil || !d.usableRefresh(c) {
+			continue
+		}
+		switch {
+		case c.Number == dreamMage && sum(use) < 3:
+			tryAdd(use)
+		case c.Number == dreamWand && sum(use) < 3 && d.opts[c.ID].CanConsume:
+			before, previousAvailable := repeats, available
+			available = plus(available, nil)
+			for element, load := range d.opts[c.ID].ConsumeGain {
+				available[element] -= load
 			}
-			budget := plus(firstCost, use)
-			available := d.available
-			switch {
-			case c.Number == dreamMage && !c.UltimateUsed && c.Statuses[game.StatusPetrify] == 0:
-			case c.Number == dreamWand && d.opts[c.ID].CanConsume:
-				available = plus(available, map[string]int{"无": -c.Gain["无"]})
-			case c.Number == dreamWendy && c.Used < 2 && c.Statuses[game.StatusPetrify] == 0 && sum(firstCost) < 3:
-				budget = plus(budget, map[string]int{"水": 2})
-			default:
-				continue
+			tryAdd(use)
+			if repeats == before {
+				available = previousAvailable
 			}
-			if _, ok := payment(d.state, available, budget); ok {
-				return 1
+		case c.Number == dreamWendy && (sum(d.opts[d.mind.ID].UseCost) < 3 || sum(use) < 3):
+			for i := c.Used; i < 2; i++ {
+				tryAdd(plus(use, map[string]int{"水": 2}))
+				if sum(use) >= 3 {
+					break
+				}
 			}
 		}
 	}
+	wave := dawnFind(d.You.Skills, dreamWave)
 	for _, c := range d.You.spells() {
-		if dreamStarter(c) && d.opts[c.ID].CanCast && d.waveRefreshCost(c) > 0 {
-			budget := plus(plus(firstCost, d.opts[c.ID].UseCost), d.waveAdjustedMindCost(c))
-			if _, ok := payment(d.state, d.available, budget); ok {
-				return 1
-			}
+		if !dreamStarter(c) || !d.opts[c.ID].CanCast || wave == nil {
+			continue
+		}
+		extra := d.waveRefreshCost(c)
+		if extra > 0 {
+			tryAdd(plus(d.opts[c.ID].UseCost, plus(use, map[string]int{"水": extra})))
+			break
+		}
+		if d.opts[wave.ID].CanCast {
+			tryAdd(plus(d.opts[wave.ID].UseCost, plus(d.opts[c.ID].UseCost, plus(use, map[string]int{"水": 1}))))
+			break
 		}
 	}
-	return 0
+	return repeats
 }
 
 func (d dreamPosition) refreshMoves(add dreamMoveAdder) {
@@ -199,6 +297,19 @@ func (d dreamPosition) refreshMoves(add dreamMoveAdder) {
 		}
 	}
 	if mind.CanCast {
+		wave := dawnFind(d.You.Skills, dreamWave)
+		if wave != nil && d.opts[wave.ID].CanCast && value >= 28 {
+			for _, starter := range d.You.Skills {
+				if !dreamStarter(starter) || !d.opts[starter.ID].CanCastAfterReset || len(d.opts[starter.ID].Targets) == 0 {
+					continue
+				}
+				budget := plus(d.opts[wave.ID].UseCost, plus(mind.UseCost, plus(d.opts[starter.ID].UseCost, plus(d.mind.AttackCost, map[string]int{"水": 3}))))
+				if _, ok := payment(d.state, d.available, budget); ok {
+					add(dawnCast(wave, game.DecisionTarget{Type: "none"}, nil, nil), d.opts[wave.ID].UseCost, 560, "先启动踏浪术，让心海迷离和小法术交替重置")
+					break
+				}
+			}
+		}
 		for _, c := range d.You.units() {
 			if c.Number == dreamWarlock && d.opts[c.ID].CanUltimate && d.frostBonus(mind.Targets) >= 24 {
 				if _, ok := payment(d.state, d.available, mind.UseCost); ok && value >= 18 {
@@ -253,7 +364,7 @@ func (p *Policy) dreamDefend(s state, opts map[string]game.DecisionCard) Decisio
 			}
 		}
 	}
-	defense := p.singleMainDefense(s, opts, risk, decline)
+	defense := p.dreamDefenseForPower(s, opts, risk, decline)
 	if defense.Action.Action == "defend" {
 		return defense
 	}
@@ -261,53 +372,106 @@ func (p *Policy) dreamDefend(s state, opts map[string]game.DecisionCard) Decisio
 	if dispel == nil || !opts[dispel.ID].CanReact {
 		return decline
 	}
-	for _, c := range s.You.spells() {
-		if c == nil || !opts[c.ID].CanDefend {
-			continue
+	reduction := 0
+	for _, source := range s.Spell.Sources {
+		reduction = max(reduction, source.Power)
+	}
+	if reduction == 0 {
+		return decline
+	}
+	pay, tapped, ok := defensivePayment(s, opts, opts[dispel.ID].UseCost, lethal || risk >= 35)
+	if !ok {
+		return decline
+	}
+	remaining := s
+	after := *s.Spell
+	after.Power, after.Required = max(0, s.Spell.Power-reduction), max(0, s.defensePower()-reduction)
+	remaining.Spell = &after
+	remaining.You.Elements = plus(s.You.Elements, nil)
+	remainingOpts := make(map[string]game.DecisionCard, len(opts))
+	for id, opt := range opts {
+		remainingOpts[id] = opt
+	}
+	for _, id := range tapped {
+		if payer := s.You.find(id); payer != nil {
+			remaining.You.Elements = plus(remaining.You.Elements, payer.Gain)
 		}
-		for _, source := range s.Spell.Sources {
-			if source.Power <= 0 || c.DefensePower < s.defensePower()-source.Power {
-				continue
-			}
-			cost := opts[dispel.ID].UseCost
-			if _, _, ok := defensivePayment(s, opts, plus(cost, opts[c.ID].DefenseCost), true); !ok {
-				continue
-			}
-			pay, tapped, ok := defensivePayment(s, opts, cost, lethal || risk >= 35)
-			if !ok {
-				continue
-			}
-			data := map[string]any{"instance_id": dispel.ID, "payment": pay, "overexert_ids": tapped}
-			if s.Spell.WindowID != 0 {
-				data["window_id"] = s.Spell.WindowID
-			}
-			move := action("react_spell", data)
-			remaining := s
-			remaining.You.Elements = plus(s.You.Elements, nil)
-			remainingOpts := make(map[string]game.DecisionCard, len(opts))
-			for id, opt := range opts {
-				remainingOpts[id] = opt
-			}
-			for _, id := range tapped {
-				payer := s.You.find(id)
-				if payer != nil {
-					remaining.You.Elements = plus(remaining.You.Elements, payer.Gain)
-				}
-				opt := remainingOpts[id]
-				opt.CanOverexert = false
-				remainingOpts[id] = opt
-			}
-			// Excess from an overexerted card is lost. Only existing pool
-			// elements not used by the reaction can pay the later defense.
-			for elem, amount := range remaining.You.Elements {
-				remaining.You.Elements[elem] = min(s.You.Elements[elem], max(0, amount-pay[elem]))
-			}
-			if _, _, ok := defensivePayment(remaining, remainingOpts, opts[c.ID].DefenseCost, true); ok && !p.blocked[Fingerprint(move)] {
-				return Decision{move, "冰封消解将可见威力降至当前主防可挡的范围"}
-			}
+		opt := remainingOpts[id]
+		opt.CanOverexert = false
+		remainingOpts[id] = opt
+	}
+	// Excess overexerted load is lost after paying for the reaction.
+	for elem, amount := range remaining.You.Elements {
+		remaining.You.Elements[elem] = min(s.You.Elements[elem], max(0, amount-pay[elem]))
+	}
+	if followUp := p.dreamDefenseForPower(remaining, remainingOpts, risk, decline); followUp.Action.Action != "defend" {
+		return decline
+	}
+	data := map[string]any{"instance_id": dispel.ID, "payment": pay, "overexert_ids": tapped}
+	if s.Spell.WindowID != 0 {
+		data["window_id"] = s.Spell.WindowID
+	}
+	move := action("react_spell", data)
+	if p.blocked[Fingerprint(move)] {
+		return decline
+	}
+	return Decision{move, "冰封消解降威后，剩余负载仍能支付完整防御"}
+}
+
+func (p *Policy) dreamDefenseForPower(s state, opts map[string]game.DecisionCard, risk int, decline Decision) Decision {
+	if s.Mode == game.ModeTeams {
+		return p.singleMainDefense(s, opts, risk, decline)
+	}
+	var known []*card
+	for _, c := range s.You.spells() {
+		if c != nil && (opts[c.ID].CanDefend || opts[c.ID].CanDefenseBoost) {
+			known = append(known, c)
 		}
 	}
-	return decline
+	known = known[:min(10, len(known))]
+	chosen, best := decline, 10000
+	var visit func(int, []string, []string, map[string]int, int, int)
+	visit = func(i int, mains, boosts []string, cost map[string]int, power, opportunity int) {
+		penalty := sum(cost)*4 + opportunity
+		if penalty >= best {
+			return
+		}
+		if len(mains) > 0 && power >= s.defensePower() {
+			pay, overexert, ok := defensivePayment(s, opts, cost, risk >= 35)
+			if !ok {
+				return
+			}
+			penalty += 7 * len(overexert)
+			for _, id := range overexert {
+				if source := s.You.find(id); source != nil {
+					penalty += 3 * sum(source.Gain)
+				}
+			}
+			move := action("defend", map[string]any{"skill_ids": mains, "boost_ids": boosts, "overexert_ids": overexert, "payment": pay})
+			if penalty < best && (risk >= 70 || penalty < risk) && !p.blocked[Fingerprint(move)] {
+				chosen, best = Decision{move, "用够威的最低成本防御保住人物和主要水源"}, penalty
+			}
+			return
+		}
+		if i == len(known) {
+			return
+		}
+		c := known[i]
+		o := opts[c.ID]
+		visit(i+1, mains, boosts, cost, power, opportunity)
+		if o.CanDefend {
+			keep := 4
+			if c.Number == dreamMind {
+				keep = 35
+			}
+			visit(i+1, append(mains, c.ID), boosts, plus(cost, o.DefenseCost), power+c.DefensePower, opportunity+keep)
+		}
+		if o.CanDefenseBoost && (!o.CanDefend || c.DefenseBoostPower > c.DefensePower || sum(o.DefenseBoostCost) < sum(o.DefenseCost)) {
+			visit(i+1, mains, append(boosts, c.ID), plus(cost, o.DefenseBoostCost), power+c.DefenseBoostPower, opportunity+7)
+		}
+	}
+	visit(0, nil, nil, nil, 0, 0)
+	return chosen
 }
 
 func dreamPublicFollowUp(s state) int {

@@ -29,8 +29,8 @@ type Card1021110RockWallGuard struct{ AlwaysActive }
 
 func (Card1021110RockWallGuard) ID() string   { return "1021110" }
 func (Card1021110RockWallGuard) Name() string { return "岩壁护卫军" }
-func (Card1021110RockWallGuard) OnSpellHit(ctx *EffectContext) error {
-	if ctx == nil || ctx.Source == nil || ctx.Source.UltimateUsed || isFriendlySpellHit(ctx) {
+func (Card1021110RockWallGuard) OnSpellHitBeforeDamage(ctx *EffectContext) error {
+	if ctx == nil || ctx.Source == nil || ctx.Source.UltimateUsed || !isEnemySpellCast(ctx) {
 		return nil
 	}
 	ps := ctx.Engine.State.Players[ctx.PlayerID]

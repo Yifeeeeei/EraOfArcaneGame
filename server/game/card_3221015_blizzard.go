@@ -29,7 +29,7 @@ func (Card3221015Blizzard) ModifySpellStats(ctx *EffectContext, stats *SpellStat
 }
 
 func (Card3221015Blizzard) OnSpellHit(ctx *EffectContext) error {
-	if ctx.Target == nil || ctx.Target.Card == nil || !ctx.Target.Card.IsSkill() {
+	if !isFriendlySpellHit(ctx) || ctx.Target == nil || ctx.Target.Card == nil {
 		return nil
 	}
 	if ctx.Target.Card.Category != model.ElementWater && ctx.Target.Card.Category != model.ElementAir {
