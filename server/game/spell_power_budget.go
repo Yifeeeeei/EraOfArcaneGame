@@ -56,8 +56,8 @@ func nextPowerBonusApplies(modifier TemporaryModifier, skill *CardInstance, purp
 	return false
 }
 
-func (e *Engine) commitAttackSpellPower(playerID int, skill *CardInstance, boosts []*CardInstance, extra int, targets ...SpellTarget) (int, []SpellPowerSource, spellPowerBonuses) {
+func (e *Engine) commitAttackSpellPower(playerID int, skill *CardInstance, boosts []*CardInstance, targets ...SpellTarget) (int, []SpellPowerSource, spellPowerBonuses) {
 	bonuses := e.allocateSpellPowerBonuses(playerID, []*CardInstance{skill}, boosts, skillPurposeAttack, skillPurposeAttackBoost, true)
-	power, sources := e.attackSpellPower(playerID, skill, boosts, bonuses, extra, targets...)
+	power, sources := e.attackSpellPower(playerID, skill, boosts, bonuses, targets...)
 	return power, sources, bonuses
 }

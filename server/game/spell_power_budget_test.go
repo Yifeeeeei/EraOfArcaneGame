@@ -57,7 +57,7 @@ func TestOneShotSpellPowerIsAssignedToOneMatchingSource(t *testing.T) {
 		len(e.State.Players[0].TempModifiers) != 1 {
 		t.Fatalf("preview power %d, expected %d without spending charges", got, want)
 	}
-	power, sources, bonuses := e.commitAttackSpellPower(0, drive, []*CardInstance{first, second}, 0)
+	power, sources, bonuses := e.commitAttackSpellPower(0, drive, []*CardInstance{first, second})
 	if power != want || sources[1].Power != first.Card.Power+2 || sources[2].Power != second.Card.Power ||
 		len(e.State.Players[0].TempModifiers) != 0 {
 		t.Fatalf("power must be assigned once to the first qualifying boost: %+v", sources)

@@ -60,7 +60,7 @@ func (e *Engine) startVirtualSpellCastNoBoost(playerID int, skill *CardInstance,
 	}
 	e.notifySkillUseCommitted(playerID, skill)
 	e.applyCoralBellyFirstSpellAttackBonus(playerID, skill)
-	totalPower, powerSources, powerBonuses := e.commitAttackSpellPower(playerID, skill, nil, 0, target)
+	totalPower, powerSources, powerBonuses := e.commitAttackSpellPower(playerID, skill, nil, target)
 
 	isSorcery := isSorcerySkill(skill.Card)
 	skill.usePayment = map[string]int{}
@@ -122,7 +122,7 @@ func (e *Engine) startVirtualSpellCastWithBoosts(playerID int, skill *CardInstan
 		e.notifySkillUseCommitted(playerID, boost)
 	}
 	e.applyCoralBellyFirstSpellAttackBonus(playerID, skill)
-	totalPower, powerSources, powerBonuses := e.commitAttackSpellPower(playerID, skill, boostSkills, 0, target)
+	totalPower, powerSources, powerBonuses := e.commitAttackSpellPower(playerID, skill, boostSkills, target)
 	isSorcery := isSorcerySkill(skill.Card)
 	skill.usePayment = map[string]int{}
 	e.recordSpellAttack(playerID, skill)

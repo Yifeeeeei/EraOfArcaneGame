@@ -561,7 +561,7 @@ func tapSkills(skills []*CardInstance) {
 
 func (e *Engine) effectiveSpellPower(playerID int, skill *CardInstance, boostSkills []*CardInstance, targets ...SpellTarget) int {
 	bonuses := e.allocateSpellPowerBonuses(playerID, []*CardInstance{skill}, boostSkills, skillPurposeAttack, skillPurposeAttackBoost, false)
-	power, _ := e.attackSpellPower(playerID, skill, boostSkills, bonuses, 0, targets...)
+	power, _ := e.attackSpellPower(playerID, skill, boostSkills, bonuses, targets...)
 	return power
 }
 
@@ -601,7 +601,7 @@ func (e *Engine) spellAttackWithModifiers(playerID int, skill *CardInstance, bas
 	return max(damage, 0)
 }
 
-func (e *Engine) attackSpellPower(playerID int, skill *CardInstance, boosts []*CardInstance, bonuses spellPowerBonuses, extraPower int, targets ...SpellTarget) (int, []SpellPowerSource) {
+func (e *Engine) attackSpellPower(playerID int, skill *CardInstance, boosts []*CardInstance, bonuses spellPowerBonuses, targets ...SpellTarget) (int, []SpellPowerSource) {
 	extra := map[string]any{"stat": "power"}
 	if len(targets) > 0 {
 		extra["spell_target"] = targets[0]
@@ -610,7 +610,7 @@ func (e *Engine) attackSpellPower(playerID int, skill *CardInstance, boosts []*C
 			extra["spell_target_unit"] = unit
 		}
 	}
-	mainPower := e.effectiveSkillPowerForPurposeWithData(playerID, skill, skill, skillPurposeAttack, extra, bonuses) + extraPower
+	mainPower := e.effectiveSkillPowerForPurposeWithData(playerID, skill, skill, skillPurposeAttack, extra, bonuses)
 	total := mainPower
 	sources := []SpellPowerSource{spellPowerSourceForCard(skill, mainPower, true)}
 	for _, boost := range boosts {

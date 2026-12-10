@@ -546,5 +546,5 @@ func (e *Engine) refreshPendingSpellPowerForModifiedSkill(playerID int, skill *C
 		}
 	}
 	powerTargets := append([]SpellTarget{spell.Target}, spell.ExtraTargets...)
-	spell.TotalPower, spell.PowerSources = e.attackSpellPower(playerID, spell.Skill, spell.BoostSkills, spell.attackPowerBonuses, spell.attackPowerExtra, powerTargets...)
+	spell.TotalPower, spell.PowerSources = e.attackSpellPower(playerID, spell.Skill, spell.BoostSkills, spell.attackPowerBonuses, powerTargets...)
 }

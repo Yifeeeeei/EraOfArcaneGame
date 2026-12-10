@@ -2,11 +2,12 @@ package game
 
 import "fmt"
 
-// SpellTapCostBehavior declares an additional tap payment for every use of a
-// spell, including defense and boosts. Eligibility and bonus queries are pure.
+// SpellTapCostBehavior declares an additional tap payment for spell use,
+// including defense and boosts. Eligibility and bonus queries are pure.
 type SpellTapCostBehavior interface {
 	HasActiveSpellTapCost(*CardInstance) bool
-	SpellTapCostBonus(*EffectContext, *CardInstance) int
+	OptionalSpellTapCost() bool
+	SpellTapCostBonus(*EffectContext, *CardInstance) (bonus int, eligible bool)
 }
 
 type spellTapCost struct {
@@ -15,13 +16,13 @@ type spellTapCost struct {
 }
 
 func (e *Engine) prepareSpellTapCosts(player int, sources []*CardInstance, action ActionMessage, retry func(ActionMessage) error) ([]spellTapCost, bool, error) {
-	var required []*CardInstance
+	var tapSources []*CardInstance
 	for _, source := range sources {
 		if b, ok := cardBehavior(source).(SpellTapCostBehavior); ok && b.HasActiveSpellTapCost(source) {
-			required = append(required, source)
+			tapSources = append(tapSources, source)
 		}
 	}
-	if len(required) == 0 {
+	if len(tapSources) == 0 {
 		return nil, false, nil
 	}
 	selected := make(map[string]string)
@@ -30,47 +31,57 @@ func (e *Engine) prepareSpellTapCosts(player int, sources []*CardInstance, actio
 			selected[id], _ = value.(string)
 		}
 	}
-	if len(required) == 1 && selected[required[0].InstanceID] == "" {
-		selected[required[0].InstanceID], _ = action.Data["consume_id"].(string)
-		if selected[required[0].InstanceID] == "" && action.Action == "use_item" {
-			selected[required[0].InstanceID], _ = action.Data["sacrifice_id"].(string)
+	if len(tapSources) == 1 && selected[tapSources[0].InstanceID] == "" {
+		if id, _ := action.Data["consume_id"].(string); id != "" {
+			selected[tapSources[0].InstanceID] = id
+		}
+	}
+	// Older clients sent sacrifice_id for the optional payment or for a lone scroll.
+	if legacyID, _ := action.Data["sacrifice_id"].(string); legacyID != "" {
+		for _, source := range tapSources {
+			if _, chosen := selected[source.InstanceID]; chosen {
+				continue
+			}
+			behavior := cardBehavior(source).(SpellTapCostBehavior)
+			if behavior.OptionalSpellTapCost() || (action.Action == "use_item" && len(tapSources) == 1) {
+				selected[source.InstanceID] = legacyID
+				break
+			}
 		}
 	}
 	reserved := map[string]bool{}
 	for _, id := range stringsFromAnySlice(anySliceFromData(action.Data, "overexert_ids")) {
 		reserved[id] = true
 	}
-	// A unit cannot also pay an independent sacrifice cost in the same action.
-	if action.Action != "use_item" || len(required) != 1 || action.Data["consume_id"] != nil || action.Data["consume_ids"] != nil {
-		if id, _ := action.Data["sacrifice_id"].(string); id != "" {
-			reserved[id] = true
-		}
-	}
 	var plans []spellTapCost
-	for _, source := range required {
+	var missing []*CardInstance
+	for _, source := range tapSources {
+		behavior := cardBehavior(source).(SpellTapCostBehavior)
 		id := selected[source.InstanceID]
 		if id == "" {
+			if !behavior.OptionalSpellTapCost() {
+				missing = append(missing, source)
+			}
 			continue
 		}
 		target := e.findCardOnField(e.State.Players[player], id)
-		bonus := cardBehavior(source).(SpellTapCostBehavior).SpellTapCostBonus(e.skillContext(player, source), target)
-		if reserved[id] || bonus <= 0 {
+		bonus, eligible := behavior.SpellTapCostBonus(e.skillContext(player, source), target)
+		if reserved[id] || !eligible {
 			return nil, false, fmt.Errorf("%s 的消耗费用需要另选可横置的友方伙伴，不能重复透支或消耗同一张牌", source.Card.Name)
 		}
 		reserved[id] = true
 		plans = append(plans, spellTapCost{source, target, bonus})
 	}
-	for _, source := range required {
-		if selected[source.InstanceID] != "" {
-			continue
-		}
+	if len(missing) > 0 {
+		source := missing[0]
+		behavior := cardBehavior(source).(SpellTapCostBehavior)
 		var candidates []map[string]any
 		for _, target := range e.getAllFieldCards(e.State.Players[player]) {
-			if !reserved[target.InstanceID] && cardBehavior(source).(SpellTapCostBehavior).SpellTapCostBonus(e.skillContext(player, source), target) > 0 {
+			if _, eligible := behavior.SpellTapCostBonus(e.skillContext(player, source), target); !reserved[target.InstanceID] && eligible {
 				candidates = append(candidates, candidateInfo(target, "unit", "own"))
 			}
 		}
-		if len(candidates) < len(required)-len(plans) {
+		if len(candidates) < len(missing) {
 			return nil, false, fmt.Errorf("%s 没有足够的伙伴支付消耗费用", source.Card.Name)
 		}
 		e.SetPendingActionWithError(player, "spell_tap_cost", source.Card.Name+":选择要消耗的友方伙伴（保留在场）", candidates, 1, 1, nil, false,

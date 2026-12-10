@@ -214,7 +214,7 @@ func (e *Engine) useSpellScrollItemWithCost(playerID int, action ActionMessage, 
 func (e *Engine) startSpellScrollCast(playerID int, scroll *CardInstance, target SpellTarget) {
 	boostSkills := []*CardInstance{}
 	e.applyCoralBellyFirstSpellAttackBonus(playerID, scroll)
-	totalPower, powerSources, powerBonuses := e.commitAttackSpellPower(playerID, scroll, boostSkills, 0, target)
+	totalPower, powerSources, powerBonuses := e.commitAttackSpellPower(playerID, scroll, boostSkills, target)
 
 	e.recordSpellAttack(playerID, scroll)
 	spellCastData := map[string]any{

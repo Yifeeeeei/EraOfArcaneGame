@@ -93,18 +93,13 @@ func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
 	if !e.canPayCostWithOverexertOptions(ps, totalCost, overexertUnits, e.playerHasLightWildcard(ps)) {
 		return fmt.Errorf("not enough elements for defense")
 	}
-	defensePowerSources := append([]*CardInstance{}, defenseSkills...)
-	defensePowerSources = append(defensePowerSources, boostSkills...)
-	defensePowerSacrifice, defensePowerSacrificeSource, defensePowerSacrificeBonus, err := e.validateSpellPowerSacrificeForSources(playerID, defensePowerSources, action)
-	if err != nil {
-		return err
-	}
-	tapSources := append(append(append([]*CardInstance{}, defensePowerSources...), defenseScrolls...), boostScrolls...)
+	tapSources := append(append([]*CardInstance{}, mainSpells...), boostSkills...)
+	tapSources = append(tapSources, boostScrolls...)
 	tapCosts, handled, err := e.prepareSpellTapCosts(playerID, tapSources, action, func(a ActionMessage) error { return e.handleDefend(playerID, a) })
 	if handled || err != nil {
 		return err
 	}
-	reservedSacrificeTargets := append(append([]*CardInstance{}, overexertUnits...), defensePowerSacrifice)
+	reservedSacrificeTargets := append([]*CardInstance{}, overexertUnits...)
 	for _, tap := range tapCosts {
 		reservedSacrificeTargets = append(reservedSacrificeTargets, tap.target)
 	}
@@ -154,9 +149,6 @@ func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
 		e.commitSpellTapCosts(tapCosts)
 		e.recordSpellUsePayments(ps, paymentParts, actualPayment, assignedPayments)
 		e.destroyFuyeDoomedAfterExert(overexertUnits)
-		if defensePowerSacrifice != nil && defensePowerSacrificeBonus > 0 {
-			e.destroyUnitWithCause(defensePowerSacrifice, playerID, DeathCauseSacrifice)
-		}
 		tapSkills(defenseSkills)
 		tapSkills(boostSkills)
 		usedSkills := append([]*CardInstance{}, defenseSkills...)
@@ -185,10 +177,10 @@ func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
 		if e.State.PendingSpell == nil {
 			return
 		}
-		if e.promptDispelDefenseSpellIfEligible(e.State.PendingSpell.AttackerID, playerID, defenseSources, boostSources, len(overexertUnits), defensePowerSacrificeSource, defensePowerSacrificeBonus) {
+		if e.promptDispelDefenseSpellIfEligible(e.State.PendingSpell.AttackerID, playerID, defenseSources, boostSources, len(overexertUnits)) {
 			return
 		}
-		e.finishDefenseResolution(playerID, defenseSources, boostSources, len(overexertUnits), defensePowerSacrificeSource, defensePowerSacrificeBonus)
+		e.finishDefenseResolution(playerID, defenseSources, boostSources, len(overexertUnits))
 	}
 	e.runResolution("defense after payment",
 		func() { e.commitSpellSacrifices(playerID, sacrifices) },
@@ -398,7 +390,7 @@ func (e *Engine) moveHandSpellScrollsToGraveyard(ps *PlayerState, cards []*CardI
 	}
 }
 
-func (e *Engine) finishDefenseResolution(playerID int, defenseSkills []*CardInstance, boostSkills []*CardInstance, overexerted int, powerBonusSource *CardInstance, powerBonus int, nullified ...*CardInstance) {
+func (e *Engine) finishDefenseResolution(playerID int, defenseSkills []*CardInstance, boostSkills []*CardInstance, overexerted int, nullified ...*CardInstance) {
 	defenseSkills = e.filterIceSoulSealCancelledBoosts(defenseSkills)
 	boostSkills = e.filterIceSoulSealCancelledBoosts(boostSkills)
 	spell := e.State.PendingSpell
@@ -408,7 +400,7 @@ func (e *Engine) finishDefenseResolution(playerID int, defenseSkills []*CardInst
 	totalDefPower := 0
 	var powerSources []SpellPowerSource
 	for _, source := range append(append([]*CardInstance{}, defenseSkills...), boostSkills...) {
-		power := e.defenseSourcePower(playerID, source, defenseSkills, powerBonusSource, powerBonus)
+		power := e.defenseSourcePower(playerID, source, defenseSkills)
 		if len(nullified) > 0 && source == nullified[0] {
 			power = 0
 		}
@@ -521,7 +513,7 @@ type defensePowerNullifier interface {
 	CanNullifyDefensePower(*CardInstance) bool
 }
 
-func (e *Engine) defenseSourcePower(playerID int, source *CardInstance, mains []*CardInstance, bonusSource *CardInstance, bonus int) int {
+func (e *Engine) defenseSourcePower(playerID int, source *CardInstance, mains []*CardInstance) int {
 	if source == nil || source.Statuses[iceSoulSealCancelledBoostStatus] > 0 {
 		return 0
 	}
@@ -529,14 +521,10 @@ func (e *Engine) defenseSourcePower(playerID int, source *CardInstance, mains []
 	if cardInstanceInSlice(mains, source) {
 		purpose = skillPurposeDefend
 	}
-	power := e.effectiveSkillPowerForPurposeWithData(playerID, source, nil, purpose, map[string]any{"stat": "power"}, e.State.PendingSpell.defensePowerBonuses)
-	if source == bonusSource {
-		power += max(bonus, 0)
-	}
-	return max(0, power)
+	return e.effectiveSkillPowerForPurposeWithData(playerID, source, nil, purpose, map[string]any{"stat": "power"}, e.State.PendingSpell.defensePowerBonuses)
 }
 
-func (e *Engine) promptDispelDefenseSpellIfEligible(attackerID, defenderID int, defenseSkills, boostSkills []*CardInstance, overexerted int, bonusSource *CardInstance, bonus int) bool {
+func (e *Engine) promptDispelDefenseSpellIfEligible(attackerID, defenderID int, defenseSkills, boostSkills []*CardInstance, overexerted int) bool {
 	dispel, nullify := e.findReadyDispelSkill(attackerID, defenseSkills)
 	if dispel == nil {
 		return false
@@ -546,7 +534,7 @@ func (e *Engine) promptDispelDefenseSpellIfEligible(attackerID, defenderID int, 
 	byID := map[string]*CardInstance{}
 	totalPower := 0
 	for _, source := range sources {
-		totalPower += e.defenseSourcePower(defenderID, source, defenseSkills, bonusSource, bonus)
+		totalPower += e.defenseSourcePower(defenderID, source, defenseSkills)
 	}
 	spell := e.State.PendingSpell
 	required := e.requiredDefensePowerForSpell(spell.Skill, spell.TotalPower)
@@ -554,7 +542,7 @@ func (e *Engine) promptDispelDefenseSpellIfEligible(attackerID, defenderID int, 
 		if source == nil || source.Card == nil || source.Statuses[iceSoulSealCancelledBoostStatus] > 0 {
 			continue
 		}
-		power := e.defenseSourcePower(defenderID, source, defenseSkills, bonusSource, bonus)
+		power := e.defenseSourcePower(defenderID, source, defenseSkills)
 		isMain := cardInstanceInSlice(defenseSkills, source)
 		if nullify && power <= 0 || !nullify && (!isMain || !isDefenseOnlySkill(source.Card)) {
 			continue
@@ -576,7 +564,7 @@ func (e *Engine) promptDispelDefenseSpellIfEligible(attackerID, defenderID int, 
 	e.SetPendingActionWithError(attackerID, "dispel_defense_spell", prompt, candidates, 0, 1, cost, true,
 		func(selected []string, data map[string]any) error {
 			if len(selected) == 0 {
-				e.finishDefenseResolution(defenderID, defenseSkills, boostSkills, overexerted, bonusSource, bonus)
+				e.finishDefenseResolution(defenderID, defenseSkills, boostSkills, overexerted)
 				return nil
 			}
 			source := byID[selected[0]]
@@ -590,9 +578,9 @@ func (e *Engine) promptDispelDefenseSpellIfEligible(attackerID, defenderID int, 
 				"player": attackerID, "card": cardToInfo(dispel), "effect": effect, "cancelled": cardToInfo(source),
 			}})
 			if nullify {
-				e.finishDefenseResolution(defenderID, defenseSkills, boostSkills, overexerted, bonusSource, bonus, source)
+				e.finishDefenseResolution(defenderID, defenseSkills, boostSkills, overexerted, source)
 			} else {
-				e.finishDefenseResolution(defenderID, withoutCardInstance(defenseSkills, source), boostSkills, overexerted, bonusSource, bonus)
+				e.finishDefenseResolution(defenderID, withoutCardInstance(defenseSkills, source), boostSkills, overexerted)
 			}
 			return nil
 		})

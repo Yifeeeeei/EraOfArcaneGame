@@ -475,7 +475,6 @@ type SpellCast struct {
 	defense             *defenseWindow
 	defensePower        int
 	attackPowerBonuses  spellPowerBonuses
-	attackPowerExtra    int
 	defensePowerBonuses spellPowerBonuses
 	// Number of earlier casts of this card number, excluding this committed cast.
 	priorSameNumberCasts *int

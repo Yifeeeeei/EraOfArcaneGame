@@ -184,25 +184,25 @@
                         </button>
                     </div>
                 </div>
-                <div class="defense-skills-section" v-if="defensePowerSacrificeCandidates.length > 0">
-                    <h3>炎狱怒吼祭献</h3>
+                <div class="defense-skills-section" v-if="defensePowerConsumeCandidates.length > 0">
+                    <h3>炎狱怒吼额外消耗</h3>
                     <div class="defense-skill-list">
-                        <button v-for="unit in defensePowerSacrificeCandidates" :key="unit.instance_id"
+                        <button v-for="unit in defensePowerConsumeCandidates" :key="unit.instance_id"
                              type="button"
                              class="defense-skill-card interaction-card"
-                             :class="{ selected: defensePowerSacrificeId === unit.instance_id }"
+                             :class="{ selected: defensePowerConsumeId === unit.instance_id }"
                              :data-instance-id="unit.instance_id"
-                             data-defense-action="power_sacrifice"
+                             data-defense-action="power_consume"
                              @mouseenter="previewCard(unit)">
                             <img :src="getCardImage(unit)" class="defense-skill-img">
                             <div class="defense-skill-info">
                                 <div class="defense-skill-name">{{ unit.name }}</div>
-                                <div class="defense-skill-power">+{{ totalCost(playCost(unit)) }} 威力</div>
+                                <div class="defense-skill-power">+{{ totalCost(unit.elements_cost) }} 威力</div>
                             </div>
                             <span class="interaction-detail-link" :data-instance-id="unit.instance_id" data-defense-action="detail">查看</span>
                         </button>
                     </div>
-                    <div class="defense-note">可选。选择后提交防御会祭献该火焰伙伴。</div>
+                    <div class="defense-note">可选。确认防御后会消耗该火焰伙伴并保留在场。</div>
                 </div>
 
                 <!-- Boost skills -->
@@ -1193,9 +1193,9 @@
             const selectedItemSpellScroll = ref(null);
             const selectedSpellScrollSacrificeId = ref('');
             const selectedSpellScrollSupportId = ref('');
-            const selectedSpellPowerSacrificeId = ref('');
+            const selectedSpellPowerConsumeId = ref('');
             const defenseScrollSelected = ref([]);
-            const defensePowerSacrificeId = ref('');
+            const defensePowerConsumeId = ref('');
             const hoveredOpponentCell = ref(null);
             const skillReplaceRequest = ref(null);
             const equipmentReplaceRequest = ref(null);
@@ -1725,7 +1725,7 @@
                 selectedItemSpellScroll.value = null;
                 selectedSpellScrollSacrificeId.value = '';
                 selectedSpellScrollSupportId.value = '';
-                selectedSpellPowerSacrificeId.value = '';
+                selectedSpellPowerConsumeId.value = '';
                 selectedBoostSkills.value = [];
                 pendingExtraTargetCast.value = null;
                 hoveredOpponentCell.value = null;
@@ -2194,7 +2194,7 @@
                 selectedItemSpellScroll.value = null;
                 selectedSpellScrollSacrificeId.value = '';
                 selectedSpellScrollSupportId.value = '';
-                selectedSpellPowerSacrificeId.value = '';
+                selectedSpellPowerConsumeId.value = '';
                 if (!canPlayHandCard(card)) {
                     addLog(handCardUnavailableText(card));
                     selectedHandCard.value = null;
@@ -2290,9 +2290,9 @@
                     addLog(`神谕卷轴 荣耀：支援 ${getMyUnit(col, row).name}，再点击敌方目标。`);
                     return;
                 }
-                if (ownerSlot === mySlot.value && selectedSkill.value && selectedSkillPowerSacrificeSource() && canSacrificeForHellRoar(getMyUnit(col, row))) {
-                    selectedSpellPowerSacrificeId.value = getMyUnit(col, row).instance_id;
-                    addLog(`炎狱怒吼：祭献 ${getMyUnit(col, row).name}，再点击敌方目标。`);
+                if (ownerSlot === mySlot.value && selectedSkill.value && selectedSkillPowerConsumeSource() && canConsumeForHellRoar(getMyUnit(col, row))) {
+                    selectedSpellPowerConsumeId.value = getMyUnit(col, row).instance_id;
+                    addLog(`炎狱怒吼：消耗 ${getMyUnit(col, row).name}，再点击敌方目标。`);
                     return;
                 }
                 if (ownerSlot === mySlot.value && selectedItemSpellScroll.value && isFriendlySpellTarget(col, row)) { useSpellScrollAt(col, row, ownerSlot); return; }
@@ -2570,7 +2570,7 @@
                 if (selectedItemSpellScroll.value?.number === '2521111' && !selectedSpellScrollSupportId.value) {
                     return canSupportOracleGlory(getMyUnit(col, row));
                 }
-                if (selectedSkill.value && selectedSkillPowerSacrificeSource() && canSacrificeForHellRoar(getMyUnit(col, row))) {
+                if (selectedSkill.value && selectedSkillPowerConsumeSource() && canConsumeForHellRoar(getMyUnit(col, row))) {
                     return true;
                 }
                 return !!spell.allows_friendly_target || canAttackSpellTargetFriendlyUnit(spell);
@@ -2636,7 +2636,7 @@
                 selectedHandCard.value = null; selectedAttacker.value = null;
                 selectedSkill.value = selectedSkill.value === skill ? null : skill;
                 selectedBoostSkills.value = [];
-                selectedSpellPowerSacrificeId.value = '';
+                selectedSpellPowerConsumeId.value = '';
                 if (!selectedSkill.value) return;
                 if (!skillNeedsTarget(skill)) {
                     castSpellWithoutTarget();
@@ -2694,8 +2694,8 @@
                 const idx = selectedBoostSkills.value.indexOf(skill.instance_id);
                 if (idx >= 0) selectedBoostSkills.value.splice(idx, 1);
                 else selectedBoostSkills.value.push(skill.instance_id);
-                if (!selectedSkillPowerSacrificeSource()) {
-                    selectedSpellPowerSacrificeId.value = '';
+                if (!selectedSkillPowerConsumeSource()) {
+                    selectedSpellPowerConsumeId.value = '';
                 }
             }
 
@@ -2735,6 +2735,7 @@
                 if (!selectedSkill.value) return;
                 if (pendingExtraTargetCast.value && selectedSkillNeedsExtraTarget(selectedSkill.value)) {
                     const data = { ...pendingExtraTargetCast.value };
+                    setOptionalSpellConsume(data, selectedSkillPowerConsumeSource(), selectedSpellPowerConsumeId.value);
                     if (extraTargetCanRepeatMain(selectedSkill.value) || data.target_col !== col || data.target_row !== row) {
                         data.extra_target_col = col;
                         data.extra_target_row = row;
@@ -2749,7 +2750,7 @@
                         selectedSkill.value = null;
                         selectedBoostSkills.value = [];
                         pendingExtraTargetCast.value = null;
-                        selectedSpellPowerSacrificeId.value = '';
+                        selectedSpellPowerConsumeId.value = '';
                     });
                     return;
                 }
@@ -2763,15 +2764,13 @@
                 if (selectedBoostSkills.value.length > 0) {
                     data.boost_ids = [...selectedBoostSkills.value];
                 }
-                if (selectedSpellPowerSacrificeId.value) {
-                    data.sacrifice_id = selectedSpellPowerSacrificeId.value;
-                }
                 if (selectedSkillNeedsExtraTarget(selectedSkill.value)) {
                     pendingExtraTargetCast.value = data;
                     const repeatHint = extraTargetCanRepeatMain(selectedSkill.value) ? '可以再次点击同一目标。' : '再次点击同一目标则不选择额外目标。';
                     addLog(`${selectedSkill.value.name}：再点击一个敌方单位作为额外目标；${repeatHint}`);
                     return;
                 }
+                setOptionalSpellConsume(data, selectedSkillPowerConsumeSource(), selectedSpellPowerConsumeId.value);
                 const skillName = selectedSkill.value.name;
                 const boostCount = selectedBoostSkills.value.length;
                 const cost = attackActionCost(selectedSkill.value, selectedBoostSkills.value);
@@ -2781,7 +2780,7 @@
                     selectedSkill.value = null;
                     selectedBoostSkills.value = [];
                     pendingExtraTargetCast.value = null;
-                    selectedSpellPowerSacrificeId.value = '';
+                    selectedSpellPowerConsumeId.value = '';
                 });
             }
 
@@ -2794,9 +2793,7 @@
                 if (selectedBoostSkills.value.length > 0) {
                     data.boost_ids = [...selectedBoostSkills.value];
                 }
-                if (selectedSpellPowerSacrificeId.value) {
-                    data.sacrifice_id = selectedSpellPowerSacrificeId.value;
-                }
+                setOptionalSpellConsume(data, selectedSkillPowerConsumeSource(), selectedSpellPowerConsumeId.value);
                 const skillName = selectedSkill.value.name;
                 const boostCount = selectedBoostSkills.value.length;
                 const cost = attackActionCost(selectedSkill.value, selectedBoostSkills.value);
@@ -2806,7 +2803,7 @@
                     selectedSkill.value = null;
                     selectedBoostSkills.value = [];
                     pendingExtraTargetCast.value = null;
-                    selectedSpellPowerSacrificeId.value = '';
+                    selectedSpellPowerConsumeId.value = '';
                 });
             }
 
@@ -2827,9 +2824,7 @@
                 if (selectedBoostSkills.value.length > 0) {
                     data.boost_ids = [...selectedBoostSkills.value];
                 }
-                if (selectedSpellPowerSacrificeId.value) {
-                    data.sacrifice_id = selectedSpellPowerSacrificeId.value;
-                }
+                setOptionalSpellConsume(data, selectedSkillPowerConsumeSource(), selectedSpellPowerConsumeId.value);
                 const skillName = selectedSkill.value.name;
                 const cost = attackActionCost(selectedSkill.value, selectedBoostSkills.value);
                 sendPaidAction('cast_spell', data, cost, `施放 ${skillName}`, () => {
@@ -2837,7 +2832,7 @@
                     selectedSkill.value = null;
                     selectedBoostSkills.value = [];
                     pendingExtraTargetCast.value = null;
-                    selectedSpellPowerSacrificeId.value = '';
+                    selectedSpellPowerConsumeId.value = '';
                 });
             }
 
@@ -2850,19 +2845,24 @@
                 return isFireCompanion(unit) && totalCost(playCost(unit)) > 4;
             }
 
-            function canSacrificeForHellRoar(unit) {
-                return isFireCompanion(unit);
+            function canConsumeForHellRoar(unit) {
+                return isFireCompanion(unit) && !unit.is_horizontal &&
+                    !(unit.statuses?.['眩晕'] > 0) && !(unit.statuses?.['冷却'] > 0);
             }
 
             function canSupportOracleGlory(unit) {
                 return !!unit && unit.type === '伙伴' && (Number(unit.current_life || 0) + cardLoadValue(unit)) > 5;
             }
 
-            function selectedSkillPowerSacrificeSource() {
-                if (selectedSkill.value && String(selectedSkill.value.number) === '3121104') return selectedSkill.value;
+            function selectedSkillPowerConsumeSource() {
+                if (selectedSkill.value?.preparation === 'optional_fire_consume') return selectedSkill.value;
                 return selectedBoostSkills.value
                     .map(id => allMySkills.value.find(skill => skill && skill.instance_id === id))
-                    .find(skill => skill && String(skill.number) === '3121104') || null;
+                    .find(skill => skill?.preparation === 'optional_fire_consume') || null;
+            }
+
+            function setOptionalSpellConsume(data, source, unitID) {
+                if (source && unitID) data.consume_ids = { [source.instance_id]: unitID };
             }
 
             // Defense skill selection state
@@ -2875,12 +2875,15 @@
                 return allMySkills.value.filter(canUseSkillAsDefense);
             });
 
-            const defensePowerSacrificeCandidates = computed(() => {
-                if (!showDefenseWindow.value || !hasDefenseSource()) return [];
-                const selectedSources = [...defenseSelected.value, ...defenseBoostSelected.value]
-                    .map(id => allMySkills.value.find(s => s && s.instance_id === id));
-                if (!selectedSources.some(s => s && String(s.number) === '3121104')) return [];
-                return myUnitCards().filter(isFireCompanion);
+            function defensePowerConsumeSource() {
+                return [...defenseSelected.value, ...defenseBoostSelected.value]
+                    .map(id => allMySkills.value.find(skill => skill?.instance_id === id))
+                    .find(skill => skill?.preparation === 'optional_fire_consume');
+            }
+
+            const defensePowerConsumeCandidates = computed(() => {
+                if (!showDefenseWindow.value || !hasDefenseSource() || !defensePowerConsumeSource()) return [];
+                return myUnitCards().filter(unit => canConsumeForHellRoar(unit) && !defenseOverexertSelected.value.includes(unit.instance_id));
             });
 
             const availableDefenseScrolls = computed(() => {
@@ -2902,7 +2905,7 @@
                 for (let col = 0; col < 3; col++) {
                     for (let row = 0; row < 3; row++) {
                         const unit = getMyUnit(col, row);
-                        if (unit && canOverexertForDefense(unit)) units.push(unit);
+                        if (unit && unit.instance_id !== defensePowerConsumeId.value && canOverexertForDefense(unit)) units.push(unit);
                     }
                 }
                 for (const equipment of (myState.value.equipment || [])) {
@@ -3096,9 +3099,9 @@
                     const sk = skills.find(s => s && s.instance_id === id) || myHand.value.find(s => s && s.instance_id === id);
                     if (sk) power += defenseBoostPower(sk);
                 }
-                if (defensePowerSacrificeId.value) {
-                    const sacrifice = defensePowerSacrificeCandidates.value.find(unit => unit.instance_id === defensePowerSacrificeId.value);
-                    if (sacrifice) power += totalCost(playCost(sacrifice));
+                if (defensePowerConsumeId.value) {
+                    const unit = defensePowerConsumeCandidates.value.find(unit => unit.instance_id === defensePowerConsumeId.value);
+                    if (unit) power += totalCost(unit.elements_cost);
                 }
                 return power;
             });
@@ -3140,7 +3143,7 @@
                     ...defenseOverexertUnits.value,
                     ...availableDefenseScrolls.value,
                     ...availableDefenseSkills.value,
-                    ...defensePowerSacrificeCandidates.value,
+                    ...defensePowerConsumeCandidates.value,
                     ...availableDefenseBoostCandidates.value,
                     ...availableBoostSkills.value,
                 ].find(card => card && card.instance_id === id) || null;
@@ -3173,8 +3176,8 @@
                     if (card) toggleDefenseSkill(card);
                     return;
                 }
-                if (action === 'power_sacrifice') {
-                    if (card) toggleDefensePowerSacrifice(card);
+                if (action === 'power_consume') {
+                    if (card) toggleDefensePowerConsume(card);
                     return;
                 }
                 if (action === 'boost') {
@@ -3202,7 +3205,7 @@
                             (action === 'skill' && defenseSelected.value.includes(id)) ||
                             (action === 'scroll' && defenseScrollSelected.value.includes(id)) ||
                             (action === 'boost' && defenseBoostSelected.value.includes(id)) ||
-                            (action === 'power_sacrifice' && defensePowerSacrificeId.value === id) ||
+                            (action === 'power_consume' && defensePowerConsumeId.value === id) ||
                             (action === 'overexert' && defenseOverexertSelected.value.includes(id));
                         el.classList.toggle('selected', selected);
                         if (action === 'boost') {
@@ -3248,7 +3251,7 @@
                     defenseSelected.value = [skill.instance_id];
                     defenseScrollSelected.value = [];
                     defenseBoostSelected.value = [];
-                    defensePowerSacrificeId.value = '';
+                    defensePowerConsumeId.value = '';
                 }
                 syncDefensePanelVisualState();
                 logDefenseSelection('defense_skill_toggle', skill);
@@ -3258,16 +3261,16 @@
                     defenseScrollSelected.value = [scroll.instance_id];
                     defenseSelected.value = [];
                     defenseBoostSelected.value = [];
-                    defensePowerSacrificeId.value = '';
+                    defensePowerConsumeId.value = '';
                 }
                 syncDefensePanelVisualState();
                 logDefenseSelection('defense_scroll_toggle', scroll);
             }
 
-            function toggleDefensePowerSacrifice(unit) {
-                defensePowerSacrificeId.value = defensePowerSacrificeId.value === unit.instance_id ? '' : unit.instance_id;
+            function toggleDefensePowerConsume(unit) {
+                defensePowerConsumeId.value = defensePowerConsumeId.value === unit.instance_id ? '' : unit.instance_id;
                 syncDefensePanelVisualState();
-                logDefenseSelection('defense_power_sacrifice_toggle', unit);
+                logDefenseSelection('defense_power_consume_toggle', unit);
             }
 
             function toggleDefenseBoost(skill) {
@@ -3292,7 +3295,7 @@
                     defense_scroll_selected: [...defenseScrollSelected.value],
                     defense_boost_selected: [...defenseBoostSelected.value],
                     defense_overexert_selected: [...defenseOverexertSelected.value],
-                    defense_power_sacrifice_id: defensePowerSacrificeId.value || '',
+                    defense_power_consume_id: defensePowerConsumeId.value || '',
                     can_submit_defense: canSubmitDefense.value,
                     total_defense_cost: totalDefenseCost.value,
                     defense_available_elements: defenseAvailableElements.value,
@@ -3331,9 +3334,7 @@
                     boost_ids: [...defenseBoostSelected.value],
                     overexert_ids: [...defenseOverexertSelected.value],
                 };
-                if (defensePowerSacrificeId.value) {
-                    data.sacrifice_id = defensePowerSacrificeId.value;
-                }
+                setOptionalSpellConsume(data, defensePowerConsumeSource(), defensePowerConsumeId.value);
                 const skillCount = defenseSelected.value.length + defenseScrollSelected.value.length;
                 const boostCount = defenseBoostSelected.value.length;
                 const overexertCount = defenseOverexertSelected.value.length;
@@ -3345,7 +3346,7 @@
                         defenseScrollSelected.value = [];
                         defenseBoostSelected.value = [];
                         defenseOverexertSelected.value = [];
-                        defensePowerSacrificeId.value = '';
+                        defensePowerConsumeId.value = '';
                     },
                 });
             }
@@ -3357,7 +3358,7 @@
                 defenseScrollSelected.value = [];
                 defenseBoostSelected.value = [];
                 defenseOverexertSelected.value = [];
-                defensePowerSacrificeId.value = '';
+                defensePowerConsumeId.value = '';
             }
 
             // Pending action selection
@@ -3780,7 +3781,7 @@
                     return;
                 }
                 sendAction('end_turn', {});
-                selectedHandCard.value = null; selectedAttacker.value = null; selectedSkill.value = null; selectedItemSpellScroll.value = null; selectedSpellScrollSacrificeId.value = ''; selectedSpellScrollSupportId.value = ''; selectedSpellPowerSacrificeId.value = ''; hoveredOpponentCell.value = null;
+                selectedHandCard.value = null; selectedAttacker.value = null; selectedSkill.value = null; selectedItemSpellScroll.value = null; selectedSpellScrollSacrificeId.value = ''; selectedSpellScrollSupportId.value = ''; selectedSpellPowerConsumeId.value = ''; hoveredOpponentCell.value = null;
                 addLog('结束回合');
             }
 
@@ -3840,7 +3841,7 @@
                 }
                 if (selectedAttacker.value) return `选择敌方前排目标，让 ${selectedAttacker.value.name} 攻击。`;
                 if (pendingExtraTargetCast.value && selectedSkillNeedsExtraTarget(selectedSkill.value)) return `选择 ${selectedSkill.value.name} 的额外目标。`;
-                if (selectedSkill.value && selectedSkillPowerSacrificeSource() && !selectedSpellPowerSacrificeId.value) return `可先选择友方火焰伙伴祭献，或直接选择目标施放 ${selectedSkill.value.name}。`;
+                if (selectedSkill.value && selectedSkillPowerConsumeSource() && !selectedSpellPowerConsumeId.value) return `可先选择友方火焰伙伴消耗，或直接选择目标施放 ${selectedSkill.value.name}。`;
                 if (selectedSkill.value) return `选择敌方目标施放 ${selectedSkill.value.name}。`;
                 return '消耗竖置卡牌获得元素，然后召唤、学习技能、施法或攻击。';
             });
@@ -4437,7 +4438,7 @@
                         devourCandidates,
                         selectedSkill,
                         selectedSpellScrollSupportId,
-                        selectedSpellPowerSacrificeId,
+                        selectedSpellPowerConsumeId,
                         pendingExtraTargetCast,
                         beginSummonDevour,
                         showCardDetail,
@@ -4446,8 +4447,8 @@
                         defenseScrollSelected,
                         defenseBoostSelected,
                         defenseOverexertSelected,
-                        defensePowerSacrificeId,
-                        defensePowerSacrificeCandidates,
+                        defensePowerConsumeId,
+                        defensePowerConsumeCandidates,
                         canSubmitDefense,
                         availableDefenseBoostCandidates,
                         syncDefensePanelVisualState,
@@ -4466,7 +4467,7 @@
             return {
                 connected, connectionStatus, error, roomInfo, sendAction,
                 gameState, mySlot, roomID, isSpectator, mulliganSubmitted, detailCard, hoverCard, recentDiscardCard, graveyardFlash, activePreviewCard,
-                selectedHandCard, selectedAttacker, selectedSkill, selectedItemSpellScroll, selectedSpellScrollSacrificeId, selectedSpellScrollSupportId, selectedSpellPowerSacrificeId, selectedBoostSkills, pileView, actionLog,
+                selectedHandCard, selectedAttacker, selectedSkill, selectedItemSpellScroll, selectedSpellScrollSacrificeId, selectedSpellScrollSupportId, selectedSpellPowerConsumeId, selectedBoostSkills, pileView, actionLog,
                 isTestRoom, testCardNumber, testElement, testElementAmount, ELEMENT_ORDER,
                 myState, opponent, myHand, opponentHandCards, mySkills, myEquipment, mySkillSlotCount, myEquipmentSlotCount, opponentSkillSlotCount, opponentEquipmentSlotCount, allMySkills, allMyBoundSkills,
                 isMyTurn, showDefenseWindow, pendingSpellView, myFrontRow, opponentFrontRow,
@@ -4495,8 +4496,8 @@
                 testAddCard, testAddElements,
                 canPlayHandCard, canPayCost,
                 // Defense
-                defenseSelected, defenseScrollSelected, defenseBoostSelected, defenseOverexertSelected, defensePowerSacrificeId, availableDefenseSkills, availableDefenseScrolls, availableReactionSkills, availableDefenseBoostCandidates, availableBoostSkills, defenseOverexertUnits, defensePowerSacrificeCandidates,
-                totalDefensePower, totalDefenseCost, defenseAvailableElements, pendingAttackPower, defenseSummaryText, defenseSummaryClass, defensePower, defenseBoostPower, defensePaymentCost, isDefenseBoostDisabled, handleDefensePanelClick, showInteractionCardContextMenu, toggleDefenseSkill, toggleDefenseScroll, toggleDefenseBoost, toggleDefenseOverexert, toggleDefensePowerSacrifice, reactSpell, submitDefend,
+                defenseSelected, defenseScrollSelected, defenseBoostSelected, defenseOverexertSelected, defensePowerConsumeId, availableDefenseSkills, availableDefenseScrolls, availableReactionSkills, availableDefenseBoostCandidates, availableBoostSkills, defenseOverexertUnits, defensePowerConsumeCandidates,
+                totalDefensePower, totalDefenseCost, defenseAvailableElements, pendingAttackPower, defenseSummaryText, defenseSummaryClass, defensePower, defenseBoostPower, defensePaymentCost, isDefenseBoostDisabled, handleDefensePanelClick, showInteractionCardContextMenu, toggleDefenseSkill, toggleDefenseScroll, toggleDefenseBoost, toggleDefenseOverexert, toggleDefensePowerConsume, reactSpell, submitDefend,
                 hoverOpponentCell, clearHoverOpponentCell, isSpellAreaPreview,
                 // Pending action
                 pendingAction, showPendingAction, pendingSelected, togglePendingSelect, submitPendingAction, pendingConfirmLabel, pendingCandidateDetail, pendingContextText,

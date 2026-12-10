@@ -583,7 +583,6 @@ func TestRoyalConflictVanillaCardsAreExplicitlyRegistered(t *testing.T) {
 		"2321111":         "counter behavior is handled by counter-trap rules",
 		"2521111":         "support requirement and pierce are handled by spell-use rules",
 		"3021102":         "defense-only trait is handled by skill traits",
-		"3121104":         "optional sacrifice and column area are handled by spell-use rules",
 		"3121106":         "pierce is handled by skill traits",
 		"3121108":         "defense-only trait is handled by skill traits",
 		"3221107":         "square area is handled by skill traits",
@@ -11112,154 +11111,153 @@ func lastSpellCastPower(engine *Engine, instanceID string) (int, bool) {
 	return 0, false
 }
 
-func TestRoyalConflictHellRoarCanSacrificeFireCompanionForPower(t *testing.T) {
-	engine := setupEffectTest(t)
-	p0 := engine.State.Players[0]
-	roar := readySkill(baseCard(t, "3121104"), 0)
-	p0.Skills[0] = roar
-	setAllElements(p0, 9)
-	sacrifice := placeUnit(baseCard(t, "1121101"), 0, 0, 0, engine)
-	target := placeUnit(baseCard(t, "1021001"), 1, 0, 0, engine)
-	bonus := totalElementCost(sacrifice.Card.ElementsCost)
+func TestRoyalConflictHellRoarOptionallyConsumesFireCompanionForPower(t *testing.T) {
+	for _, test := range []struct {
+		name                        string
+		defend, boost, skip, legacy bool
+	}{
+		{name: "attack"},
+		{name: "attack boost", boost: true},
+		{name: "defense", defend: true},
+		{name: "defense boost", defend: true, boost: true},
+		{name: "room 8848 legacy request", legacy: true},
+		{name: "decline optional payment", skip: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			e := setupEffectTest(t)
+			player := 0
+			if test.defend {
+				player = 1
+			}
+			ps := e.State.Players[player]
+			setAllElements(ps, 20)
+			roar := readySkill(baseCard(t, "3121104"), player)
+			ps.Skills[0] = roar
+			companionNumber := "1121101"
+			if test.legacy {
+				companionNumber = "1111101"
+			}
+			companion := placeUnit(baseCard(t, companionNumber), player, 0, 0, e)
+			target := placeUnit(baseCard(t, "1021001"), 1-player, 0, 0, e)
+			wantRoarPower := roar.Card.Power
+			data := map[string]any{
+				"instance_id": roar.InstanceID, "target_type": "unit",
+				"target_col": float64(target.Position.Col), "target_row": float64(target.Position.Row),
+			}
+			if !test.skip {
+				wantRoarPower += totalElementCost(companion.Card.ElementsCost)
+				if test.legacy {
+					data["sacrifice_id"] = companion.InstanceID
+				} else {
+					data["consume_ids"] = map[string]any{roar.InstanceID: companion.InstanceID}
+				}
+			}
 
-	if err := engine.HandleAction(0, ActionMessage{
-		Action: "cast_spell",
-		Data: map[string]any{
-			"instance_id":  roar.InstanceID,
-			"target_type":  "unit",
-			"target_col":   float64(target.Position.Col),
-			"target_row":   float64(target.Position.Row),
-			"sacrifice_id": sacrifice.InstanceID,
-		},
-	}); err != nil {
-		t.Fatalf("cast 3121104 with sacrifice: %v", err)
-	}
-	if engine.State.PendingSpell == nil || engine.State.PendingSpell.TotalPower != roar.Card.Power+bonus {
-		t.Fatalf("3121104 should add sacrificed companion entry cost to pending power, pending=%+v bonus=%d", engine.State.PendingSpell, bonus)
-	}
-	if p0.Units[0][0] != nil || len(p0.Graveyard) == 0 || !sameCardInstance(p0.Graveyard[len(p0.Graveyard)-1], sacrifice) {
-		t.Fatalf("3121104 should sacrifice selected fire companion, units=%v grave=%v", p0.Units[0][0], cardsToInfo(p0.Graveyard))
-	}
+			main := roar
+			wantPower := wantRoarPower
+			if test.boost {
+				number := "3121106"
+				if test.defend {
+					number = "3221004"
+				}
+				main = readySkill(baseCard(t, number), player)
+				ps.Skills[1] = main
+				data["instance_id"] = main.InstanceID
+				data["boost_ids"] = []any{roar.InstanceID}
+				wantPower += main.Card.Power
+			}
+			action := "cast_spell"
+			if test.defend {
+				action = "defend"
+				e.State.Phase = PhaseDefenseWindow
+				e.State.PendingSpell = &SpellCast{AttackerID: 0, Skill: readySkill(baseCard(t, "3021005"), 0),
+					Target: SpellTarget{Type: "hero"}, TotalPower: wantPower}
+				data["skill_ids"] = []any{main.InstanceID}
+			}
 
-	boostEngine := setupEffectTest(t)
-	boostP0 := boostEngine.State.Players[0]
-	mainAttack := readySkill(baseCard(t, "3121106"), 0)
-	boostRoar := readySkill(baseCard(t, "3121104"), 0)
-	boostP0.Skills[0] = mainAttack
-	boostP0.Skills[1] = boostRoar
-	setAllElements(boostP0, 9)
-	boostSacrifice := placeUnit(baseCard(t, "1121101"), 0, 0, 0, boostEngine)
-	boostTarget := placeUnit(baseCard(t, "1021001"), 1, 0, 0, boostEngine)
-	boostBonus := totalElementCost(boostSacrifice.Card.ElementsCost)
-	if err := boostEngine.HandleAction(0, ActionMessage{
-		Action: "cast_spell",
-		Data: map[string]any{
-			"instance_id":  mainAttack.InstanceID,
-			"target_type":  "unit",
-			"target_col":   float64(boostTarget.Position.Col),
-			"target_row":   float64(boostTarget.Position.Row),
-			"boost_ids":    []any{boostRoar.InstanceID},
-			"sacrifice_id": boostSacrifice.InstanceID,
-		},
-	}); err != nil {
-		t.Fatalf("attack boost 3121104 with sacrifice: %v", err)
+			if err := e.HandleAction(player, ActionMessage{Action: action, Data: data}); err != nil {
+				t.Fatal(err)
+			}
+			if ps.Units[0][0] != companion || containsCardInstance(ps.Graveyard, companion) || companion.IsHorizontal == test.skip {
+				t.Fatalf("optional payment must leave the partner on the field with the expected orientation: %v", cardToInfo(companion))
+			}
+			if !test.skip && !test.legacy && companion.Statuses[StatusMastery] != 1 {
+				t.Fatalf("consuming the salamander should also advance its mastery: %v", companion.Statuses)
+			}
+			consumed := 0
+			for _, event := range e.log {
+				if event.Type == "consume" && event.Data["instance_id"] == companion.InstanceID {
+					consumed++
+					if gained, _ := event.Data["gained"].(map[string]int); len(gained) != 0 {
+						t.Fatalf("paying the additional cost should not grant the companion's printed load: %v", gained)
+					}
+				}
+			}
+			if (test.skip && consumed != 0) || (!test.skip && consumed != 1) {
+				t.Fatalf("unexpected number of consume events: %d", consumed)
+			}
+			if test.defend {
+				if power, ok := lastDefenseAttemptPower(e); !ok || power != wantPower {
+					t.Fatalf("defense power %d, want %d", power, wantPower)
+				}
+			} else {
+				spell := e.State.PendingSpell
+				if spell == nil || spell.TotalPower != wantPower {
+					t.Fatalf("attack power was not %d: %+v", wantPower, spell)
+				}
+				for _, source := range spell.PowerSources {
+					if source.InstanceID == roar.InstanceID && source.Power != wantRoarPower {
+						t.Fatalf("the tap bonus belongs to Hell Roar: %+v", source)
+					}
+				}
+				if err := e.HandleAction(1, ActionMessage{Action: "no_defend"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if roar.spellTapPowerBonus != 0 {
+				t.Fatal("the bonus must expire after this use")
+			}
+		})
 	}
-	wantBoostPower := mainAttack.Card.Power + boostRoar.Card.Power + boostBonus
-	if boostEngine.State.PendingSpell == nil || boostEngine.State.PendingSpell.TotalPower != wantBoostPower {
-		t.Fatalf("3121104 attack boost should add sacrificed companion entry cost to pending power, pending=%+v want=%d", boostEngine.State.PendingSpell, wantBoostPower)
-	}
-	if boostP0.Units[0][0] != nil || !containsCardInstance(boostP0.Graveyard, boostSacrifice) {
-		t.Fatalf("3121104 attack boost should sacrifice selected fire companion, unit=%v grave=%v", boostP0.Units[0][0], cardsToInfo(boostP0.Graveyard))
-	}
+}
 
-	invalidEngine := setupEffectTest(t)
-	invalidP0 := invalidEngine.State.Players[0]
-	invalidRoar := readySkill(baseCard(t, "3121104"), 0)
-	invalidP0.Skills[0] = invalidRoar
-	setAllElements(invalidP0, 9)
-	nonFire := placeUnit(baseCard(t, "1021001"), 0, 0, 0, invalidEngine)
-	invalidTarget := placeUnit(baseCard(t, "1021002"), 1, 0, 0, invalidEngine)
-	if err := invalidEngine.HandleAction(0, ActionMessage{
-		Action: "cast_spell",
-		Data: map[string]any{
-			"instance_id":  invalidRoar.InstanceID,
-			"target_type":  "unit",
-			"target_col":   float64(invalidTarget.Position.Col),
-			"target_row":   float64(invalidTarget.Position.Row),
-			"sacrifice_id": nonFire.InstanceID,
-		},
-	}); err == nil {
-		t.Fatalf("3121104 should reject non-fire sacrifice")
-	}
-	if invalidP0.Units[0][0] != nonFire || len(invalidP0.Graveyard) != 0 {
-		t.Fatalf("3121104 invalid sacrifice should not spend board state, unit=%v grave=%v", cardToInfo(invalidP0.Units[0][0]), cardsToInfo(invalidP0.Graveyard))
-	}
-
-	defenseEngine := setupEffectTest(t)
-	defender := defenseEngine.State.Players[1]
-	defenseEngine.State.Phase = PhaseDefenseWindow
-	defenseEngine.State.CurrentTurn = 0
-	defenseRoar := readySkill(baseCard(t, "3121104"), 1)
-	defender.Skills[0] = defenseRoar
-	setAllElements(defender, 9)
-	defenseSacrifice := placeUnit(baseCard(t, "1121101"), 1, 0, 0, defenseEngine)
-	defenseBonus := totalElementCost(defenseSacrifice.Card.ElementsCost)
-	attackSpell := readySkill(baseCard(t, "3021005"), 0)
-	defenseEngine.State.PendingSpell = &SpellCast{
-		AttackerID: 0,
-		Skill:      attackSpell,
-		Target:     SpellTarget{Type: "hero"},
-		TotalPower: defenseRoar.Card.Power + defenseBonus,
-	}
-	if err := defenseEngine.HandleAction(1, ActionMessage{
-		Action: "defend",
-		Data: map[string]any{
-			"skill_ids":    []any{defenseRoar.InstanceID},
-			"sacrifice_id": defenseSacrifice.InstanceID,
-		},
-	}); err != nil {
-		t.Fatalf("defend 3121104 with sacrifice: %v", err)
-	}
-	if defender.Units[0][0] != nil || !containsCardInstance(defender.Graveyard, defenseSacrifice) {
-		t.Fatalf("3121104 defense should sacrifice selected fire companion, unit=%v grave=%v", defender.Units[0][0], cardsToInfo(defender.Graveyard))
-	}
-	if power, ok := lastDefenseAttemptPower(defenseEngine); !ok || power != defenseRoar.Card.Power+defenseBonus {
-		t.Fatalf("3121104 defense should add sacrifice cost to defense power, power=%d ok=%v want=%d", power, ok, defenseRoar.Card.Power+defenseBonus)
-	}
-
-	defenseBoostEngine := setupEffectTest(t)
-	defenseBoostP1 := defenseBoostEngine.State.Players[1]
-	defenseBoostEngine.State.Phase = PhaseDefenseWindow
-	defenseBoostEngine.State.CurrentTurn = 0
-	mainDefense := readySkill(baseCard(t, "3221004"), 1)
-	defenseBoostRoar := readySkill(baseCard(t, "3121104"), 1)
-	defenseBoostP1.Skills[0] = mainDefense
-	defenseBoostP1.Skills[1] = defenseBoostRoar
-	setAllElements(defenseBoostP1, 9)
-	defenseBoostSacrifice := placeUnit(baseCard(t, "1121101"), 1, 0, 0, defenseBoostEngine)
-	defenseBoostBonus := totalElementCost(defenseBoostSacrifice.Card.ElementsCost)
-	defenseBoostEngine.State.PendingSpell = &SpellCast{
-		AttackerID: 0,
-		Skill:      readySkill(baseCard(t, "3021005"), 0),
-		Target:     SpellTarget{Type: "hero"},
-		TotalPower: 999,
-	}
-	if err := defenseBoostEngine.HandleAction(1, ActionMessage{
-		Action: "defend",
-		Data: map[string]any{
-			"skill_ids":    []any{mainDefense.InstanceID},
-			"boost_ids":    []any{defenseBoostRoar.InstanceID},
-			"sacrifice_id": defenseBoostSacrifice.InstanceID,
-		},
-	}); err != nil {
-		t.Fatalf("defense boost 3121104 with sacrifice: %v", err)
-	}
-	wantDefenseBoostPower := mainDefense.Card.Power + defenseBoostRoar.Card.Power + defenseBoostBonus
-	if defenseBoostP1.Units[0][0] != nil || !containsCardInstance(defenseBoostP1.Graveyard, defenseBoostSacrifice) {
-		t.Fatalf("3121104 defense boost should sacrifice selected fire companion, unit=%v grave=%v", defenseBoostP1.Units[0][0], cardsToInfo(defenseBoostP1.Graveyard))
-	}
-	if power, ok := lastDefenseAttemptPower(defenseBoostEngine); !ok || power != wantDefenseBoostPower {
-		t.Fatalf("3121104 defense boost should add sacrifice cost to defense power, power=%d ok=%v want=%d", power, ok, wantDefenseBoostPower)
+func TestHellRoarRejectsIneligibleConsumePayment(t *testing.T) {
+	for _, mode := range []string{"non-fire", "horizontal", "stunned", "also overexerted"} {
+		t.Run(mode, func(t *testing.T) {
+			e := setupEffectTest(t)
+			p := e.State.Players[1]
+			setAllElements(p, 10)
+			roar := readySkill(baseCard(t, "3121104"), 1)
+			p.Skills[0] = roar
+			number := "1121101"
+			if mode == "non-fire" {
+				number = "1021001"
+			}
+			companion := placeUnit(baseCard(t, number), 1, 0, 0, e)
+			e.State.Phase = PhaseDefenseWindow
+			spell := &SpellCast{AttackerID: 0, Skill: readySkill(baseCard(t, "3021005"), 0),
+				Target: SpellTarget{Type: "hero"}, TotalPower: 5}
+			e.State.PendingSpell = spell
+			data := map[string]any{
+				"skill_ids": []any{roar.InstanceID}, "consume_ids": map[string]any{roar.InstanceID: companion.InstanceID},
+			}
+			switch mode {
+			case "horizontal":
+				companion.IsHorizontal = true
+			case "stunned":
+				companion.Statuses[StatusStun] = 1
+			case "also overexerted":
+				data["overexert_ids"] = []any{companion.InstanceID}
+			}
+			wasHorizontal := companion.IsHorizontal
+			if err := e.HandleAction(1, ActionMessage{Action: "defend", Data: data}); err == nil {
+				t.Fatal("invalid consume payment was accepted")
+			}
+			if p.Elements[model.ElementFire] != 10 || roar.IsHorizontal || companion.IsHorizontal != wasHorizontal ||
+				p.Units[0][0] != companion || e.State.PendingSpell != spell {
+				t.Fatal("invalid consume payment changed game state")
+			}
+		})
 	}
 }
 
@@ -11585,7 +11583,7 @@ func TestRoyalConflictFlameInfernoBurnsAndRaisesDefenseThreshold(t *testing.T) {
 		TotalPower: 16,
 	}
 	startLife := failTarget.CurrentLife
-	failEngine.finishDefenseResolution(1, []*CardInstance{failDefense}, nil, 0, nil, 0)
+	failEngine.finishDefenseResolution(1, []*CardInstance{failDefense}, nil, 0)
 	if failTarget.CurrentLife != startLife || failTarget.Statuses[StatusBurn] != 2 {
 		t.Fatalf("3111101 should block damage but retain burn when only the base power is defended, life=%d start=%d statuses=%v", failTarget.CurrentLife, startLife, failTarget.Statuses)
 	}
@@ -11603,7 +11601,7 @@ func TestRoyalConflictFlameInfernoBurnsAndRaisesDefenseThreshold(t *testing.T) {
 		TotalPower: 16,
 	}
 	successStartLife := successTarget.CurrentLife
-	successEngine.finishDefenseResolution(1, []*CardInstance{successDefense}, nil, 0, nil, 0)
+	successEngine.finishDefenseResolution(1, []*CardInstance{successDefense}, nil, 0)
 	if successTarget.CurrentLife != successStartLife || successTarget.Statuses[StatusBurn] != 0 {
 		t.Fatalf("3111101 should be fully defended when extra burn threshold is met, life=%d start=%d statuses=%v", successTarget.CurrentLife, successStartLife, successTarget.Statuses)
 	}

@@ -114,7 +114,7 @@ func (e *Engine) castSkillFromSketchScroll(playerID int, skill *CardInstance, ta
 	e.advanceMasteryForUsedSkills(playerID, skill)
 	e.notifySkillUseCommitted(playerID, skill)
 	e.applyCoralBellyFirstSpellAttackBonus(playerID, skill)
-	totalPower, powerSources, powerBonuses := e.commitAttackSpellPower(playerID, skill, nil, 0, target)
+	totalPower, powerSources, powerBonuses := e.commitAttackSpellPower(playerID, skill, nil, target)
 	isSorcery := isSorcerySkill(skill.Card)
 	spellCastData := map[string]any{
 		"cast_player": playerID,

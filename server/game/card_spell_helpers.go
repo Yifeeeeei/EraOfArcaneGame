@@ -1,10 +1,5 @@
 package game
 
-import (
-	"eraofarcane/model"
-	"fmt"
-)
-
 func spellHitAffectedUnitsFromData(ctx *EffectContext) []*CardInstance {
 	if ctx == nil {
 		return nil
@@ -137,32 +132,4 @@ func selectedSpellTargetFromCandidates(e *Engine, playerID int, skill *CardInsta
 		return &target
 	}
 	return nil
-}
-
-func (e *Engine) validateSpellPowerSacrifice(playerID int, skill *CardInstance, action ActionMessage) (*CardInstance, int, error) {
-	if e == nil || skill == nil || skill.Card == nil || skill.Card.Number != "3121104" {
-		return nil, 0, nil
-	}
-	sacrificeID, _ := action.Data["sacrifice_id"].(string)
-	if sacrificeID == "" {
-		return nil, 0, nil
-	}
-	target, zone := e.findFriendlyCandidate(playerID, sacrificeID)
-	if zone != "unit" || target == nil || target.Card == nil || !target.Card.IsCompanion() || target.Card.Category != model.ElementFire {
-		return nil, 0, fmt.Errorf("3121104 requires a friendly fire companion sacrifice")
-	}
-	return target, totalElementCost(target.Card.ElementsCost), nil
-}
-
-func (e *Engine) validateSpellPowerSacrificeForSources(playerID int, sources []*CardInstance, action ActionMessage) (*CardInstance, *CardInstance, int, error) {
-	for _, source := range sources {
-		sacrifice, bonus, err := e.validateSpellPowerSacrifice(playerID, source, action)
-		if err != nil {
-			return nil, nil, 0, err
-		}
-		if sacrifice != nil && bonus > 0 {
-			return sacrifice, source, bonus, nil
-		}
-	}
-	return nil, nil, 0, nil
 }
