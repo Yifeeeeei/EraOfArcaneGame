@@ -42,8 +42,10 @@ func (e *Engine) applyOpponentTurnEndTemporaryModifiers(endedPlayerID int) {
 		for _, modifier := range append([]TemporaryModifier(nil), ps.TempModifiers...) {
 			switch modifier.Type {
 			case TempModResetSkillsOnOpponentTurnEnd:
-				for _, skill := range ps.Skills {
-					resetCard(skill)
+				for _, skill := range e.ruleSources(ps) {
+					if skill.Card.IsSkill() {
+						e.resetCard(skill)
+					}
 				}
 				e.emit(GameEvent{Type: "effect_trigger", Player: ownerID, Data: map[string]any{
 					"effect": "reset_skills",

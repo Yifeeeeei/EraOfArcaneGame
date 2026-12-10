@@ -49,7 +49,7 @@ func (e *Engine) startTeamTurn() {
 		clearSpellCastTracking(ps)
 		ps.DrawCountThisTurn, ps.DiscardedHandCountThisTurn = 0, 0
 		e.applyTurnStartTemporaryModifiers(ps)
-		e.continuePreDrawTurnStartEffects(ps, e.getAllFieldCards(ps), 0, func(player *PlayerState) {
+		e.continuePreDrawTurnStartEffects(ps, e.ruleSources(ps), 0, func(player *PlayerState) {
 			if player.SkipNextDraw {
 				player.SkipNextDraw = false
 				e.emit(GameEvent{Type: "effect_trigger", Player: player.PlayerID, Data: map[string]any{"effect": "skip_draw"}})
@@ -59,7 +59,7 @@ func (e *Engine) startTeamTurn() {
 		})
 	})...)
 	steps = append(steps, e.teamPhase(seats, func(ps *PlayerState) {
-		for _, card := range e.getAllFieldCards(ps) {
+		for _, card := range e.ruleSources(ps) {
 			e.triggerEffects(TriggerOnTurnStart, card, nil, nil)
 		}
 	})...)

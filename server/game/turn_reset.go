@@ -6,20 +6,14 @@ func (e *Engine) resetCards(ps *PlayerState) {
 }
 
 func (e *Engine) resetCardOrientations(ps *PlayerState) {
-	for _, card := range e.getAllFieldCards(ps) {
+	for _, card := range e.ruleSources(ps) {
 		e.resetCard(card)
-		for _, skill := range card.BoundSkills {
-			e.resetCard(skill)
-		}
 	}
 }
 
 func (e *Engine) refreshTurnAbilityUses(ps *PlayerState) {
-	for _, card := range e.getAllFieldCards(ps) {
+	for _, card := range e.ruleSources(ps) {
 		card.UsedThisTurn = 0
-		for _, skill := range card.BoundSkills {
-			skill.UsedThisTurn = 0
-		}
 	}
 }
 

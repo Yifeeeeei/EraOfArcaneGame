@@ -98,7 +98,7 @@ func (e *Engine) advanceAllMasteryToMax(ps *PlayerState) {
 	if ps == nil {
 		return
 	}
-	for _, card := range e.getAllFieldCards(ps) {
+	for _, card := range e.ruleSources(ps) {
 		behavior, ok := masteryBehavior(card)
 		if !ok {
 			continue

@@ -210,7 +210,7 @@ func (e *Engine) settleTurnDeaths() {
 
 func (e *Engine) processAbilityDurations(ps *PlayerState) {
 	changes := []CardStateChange{}
-	for _, card := range e.getAllFieldCards(ps) {
+	for _, card := range e.ruleSources(ps) {
 		if card == nil || card.Statuses[StatusAbilityDuration] <= 0 {
 			continue
 		}
@@ -227,7 +227,7 @@ func (e *Engine) processAbilityDurations(ps *PlayerState) {
 // processEndOfTurnStatuses processes status marks at end of turn
 func (e *Engine) processEndOfTurnStatuses(ps *PlayerState) {
 	steps := []func(){}
-	for _, card := range e.getAllFieldCards(ps) {
+	for _, card := range e.ruleSources(ps) {
 		card, visit := card, fieldVisit(card)
 		present := func() bool { return e.isBattlefieldInstance(card) && card.fieldLife == visit }
 		steps = append(steps, func() {
