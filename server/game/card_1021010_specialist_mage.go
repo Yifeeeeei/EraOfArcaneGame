@@ -11,7 +11,7 @@ func (Card1021010SpecialistMage) ID() string { return "1021010" }
 func (Card1021010SpecialistMage) Name() string { return "专精法师" }
 
 func (Card1021010SpecialistMage) OnEnter(ctx *EffectContext) error {
-	amount := totalLoad(ctx.Source)
+	amount := ctx.Engine.totalLoad(ctx.Source)
 	if amount <= 0 {
 		amount = 1
 	}

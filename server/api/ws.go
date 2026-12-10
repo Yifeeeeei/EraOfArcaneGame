@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strconv"
 	"sync"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -25,19 +27,31 @@ type WSConnection struct {
 	roomID   string
 	slot     int
 	mu       sync.Mutex
+	queue    func([]byte)
 }
 
 // SendJSON sends a JSON message through the WebSocket
 func (wsc *WSConnection) SendJSON(v any) error {
 	wsc.mu.Lock()
 	defer wsc.mu.Unlock()
+	if err := wsc.conn.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		return err
+	}
 	return wsc.conn.WriteJSON(v)
 }
 
+func (wsc *WSConnection) writeEvent(payload []byte) error {
+	wsc.mu.Lock()
+	defer wsc.mu.Unlock()
+	if err := wsc.conn.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		return err
+	}
+	return wsc.conn.WriteMessage(websocket.TextMessage, payload)
+}
 func sendActionResult(wsc *WSConnection, requestID string, err error, metadata ...map[string]any) {
 	if requestID == "" {
 		if err != nil {
-			wsc.SendJSON(map[string]any{"type": "error", "message": err.Error()})
+			wsc.queueJSON(map[string]any{"type": "error", "message": err.Error()})
 		}
 		return
 	}
@@ -54,7 +68,13 @@ func sendActionResult(wsc *WSConnection, requestID string, err error, metadata .
 			result[key] = value
 		}
 	}
-	wsc.SendJSON(result)
+	wsc.queueJSON(result)
+}
+
+func (wsc *WSConnection) queueJSON(message any) {
+	if encoded, err := json.Marshal(message); err == nil {
+		wsc.queue(encoded)
+	}
 }
 
 // HandleWebSocket handles WebSocket connections for game communication
@@ -66,6 +86,15 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 		deckCode := r.URL.Query().Get("deck_code")
 		role := r.URL.Query().Get("role")
 		isSpectator := role == "spectator"
+		requestedSeat := -1
+		if text := r.URL.Query().Get("seat"); !isSpectator && text != "" {
+			var err error
+			requestedSeat, err = strconv.Atoi(text)
+			if err != nil || requestedSeat < 0 {
+				http.Error(w, "invalid seat", http.StatusBadRequest)
+				return
+			}
+		}
 
 		if roomID == "" || playerID == "" || playerName == "" || (!isSpectator && deckCode == "") {
 			http.Error(w, "missing parameters", http.StatusBadRequest)
@@ -109,20 +138,59 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 		}
 
 		defer conn.Close()
+		events := make(chan []byte, 256)
+		done := make(chan struct{})
+		defer close(done)
+		go func() {
+			for {
+				select {
+				case <-done:
+					return
+				case payload := <-events:
+					if wsc.writeEvent(payload) != nil {
+						_ = conn.Close()
+						return
+					}
+				}
+			}
+		}()
+		wsc.queue = func(payload []byte) {
+			select {
+			case <-done:
+			case events <- payload:
+			default:
+				_ = conn.Close()
+			}
+		}
 
 		// Join room (handles both new join and reconnection)
+		var eventMu sync.Mutex
+		var lastStateRevision uint64
 		sendFn := func(event game.GameEvent) {
-			msg := map[string]any{
+			eventMu.Lock()
+			defer eventMu.Unlock()
+			if event.Type == "state_sync" {
+				if revision, ok := event.Data["revision"].(uint64); ok {
+					if revision < lastStateRevision {
+						return
+					}
+					lastStateRevision = revision
+				}
+			}
+			msg, err := json.Marshal(map[string]any{
 				"type":  "game_event",
 				"event": event,
+			})
+			if err != nil {
+				log.Printf("Failed to encode room event: %v", err)
+				return
 			}
-			if err := wsc.SendJSON(msg); err != nil {
-				log.Printf("Failed to send event to player %s: %v", playerID, err)
-			}
+			wsc.queue(msg)
 		}
 
 		slot := -1
 		isReconnect := false
+		var seat match.PlayerSeat
 		if isSpectator {
 			if err := room.JoinSpectator(playerID, playerName, sendFn); err != nil {
 				wsc.SendJSON(map[string]any{"type": "error", "message": err.Error()})
@@ -134,7 +202,7 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 			}()
 			log.Printf("Spectator %s (%s) joined room %s", playerName, playerID, roomID)
 		} else {
-			seat, err := room.JoinRoom(playerID, playerName, deck, sendFn)
+			seat, err = room.JoinRoomAt(playerID, playerName, deck, requestedSeat, sendFn)
 			if err != nil {
 				wsc.SendJSON(map[string]any{"type": "error", "message": err.Error()})
 				return
@@ -142,6 +210,7 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 			slot, isReconnect = seat.Slot, seat.Reconnected
 			defer func() {
 				seat.Disconnect()
+				room.BroadcastLobby()
 				log.Printf("Player %s disconnected from room %s", playerID, roomID)
 			}()
 			wsc.slot = slot
@@ -164,6 +233,7 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 				"reconnected": isReconnect,
 			},
 		})
+		room.BroadcastLobby()
 
 		if isSpectator {
 			if engine := room.EngineSnapshot(); engine != nil {
@@ -223,6 +293,52 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 				actionErr := fmt.Errorf("spectators cannot act")
 				room.LogActionError(slot, playerID, action, actionErr)
 				sendActionResult(wsc, action.RequestID, actionErr)
+				continue
+			}
+			if !seat.IsCurrent() {
+				_ = wsc.SendJSON(map[string]any{"type": "error", "message": "此席位已在另一连接打开"})
+				break
+			}
+			switch action.Action {
+			case "room_ready", "room_move", "room_add_bot", "room_remove_bot":
+				var err error
+				if action.Action == "room_ready" {
+					if ready, ok := action.Data["ready"].(bool); ok {
+						err = seat.SetReady(ready)
+					} else {
+						err = fmt.Errorf("invalid ready value")
+					}
+				} else {
+					raw, ok := action.Data["seat"].(float64)
+					to := int(raw)
+					if !ok || raw != float64(to) {
+						err = fmt.Errorf("invalid seat")
+					} else {
+						switch action.Action {
+						case "room_move":
+							if err = seat.Move(to); err == nil {
+								slot = to
+								wsc.SendJSON(map[string]any{"type": "room_seat", "data": map[string]any{"slot": slot}})
+							}
+						case "room_add_bot":
+							profile, ok := action.Data["profile"].(string)
+							if !ok || profile == "" {
+								err = fmt.Errorf("请选择 AI 卡组")
+							} else {
+								err = seat.AddBot(to, profile)
+							}
+						case "room_remove_bot":
+							err = seat.RemoveBot(to)
+						}
+					}
+				}
+				sendActionResult(wsc, action.RequestID, err)
+				if err == nil {
+					room.BroadcastLobby()
+					if room.ShouldStart() && room.StartGame() == nil {
+						room.BroadcastState()
+					}
+				}
 				continue
 			}
 			room.LogClientAction(slot, playerID, action)

@@ -30,7 +30,7 @@ func (e *Engine) prepareSummon(playerID int, action ActionMessage) (*summonPlan,
 	if e.State.Phase != PhaseMain {
 		return nil, fmt.Errorf("not in main phase")
 	}
-	if e.State.CurrentTurn != playerID {
+	if !e.mayPlay(playerID) {
 		return nil, fmt.Errorf("not your turn")
 	}
 	if e.actionRestricted(RuleSummon, nil) {
@@ -133,8 +133,7 @@ func (e *Engine) commitSummon(plan *summonPlan) {
 	e.notifyCardEntered(playerID, card, enterData)
 	// Notify both sides about the new unit entering; individual card behaviors
 	// decide whether they care about friendly or enemy units.
-	e.triggerFieldEffectsWithData(TriggerOnUnitEnter, playerID, card, enterData)
-	e.triggerFieldEffectsWithData(TriggerOnUnitEnter, 1-playerID, card, enterData)
+	e.triggerAllFields(TriggerOnUnitEnter, playerID, card, enterData)
 
 	e.checkWinCondition()
 }

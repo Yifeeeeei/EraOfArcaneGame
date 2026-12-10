@@ -5,7 +5,7 @@ func (Card2221002FrostRune) CounterTriggers() []EffectTrigger {
 }
 
 func (Card2221002FrostRune) CanTriggerCounter(ctx *CounterContext) bool {
-	return ctx.Event.Trigger == TriggerOnConsume && ctx.Event.PlayerID != ctx.Source.OwnerID && ctx.Event.Card != nil && ctx.Event.Card.Card.IsCompanion()
+	return ctx.Event.Trigger == TriggerOnConsume && ctx.EventIsEnemy() && ctx.Event.Card != nil && ctx.Event.Card.Card.IsCompanion()
 }
 
 type Card2221002FrostRune struct{ AlwaysActive }

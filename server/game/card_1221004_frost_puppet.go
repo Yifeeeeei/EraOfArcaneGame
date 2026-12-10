@@ -8,7 +8,7 @@ func (Card1221004FrostPuppet) Name() string { return "寒霜傀儡" }
 
 func (Card1221004FrostPuppet) OnEnter(ctx *EffectContext) error {
 	candidates := ctx.Engine.enemyUnits(ctx.PlayerID, false, func(card *CardInstance) bool {
-		return card.Card.IsCompanion() && card.Position != nil && ctx.Engine.IsInSpellRange(ctx.PlayerID, card.Position.Col, card.Position.Row, false)
+		return card.Card.IsCompanion() && card.Position != nil && ctx.Engine.isInSpellRangeOn(ctx.PlayerID, card.OwnerID, card.Position.Col, card.Position.Row, false)
 	})
 	if len(candidates) == 0 {
 		return nil

@@ -167,11 +167,6 @@ func (e *Engine) resolveDiscardedCardEffects(playerID int, card *CardInstance) {
 	if card == nil || card.Card == nil {
 		return
 	}
-	if card.Card.Number == "2001102" {
-		if hero := e.playerHeroCard(playerID); hero != nil {
-			e.dealDamage(hero, 2, playerID)
-		}
-	}
 	if card.Card.Number == "2321103" {
 		e.State.Players[playerID].GainElements(map[string]int{model.ElementAir: 1})
 	}
@@ -230,7 +225,7 @@ func (e *Engine) triggerRoseProphetAfterOpponentShuffle(shuffledPlayerID int) {
 	if e == nil || shuffledPlayerID < 0 || shuffledPlayerID >= len(e.State.Players) {
 		return
 	}
-	viewerID := 1 - shuffledPlayerID
+	viewerID := e.opponentID(shuffledPlayerID)
 	shuffled := e.State.Players[shuffledPlayerID]
 	if len(shuffled.Deck) == 0 {
 		return

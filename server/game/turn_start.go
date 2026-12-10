@@ -42,11 +42,12 @@ func (e *Engine) handleMulligan(playerID int, action ActionMessage) error {
 		Data:   map[string]any{"player": playerID},
 	})
 
-	// If both players are done, start the game
-	if e.State.MulliganDone[0] && e.State.MulliganDone[1] {
-		e.startGame()
+	for _, seat := range e.livingSeats() {
+		if !e.State.MulliganDone[seat] {
+			return nil
+		}
 	}
-
+	e.startGame()
 	return nil
 }
 
@@ -72,12 +73,16 @@ func (e *Engine) startTurn() {
 	e.clearDamageTakenThisTurn()
 	for _, owner := range e.State.Players {
 		for _, card := range e.getAllFieldCards(owner) {
-			if card.Statuses[scatterAwayUntilPlayerStartStatus] == e.State.CurrentTurn+1 {
+			if seat := card.Statuses[scatterAwayUntilPlayerStartStatus]; seat > 0 && e.isOwnTurn(seat-1) {
 				delete(card.Statuses, scatterAwayUntilPlayerStartStatus)
 			}
 		}
 	}
 
+	if e.isTeamGame() {
+		e.startTeamTurn()
+		return
+	}
 	ps := e.State.Players[e.State.CurrentTurn]
 	clearSpellCastTracking(ps)
 	e.clearGraveyardTurnTracking()
@@ -88,7 +93,7 @@ func (e *Engine) startTurn() {
 	// not be the rule point that removes remaining elements.
 	e.applyTurnStartTemporaryModifiers(ps)
 
-	e.continuePreDrawTurnStartEffects(ps, append([]*CardInstance(nil), e.getAllFieldCards(ps)...), 0)
+	e.continuePreDrawTurnStartEffects(ps, e.getAllFieldCards(ps), 0, e.continueStartTurnAfterPreDraw)
 }
 
 func (e *Engine) continueStartTurnAfterPreDraw(ps *PlayerState) {
@@ -110,7 +115,7 @@ func (e *Engine) continueStartTurnAfterPreDraw(ps *PlayerState) {
 				// Notify opponent about the draw (without card info)
 				e.emit(GameEvent{
 					Type:   "opponent_draw",
-					Player: 1 - ps.PlayerID,
+					Player: e.opponentID(ps.PlayerID),
 					Data: map[string]any{
 						"count": 1,
 					},
@@ -156,7 +161,7 @@ func (e *Engine) continueStartTurnAfterDraw(ps *PlayerState) {
 	}
 }
 
-func (e *Engine) continuePreDrawTurnStartEffects(ps *PlayerState, cards []*CardInstance, start int) {
+func (e *Engine) continuePreDrawTurnStartEffects(ps *PlayerState, cards []*CardInstance, start int, after func(*PlayerState)) {
 	if ps == nil {
 		return
 	}
@@ -176,19 +181,19 @@ func (e *Engine) continuePreDrawTurnStartEffects(ps *PlayerState, cards []*CardI
 			Engine:     e,
 			Source:     card,
 			PlayerID:   ps.PlayerID,
-			OpponentID: 1 - ps.PlayerID,
+			OpponentID: e.opponentID(ps.PlayerID),
 			ExtraData:  map[string]any{"timing": "pre_draw"},
 		}
 		_ = behavior.OnBeforeDraw(ctx)
 		if e.State.PendingAction != nil {
 			next := i + 1
 			e.continueAfterPendingAction(func() {
-				e.continuePreDrawTurnStartEffects(ps, cards, next)
+				e.continuePreDrawTurnStartEffects(ps, cards, next, after)
 			})
 			return
 		}
 	}
-	e.continueStartTurnAfterPreDraw(ps)
+	after(ps)
 }
 
 func (e *Engine) triggerPrayerAbilities(playerID int) {
@@ -202,7 +207,7 @@ func (e *Engine) triggerPrayerAbilities(playerID int) {
 func (e *Engine) continuePrayerAbilities(playerID int, cards []*CardInstance, start int) {
 	for i := start; i < len(cards); i++ {
 		card := cards[i]
-		if !cardHasActivePrayer(card) || !e.cardStillOnField(card) {
+		if !cardHasActivePrayer(card) || !e.cardStillOnField(card) || e.hasEffectiveStatus(card, StatusPetrify) {
 			continue
 		}
 		if e.executePrayerAbility(playerID, card); e.State.PendingAction != nil {
@@ -217,15 +222,15 @@ func (e *Engine) continuePrayerAbilities(playerID int, cards []*CardInstance, st
 
 func (e *Engine) executePrayerAbility(playerID int, card *CardInstance) {
 	behavior := cardBehavior(card)
-	perTurn, ok := behavior.(PerTurnAbility)
-	if !ok || !perTurn.HasActivePerTurn(card) {
+	prayer, ok := behavior.(PrayerAbility)
+	if !ok || !prayer.HasActivePerTurn(card) {
 		return
 	}
 	ctx := &EffectContext{
 		Engine:     e,
 		Source:     card,
 		PlayerID:   playerID,
-		OpponentID: 1 - playerID,
+		OpponentID: e.opponentID(playerID),
 		ExtraData:  map[string]any{"prayer": true},
 	}
 	run := func() {
@@ -238,7 +243,7 @@ func (e *Engine) executePrayerAbility(playerID int, card *CardInstance) {
 				"player": playerID,
 			},
 		})
-		if err := perTurn.OnPerTurn(ctx); err != nil {
+		if err := prayer.OnPerTurn(ctx); err != nil {
 			e.emit(GameEvent{
 				Type:   "effect_trigger",
 				Player: playerID,

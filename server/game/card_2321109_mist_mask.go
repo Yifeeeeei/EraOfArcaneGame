@@ -11,8 +11,7 @@ func (Card2321109MistMask) OnSpellHitBeforeDamage(ctx *EffectContext) error {
 		return nil
 	}
 	attacker, ok := ctx.ExtraData["attacker"].(int)
-	damagePtr, hasDamage := ctx.ExtraData["damage_ptr"].(*int)
-	if !ok || attacker == ctx.PlayerID || !hasDamage || damagePtr == nil || *damagePtr <= 0 {
+	if !ok || !ctx.Engine.isEnemy(ctx.PlayerID, attacker) {
 		return nil
 	}
 	candidates := ctx.Engine.friendlyHandCards(ctx.PlayerID, nil)
@@ -20,27 +19,18 @@ func (Card2321109MistMask) OnSpellHitBeforeDamage(ctx *EffectContext) error {
 		return nil
 	}
 	mask := ctx.Source
-	ctx.Engine.SetPendingAction(ctx.PlayerID, "mist_mask_discard_reduce_spell_attack",
-		"幻雾面罩:丢弃最多3张手牌降低该法术伤害", candidates, 0, min(3, len(candidates)),
+	ctx.Engine.SetPendingAction(ctx.PlayerID, "mist_mask_discard_gain_shield",
+		"幻雾面罩:丢弃最多2张手牌并获得等量护盾", candidates, 0, min(2, len(candidates)),
 		func(selected []string) {
 			if len(selected) == 0 || mask.UltimateUsed || !ctx.Engine.cardStillOnField(mask) {
 				return
 			}
-			discarded := ctx.Engine.discardSelectedHandCardsMatching(ctx.PlayerID, selected, 3, nil)
-			reduction := min(len(discarded), *damagePtr)
-			if reduction <= 0 {
+			discarded := ctx.Engine.discardSelectedHandCardsMatching(ctx.PlayerID, selected, 2, nil)
+			if len(discarded) == 0 {
 				return
 			}
-			*damagePtr -= reduction
-			ctx.ExtraData["damage"] = *damagePtr
 			mask.UltimateUsed = true
-			ctx.Engine.emit(GameEvent{Type: "effect_trigger", Player: ctx.PlayerID, Data: map[string]any{
-				"source":    cardToInfo(mask),
-				"effect":    "mist_mask_reduce_spell_attack",
-				"discarded": len(discarded),
-				"reduction": reduction,
-				"damage":    *damagePtr,
-			}})
+			ctx.Engine.gainPlayerShield(ctx.PlayerID, len(discarded))
 		})
 	return nil
 }

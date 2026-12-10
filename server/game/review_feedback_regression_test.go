@@ -353,13 +353,9 @@ func TestReviewFeedbackConsumeCostsAdvanceMasteryWithoutLoad(t *testing.T) {
 	p := e.State.Players[0]
 	unit := placeUnit(baseCard(t, "1421003"), 0, 0, 0, e)
 	unit.IsHorizontal = false
-	conductor := placeUnit(baseCard(t, "1011102"), 0, 2, 0, e)
 	e.consumeCardForEffectWithTriggers(0, unit, nil, "1121109")
 	if unit.Statuses[StatusMastery] != 1 || !unit.IsHorizontal || totalElementCost(p.Elements) != 0 {
 		t.Fatal("a consume cost advances mastery but grants no printed load")
-	}
-	if conductor.Statuses[conductorConsumedCountStatus] != 1 {
-		t.Fatal("a consume cost must notify the conductor's field-wide observer once")
 	}
 }
 

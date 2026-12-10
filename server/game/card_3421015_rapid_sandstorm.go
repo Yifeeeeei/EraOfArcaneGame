@@ -10,6 +10,18 @@ func (Card3421015RapidSandstorm) HasActiveSpellStatModifier(card *CardInstance) 
 	return abilityDurationActive(card)
 }
 
+func (Card3421015RapidSandstorm) HasActiveEnemySpellStatModifier(card *CardInstance) bool {
+	return abilityDurationActive(card)
+}
+
+func (b Card3421015RapidSandstorm) ModifyEnemySpellStats(ctx *EffectContext, stats *SpellStats) {
+	b.ModifySpellStats(ctx, stats)
+}
+
+func (b Card3421015RapidSandstorm) ModifyAllySpellStats(ctx *EffectContext, stats *SpellStats) {
+	b.ModifySpellStats(ctx, stats)
+}
+
 func (Card3421015RapidSandstorm) ModifySpellStats(ctx *EffectContext, stats *SpellStats) {
 	if ctx.Target == nil || ctx.Target.Card == nil || !ctx.Target.Card.IsSkill() {
 		return

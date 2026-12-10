@@ -91,6 +91,9 @@ func (e *Engine) findReactionCard(ps *PlayerState, instanceID string) *CardInsta
 }
 
 func (e *Engine) getAllFieldCards(ps *PlayerState) []*CardInstance {
+	if ps == nil || ps.Defeated {
+		return nil
+	}
 	var cards []*CardInstance
 	if ps.Hero != nil {
 		cards = append(cards, ps.Hero)

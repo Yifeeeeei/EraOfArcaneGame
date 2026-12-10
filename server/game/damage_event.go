@@ -14,6 +14,7 @@ type DamageEvent struct {
 	Spell        *model.Card
 	BoostCount   int
 	Prevent      *bool
+	mode         MatchMode
 }
 
 type DamageScope int
@@ -34,11 +35,11 @@ func (event DamageEvent) Matches(observer *CardInstance, scope DamageScope) bool
 	case DamageSelf:
 		return observer == event.Target
 	case DamageOtherFriendly:
-		return observer != event.Target && observer.OwnerID == event.Target.OwnerID
+		return observer != event.Target && event.mode.Team(observer.OwnerID) == event.mode.Team(event.Target.OwnerID)
 	case DamageFriendly:
-		return observer.OwnerID == event.Target.OwnerID
+		return event.mode.Team(observer.OwnerID) == event.mode.Team(event.Target.OwnerID)
 	case DamageEnemy:
-		return observer.OwnerID != event.Target.OwnerID
+		return event.mode.Team(observer.OwnerID) != event.mode.Team(event.Target.OwnerID)
 	case DamageAny:
 		return true
 	default:
@@ -47,7 +48,7 @@ func (event DamageEvent) Matches(observer *CardInstance, scope DamageScope) bool
 }
 
 func (event DamageEvent) IsEnemyDamage(playerID int) bool {
-	return event.SourcePlayer >= 0 && event.SourcePlayer != playerID
+	return event.SourcePlayer >= 0 && event.mode.Team(event.SourcePlayer) != event.mode.Team(playerID)
 }
 
 func (event DamageEvent) IsFire() bool {
@@ -64,6 +65,9 @@ func damageEventFromContext(ctx *EffectContext) DamageEvent {
 	}
 	event := DamageEvent{Target: target, SourcePlayer: intFromData(ctx.ExtraData, "attacker", -1),
 		Amount: damageFromData(ctx.ExtraData), BoostCount: intFromData(ctx.ExtraData, "boost_count", -1)}
+	if ctx.Engine != nil {
+		event.mode = ctx.Engine.State.Mode
+	}
 	event.Kind, _ = ctx.ExtraData["damage_source"].(string)
 	event.Element, _ = ctx.ExtraData["damage_element"].(string)
 	event.Status, _ = ctx.ExtraData["status_damage"].(string)

@@ -11,8 +11,11 @@ func (e *Engine) handleReactSpell(playerID int, action ActionMessage) error {
 	if e.State.PendingSpell == nil {
 		return fmt.Errorf("no pending spell")
 	}
-	if playerID == e.State.PendingSpell.AttackerID {
+	if !e.isEnemy(playerID, e.State.PendingSpell.AttackerID) {
 		return fmt.Errorf("attacker cannot react to their own spell this way")
+	}
+	if !defenseWindowMatches(e.State.PendingSpell, action) {
+		return fmt.Errorf("防御窗口已更新")
 	}
 	if spellSuppressesOpponentResponses(e.State.PendingSpell.Skill) {
 		return fmt.Errorf("opponent cannot react to this spell")
@@ -65,7 +68,7 @@ func (e *Engine) handleReactSpell(playerID int, action ActionMessage) error {
 		Engine:     e,
 		Source:     skill,
 		PlayerID:   playerID,
-		OpponentID: 1 - playerID,
+		OpponentID: e.State.PendingSpell.AttackerID,
 		ExtraData: map[string]any{
 			"react_player": playerID,
 			"spell":        e.State.PendingSpell,

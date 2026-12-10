@@ -1,14 +1,22 @@
 package game
 
 func (e *Engine) spellAffectedUnits(defenderID int, skill *CardInstance, target SpellTarget) []*CardInstance {
-	if target.Type != "unit" {
+	if target.Type != "unit" || !e.liveSeat(defenderID) {
 		return nil
 	}
 	defender := e.State.Players[defenderID]
 	units := make([]*CardInstance, 0, 9)
 
 	if affected, ok := e.customSpellAffectedUnits(defenderID, skill, target); ok {
-		return affected
+		if !e.isTeamGame() {
+			return affected
+		}
+		for _, unit := range affected {
+			if unit != nil && unit.OwnerID == defenderID {
+				units = append(units, unit)
+			}
+		}
+		return units
 	}
 
 	switch e.spellAreaForTarget(skill, target) {
@@ -79,7 +87,7 @@ func (e *Engine) effectiveSpellArea(skill *CardInstance) SpellArea {
 		Engine:     e,
 		Source:     skill,
 		PlayerID:   skill.OwnerID,
-		OpponentID: 1 - skill.OwnerID,
+		OpponentID: e.opponentID(skill.OwnerID),
 	}
 	for _, fieldCard := range e.spellModifierSources(ps, skill) {
 		if fieldCard == nil || fieldCard.Card == nil || e.hasEffectiveStatus(fieldCard, StatusPetrify) {
@@ -94,9 +102,9 @@ func (e *Engine) effectiveSpellArea(skill *CardInstance) SpellArea {
 	return area
 }
 
-func (e *Engine) applyGenericSpellEffects(attackerID int, defenderID int, skill *CardInstance, targets []*CardInstance, target SpellTarget) {
+func (e *Engine) applyGenericSpellEffects(attackerID int, defenderID int, skill *CardInstance, targets []*CardInstance, target SpellTarget, boosts ...*CardInstance) {
 	e.applyGenericElementGain(attackerID, skill)
 	for _, unit := range targets {
-		e.applyExplicitSpellHitStatuses(skill, unit)
+		e.applyExplicitSpellHitStatuses(skill, unit, boosts...)
 	}
 }

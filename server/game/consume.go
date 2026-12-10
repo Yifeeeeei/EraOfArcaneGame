@@ -8,7 +8,7 @@ import (
 // handleConsume handles consuming a card (横置 to gain elements)
 func (e *Engine) elementsGainedFromConsume(playerID int, card *CardInstance, action ActionMessage) (map[string]int, error) {
 	gains := e.effectiveElementsGain(card)
-	if !e.isFirstPlayerFirstTurnHeroConsume(playerID, card) {
+	if !e.openingHeroConsumeLimited(playerID, card) {
 		return gains, nil
 	}
 
@@ -53,12 +53,12 @@ func (e *Engine) elementsGainedFromConsume(playerID int, card *CardInstance, act
 	return selected, nil
 }
 
-func (e *Engine) isFirstPlayerFirstTurnHeroConsume(playerID int, card *CardInstance) bool {
-	if card == nil {
+func (e *Engine) openingHeroConsumeLimited(playerID int, card *CardInstance) bool {
+	if card == nil || !e.State.IsFirstTurn || !e.sameTeam(playerID, e.State.FirstPlayer) {
 		return false
 	}
 	ps := e.State.Players[playerID]
-	return e.State.IsFirstTurn && playerID == e.State.FirstPlayer && ps != nil && card == ps.Hero
+	return ps != nil && card == ps.Hero
 }
 
 func elementMapFromAction(action ActionMessage, key string) map[string]int {
@@ -91,7 +91,7 @@ func (e *Engine) handleConsume(playerID int, action ActionMessage) error {
 	if e.State.Phase != PhaseMain {
 		return fmt.Errorf("cannot consume now")
 	}
-	if e.State.CurrentTurn != playerID {
+	if !e.mayPlay(playerID) {
 		return fmt.Errorf("not your turn")
 	}
 
@@ -141,11 +141,7 @@ func (e *Engine) handleConsume(playerID int, action ActionMessage) error {
 	e.triggerEffects(TriggerOnConsume, card, nil, map[string]any{
 		"gained": gains,
 	})
-	e.triggerFieldEffectsWithData(TriggerOnConsume, playerID, card, map[string]any{
-		"consumed_player": playerID,
-		"gained":          gains,
-	})
-	e.triggerFieldEffectsWithData(TriggerOnConsume, 1-playerID, card, map[string]any{
+	e.triggerAllFields(TriggerOnConsume, playerID, card, map[string]any{
 		"consumed_player": playerID,
 		"gained":          gains,
 	})

@@ -13,10 +13,7 @@ func (Card1221112WaterMage) Name() string { return "水魔导师" }
 
 func (Card1221112WaterMage) OnUltimate(ctx *EffectContext) error {
 	candidates := ctx.Engine.friendlySkillsIncludingBound(ctx.PlayerID, func(skill *CardInstance) bool {
-		return skill != nil && skill.Card != nil && isCombatSpellCard(skill.Card) &&
-			skill.Card.Category == model.ElementWater &&
-			totalElementCost(skill.Card.ElementsExpense) < 3 &&
-			skill.IsHorizontal && ctx.Engine.canResetCard(skill)
+		return ctx.Engine.isResettableLowCostWaterSpell(ctx.PlayerID, skill)
 	})
 	if len(candidates) == 0 {
 		return nil
@@ -35,7 +32,7 @@ func (Card1221112WaterMage) OnUltimate(ctx *EffectContext) error {
 				return
 			}
 			skill := ctx.Engine.findSkill(ctx.Engine.State.Players[ctx.PlayerID], id)
-			if skill != nil && skill.Card != nil && isCombatSpellCard(skill.Card) && skill.Card.Category == model.ElementWater && totalElementCost(skill.Card.ElementsExpense) < 3 {
+			if ctx.Engine.isResettableLowCostWaterSpell(ctx.PlayerID, skill) {
 				ctx.Engine.resetCard(skill)
 			}
 		})
@@ -54,9 +51,11 @@ func (Card1221112WaterMage) ValidateAbility(ctx *EffectContext, trigger EffectTr
 
 func (e *Engine) hasResettableWaterSpell(playerID int) bool {
 	return len(e.friendlySkillsIncludingBound(playerID, func(skill *CardInstance) bool {
-		return skill != nil && skill.Card != nil && isCombatSpellCard(skill.Card) &&
-			skill.Card.Category == model.ElementWater &&
-			totalElementCost(skill.Card.ElementsExpense) < 3 &&
-			skill.IsHorizontal && e.canResetCard(skill)
+		return e.isResettableLowCostWaterSpell(playerID, skill)
 	})) > 0
+}
+
+func (e *Engine) isResettableLowCostWaterSpell(playerID int, skill *CardInstance) bool {
+	return e.isLowCostCombatSpell(e.State.Players[playerID], skill) && skill.Card.Category == model.ElementWater &&
+		skill.IsHorizontal && e.canResetCard(skill)
 }

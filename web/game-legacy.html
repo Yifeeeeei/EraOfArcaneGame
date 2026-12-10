@@ -22,8 +22,13 @@
 
         <div v-if="connected && !gameState" class="overlay">
             <div class="overlay-content">
-                <h2>{{ isSpectator ? '等待对局开始...' : '等待对手加入...' }}</h2>
+                <h2>{{ roomInfo?.requires_ready && roomInfo.player_count === roomInfo.capacity ? '等待玩家准备' : '等待玩家入席' }}</h2>
                 <div>房间 #{{ roomID }}</div>
+                <div v-if="roomInfo?.requires_ready && roomInfo.mode === '1v1'">
+                    <p v-for="seat in roomInfo.players" :key="seat.slot">{{ seat.name }} · {{ seat.ready ? '已准备' : '待准备' }}</p>
+                    <button v-if="!isSpectator && mySlot >= 0" type="button" class="btn btn-primary"
+                            @click="sendAction('room_ready', {ready:!roomInfo.players.find(seat => seat.slot === mySlot)?.ready})">{{ roomInfo.players.find(seat => seat.slot === mySlot)?.ready ? '取消准备' : '准备' }}</button>
+                </div>
                 <a href="/" class="btn btn-primary" style="margin-top:16px;display:inline-block;text-decoration:none">返回大厅</a>
             </div>
         </div>
@@ -860,7 +865,7 @@
                                                 <img :src="getCardImage(mySkills[i-1])" class="slot-img"
                                                      :class="{horizontal: mySkills[i-1].is_horizontal}">
                                                 <div class="skill-badges">
-                                                    <span v-if="mySkills[i-1].is_defense_only" class="badge badge-defense">防御</span>
+                                                    <span v-if="mySkills[i-1].is_defense_only" class="badge badge-defense">仅防御</span>
                                                     <span v-if="mySkills[i-1].is_sorcery" class="badge badge-sorcery">咒术</span>
                                                 </div>
                                                 <div class="status-badges compact" v-if="statusEntries(mySkills[i-1]).length">
@@ -1174,6 +1179,7 @@
 
             const gameState = ref(null);
             const mySlot = ref(-1);
+            const roomInfo = ref(null);
             const mulliganSubmitted = ref(false);
             const detailCard = ref(null);
             const hoverCard = ref(null);
@@ -1895,13 +1901,9 @@
             }
 
             function isFirstTurnHeroConsumeChoice(unit) {
-                if (!unit || !gameState.value || !myState.value?.hero) return false;
-                if (!gameState.value.is_first_turn) return false;
-                if (gameState.value.current_turn !== gameState.value.first_player) return false;
-                if (mySlot.value !== gameState.value.first_player) return false;
-                if (unit.instance_id !== myState.value.hero.instance_id) return false;
-                const entries = positiveLoadEntries(unit);
-                return entries.length > 1 && totalPositiveLoad(unit) > 1;
+                return !!unit && gameState.value?.hero_consume_limited &&
+                    unit.instance_id === myState.value?.hero?.instance_id &&
+                    positiveLoadEntries(unit).length > 1;
             }
 
             function openConsumeGainChoice(unit) {
@@ -3941,6 +3943,7 @@
             function handleMessage(msg) {
                 if (msg.type === 'joined') {
                     mySlot.value = msg.data.slot;
+                    roomInfo.value = msg.data.room;
                     isTestRoom.value = !!msg.data.room?.test_mode;
                     if (isSpectator || msg.data.role === 'spectator') {
                         mySlot.value = -1;
@@ -3969,6 +3972,9 @@
             function handleGameEvent(evt) {
                 const d = evt.data;
                 switch (evt.type) {
+                    case 'room_update':
+                        roomInfo.value = d;
+                        break;
                     case 'state_sync':
                         gameState.value = mergePendingActionState(d);
                         closeTransientOverlaysForDefenseWindow(gameState.value);
@@ -4458,7 +4464,7 @@
             });
 
             return {
-                connected, connectionStatus, error,
+                connected, connectionStatus, error, roomInfo, sendAction,
                 gameState, mySlot, roomID, isSpectator, mulliganSubmitted, detailCard, hoverCard, recentDiscardCard, graveyardFlash, activePreviewCard,
                 selectedHandCard, selectedAttacker, selectedSkill, selectedItemSpellScroll, selectedSpellScrollSacrificeId, selectedSpellScrollSupportId, selectedSpellPowerSacrificeId, selectedBoostSkills, pileView, actionLog,
                 isTestRoom, testCardNumber, testElement, testElementAmount, ELEMENT_ORDER,

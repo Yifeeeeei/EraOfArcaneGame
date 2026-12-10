@@ -28,7 +28,7 @@ func (Card3211102DragonSnowfield) OnSpellHit(ctx *EffectContext) error {
 		"龙吟雪域:选择法力范围内1个单位冻结1", candidates, 1, 1, nil, false,
 		func(selected []string, _ map[string]any) error {
 			target := ctx.Engine.findUnitByInstanceID(firstSelected(selected))
-			if target == nil || target.Position == nil || (target.OwnerID != casterID && !ctx.Engine.IsInSpellRange(casterID, target.Position.Col, target.Position.Row, false)) {
+			if target == nil || target.Position == nil || (target.OwnerID != casterID && !ctx.Engine.isInSpellRangeOn(casterID, target.OwnerID, target.Position.Col, target.Position.Row, false)) {
 				return fmt.Errorf("invalid dragon snowfield freeze target")
 			}
 			ctx.Engine.addStatus(target, StatusFreeze, 1)
@@ -50,7 +50,7 @@ func (e *Engine) dragonSnowfieldFreezeCandidates(casterID int) []map[string]any 
 		return nil
 	}
 	candidates := []map[string]any{}
-	ownerID := 1 - casterID
+	ownerID := e.opponentID(casterID)
 	ps := e.State.Players[ownerID]
 	for col := 0; col < 3; col++ {
 		for row := 0; row < 3; row++ {

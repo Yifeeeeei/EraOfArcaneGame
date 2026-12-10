@@ -15,7 +15,7 @@ func (Card1121013Arsonist) OnSpellCast(ctx *EffectContext) error {
 		return nil
 	}
 	candidates := append(ctx.Engine.friendlyUnits(ctx.PlayerID, true, nil), ctx.Engine.enemyUnits(ctx.PlayerID, true, func(card *CardInstance) bool {
-		return card.Position != nil && ctx.Engine.IsInSpellRange(ctx.PlayerID, card.Position.Col, card.Position.Row, cardHasPierce(ctx.Target))
+		return card.Position != nil && ctx.Engine.isInSpellRangeOn(ctx.PlayerID, card.OwnerID, card.Position.Col, card.Position.Row, cardHasPierce(ctx.Target))
 	})...)
 	if len(candidates) == 0 {
 		return nil

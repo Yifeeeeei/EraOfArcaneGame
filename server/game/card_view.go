@@ -51,7 +51,7 @@ func cardToInfo(ci *CardInstance) map[string]any {
 		"is_counter_trap":           isCounterTrapCard(ci.Card.Number),
 		"can_normal_counter_use":    counterAllowsNormalUse(ci),
 		"is_set_counter":            ci.IsSetCounter,
-		"statuses":                  ci.Statuses,
+		"statuses":                  copyStatuses(ci.Statuses),
 		"position":                  ci.Position,
 		"output_path":               ci.Card.OutputPath,
 		"used_this_turn":            ci.UsedThisTurn,
@@ -114,6 +114,9 @@ func cardToInfo(ci *CardInstance) map[string]any {
 		info["can_defend"] = canUseSkillForPurpose(ci.Card, skillPurposeDefend)
 		info["can_attack_boost"] = canUseSkillForPurpose(ci.Card, skillPurposeAttackBoost)
 		info["can_defense_boost"] = canUseSkillForPurpose(ci.Card, skillPurposeDefenseBoost)
+		if element := defenseOnlyBoostElement(ci.Card); element != "" {
+			info["defense_only_boost_element"] = element
+		}
 		info["can_react"] = cardHasActiveSpellReaction(ci)
 		info["can_boost"] = info["can_attack_boost"]
 		info["can_be_boosted"] = canSkillBeBoosted(ci)
@@ -138,13 +141,22 @@ func effectiveCurrentAttack(card *CardInstance) int {
 	if card == nil {
 		return 0
 	}
-	return max(max(card.CurrentAttack, 0)+card.AttackBonus, 0)
+	return max(max(card.CurrentAttack, 0)+card.AttackBonus+card.TurnAttackBonus, 0)
 }
 
 func (e *Engine) cardToInfo(ci *CardInstance) map[string]any {
 	info := cardToInfo(ci)
 	if info == nil {
 		return nil
+	}
+	if isCombatSpellCard(ci.Card) && ci.OwnerID >= 0 && ci.OwnerID < len(e.State.Players) {
+		if owner := e.State.Players[ci.OwnerID]; owner != nil && e.findSkill(owner, ci.InstanceID) == ci {
+			info["power"] = e.currentSpellPower(ci)
+			if damageBonus := e.skillContributionStats(ci.OwnerID, ci, ci, skillPurposeCurrent).DamageBonus; damageBonus != 0 {
+				info["attack"] = max(ci.Card.Attack, 0) + ci.AttackBonus + damageBonus
+				info["current_attack"] = info["attack"]
+			}
+		}
 	}
 	info["elements_gain"] = e.effectiveElementsGain(ci)
 	info["can_attack_from_non_front"] = !e.hasEffectiveStatus(ci, StatusPetrify) && cardCanAttackFromNonFront(ci)
@@ -249,7 +261,7 @@ func (e *Engine) playerStateToInfo(ps *PlayerState, isOwner bool) map[string]any
 		"light_cost_wildcard":            e.playerHasLightCostWildcard(ps),
 		"player_name":                    ps.PlayerName,
 		"hero":                           e.cardToInfoForPlayer(ps, ps.Hero),
-		"elements":                       ps.Elements,
+		"elements":                       displayElementPool(ps.Elements),
 		"strict_arcane":                  ps.StrictArcane,
 		"duplicate_equipment_subtypes":   playerCanEquipDuplicateSubtypes(ps),
 		"shield":                         ps.Shield,
@@ -257,11 +269,17 @@ func (e *Engine) playerStateToInfo(ps *PlayerState, isOwner bool) map[string]any
 		"next_red_moon_duration":         ps.NextRedMoonDuration,
 		"next_red_moon_cooldown":         ps.NextRedMoonCooldown,
 		"charge":                         ps.Charge,
-		"temp_modifiers":                 ps.TempModifiers,
+		"temp_modifiers":                 append([]TemporaryModifier(nil), ps.TempModifiers...),
 		"deck_count":                     len(ps.Deck),
 		"graveyard":                      e.cardsToInfo(ps.Graveyard),
 		"exile_count":                    len(ps.Exile),
 		"discarded_hand_count_this_turn": ps.DiscardedHandCountThisTurn,
+	}
+	if e.isTeamGame() {
+		info["team"] = e.State.Mode.Team(ps.PlayerID)
+		info["defeated"] = ps.Defeated
+		info["turn_ready"] = ps.TurnReady
+		info["hand_count"] = len(ps.Hand)
 	}
 
 	// Units grid
@@ -303,7 +321,7 @@ func (e *Engine) playerStateToInfo(ps *PlayerState, isOwner bool) map[string]any
 	info["equipment_slot_capacity"] = len(equipment)
 
 	if isOwner {
-		if e.State.Phase == PhaseMain && e.State.CurrentTurn == ps.PlayerID {
+		if e.State.Phase == PhaseMain && e.mayPlay(ps.PlayerID) {
 			if costs := e.attackTargetCostOverrides(ps); len(costs) > 0 {
 				info["attack_target_costs"] = costs
 			}
@@ -330,6 +348,14 @@ func (e *Engine) playerStateToInfo(ps *PlayerState, isOwner bool) map[string]any
 	}
 
 	return info
+}
+
+func displayElementPool(pool map[string]int) map[string]int {
+	copied := make(map[string]int, len(pool))
+	for element, amount := range pool {
+		copied[element] = amount
+	}
+	return copied
 }
 
 // Publish only the target-dependent part of an owner's attack cost. The
@@ -422,7 +448,7 @@ func (e *Engine) cardToInfoForPlayer(ps *PlayerState, card *CardInstance) map[st
 		info["equipment_replacement_ids"] = replacements
 	}
 	if validator, ok := behaviorForNumber(card.Card.Number).(ItemUseValidationBehavior); ok {
-		if err := validator.ValidateItemUse(&EffectContext{Engine: e, Source: card, PlayerID: ps.PlayerID, OpponentID: 1 - ps.PlayerID}); err != nil {
+		if err := validator.ValidateItemUse(&EffectContext{Engine: e, Source: card, PlayerID: ps.PlayerID, OpponentID: e.opponentID(ps.PlayerID)}); err != nil {
 			info["unavailable_reason"] = err.Error()
 		}
 	}
@@ -460,6 +486,9 @@ func (e *Engine) cardToInfoForPlayer(ps *PlayerState, card *CardInstance) map[st
 		}
 		info["can_boost"] = info["can_attack_boost"]
 		info["can_be_boosted"] = true
+	} else if info["can_defend"] == true && e.State.Phase == PhaseDefenseWindow && e.State.PendingSpell != nil &&
+		e.validateMainSpellDefense(e.State.PendingSpell.Skill, card) != nil {
+		info["can_defend"] = false
 	}
 	if len(card.BoundSkills) > 0 {
 		boundSkills := make([]map[string]any, len(card.BoundSkills))

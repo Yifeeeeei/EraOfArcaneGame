@@ -81,9 +81,14 @@ go run ./cmd/agent-player connect \
   -transcript ../agent-data/matches/MATCH_ID/player-a.jsonl
 ```
 
-Player 2 uses a different stable player ID and transcript path. Connecting the
-second player starts the match. Keep both processes running and write one JSON
-action per line to their stdin.
+Player 2 uses a different stable player ID and transcript path. Keep both
+processes running and write one JSON action per line to their stdin. In a
+regular room, send this action to both clients after they join. When both
+players are ready, the server publishes the mulligan state.
+
+```json
+{"action":"room_ready","data":{"ready":true}}
+```
 
 Use `-deck-file` instead of `-sample-deck` when testing a chosen deck.
 
@@ -180,8 +185,9 @@ the choice ambiguous. Otherwise the server can choose a valid payment.
 {"action":"consume","data":{"instance_id":"INSTANCE_ID"}}
 ```
 
-On the first player's first turn, consuming a hero with multiple load elements
-may require an explicit reduced gain selection:
+When the acting player's state has `hero_consume_limited` set to true, consuming
+a hero with multiple load elements requires an explicit gain selection. In a
+team match, each seat on the opening team selects its own reduced gain.
 
 ```json
 {"action":"consume","data":{"instance_id":"INSTANCE_ID","gain":{"火":1}}}

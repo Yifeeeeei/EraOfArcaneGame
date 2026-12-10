@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="css/match-scenes.css">
     <link rel="stylesheet" href="css/card-keywords.css">
     <link rel="stylesheet" href="css/tutorial.css">
+    <link rel="stylesheet" href="css/battle-teams.css">
     <script src="js/tutorial.js"></script>
     <script src="assets/card-keyword-index.js"></script>
     <script src="js/card-keywords.js"></script>
@@ -22,11 +23,15 @@
     <script src="js/board-view.js"></script>
     <script src="js/battle-presentation.js"></script>
     <script src="js/payment-choice.js"></script>
+    <script src="js/spell-vfx.js"></script>
     <script src="js/battle-effects.js"></script>
 </head>
 <body class="match-page">
     <div id="app" v-cloak>
-        <header class="match-status"><a href="/" class="brand" @click.prevent="returnToLobby"><span v-html="crest"></span><span><strong>奥术纪元</strong><small>ERA OF ARCANE</small></span></a><span>房间 {{ roomID }}<template v-if="gameState"> · <template v-if="gameState.phase === 'mulligan'">起手准备</template><template v-else>第 {{ gameState.turn_number }} 回合</template></template></span><span v-if="gameState && gameState.phase !== 'game_over' && gameState.phase !== 'mulligan'">回合：{{ isSpectator ? '玩家' + ((gameState.current_turn || 0) + 1) : isMyTurn ? '己方' : '对方' }}</span><strong>决策：{{ decisionOwnerLabel }}</strong><span class="connection-dot">{{ connected ? '已连接' : '已断线' }}</span><button class="mini-btn" data-open-settings aria-label="界面设置">⚙</button></header>
+        <header class="match-status"><a href="/" class="brand" @click.prevent="returnToLobby"><span v-html="crest"></span><span><strong>奥术纪元</strong><small>ERA OF ARCANE</small></span></a><span>房间 {{ roomID }}<template v-if="gameState"> · <template v-if="gameState.phase === 'mulligan'">起手准备</template><template v-else>第 {{ gameState.turn_number }} 回合</template></template></span><span v-if="gameState && gameState.phase !== 'game_over' && gameState.phase !== 'mulligan'">{{ isTeamMatch ? (gameState.active_team === 0 ? '甲队回合' : '乙队回合') : '回合：' + (isSpectator ? '玩家' + ((gameState.current_turn || 0) + 1) : isMyTurn ? '己方' : '对方') }}</span><strong aria-live="polite"><template v-if="gameState">决策：</template>{{ decisionOwnerLabel }}</strong><span class="connection-dot">{{ connected ? '已连接' : '已断线' }}</span>
+            <button v-if="resultRevealTimer !== null" class="mini-btn" type="button" @click="revealResult">查看结果</button>
+            <button class="mini-btn" data-open-settings aria-label="界面设置">⚙</button>
+        </header>
 
         <!-- ═══ CONNECTION OVERLAY ═══ -->
         <div v-if="!connected" class="overlay connection-overlay" role="dialog" aria-modal="true" aria-labelledby="connection-title">
@@ -44,25 +49,60 @@
         </div>
 
         <div v-if="connected && !gameState" class="overlay waiting-room-overlay match-scene">
-            <div class="waiting-scene">
-                <header class="scene-heading"><div><div class="eyebrow">PRIVATE DUEL</div><h2>{{ isSpectator ? '等待对局开始...' : '等待对手加入...' }}</h2><p>另一位旅法师入席后，对决即将开始。</p></div><a href="/" class="btn">离开房间</a></header>
+            <div class="waiting-scene room-waiting" :class="{'team-waiting':isTeamMatch}">
+                <header class="scene-heading">
+                    <div>
+                        <h2>{{ isTeamMatch ? '2v2 组队对局' : '1v1 对战' }}</h2>
+                        <p v-if="roomRequiresReady">{{ isTeamMatch ? '四名玩家准备后进入起手阶段。' : '双方准备后进入起手阶段。' }}</p>
+                        <p v-else>席位就绪后进入起手阶段。</p>
+                    </div>
+                    <a href="/" class="btn">离开房间</a>
+                </header>
                 <div class="waiting-seats">
-                    <section class="duelist-seat occupied-seat">
-                        <img v-if="waitingHero" v-bind="artAttrs(waitingHero)" @error="imageFallback" :alt="waitingHero.name">
-                        <div v-else class="seat-emblem" v-html="crest"></div>
-                        <div class="seat-caption"><span class="seat-status">已连接</span><h3>{{ isSpectator ? '观战席' : playerName || '旅法师' }}</h3><p>{{ waitingHero?.name || (isSpectator ? '等待双方落座' : '准备你的奥术与誓约') }}</p></div>
-                    </section>
-                    <span class="seat-versus">VS</span>
-                    <section class="duelist-seat empty-seat"><div class="empty-seat-sigil" v-html="crest"></div><div class="seat-caption"><h3>虚位以待</h3><p>邀请朋友，开启本局</p></div></section>
+                    <template v-for="(seats, group) in roomGroups" :key="group">
+                        <span v-if="group===1" class="seat-versus" aria-hidden="true">VS</span>
+                        <section class="room-squad" :aria-label="isTeamMatch ? (group===0?'甲队':'乙队') : '席位 '+(group+1)">
+                            <h3 v-if="isTeamMatch" class="room-squad-name">{{ group===0 ? '甲队' : '乙队' }}</h3>
+                            <article v-for="seat in seats" :key="seat.slot" class="duelist-seat room-seat"
+                                     :class="{'team-room-seat':isTeamMatch,'occupied-seat':seat.name,'empty-seat':!seat.name,own:seat.slot===mySlot,'is-ready':seat.ready}"
+                                     :data-room-slot="seat.slot">
+                                <img v-if="seat.hero" v-bind="artAttrs(seat.hero)" :alt="seat.hero.name" @error="imageFallback">
+                                <div v-else class="empty-seat-sigil" v-html="crest"></div>
+                                <div class="seat-caption">
+                                    <span v-if="seat.name" class="seat-status">{{ seat.ready ? '已准备' : roomRequiresReady ? '待准备' : '已入席' }}</span>
+                                    <h3>{{ seat.name || '空席' }}<small v-if="seat.slot===mySlot"> · 你</small></h3>
+                                    <p v-if="seat.hero">{{ seat.hero.name }}</p>
+                                    <div v-if="isTeamMatch && !isSpectator && mySlot >= 0 && (!seat.name || seat.is_bot)" class="seat-actions">
+                                        <template v-if="!seat.name">
+                                            <button type="button" class="mini-btn" @click="roomLobbyAction('room_move',{seat:seat.slot})">移至此席</button>
+                                            <button type="button" class="mini-btn" @click="chooseRoomBot(seat.slot)">添加 AI</button>
+                                        </template>
+                                        <button v-else type="button" class="mini-btn" @click="roomLobbyAction('room_remove_bot',{seat:seat.slot})">移除 AI</button>
+                                    </div>
+                                </div>
+                            </article>
+                        </section>
+                    </template>
                 </div>
-                <section class="waiting-invite"><div><div class="eyebrow">ROOM CODE</div><strong>{{ roomID }}</strong></div><div><p>分享房间号或邀请链接</p><p class="muted">第二位玩家加入后，进入起手阶段。</p><button class="btn btn-primary" @click="copyRoomLink">复制邀请链接</button></div></section>
-                <footer class="waiting-footer"><span v-if="!isSpectator">已选：{{ waitingHero?.name || '出战卡组' }} · {{ waitingCounts.main }} 主卡组 / {{ waitingCounts.skills }} 技能</span><span v-else>观战只展示双方公开信息</span><a href="/decks.html" v-if="!isSpectator">管理卡组 ↗</a></footer>
+                <section class="waiting-invite">
+                    <div><span class="eyebrow">房间号</span><strong>{{ roomID }}</strong></div>
+                    <div class="room-waiting-actions">
+                        <button type="button" class="btn" @click="copyRoomLink">复制邀请链接</button>
+                        <button v-if="roomRequiresReady && !isSpectator && mySlot >= 0" type="button" class="btn btn-primary" data-room-ready
+                                :aria-pressed="!!roomSeats[mySlot]?.ready" @click="roomLobbyAction('room_ready',{ready:!roomSeats[mySlot]?.ready})">{{ roomSeats[mySlot]?.ready ? '取消准备' : '准备' }}</button>
+                    </div>
+                </section>
+                <p v-if="decisionError" class="notice-error" role="alert">{{ decisionError }}</p>
+                <footer v-if="!isSpectator && waitingHero" class="waiting-footer">
+                    <span>{{ waitingHero.name }} · {{ waitingCounts.main }} 主卡组 / {{ waitingCounts.skills }} 技能</span>
+                    <a href="/decks.html">管理卡组 ↗</a>
+                </footer>
             </div>
         </div>
 
-        <div class="vfx-layer" aria-hidden="true"></div>
+        <div class="vfx-layer"></div>
         <!-- ═══ GAME OVER OVERLAY ═══ -->
-        <div v-if="gameState && gameState.phase === 'game_over' && !resultDismissed" class="overlay result-scene match-scene" :class="'result-'+resultKind" role="dialog" aria-modal="true" aria-labelledby="result-title">
+        <div v-if="gameState && gameState.phase === 'game_over' && resultRevealTimer === null && !resultDismissed" class="overlay result-scene match-scene" :class="'result-'+resultKind" role="dialog" aria-modal="true" aria-labelledby="result-title">
             <div class="result-center">
                 <div class="result-crest" v-html="crest"></div>
                 <h2 id="result-title" :class="resultKind">{{ resultTitle }}</h2>
@@ -181,14 +221,14 @@
         <!-- ═══       MAIN GAME LAYOUT         ═══ -->
         <!-- ═══════════════════════════════════════ -->
         <nav v-if="gameState" class="mobile-jump"><a v-if="tutorial" href="#tutorial-guide">教学指引</a><a href="#arena">战场</a><a href="#hand">手牌</a><a href="#decision">当前决策</a></nav>
-        <div v-if="gameState" class="game-layout" :data-mode="workspaceMode" :inert="!connected || (gameState.phase === 'game_over' && !resultDismissed)" @click.capture="guardInteraction" @keydown.capture="defenseKeydown">
+        <div v-if="gameState" class="game-layout" :class="{'is-team-match':isTeamMatch,'is-team-spectator':isTeamMatch && isSpectator}" :data-mode="workspaceMode" :inert="!connected || (gameState.phase === 'game_over' && !resultDismissed)" @click.capture="guardInteraction" @keydown.capture="defenseKeydown">
 
             <!-- ── LEFT SIDEBAR ── -->
             <div class="sidebar-left">
                 <tutorial-guide v-if="tutorial && gameState.phase !== 'game_over'" :course="tutorial" :defense="tutorialDefenseHint" :busy="actionBusy" @continue="continueTutorial" @locate="locateTutorial" @restart="restartTutorial" @exit="returnToLobby"></tutorial-guide>
 
                 <!-- Opponent Panel -->
-                <div class="player-panel is-opponent">
+                <div v-if="!isTeamMatch" class="player-panel is-opponent">
                     <div class="panel-header">
                         <span class="name opp">{{ opponent.player_name || (isSpectator ? '玩家2' : '对手') }}</span>
                         <span v-if="gameState.current_turn === (isSpectator ? 1 : 1-mySlot)" class="turn-badge waiting">当前回合</span>
@@ -230,10 +270,10 @@
                 <hr class="sidebar-divider">
 
                 <!-- My Panel -->
-                <div class="player-panel is-active">
+                <div v-if="!isTeamMatch || !isSpectator" class="player-panel is-active">
                     <div class="panel-header">
                         <span class="name">{{ myState.player_name || (isSpectator ? '玩家1' : '你') }}</span>
-                        <span v-if="gameState.current_turn === (isSpectator ? 0 : mySlot)" class="turn-badge active">{{ isSpectator ? '当前回合' : '你的回合' }}</span>
+                        <span v-if="isTeamMatch ? isMyTurn : gameState.current_turn === (isSpectator ? 0 : mySlot)" class="turn-badge active">{{ isSpectator ? '当前回合' : isTeamMatch ? '己队回合' : '你的回合' }}</span>
                     </div>
                     <div class="hero-row" v-if="myState.hero">
                         <div class="hero-portrait"
@@ -272,6 +312,7 @@
                         {{ outgoingDrawOffer ? '等待和局回应' : '求和' }}
                     </button>
                     <button @click="surrender" class="btn-match-action surrender">投降</button>
+                    <button v-if="isTeamMatch && !gameState.you?.defeated" @click="voteTeamSurrender" class="btn-match-action team-surrender-button">{{ gameState.you_voted_team_surrender ? '撤回认输' : '队伍认输' }}<template v-if="gameState.team_surrender_votes"> · {{ gameState.team_surrender_votes }}</template></button>
                 </div>
             </div>
 
@@ -283,8 +324,110 @@
                     <button v-if="selectedHandCard || selectedAttacker || selectedSkill"
                             class="guide-clear"
                             @click="clearSelection">取消选择</button>
+                    <button v-if="mayPrepareTeamDefense && !teamDefensePreview" type="button" class="mini-btn" @click="teamDefensePreview=true;teamSelectedSeat=mySlot">准备代防</button>
                 </div>
-                <div class="boards-wrapper">
+                <div v-if="isTeamMatch" class="team-arena">
+                    <nav class="team-board-tabs" aria-label="切换棋盘" data-inspect>
+                        <button v-for="board in teamBoards" :key="board.player_id" type="button" class="mini-btn"
+                                :class="{'is-own-side':board.team === (gameState.your_team ?? 0),'is-incoming':pendingSpellView?.target_player===board.player_id}"
+                                :aria-pressed="(teamSelectedSeat ?? (mySlot >= 0 ? mySlot : teamBoards[0]?.player_id)) === board.player_id"
+                                @click="teamSelectedSeat=board.player_id">{{ board.player_name }}</button>
+                    </nav>
+                    <div class="team-boards">
+                        <div class="team-battlefield-divider battlefield-divider vfx-moon-anchor">
+                            <span class="divider-text">回合 {{ gameState.turn_number }} <span class="turn-indicator">{{ gameState.active_team === 0 ? '甲队' : '乙队' }}</span></span>
+                            <span class="vfx-red-moon-orb" aria-hidden="true"></span>
+                        </div>
+                        <section v-for="board in teamBoards" :key="board.player_id" class="team-board"
+                                 :class="{'my-board':board.player_id===mySlot, 'opponent-board':board.team!==(gameState.your_team ?? 0), 'team-board-defeated':board.defeated,
+                                    'team-board-visible':(teamSelectedSeat ?? (mySlot >= 0 ? mySlot : teamBoards[0]?.player_id))===board.player_id,
+                                    'team-board-target':pendingSpellView?.target_player===board.player_id}"
+                                 :data-seat="board.player_id" :aria-label="board.player_name+'的棋盘'">
+                            <header class="team-board-heading">
+                                <button v-if="board.hero" type="button" class="team-portrait" data-inspect @click="showCardDetail(board.hero)">
+                                    <img v-bind="artAttrs(board.hero)" :alt="board.hero.name" @error="imageFallback">
+                                </button>
+                                <div class="team-board-name"><strong :title="board.player_name">{{ board.player_name }}</strong>
+                                    <small>{{ board.team===0?'甲队':'乙队' }}<template v-if="!isSpectator && board.team===gameState.your_team"> · {{ board.player_id===mySlot?'你':'队友' }}</template></small>
+                                    <small v-if="board.defeated">败阵</small>
+                                    <small v-else-if="board.turn_ready">已结束出牌</small>
+                                </div>
+                                <span v-if="pendingSpellView?.target_player===board.player_id" class="team-target-label">受击棋盘</span>
+                                <span v-if="pendingSpellView?.defender_id===board.player_id && pendingSpellView?.target_player!==board.player_id" class="team-assist-label">代防</span>
+                                <div v-if="board.hero" class="team-board-stats">
+                                    <span>生命 <strong>{{ board.hero.current_life }}</strong></span>
+                                    <span v-if="board.shield">护盾 <strong>{{ board.shield }}</strong></span>
+                                    <span>手牌 <strong>{{ board.hand_count || 0 }}</strong></span>
+                                </div>
+                            </header>
+                            <div v-if="!board.defeated" class="team-board-body">
+                                <div class="team-unit-grid">
+                                    <template v-for="row in board.team === (gameState.your_team ?? 0) ? [0,1,2] : [2,1,0]">
+                                        <button v-for="col in [0,1,2]" :key="col+':'+row" type="button"
+                                                class="unit-cell team-unit"
+                                                :class="{occupied:board.units?.[col]?.[row], 'front-row':teamFrontRow(board) === row,
+                                                    stealthed:board.units?.[col]?.[row]?.has_stealth, 'has-terrain':board.terrain?.[col]?.[row],
+                                                    'spell-target':teamCellIsTarget(board,col,row),
+                                                    'pending-spell-affected':isPendingSpellAffected(board.player_id,col,row),
+                                                    'pending-spell-center':isPendingSpellCenter(board.player_id,col,row)}"
+                                                :data-owner-id="board.player_id" :data-col="col" :data-row="row"
+                                                :data-instance-id="board.units?.[col]?.[row]?.instance_id"
+                                                :aria-label="board.player_name+' 第'+(col+1)+'列第'+(row+1)+'排 '+(board.units?.[col]?.[row]?.name || '空位')"
+                                                v-bind="board.player_id===mySlot ? defenseCardAttrs(board.units?.[col]?.[row]) : {}"
+                                                @mouseenter="previewCard(board.units?.[col]?.[row] || board.terrain?.[col]?.[row])"
+                                                @click="teamUnitClick(board,col,row,$event)">
+                                            <template v-if="board.terrain?.[col]?.[row]">
+                                                <span class="terrain-layer"><img v-bind="artAttrs(board.terrain[col][row])" class="terrain-img" alt="" @error="imageFallback"></span>
+                                                <span v-if="!board.units?.[col]?.[row]" class="board-card-label">{{ board.terrain[col][row].name }}</span>
+                                            </template>
+                                            <template v-if="board.units?.[col]?.[row]">
+                                                <span class="unit-card-face"><img v-bind="artAttrs(board.units[col][row])" class="unit-img"
+                                                      :class="{horizontal:board.units[col][row].is_horizontal,'inside-terrain':board.terrain?.[col]?.[row]}" alt="" @error="imageFallback"></span>
+                                                <span class="board-card-label">{{ board.units[col][row].name }}</span>
+                                                <span class="unit-life-badge" :aria-label="'生命值 '+board.units[col][row].current_life">
+                                                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 21 3.5 12.6C-2 7.1 5.1-1 12 5.5 18.9-1 26 7.1 20.5 12.6Z"/></svg>
+                                                    <strong>{{ board.units[col][row].current_life }}</strong>
+                                                </span>
+                                                <span v-if="board.units[col][row].current_attack > 0" class="team-unit-attack" :aria-label="'攻击 '+board.units[col][row].current_attack">{{ board.units[col][row].current_attack }} 攻</span>
+                                                <span v-if="statusEntries(board.units[col][row], 2).length" class="status-badges">
+                                                    <span v-for="s in statusEntries(board.units[col][row], 2)" :key="s.label" class="status-badge">{{ s.label }}</span>
+                                                </span>
+                                            </template>
+                                            <span class="spell-scope-mark" aria-hidden="true"></span>
+                                        </button>
+                                    </template>
+                                </div>
+                                <div class="team-racks">
+                                    <div v-for="kind in ['skills','equipment']" :key="kind" class="team-rack">
+                                        <div class="slot-label"><strong>{{ kind==='skills'?'技能':'装备' }}</strong><small>{{ board[kind]?.filter(Boolean).length || 0 }}/{{ board[kind]?.length || 0 }}</small></div>
+                                        <div class="team-slot-list" :data-slot-lane="(board.player_id===mySlot?'my-':'opponent-')+kind" :data-owner-id="board.player_id">
+                                            <button v-for="(card, index) in board[kind]" v-show="card" :key="index" type="button"
+                                                    class="slot team-slot" :class="{occupied:card,horizontal:card?.is_horizontal,'boost-selected':selectedBoostSkills.includes(card?.instance_id)}"
+                                                    :data-slot-index="index" :data-instance-id="card?.instance_id"
+                                                    :disabled="!card" :aria-hidden="!card || undefined" :title="card?.is_hidden ? '盖放' : card?.name"
+                                                    v-bind="card && board.player_id===mySlot ? defenseCardAttrs(card) : {}"
+                                                    @mouseenter="previewCard(card)" @click="card && (board.player_id===mySlot ? showCardContextMenu($event,card,kind==='skills'?'skill':'field') : showCardDetail(card))">
+                                                <template v-if="card">
+                                                    <span class="team-slot-art"><img v-bind="artAttrs(card)" class="slot-img" :class="{horizontal:card.is_horizontal,'set-card-back':card.is_hidden}" alt="" @error="imageFallback"></span>
+                                                    <span class="slot-card-name">{{ card.is_hidden ? '盖放' : card.name }}</span>
+                                                    <b v-if="card.power >= 0">{{ card.power }}</b>
+                                                </template>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <footer v-if="!board.defeated" class="team-board-footer">
+                                <div class="team-elements">
+                                    <span v-for="elem in ELEMENT_ORDER.filter(e=>board.elements?.[e]>0)" :key="elem"><img :src="getElementIcon(elem)" :alt="elemFull(elem)"> {{ board.elements[elem] }}</span>
+                                    <span v-if="board.strict_arcane">严格奥术 {{ board.strict_arcane }}</span>
+                                </div>
+                                <span class="team-pile-counts">卡组 {{ board.deck_count || 0 }} <span>弃牌 {{ board.graveyard?.length || 0 }}</span></span>
+                            </footer>
+                        </section>
+                    </div>
+                </div>
+                <div v-else class="boards-wrapper">
                     <div class="player-board opponent-board">
                         <div class="board-title">
                             <span>{{ opponent.player_name || (isSpectator ? '玩家2' : '对手') }}</span>
@@ -310,6 +453,7 @@
                                  @mouseenter="hoverOpponentCell(col, row)"
                                  @mouseleave="clearHoverOpponentCell(col, row)"
                                  @click="handleCellClick(1 - mySlot, col, row)">
+                                <span class="spell-scope-mark" aria-hidden="true"></span>
                                 <div v-if="getOpponentTerrain(col, row)" class="terrain-layer"
                                      @mouseenter.stop="previewCard(getOpponentTerrain(col, row))"
                                      @click.stop="handleTerrainClick(opponentBoardOwnerID(), col, row, getOpponentTerrain(col,row))">
@@ -347,7 +491,7 @@
                                             <button aria-label="下一页" :disabled="opponentSkillPages.indexOf(opponentSkillPage)===opponentSkillPages.length-1" @click.stop="changeSlotPage('opponentSkills',1)">›</button>
                                         </nav></div>
                                     <div class="slots" :style="slotStyle(opponentSkillSlotCount)">
-                                        <div v-for="entry in opponentSkillPage.entries" :key="'os'+opponentSkillPage.kind+entry.index" class="slot" :data-instance-id="entry.card?.instance_id" :class="{occupied: entry.card}"
+                                        <div v-for="entry in opponentSkillPage.entries" :key="'os'+opponentSkillPage.kind+entry.index" class="slot" :data-instance-id="entry.card?.instance_id" :data-slot-index="entry.kind === 'normal' ? entry.index : null" :class="{occupied: entry.card}"
                                              @mouseenter="entry.card && previewCard(entry.card)"
                                              @click="entry.card && showCardDetail(entry.card)">
                                             <template v-if="entry.card"><span class="slot-card-name">{{ entry.card.is_hidden ? '盖放' : entry.card.name }}</span>
@@ -368,7 +512,7 @@
                                             <button aria-label="下一页" :disabled="opponentEquipmentPages.indexOf(opponentEquipmentPage)===opponentEquipmentPages.length-1" @click.stop="changeSlotPage('opponentEquipment',1)">›</button>
                                         </nav></div>
                                     <div class="slots" :style="slotStyle(opponentEquipmentSlotCount)">
-                                        <div v-for="entry in opponentEquipmentPage.entries" :key="'oe'+opponentEquipmentPage.kind+entry.index" class="slot" :data-instance-id="entry.card?.instance_id" :class="{occupied: entry.card}"
+                                        <div v-for="entry in opponentEquipmentPage.entries" :key="'oe'+opponentEquipmentPage.kind+entry.index" class="slot" :data-instance-id="entry.card?.instance_id" :data-slot-index="entry.index" :class="{occupied: entry.card}"
                                              @mouseenter="entry.card && !entry.card.is_hidden && previewCard(entry.card)"
                                              @click="entry.card && !entry.card.is_hidden && showCardDetail(entry.card)">
                                             <template v-if="entry.card"><span class="slot-card-name">{{ entry.card.is_hidden ? '盖放' : entry.card.name }}</span>
@@ -393,13 +537,14 @@
                     </div>
 
                     <!-- Divider -->
-                    <div class="battlefield-divider">
+                    <div class="battlefield-divider vfx-moon-anchor">
                         <span class="divider-text">
                             回合 {{ gameState.turn_number }}
                             <span class="turn-indicator" :class="isMyTurn ? 'my-turn' : 'opp-turn'">
                                 {{ isSpectator ? '玩家' + (gameState.current_turn + 1) + '的回合' : isMyTurn ? '你的回合' : '对手回合' }}
                             </span>
                         </span>
+                        <span class="vfx-red-moon-orb" aria-hidden="true"></span>
                     </div>
 
                     <div class="player-board my-board">
@@ -428,6 +573,7 @@
                                      'invalid-target': (selectedHandCard && !canUseMyCell(col, row)) || (activeTargetSpell() && !isFriendlySpellTarget(col, row))
                                  }"
                                  @click="handleCellClick(mySlot, col, row)">
+                                <span class="spell-scope-mark" aria-hidden="true"></span>
                                 <div v-if="getMyTerrain(col, row)" class="terrain-layer"
                                      @mouseenter.stop="previewCard(getMyTerrain(col, row))"
                                      @click.stop="handleTerrainClick(myBoardOwnerID(), col, row, getMyTerrain(col,row))">
@@ -469,14 +615,14 @@
                                         </nav></div>
                                     <div class="slots" :style="slotStyle(mySkillSlotCount)">
                                         <div v-for="entry in mySkillPage.entries" :key="'ms'+mySkillPage.kind+entry.index" class="slot"
-                                             :data-instance-id="entry.card?.instance_id" v-bind="defenseCardAttrs(entry.card)" :class="{occupied: entry.card, 'defense-only': entry.card?.is_defense_only, 'boost-selected': selectedBoostSkills.includes(entry.card?.instance_id), castable: canCastSkill(entry.card)}"
+                                             :data-instance-id="entry.card?.instance_id" :data-slot-index="entry.kind === 'normal' ? entry.index : null" v-bind="defenseCardAttrs(entry.card)" :class="{occupied: entry.card, 'defense-only': entry.card?.is_defense_only, 'boost-selected': selectedBoostSkills.includes(entry.card?.instance_id), castable: canCastSkill(entry.card)}"
                                              @mouseenter="entry.card && previewCard(entry.card)"
                                              @click="entry.card && showCardContextMenu($event,entry.card,'skill')" tabindex="0" @keydown.enter.prevent="$event.currentTarget.click()">
                                             <template v-if="entry.card"><span class="slot-card-name">{{ entry.card.is_hidden ? '盖放' : entry.card.name }}</span>
                                                 <img @mouseenter="previewCard(entry.card)" @error="imageFallback" v-bind="artAttrs(entry.card)" :alt="entry.card.name" class="slot-img"
                                                      :class="{horizontal: entry.card.is_horizontal}">
                                                 <div class="skill-badges">
-                                                    <span v-if="entry.card.is_defense_only" class="badge badge-defense">防御</span>
+                                                    <span v-if="entry.card.is_defense_only" class="badge badge-defense">仅防御</span>
                                                     <span v-if="entry.card.is_sorcery" class="badge badge-sorcery">咒术</span>
                                                 </div>
                                                 <button v-if="workspaceMode === 'defense'" type="button" class="mini-btn defense-inspect" data-inspect @keydown.stop :aria-label="'查看'+entry.card.name" @click.stop="showCardDetail(entry.card)">查看</button>
@@ -512,7 +658,7 @@
                                             <button aria-label="下一页" :disabled="myEquipmentPages.indexOf(myEquipmentPage)===myEquipmentPages.length-1" @click.stop="changeSlotPage('myEquipment',1)">›</button>
                                         </nav></div>
                                     <div class="slots" :style="slotStyle(myEquipmentSlotCount)">
-                                        <div v-for="entry in myEquipmentPage.entries" :key="'me'+myEquipmentPage.kind+entry.index" class="slot" :data-instance-id="entry.card?.instance_id" v-bind="defenseCardAttrs(entry.card)" :class="{occupied: entry.card}"
+                                        <div v-for="entry in myEquipmentPage.entries" :key="'me'+myEquipmentPage.kind+entry.index" class="slot" :data-instance-id="entry.card?.instance_id" :data-slot-index="entry.index" v-bind="defenseCardAttrs(entry.card)" :class="{occupied: entry.card}"
                                              @mouseenter="entry.card && previewCard(entry.card)"
                                              @click="entry.card && showCardContextMenu($event,entry.card,'field')" tabindex="0" @keydown.enter.prevent="$event.currentTarget.click()">
                                             <template v-if="entry.card"><span class="slot-card-name">{{ entry.card.is_hidden ? '盖放' : entry.card.name }}</span>
@@ -674,7 +820,7 @@
             <div class="overlay-content interaction-panel mulligan-panel">
                 <div class="decision-scroll">
                 <h2>选择初始手牌</h2>
-                <div class="mulligan-order" :class="mySlot === gameState.first_player ? 'is-first' : 'is-second'">
+                <div class="mulligan-order" :class="(isTeamMatch ? gameState.your_team === gameState.first_team : mySlot === gameState.first_player) ? 'is-first' : 'is-second'">
                     你是{{ gameState.turn_order?.you || (mySlot === 0 ? '先手' : '后手') }}
                 </div>
                 <div class="mulligan-cards">
@@ -697,6 +843,19 @@
 
                  @contextmenu.prevent="showInteractionCardContextMenu($event)">
                 <button class="defense-incoming" data-inspect @mouseenter="pendingSpellView?.skill && previewCard(pendingSpellView.skill)" @click="pendingSpellView?.skill && showCardDetail(pendingSpellView.skill)">来袭：{{ pendingSpellView?.skill?.name }} → {{ pendingSpellTargetLabel() }} · 威力 {{ pendingAttackPower() }}{{ pendingSpellExtraTargetLabels().length ? '；追加目标：'+pendingSpellExtraTargetLabels().join('、') : '' }} · 查看详情</button>
+                <div v-if="isTeamMatch" class="team-defense-summary" :class="{'is-assisting':pendingSpellView.target_player!==mySlot}">
+                    <span>{{ teamName(pendingSpellView.attacker_id) }}施法 <span aria-hidden="true">→</span> {{ teamName(pendingSpellView.target_player) }}受击</span>
+                    <strong>{{ !ownsDefenseWindow ? '等待转交，可先选牌' : pendingSpellView.target_player===mySlot ? '由你防御' : '由你代防' }}</strong>
+                </div>
+                <div v-if="pendingSpellAreas.length" class="defense-areas">
+                    <div v-for="area in pendingSpellAreas" :key="area.owner" class="defense-area">
+                        <div class="defense-area-grid" role="img" :aria-label="area.accessibleLabel">
+                            <span v-for="cell in area.cells" :key="cell.key" :data-col="cell.col" :data-row="cell.row"
+                                  :class="{affected: cell.active, center: cell.center}"></span>
+                        </div>
+                        <div class="defense-area-caption"><strong>{{ area.label }}受击范围</strong><small>{{ area.count }} 格{{ area.hasCenter ? ' · 金框为落点' : '' }}</small></div>
+                    </div>
+                </div>
                 <nav class="defense-steps" aria-label="防御步骤">
                     <button v-for="(label,index) in ['防御','强化','透支','付款']" :aria-current="defenseStep===index?'step':null" :disabled="(index>0 && !defenseSelected.length && !defenseScrollSelected.length && !defenseReactionCard) || (tutorialDefenseHint && index===3 && !tutorialDefenseHint.canReview)" @click="goDefenseStep(index)">{{ index+1 }} · {{ label }}</button>
                 </nav>
@@ -745,9 +904,11 @@
                 </div>
 
 
-                    <button type="button" class="btn btn-success" :disabled="!canSubmitDefense || !defensePaymentValid || actionBusy" v-if="defenseStep===3" data-defense-action="submit" @click="submitDefend">{{ defenseReactionCard?'确认响应':'确认防御' }}</button>
+                    <button type="button" class="btn btn-success" :disabled="!canSubmitDefense || !defensePaymentValid || actionBusy || (!ownsDefenseWindow && !defenseReactionCard)" v-if="defenseStep===3" data-defense-action="submit" @click="submitDefend">{{ defenseReactionCard?'确认响应':!ownsDefenseWindow?'等待转交':isTeamMatch && pendingSpellView?.target_player!==mySlot?'确认代防':'确认防御' }}</button>
                     <button v-if="!tutorialDefenseHint" class="btn" @click.stop="resetDefenseDraft">取消本地选择</button>
-                    <button v-if="!tutorialDefenseHint" type="button" class="btn btn-danger" data-defense-action="no_defend" :disabled="!tutorialAllows('no_defend') || actionBusy" @click="noDefend">不防御</button>
+                    <button v-if="mayPrepareTeamDefense" type="button" class="btn" @click="teamDefensePreview=false;resetDefenseDraft()">关闭代防准备</button>
+                    <button v-if="isTeamMatch && ownsDefenseWindow && pendingSpellView?.raw.can_delegate" type="button" class="btn" data-defense-action="delegate" :disabled="actionBusy" @click="delegateDefense">交给队友</button>
+                    <button v-if="!tutorialDefenseHint && ownsDefenseWindow" type="button" class="btn btn-danger" data-defense-action="no_defend" :disabled="!tutorialAllows('no_defend') || actionBusy" @click="noDefend">{{ isTeamMatch && pendingSpellView?.raw.can_delegate ? '我不防御' : '不防御' }}</button>
                 </div>
             </div>
         </div>
@@ -993,6 +1154,7 @@
                 <div v-if="workspaceMode === 'idle'" class="workspace-idle">
                     <div class="eyebrow">{{ isMyTurn ? '行动准备' : '等待交接' }}</div>
                     <h2>{{ guideKicker }}</h2><p>{{ currentHint }}</p>
+                    <button v-for="card in teamReactions" :key="card.instance_id" type="button" class="btn" :disabled="actionBusy" @click="teamReact(card)">响应 · {{ card.name }}</button>
                     <button v-if="selectedHandCard || selectedAttacker || selectedSkill" class="btn" @click="clearSelection">取消本地选择</button>
                     <div v-if="selectedSkill" class="local-selection"><strong>{{ selectedSkill.name }}</strong><p>当前费用：{{ costLabel(attackActionCost(selectedSkill, selectedBoostSkills)) }}</p><p v-if="tutorial">本教程只使用这张主法术，当前不添加强化。</p><p v-else>已选强化 {{ selectedBoostSkills.length }} 项；可点击手牌或技能的强化按钮调整。</p><button v-if="!skillNeedsTarget(selectedSkill)" class="btn btn-success" @click="castSpellWithoutTarget">准备施放</button></div>
                     <button v-if="selectedHandCard && selectedHandCard.type === '道具' && !selectedHandCard.is_terrain" class="btn" @click="selectHandCard(selectedHandCard)">准备使用 {{ selectedHandCard.name }}</button>
@@ -1000,7 +1162,8 @@
                 </div>
             </aside>
             <div class="turn-actions">
-                <button v-if="isMyTurn && gameState.phase === 'main'" @click="endTurn" class="btn btn-primary btn-end-turn" :disabled="actionBusy || workspaceMode !== 'idle' || !tutorialAllows('end_turn')">结束回合</button>
+                <button v-if="isMyTurn && gameState.phase === 'main'" @click="endTurn" class="btn btn-primary btn-end-turn" :disabled="actionBusy || workspaceMode !== 'idle' || !tutorialAllows('end_turn')">{{ isTeamMatch ? '结束出牌' : '结束回合' }}</button>
+                <button v-else-if="isTeamMatch && !isSpectator && gameState.you?.turn_ready && gameState.phase==='main'" type="button" class="btn" @click="resumeTeamTurn" :disabled="actionBusy">继续出牌</button>
                 <div v-else class="turn-waiting">{{ decisionOwnerLabel }}</div>
                 <button class="mini-btn" data-inspect @click="railTab = railTab === 'events' ? 'hand' : 'events'">对局记录</button>
             </div>
@@ -1041,6 +1204,7 @@
     </div>
 
     <script src="js/decision-session.js"></script>
+    <script src="js/bot-profiles.js"></script>
     <script src="js/game.js"></script>
 </body>
 </html>

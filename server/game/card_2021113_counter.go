@@ -5,5 +5,5 @@ func (Card2021113ArcaneBarrierScroll) CounterTriggers() []EffectTrigger {
 }
 
 func (Card2021113ArcaneBarrierScroll) CanTriggerCounter(ctx *CounterContext) bool {
-	return ctx.Event.Trigger == TriggerOnSpellHitBeforeDamage && ctx.Event.PlayerID != ctx.Source.OwnerID && ctx.Event.Card != nil && isSpellLikeCard(ctx.Event.Card.Card)
+	return ctx.Event.Trigger == TriggerOnSpellHitBeforeDamage && ctx.EventIsEnemy() && ctx.Event.Card != nil && isSpellLikeCard(ctx.Event.Card.Card)
 }

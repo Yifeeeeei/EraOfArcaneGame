@@ -29,7 +29,7 @@ func (e *Engine) customSpellAffectedUnits(defenderID int, skill *CardInstance, t
 
 func (e *Engine) expandSpellTargets(playerID int, skill *CardInstance, target SpellTarget, extra []SpellTarget) []SpellTarget {
 	if cardImmuneToOtherEffects(skill) {
-		return extra
+		return e.spellTargetsOnBoard(playerID, target, extra)
 	}
 	for _, source := range e.getAllFieldCards(e.State.Players[playerID]) {
 		if source == nil || e.hasEffectiveStatus(source, StatusPetrify) {
@@ -41,7 +41,7 @@ func (e *Engine) expandSpellTargets(playerID int, skill *CardInstance, target Sp
 			extra = b.ExpandSpellTargets(ctx, target, extra)
 		}
 	}
-	return extra
+	return e.spellTargetsOnBoard(playerID, target, extra)
 }
 
 // Target grants combine monotonically. Card code determines whether its own

@@ -179,7 +179,7 @@ func companionSpellRangeCandidates(ctx *EffectContext, requireNoStealth bool) []
 	}
 	candidates := ctx.Engine.friendlyUnits(ctx.PlayerID, false, matches)
 	candidates = append(candidates, ctx.Engine.enemyUnits(ctx.PlayerID, false, func(card *CardInstance) bool {
-		return matches(card) && card.Position != nil && ctx.Engine.IsInSpellRange(ctx.PlayerID, card.Position.Col, card.Position.Row, false)
+		return matches(card) && card.Position != nil && ctx.Engine.isInSpellRangeOn(ctx.PlayerID, card.OwnerID, card.Position.Col, card.Position.Row, false)
 	})...)
 	return candidates
 }

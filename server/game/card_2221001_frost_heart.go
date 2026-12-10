@@ -15,7 +15,11 @@ func (Card2221001FrostHeart) OnSpellReaction(ctx *EffectContext, spell *SpellCas
 	if spell != nil && spell.Skill != nil {
 		targetInstanceID = spell.Skill.InstanceID
 	}
-	ctx.Engine.addTemporaryModifier(ctx.PlayerID, TemporaryModifier{
+	targetSeat := ctx.PlayerID
+	if spell != nil {
+		targetSeat = ctx.Engine.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target)
+	}
+	ctx.Engine.addTemporaryModifier(targetSeat, TemporaryModifier{
 		Type:             TempModAllSpellDamageZero,
 		TargetInstanceID: targetInstanceID,
 		RemainingUses:    1,

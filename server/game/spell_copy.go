@@ -200,6 +200,9 @@ func (e *Engine) chooseCopiedAttackTarget(playerID int, spell *CardInstance, act
 		}
 		data := copyActionData(action)
 		data["target_type"], data["target_col"], data["target_row"] = target.Type, float64(target.Position.Col), float64(target.Position.Row)
+		if target.OwnerID != nil {
+			data["target_owner"] = *target.OwnerID
+		}
 		return retry(ActionMessage{Action: action.Action, Data: data})
 	})
 	return true, nil

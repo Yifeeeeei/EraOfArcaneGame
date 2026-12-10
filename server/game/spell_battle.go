@@ -11,7 +11,7 @@ func opposingBattleSpells(ctx *EffectContext) []*CardInstance {
 	if attack == nil {
 		return nil
 	}
-	if attack.OwnerID == ctx.PlayerID {
+	if attack.OwnerID == ctx.PlayerID || ctx.Engine != nil && ctx.Engine.sameTeam(attack.OwnerID, ctx.PlayerID) {
 		return append(append([]*CardInstance{}, spellInstancesFromData(ctx.ExtraData, "defense_skills")...), spellInstancesFromData(ctx.ExtraData, "defense_boosts")...)
 	}
 	return append([]*CardInstance{attack}, spellInstancesFromData(ctx.ExtraData, "boost_skills")...)

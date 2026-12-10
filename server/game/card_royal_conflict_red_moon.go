@@ -124,7 +124,7 @@ func (e *Engine) triggerScarletWingsAfterRedMoon(playerID int) {
 		visit := fieldVisit(wing)
 		candidateProvider := func() []map[string]any {
 			return append(e.friendlyUnits(playerID, true, nil), e.enemyUnits(playerID, true, func(card *CardInstance) bool {
-				return card != nil && card.Position != nil && e.IsInSpellRange(playerID, card.Position.Col, card.Position.Row, false)
+				return card != nil && card.Position != nil && e.isInSpellRangeOn(playerID, card.OwnerID, card.Position.Col, card.Position.Row, false)
 			})...)
 		}
 		candidates := candidateProvider()
@@ -172,7 +172,7 @@ type Card3621107WillErosion struct{ AlwaysActive }
 
 func (Card3621107WillErosion) ID() string   { return "3621107" }
 func (Card3621107WillErosion) Name() string { return "意志侵蚀" }
-func (Card3621107WillErosion) ModifySkillContribution(ctx *EffectContext, stats *SpellStats) {
+func (Card3621107WillErosion) ModifyIntrinsicSpellStats(ctx *EffectContext, stats *SpellStats) {
 	if !ctx.Engine.redMoonActive(ctx.PlayerID) {
 		return
 	}
@@ -317,7 +317,7 @@ func (Card3611101RedMoon) OnCardStateChange(ctx *EffectContext, change CardState
 }
 
 func (e *Engine) redMoonActive(playerID int) bool {
-	if playerID < 0 || playerID >= len(e.State.Players) {
+	if playerID < 0 || playerID >= len(e.State.Players) || e.State.Players[playerID] == nil {
 		return false
 	}
 	for _, card := range e.getAllFieldCards(e.State.Players[playerID]) {

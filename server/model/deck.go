@@ -47,6 +47,12 @@ func ParseDeckCode(code string) (*Deck, error) {
 		extraStr := strings.TrimSpace(parts[3])
 		if extraStr != "" {
 			deck.ExtraDeck = strings.Fields(extraStr)
+			for i, id := range deck.ExtraDeck {
+				// Old exports still refer to Jiuxiao Mark by its retired ID.
+				if id == "2001102" {
+					deck.ExtraDeck[i] = "2001101"
+				}
+			}
 		}
 	}
 

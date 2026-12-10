@@ -25,6 +25,10 @@ const DawnProfileID = "royal-dawn-light-v1"
 const DawnDeckRevision = "a108ed593bbb234dadcdf291e4a1b72da672e706"
 const DawnDeckCode = "4511003 // 1511002 1511003 1511101 1511103 1521002 1521005 1521005 1521006 1521006 1521011 1521012 1521012 1521015 1521015 1521102 1521102 1521103 1521103 1521107 1521107 1521113 1521113 1521114 2511001 2521002 2521005 2521101 2521101 2521104 2521110 // 3511010 3521001 3521003 3521006 3521007 3521011 3521013 3521014 3521101 3521103 // 1501001 3501001"
 
+const DreamWaterProfileID = "royal-dream-water-v1"
+const DreamWaterDeckRevision = "a108ed593bbb234dadcdf291e4a1b72da672e706+local"
+const DreamWaterDeckCode = "4211002 // 1021007 1211001 1211102 1211103 1221001 1221001 1221007 1221007 1221010 1221010 1221011 1221012 1221012 1221014 1221014 1221104 1221112 1221112 1221115 2021003 2021101 2021101 2211001 2221001 2221001 2221007 2221014 2221101 2221101 2221107 // 3211101 3221002 3221003 3221007 3221008 3221101 3221102 3221103 3221108 3221109 // 2201101 2201102 2201103 3201001"
+
 type Profile struct {
 	ID, Name, DeckCode, DeckRevision string
 }
@@ -37,6 +41,8 @@ func LookupProfile(id string) (Profile, error) {
 		return Profile{ThunderlightProfileID, "雷光气 · 索兰德", ThunderlightDeckCode, ThunderlightDeckRevision}, nil
 	case DawnProfileID:
 		return Profile{DawnProfileID, "破晓光 · 蕾曦娅", DawnDeckCode, DawnDeckRevision}, nil
+	case DreamWaterProfileID:
+		return Profile{DreamWaterProfileID, "幻梦水 · 沃尔波特", DreamWaterDeckCode, DreamWaterDeckRevision}, nil
 	default:
 		return Profile{}, fmt.Errorf("unknown AI profile")
 	}

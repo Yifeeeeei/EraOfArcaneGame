@@ -2,6 +2,7 @@
 // Run from server/:
 // go run ./cmd/sync-preconstructed-decks -revision <ArcaneDecks commit>
 // An existing checkout can be read with -source ../../ArcaneDecks/index.json.
+// Use -override <recipe ID>=<deck file> for local edits awaiting publication.
 package main
 
 import (
@@ -13,6 +14,8 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
+	"strings"
 	"time"
 
 	"eraofarcane/cards"
@@ -30,10 +33,11 @@ type recipe struct {
 }
 
 type catalog struct {
-	Source      string   `json:"source"`
-	Revision    string   `json:"revision"`
-	Decks       []recipe `json:"decks"`
-	Unavailable []recipe `json:"unavailable"`
+	Source         string   `json:"source"`
+	Revision       string   `json:"revision"`
+	LocalOverrides []string `json:"localOverrides,omitempty"`
+	Decks          []recipe `json:"decks"`
+	Unavailable    []recipe `json:"unavailable"`
 }
 
 func supported(r recipe) bool {
@@ -48,7 +52,7 @@ func supported(r recipe) bool {
 	return true
 }
 
-func selectRecipes(raw []byte, revision string) (catalog, error) {
+func selectRecipes(raw []byte, revision string, overrides map[string]recipe) (catalog, error) {
 	var index struct {
 		Decks []recipe `json:"decks"`
 	}
@@ -65,6 +69,13 @@ func selectRecipes(raw []byte, revision string) (catalog, error) {
 			return catalog{}, fmt.Errorf("missing or duplicate recipe identity: %q", r.ID)
 		}
 		seen[r.ID] = true
+		if local, ok := overrides[r.ID]; ok {
+			if local.Name != r.Name || !slices.Equal(local.Version, r.Version) || strings.TrimSpace(local.DeckCode) == "" {
+				return catalog{}, fmt.Errorf("local override does not match the indexed recipe: %q", r.ID)
+			}
+			r.DeckCode = local.DeckCode
+			result.LocalOverrides = append(result.LocalOverrides, r.ID)
+		}
 		deck, err := model.ParseDeckCode(r.DeckCode)
 		if err == nil {
 			err = deck.Validate(cards.PlayableCardDB)
@@ -77,6 +88,11 @@ func selectRecipes(raw []byte, revision string) (catalog, error) {
 			result.Decks = append(result.Decks, r)
 		}
 	}
+	for id := range overrides {
+		if !seen[id] {
+			return catalog{}, fmt.Errorf("local override has no supported indexed recipe: %q", id)
+		}
+	}
 	if len(result.Decks) == 0 {
 		return catalog{}, fmt.Errorf("no supported, legal recipes found")
 	}
@@ -84,9 +100,26 @@ func selectRecipes(raw []byte, revision string) (catalog, error) {
 }
 
 func run() error {
-	revision := flag.String("revision", "", "exact 40-character ArcaneDecks commit (required)")
+	revision := flag.String("revision", "", "exact 40-character ArcaneDecks index commit (required)")
 	source := flag.String("source", "", "optional local index.json; otherwise download the pinned commit")
 	output := flag.String("output", "../web/assets/preconstructed-decks.json", "output snapshot")
+	overrides := map[string]recipe{}
+	flag.Func("override", "local recipe override as ID=path (repeatable)", func(value string) error {
+		id, path, ok := strings.Cut(value, "=")
+		if _, duplicate := overrides[id]; !ok || id == "" || path == "" || duplicate {
+			return fmt.Errorf("expected one ID=path per local recipe")
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		var local recipe
+		if err := json.Unmarshal(raw, &local); err != nil {
+			return fmt.Errorf("read local recipe %q: %w", id, err)
+		}
+		overrides[id] = local
+		return nil
+	})
 	flag.Parse()
 	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(*revision) {
 		return fmt.Errorf("-revision must be a full commit hash")
@@ -113,7 +146,7 @@ func run() error {
 	if err := cards.LoadCards(); err != nil {
 		return err
 	}
-	result, err := selectRecipes(raw, *revision)
+	result, err := selectRecipes(raw, *revision, overrides)
 	if err != nil {
 		return err
 	}
@@ -125,6 +158,9 @@ func run() error {
 		return err
 	}
 	fmt.Printf("Imported %d legal recipes; %d need upstream corrections.\n", len(result.Decks), len(result.Unavailable))
+	if len(result.LocalOverrides) > 0 {
+		fmt.Printf("Local overrides: %s\n", strings.Join(result.LocalOverrides, ", "))
+	}
 	for _, r := range result.Unavailable {
 		fmt.Printf("  %s: %s\n", r.ID, r.Reason)
 	}

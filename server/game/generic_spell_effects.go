@@ -1,5 +1,10 @@
 package game
 
+import (
+	"maps"
+	"slices"
+)
+
 func (e *Engine) applyGenericElementGain(playerID int, skill *CardInstance) {
 	if skill == nil || skill.Card == nil {
 		return
@@ -8,7 +13,7 @@ func (e *Engine) applyGenericElementGain(playerID int, skill *CardInstance) {
 	if !ok || !behavior.HasActiveSpellElementGain(skill) {
 		return
 	}
-	ctx := &EffectContext{Engine: e, Source: skill, PlayerID: playerID, OpponentID: 1 - playerID}
+	ctx := &EffectContext{Engine: e, Source: skill, PlayerID: playerID, OpponentID: e.opponentID(playerID)}
 	gains := behavior.SpellElementGains(ctx)
 	ps := e.State.Players[playerID]
 	for elem, amount := range gains {
@@ -38,14 +43,34 @@ func (e *Engine) explicitSpellHitStatuses(skill *CardInstance, target *CardInsta
 	behavior, ok := globalRegistry.GetBehavior(skill.Card.Number).(SpellHitStatusBehavior)
 	statuses := traitsForCardNumber(skill.Card.Number).statuses
 	if ok && behavior.HasActiveSpellHitStatus(skill) {
-		ctx := &EffectContext{Engine: e, Source: skill, Target: target, PlayerID: skill.OwnerID, OpponentID: 1 - skill.OwnerID}
+		ctx := &EffectContext{Engine: e, Source: skill, Target: target, PlayerID: skill.OwnerID, OpponentID: e.opponentID(skill.OwnerID)}
 		statuses = behavior.SpellHitStatuses(ctx)
 	}
 	return statuses
 }
 
-func (e *Engine) applyExplicitSpellHitStatuses(skill *CardInstance, target *CardInstance) {
-	for status, amount := range e.explicitSpellHitStatuses(skill, target) {
+type SpellBoostHitStatusBehavior interface {
+	HasActiveSpellHitStatus(*CardInstance) bool
+	BoostHitStatuses(spell *CardInstance) map[string]int
+}
+
+func (e *Engine) spellHitStatuses(skill, target *CardInstance, boosts ...*CardInstance) map[string]int {
+	statuses := make(map[string]int)
+	maps.Copy(statuses, e.explicitSpellHitStatuses(skill, target))
+	for _, boost := range boosts {
+		if b, ok := cardBehavior(boost).(SpellBoostHitStatusBehavior); ok && boost != skill && !e.hasEffectiveStatus(boost, StatusPetrify) && b.HasActiveSpellHitStatus(boost) {
+			for status, amount := range b.BoostHitStatuses(skill) {
+				statuses[status] += amount
+			}
+		}
+	}
+	return statuses
+}
+
+func (e *Engine) applyExplicitSpellHitStatuses(skill *CardInstance, target *CardInstance, boosts ...*CardInstance) {
+	statuses := e.spellHitStatuses(skill, target, boosts...)
+	for _, status := range slices.Sorted(maps.Keys(statuses)) {
+		amount := statuses[status]
 		if amount <= 0 {
 			continue
 		}

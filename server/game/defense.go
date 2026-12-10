@@ -7,20 +7,17 @@ import (
 
 // handleDefend handles the defender's response to a spell
 func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
-	if e.State.Phase != PhaseDefenseWindow {
-		return fmt.Errorf("not in defense window")
-	}
-	if e.State.PendingSpell == nil {
-		return fmt.Errorf("no pending spell")
-	}
-	if playerID == e.State.PendingSpell.AttackerID {
-		return fmt.Errorf("attacker cannot defend")
+	if err := e.validateDefenseResponder(playerID, action); err != nil {
+		return err
 	}
 
 	defenseIDsRaw, _ := action.Data["skill_ids"].([]any)
 	defenseScrollIDsRaw, _ := action.Data["scroll_ids"].([]any)
 	boostIDsRaw, _ := action.Data["boost_ids"].([]any)
 	overexertIDsRaw, _ := action.Data["overexert_ids"].([]any)
+	if e.isTeamGame() && len(defenseIDsRaw)+len(defenseScrollIDsRaw) > 1 {
+		return fmt.Errorf("2v2 防御只能选择一个主防法术")
+	}
 
 	ps := e.State.Players[playerID]
 	uses := []spellCopyUse{}
@@ -49,13 +46,14 @@ func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
 		return err
 	}
 	usedIDs = mergeSkillIDSet(usedIDs, skillIDSet(defenseScrolls))
+	mainSpells := append(append([]*CardInstance{}, defenseSkills...), defenseScrolls...)
 	boostSkillIDs, boostScrollIDs := e.splitBoostIDs(ps, boostIDs)
-	boostSkills, _, err := e.collectSkillUses(ps, boostSkillIDs, skillPurposeDefenseBoost, usedIDs, forms)
+	boostSkills, _, err := e.collectSkillUses(ps, boostSkillIDs, skillPurposeDefenseBoost, usedIDs, forms, mainSpells...)
 	if err != nil {
 		return err
 	}
 	usedIDs = mergeSkillIDSet(usedIDs, skillIDSet(boostSkills))
-	boostScrolls, _, err := e.collectHandBoostScrollUses(ps, boostScrollIDs, usedIDs, skillPurposeDefenseBoost, forms)
+	boostScrolls, _, err := e.collectHandBoostScrollUses(ps, boostScrollIDs, usedIDs, skillPurposeDefenseBoost, forms, mainSpells...)
 	if err != nil {
 		return err
 	}
@@ -103,6 +101,14 @@ func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
 	}
 	tapSources := append(append(append([]*CardInstance{}, defensePowerSources...), defenseScrolls...), boostScrolls...)
 	tapCosts, handled, err := e.prepareSpellTapCosts(playerID, tapSources, action, func(a ActionMessage) error { return e.handleDefend(playerID, a) })
+	if handled || err != nil {
+		return err
+	}
+	reservedSacrificeTargets := append(append([]*CardInstance{}, overexertUnits...), defensePowerSacrifice)
+	for _, tap := range tapCosts {
+		reservedSacrificeTargets = append(reservedSacrificeTargets, tap.target)
+	}
+	sacrifices, handled, err := e.prepareSpellSacrifices(playerID, tapSources, reservedSacrificeTargets, action, func(a ActionMessage) error { return e.handleDefend(playerID, a) })
 	if handled || err != nil {
 		return err
 	}
@@ -181,11 +187,16 @@ func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
 		}
 		e.finishDefenseResolution(playerID, defenseSources, boostSources, len(overexertUnits), defensePowerSacrificeSource, defensePowerSacrificeBonus)
 	}
-	e.resolveSpellTapCosts(playerID, tapCosts, func() {
-		if !e.promptDefenseSpellCastCounters(e.State.PendingSpell.AttackerID, playerID, defenseSources, boostSources, overexertUnits, continueAfterDefenseSpellCounters) {
-			continueAfterDefenseSpellCounters()
-		}
-	})
+	e.runResolution("defense after payment",
+		func() { e.commitSpellSacrifices(playerID, sacrifices) },
+		func() {
+			e.resolveSpellTapCosts(playerID, tapCosts, func() {
+				if e.State.PendingSpell != nil && !e.promptDefenseSpellCastCounters(e.State.PendingSpell.AttackerID, playerID, defenseSources, boostSources, overexertUnits, continueAfterDefenseSpellCounters) {
+					continueAfterDefenseSpellCounters()
+				}
+			})
+		},
+	)
 	return nil
 }
 
@@ -228,7 +239,7 @@ func (e *Engine) promptDefenseSpellCastCounters(attackerID int, defenderID int, 
 				"overexert_units": overexertUnits,
 			}
 			continueAfterFieldEffects := func() {
-				counters := e.eligibleCounterTraps(attackerID, TriggerOnSpellCast, source.card, data)
+				counters := e.enemyCounterTraps(defenderID, TriggerOnSpellCast, source.card, data)
 				if e.promptCounterTrapQueue(counters, TriggerOnSpellCast, source.card, data, func() {
 					promptNext(index, true)
 				}) {
@@ -239,7 +250,7 @@ func (e *Engine) promptDefenseSpellCastCounters(attackerID int, defenderID int, 
 			if e.triggerSpellUseFieldEffectsWithContinuation(defenderID, source.card, data, continueAfterFieldEffects) {
 				return
 			}
-			counters := e.eligibleCounterTraps(attackerID, TriggerOnSpellCast, source.card, data)
+			counters := e.enemyCounterTraps(defenderID, TriggerOnSpellCast, source.card, data)
 			if e.promptCounterTrapQueue(counters, TriggerOnSpellCast, source.card, data, func() {
 				promptNext(index, true)
 			}) {
@@ -312,7 +323,7 @@ func (e *Engine) splitBoostIDs(ps *PlayerState, ids []string) ([]string, []strin
 	return skillIDs, scrollIDs
 }
 
-func (e *Engine) collectHandBoostScrollUses(ps *PlayerState, ids []string, reserved map[string]bool, purpose skillPurpose, copies ...map[string]*CardInstance) ([]*CardInstance, map[string]int, error) {
+func (e *Engine) collectHandBoostScrollUses(ps *PlayerState, ids []string, reserved map[string]bool, purpose skillPurpose, copies map[string]*CardInstance, mainSpells ...*CardInstance) ([]*CardInstance, map[string]int, error) {
 	scrolls := make([]*CardInstance, 0, len(ids))
 	totalCost := make(map[string]int)
 	seen := make(map[string]bool)
@@ -332,10 +343,8 @@ func (e *Engine) collectHandBoostScrollUses(ps *PlayerState, ids []string, reser
 		if !isSpellScrollCard(card.Card) {
 			return nil, nil, fmt.Errorf("card %s is not a spell scroll", id)
 		}
-		if len(copies) > 0 {
-			card = spellForm(card, copies[0])
-		}
-		if err := e.validateHandSpellScrollForPurpose(card, purpose); err != nil {
+		card = spellForm(card, copies)
+		if err := e.validateHandSpellScrollForPurpose(card, purpose, mainSpells...); err != nil {
 			return nil, nil, fmt.Errorf("boost scroll %s cannot be used for %s: %w", id, purpose, err)
 		}
 		scrolls = append(scrolls, card)
@@ -346,14 +355,14 @@ func (e *Engine) collectHandBoostScrollUses(ps *PlayerState, ids []string, reser
 	return scrolls, totalCost, nil
 }
 
-func (e *Engine) validateHandSpellScrollForPurpose(card *CardInstance, purpose skillPurpose) error {
+func (e *Engine) validateHandSpellScrollForPurpose(card *CardInstance, purpose skillPurpose, mainSpells ...*CardInstance) error {
 	if card == nil || card.Card == nil || !isSpellScrollCard(physicalSpellSource(card).Card) {
 		return fmt.Errorf("card is not a spell scroll")
 	}
 	if e.hasEffectiveStatus(card, StatusPetrify) {
 		return fmt.Errorf("card is petrified")
 	}
-	if !canUseSkillForPurpose(card.Card, purpose) {
+	if !canBoostMainSpells(card.Card, purpose, mainSpells) {
 		return fmt.Errorf("spell scroll cannot be used for %s", purpose)
 	}
 	return e.validateSkillUsePermissionModifiers(card, purpose)
@@ -386,7 +395,7 @@ func (e *Engine) moveHandSpellScrollsToGraveyard(ps *PlayerState, cards []*CardI
 	}
 }
 
-func (e *Engine) finishDefenseResolution(playerID int, defenseSkills []*CardInstance, boostSkills []*CardInstance, overexerted int, powerBonusSource *CardInstance, powerBonus int) {
+func (e *Engine) finishDefenseResolution(playerID int, defenseSkills []*CardInstance, boostSkills []*CardInstance, overexerted int, powerBonusSource *CardInstance, powerBonus int, nullified ...*CardInstance) {
 	defenseSkills = e.filterIceSoulSealCancelledBoosts(defenseSkills)
 	boostSkills = e.filterIceSoulSealCancelledBoosts(boostSkills)
 	totalDefPower := e.totalEffectiveSkillPower(playerID, defenseSkills, skillPurposeDefend) +
@@ -394,14 +403,20 @@ func (e *Engine) finishDefenseResolution(playerID int, defenseSkills []*CardInst
 	if powerBonusSource != nil && (cardInstanceInSlice(defenseSkills, powerBonusSource) || cardInstanceInSlice(boostSkills, powerBonusSource)) {
 		totalDefPower += max(powerBonus, 0)
 	}
+	if len(nullified) > 0 && (cardInstanceInSlice(defenseSkills, nullified[0]) || cardInstanceInSlice(boostSkills, nullified[0])) {
+		totalDefPower -= e.defenseSourcePower(playerID, nullified[0], defenseSkills, powerBonusSource, powerBonus)
+	}
 
 	attackPower := e.State.PendingSpell.TotalPower
+	e.State.PendingSpell.defensePower = totalDefPower
+	targetSeat := e.spellDefenderID(e.State.PendingSpell.AttackerID, e.State.PendingSpell.Skill, e.State.PendingSpell.Target)
 
 	e.emit(GameEvent{
 		Type:   "defense_attempt",
 		Player: -1,
 		Data: map[string]any{
 			"defender":      playerID,
+			"target_player": targetSeat,
 			"defense_power": totalDefPower,
 			"attack_power":  attackPower,
 			"skills_used":   len(defenseSkills) + len(boostSkills),
@@ -413,6 +428,7 @@ func (e *Engine) finishDefenseResolution(playerID int, defenseSkills []*CardInst
 	defenseSuccess := totalDefPower >= requiredPower && len(defenseSkills) > 0
 	defendData := map[string]any{
 		"defender":        playerID,
+		"target_player":   targetSeat,
 		"attacker":        e.State.PendingSpell.AttackerID,
 		"defense_power":   totalDefPower,
 		"attack_power":    attackPower,
@@ -440,6 +456,10 @@ func (e *Engine) finishDefenseResolution(playerID int, defenseSkills []*CardInst
 			Data:   map[string]any{"defender": playerID},
 		})
 		e.consumeNextSpellAttackBonuses(e.State.Players[e.State.PendingSpell.AttackerID], e.State.PendingSpell.Skill)
+		spell := e.State.PendingSpell
+		if e.promptSpellMissOrCancelledCounters(spell.AttackerID, spell.Skill, spell.BoostSkills, spell.ExtraTargets, "defended") {
+			return
+		}
 		e.removeStoredArchmageStaffSkillAfterUse(e.State.PendingSpell.AttackerID, e.State.PendingSpell.Skill)
 		clearFiveRainbowBeamSelection(e.State.PendingSpell.Skill)
 	} else {
@@ -487,73 +507,106 @@ func (e *Engine) filterIceSoulSealCancelledBoosts(skills []*CardInstance) []*Car
 	return filtered
 }
 
-func (e *Engine) promptDispelDefenseSpellIfEligible(attackerID int, defenderID int, defenseSkills []*CardInstance, boostSkills []*CardInstance, overexerted int, powerBonusSource *CardInstance, powerBonus int) bool {
-	defenseOnlySkills := make([]*CardInstance, 0, len(defenseSkills))
-	for _, skill := range defenseSkills {
-		if skill != nil && skill.Card != nil && isDefenseOnlySkill(skill.Card) {
-			defenseOnlySkills = append(defenseOnlySkills, skill)
-		}
-	}
-	if len(defenseOnlySkills) == 0 {
-		return false
-	}
+type defensePowerNullifier interface {
+	CanNullifyDefensePower(*CardInstance) bool
+}
 
-	dispel := e.findReadyDispelSkill(attackerID)
+func (e *Engine) defenseSourcePower(playerID int, source *CardInstance, mains []*CardInstance, bonusSource *CardInstance, bonus int) int {
+	if source == nil || source.Statuses[iceSoulSealCancelledBoostStatus] > 0 {
+		return 0
+	}
+	purpose := skillPurposeDefenseBoost
+	if cardInstanceInSlice(mains, source) {
+		purpose = skillPurposeDefend
+	}
+	power := e.effectiveSkillPowerForPurpose(playerID, source, purpose)
+	if source == bonusSource {
+		power += max(bonus, 0)
+	}
+	return max(0, power)
+}
+
+func (e *Engine) promptDispelDefenseSpellIfEligible(attackerID, defenderID int, defenseSkills, boostSkills []*CardInstance, overexerted int, bonusSource *CardInstance, bonus int) bool {
+	dispel, nullify := e.findReadyDispelSkill(attackerID, defenseSkills)
 	if dispel == nil {
 		return false
 	}
-
-	candidates := make([]map[string]any, 0, len(defenseOnlySkills))
-	validTargets := make(map[string]*CardInstance, len(defenseOnlySkills))
-	for _, skill := range defenseOnlySkills {
-		candidate := candidateInfo(skill, "skill", "enemy")
-		candidates = append(candidates, candidate)
-		validTargets[skill.InstanceID] = skill
+	sources := append(append([]*CardInstance{}, defenseSkills...), boostSkills...)
+	candidates := make([]map[string]any, 0, len(sources))
+	byID := map[string]*CardInstance{}
+	totalPower := 0
+	for _, source := range sources {
+		totalPower += e.defenseSourcePower(defenderID, source, defenseSkills, bonusSource, bonus)
 	}
-
+	spell := e.State.PendingSpell
+	required := e.requiredDefensePowerForSpell(spell.Skill, spell.TotalPower)
+	for _, source := range sources {
+		if source == nil || source.Card == nil || source.Statuses[iceSoulSealCancelledBoostStatus] > 0 {
+			continue
+		}
+		power := e.defenseSourcePower(defenderID, source, defenseSkills, bonusSource, bonus)
+		isMain := cardInstanceInSlice(defenseSkills, source)
+		if nullify && power <= 0 || !nullify && (!isMain || !isDefenseOnlySkill(source.Card)) {
+			continue
+		}
+		candidate := candidateInfo(source, "skill", "enemy")
+		candidate["power"] = power
+		candidate["opens_hit"] = totalPower >= required && (totalPower-power < required || !nullify && len(defenseSkills) == 1)
+		candidates = append(candidates, candidate)
+		byID[source.InstanceID] = source
+	}
+	if len(candidates) == 0 {
+		return false
+	}
 	cost := e.effectiveSkillUseCost(e.State.Players[attackerID], dispel)
-	e.SetPendingActionWithError(attackerID, "dispel_defense_spell",
-		"解咒:选择1个防御法术无效",
-		candidates, 0, 1, cost, true,
+	prompt, effect := "解咒:选择1个防御法术无效", "cancel_defense_spell"
+	if nullify {
+		prompt, effect = "冰封消解:选择1个防御威力来源并使其威力变为0", "ice_dissolve"
+	}
+	e.SetPendingActionWithError(attackerID, "dispel_defense_spell", prompt, candidates, 0, 1, cost, true,
 		func(selected []string, data map[string]any) error {
 			if len(selected) == 0 {
-				e.finishDefenseResolution(defenderID, defenseSkills, boostSkills, overexerted, powerBonusSource, powerBonus)
+				e.finishDefenseResolution(defenderID, defenseSkills, boostSkills, overexerted, bonusSource, bonus)
 				return nil
 			}
-			cancelledSkill := validTargets[selected[0]]
-			if cancelledSkill == nil {
+			source := byID[selected[0]]
+			if source == nil {
 				return fmt.Errorf("invalid defense spell selection")
 			}
 			if err := e.payAndUseDispel(attackerID, dispel, cost, data); err != nil {
 				return err
 			}
-			e.emit(GameEvent{
-				Type:   "spell_reaction",
-				Player: -1,
-				Data: map[string]any{
-					"player":    attackerID,
-					"card":      cardToInfo(dispel),
-					"effect":    "cancel_defense_spell",
-					"cancelled": cardToInfo(cancelledSkill),
-				},
-			})
-			e.finishDefenseResolution(defenderID, withoutCardInstance(defenseSkills, cancelledSkill), boostSkills, overexerted, powerBonusSource, powerBonus)
+			e.emit(GameEvent{Type: "spell_reaction", Player: -1, Data: map[string]any{
+				"player": attackerID, "card": cardToInfo(dispel), "effect": effect, "cancelled": cardToInfo(source),
+			}})
+			if nullify {
+				e.finishDefenseResolution(defenderID, defenseSkills, boostSkills, overexerted, bonusSource, bonus, source)
+			} else {
+				e.finishDefenseResolution(defenderID, withoutCardInstance(defenseSkills, source), boostSkills, overexerted, bonusSource, bonus)
+			}
 			return nil
 		})
 	return e.State.PendingAction != nil && e.State.PendingAction.Type == "dispel_defense_spell"
 }
 
-func (e *Engine) findReadyDispelSkill(playerID int) *CardInstance {
+func (e *Engine) findReadyDispelSkill(playerID int, mains []*CardInstance) (*CardInstance, bool) {
 	ps := e.State.Players[playerID]
 	for _, skill := range ps.Skills {
-		if skill == nil || skill.Card == nil {
+		if skill == nil || skill.Card == nil || e.validateReadySkill(skill) != nil {
 			continue
 		}
-		if b, ok := cardBehavior(skill).(DefenseSpellCancellationBehavior); ok && b.CanCancelDefenseSpell(skill) && e.validateReadySkill(skill) == nil {
-			return skill
+		if b, ok := cardBehavior(skill).(defensePowerNullifier); ok && b.CanNullifyDefensePower(skill) {
+			return skill, true
+		}
+		if b, ok := cardBehavior(skill).(DefenseSpellCancellationBehavior); ok && b.CanCancelDefenseSpell(skill) {
+			for _, main := range mains {
+				if main != nil && main.Card != nil && isDefenseOnlySkill(main.Card) {
+					return skill, false
+				}
+			}
 		}
 	}
-	return nil
+	return nil, false
 }
 
 func (e *Engine) payAndUseDispel(playerID int, dispel *CardInstance, cost map[string]int, data map[string]any) error {

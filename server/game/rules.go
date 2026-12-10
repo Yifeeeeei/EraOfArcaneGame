@@ -11,6 +11,7 @@ import (
 type skillPurpose string
 
 const (
+	skillPurposeCurrent      skillPurpose = "current"
 	skillPurposeAttack       skillPurpose = "attack"
 	skillPurposeDefend       skillPurpose = "defend"
 	skillPurposeBoost        skillPurpose = "boost"
@@ -87,7 +88,7 @@ func (e *Engine) effectiveAttackCost(ps *PlayerState, attacker *CardInstance) ma
 		Engine:     e,
 		Source:     attacker,
 		PlayerID:   ps.PlayerID,
-		OpponentID: 1 - ps.PlayerID,
+		OpponentID: e.opponentID(ps.PlayerID),
 	}
 	return copyElementCost(costBehavior.AttackCost(ctx))
 }
@@ -113,7 +114,7 @@ func (e *Engine) effectiveSkillUseCostForPurposeWithData(ps *PlayerState, skill 
 		Engine:     e,
 		Source:     skill,
 		PlayerID:   ps.PlayerID,
-		OpponentID: 1 - ps.PlayerID,
+		OpponentID: e.opponentID(ps.PlayerID),
 		ExtraData:  data,
 	}
 	for _, fieldCard := range e.ruleSources(ps) {
@@ -173,7 +174,7 @@ func (e *Engine) effectiveCardPlayCost(ps *PlayerState, card *CardInstance) map[
 		Engine:     e,
 		Target:     card,
 		PlayerID:   ps.PlayerID,
-		OpponentID: 1 - ps.PlayerID,
+		OpponentID: e.opponentID(ps.PlayerID),
 	}
 	for _, player := range e.State.Players {
 		if player == nil {
@@ -251,7 +252,7 @@ func (e *Engine) validateSkillLearnPermissionModifiers(playerID int, skill *Card
 		Engine:     e,
 		Target:     skill,
 		PlayerID:   playerID,
-		OpponentID: 1 - playerID,
+		OpponentID: e.opponentID(playerID),
 	}
 	if skillBehavior, ok := behaviorForNumber(skill.Card.Number).(SkillLearnPermissionModifier); ok && skillBehavior.HasActiveSkillLearnPermission(skill) {
 		ctx.Source = skill
@@ -299,7 +300,7 @@ func (e *Engine) notifyCardPlayCostPaid(ps *PlayerState, card *CardInstance) {
 		Engine:     e,
 		Target:     card,
 		PlayerID:   ps.PlayerID,
-		OpponentID: 1 - ps.PlayerID,
+		OpponentID: e.opponentID(ps.PlayerID),
 	}
 	for _, fieldCard := range e.ruleSources(ps) {
 		if fieldCard == nil || fieldCard.Card == nil || e.hasEffectiveStatus(fieldCard, StatusPetrify) {
@@ -314,6 +315,7 @@ func (e *Engine) notifyCardPlayCostPaid(ps *PlayerState, card *CardInstance) {
 		paid.OnCardPlayCostPaid(ctx, card)
 	}
 	e.consumeNextCardPlayCostModifiers(ps, card)
+	e.notifyItemCommitted(ps, card)
 }
 
 func mergeElementCosts(costs ...map[string]int) map[string]int {
@@ -396,7 +398,7 @@ func stringsFromAnySlice(values []any) []string {
 	return result
 }
 
-func (e *Engine) collectSkillUses(ps *PlayerState, ids []string, purpose skillPurpose, reserved map[string]bool, copies ...map[string]*CardInstance) ([]*CardInstance, map[string]int, error) {
+func (e *Engine) collectSkillUses(ps *PlayerState, ids []string, purpose skillPurpose, reserved map[string]bool, copies map[string]*CardInstance, mainSpells ...*CardInstance) ([]*CardInstance, map[string]int, error) {
 	skills := make([]*CardInstance, 0, len(ids))
 	totalCost := make(map[string]int)
 	costPlan := newActionCostPlan(ps)
@@ -411,14 +413,11 @@ func (e *Engine) collectSkillUses(ps *PlayerState, ids []string, purpose skillPu
 		}
 		seen[id] = true
 
-		skill := e.findSkill(ps, id)
-		if len(copies) > 0 {
-			skill = spellForm(skill, copies[0])
-		}
+		skill := spellForm(e.findSkill(ps, id), copies)
 		if skill == nil {
 			return nil, nil, fmt.Errorf("skill not found: %s", id)
 		}
-		if err := e.validateSkillForPurpose(skill, purpose); err != nil {
+		if err := e.validateSkillForPurpose(skill, purpose, mainSpells...); err != nil {
 			return nil, nil, fmt.Errorf("skill %s cannot be used for %s: %w", id, purpose, err)
 		}
 
@@ -431,7 +430,7 @@ func (e *Engine) collectSkillUses(ps *PlayerState, ids []string, purpose skillPu
 	return skills, totalCost, nil
 }
 
-func (e *Engine) validateSkillForPurpose(skill *CardInstance, purpose skillPurpose) error {
+func (e *Engine) validateSkillForPurpose(skill *CardInstance, purpose skillPurpose, mainSpells ...*CardInstance) error {
 	if physical := physicalSpellSource(skill); physical != skill {
 		if err := e.validateReadySkill(physical); err != nil {
 			return err
@@ -467,7 +466,7 @@ func (e *Engine) validateSkillForPurpose(skill *CardInstance, purpose skillPurpo
 			return fmt.Errorf("skill cannot be used to defend")
 		}
 	case skillPurposeBoost, skillPurposeAttackBoost, skillPurposeDefenseBoost:
-		if !canUseSkillForPurpose(skill.Card, purpose) {
+		if !canBoostMainSpells(skill.Card, purpose, mainSpells) {
 			return fmt.Errorf("skill cannot be used to boost")
 		}
 	case skillPurposeReaction:
@@ -479,7 +478,7 @@ func (e *Engine) validateSkillForPurpose(skill *CardInstance, purpose skillPurpo
 			Engine:     e,
 			Source:     skill,
 			PlayerID:   skill.OwnerID,
-			OpponentID: 1 - skill.OwnerID,
+			OpponentID: e.opponentID(skill.OwnerID),
 		}
 		if !behavior.CanReactToSpell(ctx, e.State.PendingSpell) {
 			return fmt.Errorf("skill cannot react to this spell")
@@ -496,12 +495,17 @@ func (e *Engine) validateSkillForPurpose(skill *CardInstance, purpose skillPurpo
 }
 
 func (e *Engine) validateSkillUsePermissionModifiers(skill *CardInstance, purpose skillPurpose) error {
+	if purpose == skillPurposeDefend && e.State.PendingSpell != nil {
+		if err := e.validateMainSpellDefense(e.State.PendingSpell.Skill, skill); err != nil {
+			return err
+		}
+	}
 	ps := e.State.Players[skill.OwnerID]
 	ctx := &EffectContext{
 		Engine:     e,
 		Target:     skill,
 		PlayerID:   skill.OwnerID,
-		OpponentID: 1 - skill.OwnerID,
+		OpponentID: e.opponentID(skill.OwnerID),
 	}
 	if skillBehavior, ok := behaviorForNumber(skill.Card.Number).(SkillUsePermissionModifier); ok && skillBehavior.HasActiveSkillUsePermissionModifier(skill) {
 		ctx.Source = skill
@@ -553,14 +557,6 @@ func tapSkills(skills []*CardInstance) {
 	}
 }
 
-func totalSkillPower(skills []*CardInstance) int {
-	total := 0
-	for _, skill := range skills {
-		total += max(skill.Card.Power+skill.PowerBonus, 0)
-	}
-	return total
-}
-
 func (e *Engine) effectiveSpellPower(playerID int, skill *CardInstance, boostSkills []*CardInstance, targets ...SpellTarget) int {
 	extra := map[string]any{"stat": "power"}
 	if len(targets) > 0 {
@@ -582,6 +578,7 @@ func (e *Engine) effectiveSpellDamage(playerID int, skill *CardInstance, baseDam
 	extra := map[string]any{"stat": "damage"}
 	if e.State.PendingSpell != nil && e.State.PendingSpell.Skill == skill {
 		extra["final_power"] = e.State.PendingSpell.TotalPower
+		extra["spell_target"] = e.State.PendingSpell.Target
 	} else {
 		extra["final_power"] = e.effectiveSpellPower(playerID, skill, boostSkills)
 	}
@@ -646,7 +643,7 @@ func (e *Engine) skillContributionStats(playerID int, skill *CardInstance, targe
 }
 
 func (e *Engine) skillContributionStatsWithData(playerID int, skill *CardInstance, target *CardInstance, purpose skillPurpose, extra map[string]any) SpellStats {
-	stats := SpellStats{PowerBonus: max(skill.Card.Power+skill.PowerBonus, 0)}
+	stats := e.intrinsicSpellStats(playerID, skill)
 	behavior := globalRegistry.GetBehavior(skill.Card.Number)
 	if modifier, ok := behavior.(SkillContributionModifier); ok && modifier.HasActiveSkillContributionModifier(skill) {
 		data := map[string]any{"purpose": string(purpose)}
@@ -658,7 +655,7 @@ func (e *Engine) skillContributionStatsWithData(playerID int, skill *CardInstanc
 			Source:     skill,
 			Target:     target,
 			PlayerID:   playerID,
-			OpponentID: 1 - playerID,
+			OpponentID: e.opponentID(playerID),
 			ExtraData:  data,
 		}
 		modifier.ModifySkillContribution(ctx, &stats)
@@ -667,11 +664,30 @@ func (e *Engine) skillContributionStatsWithData(playerID int, skill *CardInstanc
 	return stats
 }
 
+func (e *Engine) intrinsicSpellStats(playerID int, skill *CardInstance) SpellStats {
+	stats := SpellStats{PowerBonus: max(skill.Card.Power+skill.PowerBonus, 0)}
+	if modifier, ok := cardBehavior(skill).(IntrinsicSpellStatModifier); ok &&
+		modifier.HasActiveIntrinsicSpellStatModifier(skill) && !e.hasEffectiveStatus(skill, StatusPetrify) {
+		modifier.ModifyIntrinsicSpellStats(e.skillContext(playerID, skill), &stats)
+	}
+	return stats
+}
+
+// currentSpellPower reads a spell on the field before any use is declared.
+func (e *Engine) currentSpellPower(skill *CardInstance) int {
+	power := max(e.intrinsicSpellStats(skill.OwnerID, skill).PowerBonus, 0)
+	return e.applySpellPowerModifiers(skill.OwnerID, skill, power, skillPurposeCurrent, map[string]any{"stat": "power"})
+}
+
 func (e *Engine) effectiveSkillPowerForPurposeWithData(playerID int, skill *CardInstance, target *CardInstance, purpose skillPurpose, extra map[string]any) int {
 	if skill == nil || skill.Card == nil {
 		return 0
 	}
 	power := e.skillContributionStatsWithData(playerID, skill, target, purpose, extra).PowerBonus
+	return e.applySpellPowerModifiers(playerID, skill, power, purpose, extra)
+}
+
+func (e *Engine) applySpellPowerModifiers(playerID int, skill *CardInstance, power int, purpose skillPurpose, extra map[string]any) int {
 	power += e.spellStatBonusesWithData(playerID, skill, purpose, extra).PowerBonus
 	power += e.genericSpellBonus(playerID, skill, "威")
 	power += e.temporarySpellPowerBonusForPurpose(playerID, skill, purpose)
@@ -693,10 +709,7 @@ func (e *Engine) spellTargetUnitForCaster(playerID int, target SpellTarget) *Car
 	if target.Type != "unit" || !target.Position.Valid() {
 		return nil
 	}
-	targetOwnerID := 1 - playerID
-	if target.OwnerID != nil {
-		targetOwnerID = *target.OwnerID
-	}
+	targetOwnerID := e.targetBoard(playerID, target)
 	if targetOwnerID < 0 || targetOwnerID >= len(e.State.Players) {
 		return nil
 	}
@@ -724,7 +737,7 @@ func (e *Engine) spellStatBonusesWithData(playerID int, skill *CardInstance, pur
 		Engine:     e,
 		Target:     skill,
 		PlayerID:   playerID,
-		OpponentID: 1 - playerID,
+		OpponentID: e.opponentID(playerID),
 		ExtraData:  data,
 	}
 	for _, fieldCard := range e.spellModifierSources(ps, skill) {
@@ -739,27 +752,35 @@ func (e *Engine) spellStatBonusesWithData(playerID int, skill *CardInstance, pur
 		ctx.Source = fieldCard
 		modifier.ModifySpellStats(ctx, &stats)
 	}
-	opponentID := 1 - playerID
+	for _, ally := range e.teamSeats(playerID) {
+		if ally == playerID {
+			continue
+		}
+		allyCtx := *ctx
+		allyCtx.PlayerID = ally
+		for _, source := range e.ruleSources(e.State.Players[ally]) {
+			if b, ok := cardBehavior(source).(AllySpellStatModifier); ok && b.HasActiveSpellStatModifier(source) && !e.hasEffectiveStatus(source, StatusPetrify) {
+				allyCtx.Source = source
+				b.ModifyAllySpellStats(&allyCtx, &stats)
+			}
+		}
+	}
+	for _, enemy := range e.enemySeats(playerID) {
+		enemyCtx := &EffectContext{Engine: e, Target: skill, PlayerID: enemy, OpponentID: playerID, ExtraData: data}
+		for _, source := range e.ruleSources(e.State.Players[enemy]) {
+			if modifier, ok := cardBehavior(source).(EnemySpellStatModifier); ok && modifier.HasActiveEnemySpellStatModifier(source) && !e.hasEffectiveStatus(source, StatusPetrify) {
+				enemyCtx.Source = source
+				modifier.ModifyEnemySpellStats(enemyCtx, &stats)
+			}
+		}
+	}
+	opponentID := e.opponentID(playerID)
+	if target, ok := data["spell_target"].(SpellTarget); ok && e.isTeamGame() {
+		if owner := e.targetBoard(playerID, target); e.isEnemy(playerID, owner) {
+			opponentID = owner
+		}
+	}
 	opponent := e.State.Players[opponentID]
-	enemyCtx := &EffectContext{
-		Engine:     e,
-		Target:     skill,
-		PlayerID:   opponentID,
-		OpponentID: playerID,
-		ExtraData:  data,
-	}
-	for _, fieldCard := range e.getAllFieldCards(opponent) {
-		if fieldCard == nil || fieldCard.Card == nil || e.hasEffectiveStatus(fieldCard, StatusPetrify) {
-			continue
-		}
-		behavior := globalRegistry.GetBehavior(fieldCard.Card.Number)
-		modifier, ok := behavior.(EnemySpellStatModifier)
-		if !ok || !modifier.HasActiveEnemySpellStatModifier(fieldCard) {
-			continue
-		}
-		enemyCtx.Source = fieldCard
-		modifier.ModifyEnemySpellStats(enemyCtx, &stats)
-	}
 	for _, owner := range []*PlayerState{ps, opponent} {
 		for _, modifier := range owner.TempModifiers {
 			if (modifier.Type == TempModAllSpellDamageZero && modifier.RemainingUses != 0 || modifier.Type == TempModAllSpellDamageZeroUntilEnd) && data["stat"] == "damage" {
@@ -784,7 +805,9 @@ func (e *Engine) spellStatBonusesWithData(playerID int, skill *CardInstance, pur
 func skillIDSet(skills []*CardInstance) map[string]bool {
 	ids := make(map[string]bool, len(skills))
 	for _, skill := range skills {
-		ids[skill.InstanceID] = true
+		if skill != nil {
+			ids[skill.InstanceID] = true
+		}
 	}
 	return ids
 }
@@ -818,33 +841,49 @@ func (e *Engine) validateSpellTargetWithPierce(playerID int, skill *CardInstance
 		return fmt.Errorf("invalid target position")
 	}
 
-	targetOwnerID := 1 - playerID
-	if target.OwnerID != nil {
-		targetOwnerID = *target.OwnerID
-	}
-	if targetOwnerID != playerID && targetOwnerID != 1-playerID {
+	targetOwnerID := e.targetBoard(playerID, target)
+	if !e.liveSeat(targetOwnerID) {
 		return fmt.Errorf("invalid spell target owner")
 	}
-	if targetOwnerID == playerID {
-		targetUnit := e.State.Players[playerID].Units[target.Position.Col][target.Position.Row]
+	area := e.spellAreaForTarget(skill, target)
+	if e.sameTeam(playerID, targetOwnerID) {
+		if e.isTeamGame() && targetOwnerID != playerID {
+			friendly, ok := cardBehavior(skill).(FriendlySpellTargetBehavior)
+			if !ok || !friendly.HasActiveFriendlySpellTarget(skill) || !friendly.AllowsFriendlySpellTarget() {
+				return fmt.Errorf("此法术不能选择友方目标")
+			}
+		}
+		targetUnit := e.State.Players[targetOwnerID].Units[target.Position.Col][target.Position.Row]
 		if targetUnit != nil {
 			if err := e.validateCardSpecificSpellTarget(playerID, skill, target, targetUnit); err != nil {
 				return err
 			}
 			return nil
 		}
+		if area == SpellAreaSplashCross && len(e.spellAffectedUnits(targetOwnerID, skill, target)) > 0 {
+			return e.validateCardSpecificSpellTarget(playerID, skill, target, nil)
+		}
 		return fmt.Errorf("no friendly unit at target position")
 	}
 
-	opponent := e.State.Players[1-playerID]
+	opponent := e.State.Players[targetOwnerID]
 	if opponent.Units[target.Position.Col][target.Position.Row] == nil {
-		if e.spellAreaForTarget(skill, target) == SpellAreaColumn {
+		if area == SpellAreaSplashCross && len(e.spellAffectedUnits(targetOwnerID, skill, target)) > 0 {
+			if err := e.validateCardSpecificSpellTarget(playerID, skill, target, nil); err != nil {
+				return err
+			}
+			if target.ignoreRange || e.spellTargetGrants(playerID, skill, target).IgnoreRange || e.isAreaCenterInRange(playerID, skill, target, hasPierce) {
+				return nil
+			}
+			return fmt.Errorf("area center is not in spell range")
+		}
+		if area == SpellAreaColumn {
 			for row := 0; row < 3; row++ {
 				if opponent.Units[target.Position.Col][row] == nil {
 					continue
 				}
 				frontRow := opponent.GetFrontRow()
-				if e.IsInSpellRange(playerID, target.Position.Col, target.Position.Row, hasPierce) || frontRow == -1 || target.Position.Row == frontRow {
+				if e.isInSpellRangeOn(playerID, targetOwnerID, target.Position.Col, target.Position.Row, hasPierce) || frontRow == -1 || target.Position.Row == frontRow {
 					return nil
 				}
 			}
@@ -867,7 +906,7 @@ func (e *Engine) validateSpellTargetWithPierce(playerID int, skill *CardInstance
 		hasPierce = true
 	}
 
-	if e.spellAreaForTarget(skill, target) == SpellAreaFrontRow {
+	if area == SpellAreaFrontRow {
 		frontRow := opponent.GetFrontRow()
 		if frontRow >= 0 && target.Position.Row != frontRow {
 			return fmt.Errorf("front-row spell target must be in the actual front row")
@@ -877,19 +916,19 @@ func (e *Engine) validateSpellTargetWithPierce(playerID int, skill *CardInstance
 	if e.hasStealthFromOpponent(playerID, targetUnit) && e.spellAllowsStealthTarget(skill) {
 		return nil
 	}
-	if e.spellAreaForTarget(skill, target) == SpellAreaSingle && e.hasStealthFromOpponent(playerID, targetUnit) {
+	if area == SpellAreaSingle && e.hasStealthFromOpponent(playerID, targetUnit) {
 		return fmt.Errorf("single-target spell cannot select a stealthed enemy")
 	}
 	if target.ignoreRange || e.spellTargetGrants(playerID, skill, target).IgnoreRange {
 		return nil
 	}
-	if e.spellAreaForTarget(skill, target) != SpellAreaSingle {
+	if area != SpellAreaSingle {
 		if e.isAreaCenterInRange(playerID, skill, target, hasPierce) {
 			return nil
 		}
 		return fmt.Errorf("area center is not in spell range")
 	}
-	if !e.IsInSpellRange(playerID, target.Position.Col, target.Position.Row, hasPierce) {
+	if !e.isInSpellRangeOn(playerID, targetOwnerID, target.Position.Col, target.Position.Row, hasPierce) {
 		return fmt.Errorf("target is not in spell range")
 	}
 
@@ -912,7 +951,7 @@ func (e *Engine) validateCardSpecificSpellTarget(playerID int, skill *CardInstan
 		Source:     skill,
 		Target:     targetUnit,
 		PlayerID:   playerID,
-		OpponentID: 1 - playerID,
+		OpponentID: e.opponentID(playerID),
 	}, target, targetUnit)
 }
 
@@ -931,13 +970,21 @@ func (e *Engine) validateSpellExtraTarget(playerID int, target SpellTarget) erro
 	if !target.Position.Valid() {
 		return fmt.Errorf("invalid target position")
 	}
-	if e.State.Players[1-playerID].Units[target.Position.Col][target.Position.Row] == nil {
+	owner := e.targetBoard(playerID, target)
+	if !e.liveSeat(owner) || !e.isEnemy(playerID, owner) || e.State.Players[owner].Units[target.Position.Col][target.Position.Row] == nil {
 		return fmt.Errorf("no enemy unit at extra target position")
 	}
 	return nil
 }
 
 func (e *Engine) validateSpellExtraTargetForSkill(playerID int, skill *CardInstance, mainTarget SpellTarget, extra SpellTarget, hasPierce bool) error {
+	if e.isTeamGame() {
+		owner := e.targetBoard(playerID, mainTarget)
+		if extra.OwnerID != nil && *extra.OwnerID != owner {
+			return fmt.Errorf("追加目标必须位于同一棋盘")
+		}
+		extra.OwnerID = &owner
+	}
 	if extra.Type == mainTarget.Type && extra.Position == mainTarget.Position {
 		if e.allowsSameSpellExtraTarget(e.State.Players[playerID], skill) {
 			return e.validateSpellTargetWithPierce(playerID, skill, extra, hasPierce)
@@ -947,7 +994,7 @@ func (e *Engine) validateSpellExtraTargetForSkill(playerID int, skill *CardInsta
 	if err := e.validateSpellExtraTarget(playerID, extra); err != nil {
 		return err
 	}
-	unit := e.State.Players[1-playerID].Units[extra.Position.Col][extra.Position.Row]
+	unit := e.State.Players[e.targetBoard(playerID, extra)].Units[extra.Position.Col][extra.Position.Row]
 	if e.hasStealthFromOpponent(playerID, unit) && !e.spellAllowsStealthTarget(skill) {
 		return fmt.Errorf("extra target cannot select a stealthed enemy")
 	}

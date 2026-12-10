@@ -17,7 +17,7 @@ func (e *Engine) effectiveElementsGain(card *CardInstance) map[string]int {
 		Engine:     e,
 		Source:     card,
 		PlayerID:   card.OwnerID,
-		OpponentID: 1 - card.OwnerID,
+		OpponentID: e.opponentID(card.OwnerID),
 	}
 	for _, fieldCard := range e.getAllFieldCards(ps) {
 		if fieldCard == nil || fieldCard.Card == nil || e.hasEffectiveStatus(fieldCard, StatusPetrify) {

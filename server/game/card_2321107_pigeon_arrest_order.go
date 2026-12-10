@@ -10,6 +10,6 @@ func (Card2321107PigeonArrestOrder) OnSpellHit(ctx *EffectContext) error {
 	if !isFriendlySpellHit(ctx) || !useTriggeredTurn(ctx.Source) {
 		return nil
 	}
-	addGeneratedCardToPlayerHand(ctx, ctx.OpponentID, "2001102")
+	addGeneratedCardToPlayerHand(ctx, ctx.OpponentID, jiuxiaoMarkNumber)
 	return nil
 }

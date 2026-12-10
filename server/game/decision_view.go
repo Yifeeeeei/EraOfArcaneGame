@@ -11,7 +11,14 @@ func (e *Engine) decisionPlayer() int {
 	}
 	if e.State.Phase == PhaseDefenseWindow && e.State.PendingSpell != nil {
 		s := e.State.PendingSpell
-		return e.spellDefenderID(s.AttackerID, s.Skill, s.Target)
+		return e.defenseSeat(s)
+	}
+	if e.isTeamGame() {
+		for _, seat := range e.teamSeats(e.State.CurrentTurn) {
+			if e.mayPlay(seat) {
+				return seat
+			}
+		}
 	}
 	return e.State.CurrentTurn
 }

@@ -42,12 +42,16 @@ func (AlwaysActive) HasActiveSorceryResolved(*CardInstance) bool   { return true
 func (AlwaysActive) HasActiveSorceryHitPolicy(*CardInstance) bool  { return true }
 
 func (e *Engine) skillContext(playerID int, skill *CardInstance) *EffectContext {
-	return &EffectContext{Engine: e, Source: skill, PlayerID: playerID, OpponentID: 1 - playerID}
+	return &EffectContext{Engine: e, Source: skill, PlayerID: playerID, OpponentID: e.opponentID(playerID)}
 }
 
 func (e *Engine) prepareSpellOptions(playerID int, skill *CardInstance, target SpellTarget, action ActionMessage) (SpellCastOptions, error) {
 	if b, ok := cardBehavior(skill).(SpellPreparationBehavior); ok && b.HasActiveSpellPreparation(skill) {
-		return b.PrepareSpellCast(e.skillContext(playerID, skill), target, action)
+		ctx := e.skillContext(playerID, skill)
+		if owner := e.targetBoard(playerID, target); e.isEnemy(playerID, owner) {
+			ctx.OpponentID = owner
+		}
+		return b.PrepareSpellCast(ctx, target, action)
 	}
 	return SpellCastOptions{}, nil
 }

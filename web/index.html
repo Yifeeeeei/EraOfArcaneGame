@@ -148,6 +148,13 @@
             <div v-if="error" class="notice-error" role="alert">
               {{ error }}
             </div>
+            <label v-if="mode==='multiplayer'" class="room-format">
+              对局规模
+              <select class="input-field" v-model="roomMode" aria-label="对局规模">
+                <option value="1v1">1v1 · 单挑</option>
+                <option value="2v2">2v2 · 组队</option>
+              </select>
+            </label>
             <button
               v-if="mode==='multiplayer'"
               class="btn btn-primary enter-match"
@@ -216,7 +223,7 @@
                 >{{ room.players?.map(p=>p.name).join(' · ') || '等待玩家'
                 }}</strong
               ><small
-                >{{ room.player_count }}/2 人<span
+                >{{ room.mode || '1v1' }} · {{ room.player_count }}/{{ room.capacity || 2 }} 人<span
                   v-if="room.spectator_count"
                 >
                   · {{ room.spectator_count }} 观战</span
@@ -231,7 +238,7 @@
             >
             <div class="room-buttons">
               <button
-                v-if="!room.is_started && (room.players?.length||0)<2"
+                v-if="!room.is_started && (room.players?.length||0)<(room.capacity||2)"
                 class="mini-btn"
                 @click="joinRoomID=room.id;joinRoom({testMode:room.test_mode})"
                 :disabled="busy||!selectedDeck"
@@ -251,12 +258,13 @@
           </footer>
         </section>
         <section v-if="mode==='solo'" class="solo-browser surface" data-solo-menu>
-          <div class="eyebrow">PRACTICE OPPONENT</div>
-          <h2>选择你的对手</h2>
-          <label class="field-label" for="solo-opponent">AI 对手</label>
+          <h2><label for="solo-opponent">选择 AI 对手</label></h2>
           <select id="solo-opponent" class="input-field" v-model="selectedSoloId" :disabled="busy">
-            <option v-for="opponent in soloOpponents" :key="opponent.id" :value="opponent.id">{{ opponent.name }} · {{ opponent.version }}</option>
+            <option v-for="opponent in soloOpponents" :key="opponent.id" :value="opponent.id">{{ opponent.name }}</option>
           </select>
+          <div v-if="selectedSoloHero" :key="selectedSoloId" class="solo-opponent-cover">
+            <img v-bind="artAttrs(selectedSoloHero)" @error="imageError" :alt="selectedSoloHero.name">
+          </div>
           <p class="solo-description">{{ selectedSoloOpponent?.description }}</p>
           <p v-if="!selectedDeck" class="muted solo-caption">请先在左侧选择出战卡组。</p>
           <button class="btn btn-primary enter-match" @click="createRoom(true)" :disabled="busy || !selectedDeck || !selectedSoloOpponent" data-solo-start>{{ busy ? '正在准备…' : '开始单人对局' }}</button>
@@ -296,6 +304,7 @@
         <span>ERA OF ARCANE</span><span>{{ decks.length }} 套本地卡组</span>
       </footer>
     </div>
+    <script src="js/bot-profiles.js"></script>
     <script src="js/lobby.js"></script>
   </body>
 </html>

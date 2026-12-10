@@ -26,7 +26,7 @@ func (Card1211002Leviathan) OnPerTurn(ctx *EffectContext) error {
 		return fmt.Errorf("深渊巨口 利维坦的主动效果正在冷却")
 	}
 	targets := ctx.Engine.enemyUnits(ctx.PlayerID, false, func(card *CardInstance) bool {
-		return card.Card.IsCompanion() && card.Position != nil && ctx.Engine.IsInSpellRange(ctx.PlayerID, card.Position.Col, card.Position.Row, false)
+		return card.Card.IsCompanion() && card.Position != nil && ctx.Engine.isInSpellRangeOn(ctx.PlayerID, card.OwnerID, card.Position.Col, card.Position.Row, false)
 	})
 	if len(targets) == 0 {
 		return fmt.Errorf("没有可消灭的敌方伙伴")

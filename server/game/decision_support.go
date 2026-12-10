@@ -8,11 +8,15 @@ import (
 // DecisionObservation is a detached, player-permitted snapshot. Controllers
 // receive neither engine pointers nor the other player's hidden zones.
 type DecisionObservation struct {
-	State             json.RawMessage         `json:"state"`
-	Cards             map[string]DecisionCard `json:"cards"`
-	IncomingBurn      int                     `json:"incoming_burn,omitempty"`
-	OffenseSuppressed bool                    `json:"offense_suppressed"`
-	ResumesMain       bool                    `json:"resumes_main"`
+	State                json.RawMessage             `json:"state"`
+	Cards                map[string]DecisionCard     `json:"cards"`
+	IncomingBurn         int                         `json:"incoming_burn,omitempty"`
+	OffenseSuppressed    bool                        `json:"offense_suppressed"`
+	ResumesMain          bool                        `json:"resumes_main"`
+	NextSpellAreas       map[string][]DecisionTarget `json:"next_spell_areas,omitempty"`
+	EnemyDefenseLoad     map[string]int              `json:"enemy_defense_load,omitempty"`
+	EnemyDefenseStrict   int                         `json:"enemy_defense_strict,omitempty"`
+	RequiredDefensePower int                         `json:"required_defense_power,omitempty"`
 }
 
 type DecisionCard struct {
@@ -40,6 +44,7 @@ type DecisionCard struct {
 	PowerWithBuff        int              `json:"power_with_buff,omitempty"`
 	CanDefend            bool             `json:"can_defend"`
 	CanDefenseBoost      bool             `json:"can_defense_boost"`
+	CanReact             bool             `json:"can_react"`
 	UseCost              map[string]int   `json:"use_cost,omitempty"`
 	DefenseCost          map[string]int   `json:"defense_cost,omitempty"`
 	DefenseBoostCost     map[string]int   `json:"defense_boost_cost,omitempty"`
@@ -63,10 +68,15 @@ type DecisionTarget struct {
 }
 
 type DecisionImpact struct {
-	InstanceID string `json:"instance_id"`
-	Damage     int    `json:"damage"`
-	Burn       int    `json:"burn"`
-	Stun       int    `json:"stun"`
+	InstanceID   string `json:"instance_id"`
+	Damage       int    `json:"damage"`
+	Burn         int    `json:"burn"`
+	Stun         int    `json:"stun"`
+	Freeze       int    `json:"freeze,omitempty"`
+	Petrify      int    `json:"petrify,omitempty"`
+	EffectDamage int    `json:"effect_damage,omitempty"`
+	LoadLoss     int    `json:"load_loss,omitempty"`
+	Destroyed    bool   `json:"destroyed,omitempty"`
 }
 
 // ObserveDecision performs only pure rules queries. JSON detaches legacy maps
@@ -74,10 +84,21 @@ type DecisionImpact struct {
 func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if player < 0 || player > 1 || e.State == nil || e.State.Players[player] == nil {
+	if e.State == nil || !e.validSeat(player) || e.State.Players[player] == nil {
 		return DecisionObservation{}, fmt.Errorf("game not started")
 	}
-	view, err := json.Marshal(e.stateForPlayerLocked(player))
+	opponent := e.opponentID(player)
+	// Seats 0 and 2 face each other, as do seats 1 and 3. When the
+	// paired opponent is defeated, use the remaining enemy board.
+	if e.isTeamGame() && e.liveSeat(player^2) {
+		opponent = player ^ 2
+	}
+	state := e.stateForPlayerLocked(player)
+	if e.isTeamGame() {
+		state["opponent"] = e.playerStateToInfo(e.State.Players[opponent], false)
+		delete(state, "players")
+	}
+	view, err := json.Marshal(state)
 	if err != nil {
 		return DecisionObservation{}, err
 	}
@@ -87,6 +108,8 @@ func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 	pending := e.State.PendingAction
 	considerBuff := pending != nil && pending.PlayerID == player && pending.Type == "permanent_skill_buff_mode"
 	ps := e.State.Players[player]
+	enemy := e.State.Players[opponent]
+	var enemyPayers []*CardInstance
 	for _, owner := range e.State.Players {
 		for _, modifier := range owner.TempModifiers {
 			if modifier.Type == TempModAllSpellDamageZeroUntilEnd {
@@ -94,8 +117,12 @@ func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 			}
 		}
 	}
-	if spell := e.State.PendingSpell; spell != nil && e.State.Phase == PhaseDefenseWindow && e.decisionPlayer() == player && !e.rejectsNegativeStatusApplication(ps.Hero, StatusBurn) {
-		result.IncomingBurn = max(0, e.decisionSpellHitStatuses(spell.Skill, ps.Hero)[StatusBurn])
+	if spell := e.State.PendingSpell; spell != nil && e.State.Phase == PhaseDefenseWindow && e.decisionPlayer() == player {
+		result.RequiredDefensePower = e.requiredDefensePowerForSpell(spell.Skill, spell.TotalPower)
+		protected := e.State.Players[e.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target)].Hero
+		if protected != nil && !e.rejectsNegativeStatusApplication(protected, StatusBurn) {
+			result.IncomingBurn = max(0, e.decisionSpellHitStatuses(spell.Skill, protected)[StatusBurn])
+		}
 	}
 	field := e.getAllFieldCards(ps)
 	sources := append(append(append([]*CardInstance{}, field...), ps.Hand...), ps.SkillPool...)
@@ -137,6 +164,9 @@ func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 			}
 		}
 		if onField {
+			opt.CanReact = e.State.Phase == PhaseDefenseWindow && e.decisionPlayer() == player &&
+				e.State.PendingSpell != nil && !spellSuppressesOpponentResponses(e.State.PendingSpell.Skill) &&
+				e.validateSkillForPurpose(card, skillPurposeReaction) == nil
 			opt.CanConsume = e.canConsumeCard(card)
 			if opt.CanConsume {
 				opt.ConsumeGain, _ = e.elementsGainedFromConsume(player, card, ActionMessage{})
@@ -151,7 +181,7 @@ func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 				if isEquip || card.Position != nil && (card.Position.Row == ps.GetFrontRow() || cardCanAttackFromNonFront(card)) {
 					for row := 0; row < 3; row++ {
 						for col := 0; col < 3; col++ {
-							if e.State.Players[1-player].Units[col][row] != nil && e.isInDirectAttackRange(player, card, isEquip, col, row) {
+							if e.State.Players[opponent].Units[col][row] != nil && e.isInDirectAttackRangeOn(player, opponent, card, isEquip, col, row) {
 								opt.AttackTargets = append(opt.AttackTargets, Position{Col: col, Row: row})
 							}
 						}
@@ -190,31 +220,40 @@ func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 			if !skillNeedsTargetInstance(card) {
 				opt.Targets = append(opt.Targets, DecisionTarget{Type: "none", Cost: opt.UseCost})
 			} else {
-				opt.Targets = e.decisionSpellTargets(ps, card, 1-player, opt.UseCost, considerBuff && onField && isCombatSpellCard(card.Card))
-				if onField && e.State.CurrentTurn == player {
+				opt.Targets = e.decisionSpellTargets(ps, card, opponent, opt.UseCost, considerBuff && onField && isCombatSpellCard(card.Card))
+				if onField && e.isOwnTurn(player) {
 					opt.FriendlyTargets = e.decisionSpellTargets(ps, card, player, opt.UseCost, false)
 				}
 			}
 		}
 		result.Cards[card.InstanceID] = opt
 	}
-	for _, unit := range e.getAllFieldCards(e.State.Players[1-player]) {
+	for _, unit := range e.getAllFieldCards(enemy) {
 		if unit.IsSetCounter {
 			continue
 		}
-		result.Cards[unit.InstanceID] = DecisionCard{HasAura: e.decisionHasAura(unit)}
+		canOverexert := e.canConsumeCard(unit) && (unit.Card.IsHero() || unit.Card.IsCompanion() || isEquipmentCard(unit.Card))
+		if canOverexert {
+			enemyPayers = append(enemyPayers, unit)
+		}
+		result.Cards[unit.InstanceID] = DecisionCard{HasAura: e.decisionHasAura(unit), CanOverexert: canOverexert}
 	}
-	counterWindow := pending != nil && pending.Type == "counter_trigger"
+	result.EnemyDefenseLoad = e.availableElementsWithOverexert(enemy, enemyPayers)
+	result.EnemyDefenseStrict = e.availableStrictArcaneWithOverexert(enemy, enemyPayers)
+	if pending != nil && pending.PlayerID == player && pending.Type == "mind_sea_maze_next_area" {
+		result.NextSpellAreas = e.decisionMindSeaAreas(ps, opponent)
+	}
+	counterWindow := pending != nil && (pending.Type == "counter_trigger" || pending.Type == "frost_heart_sacrifice")
 	if spell := e.State.PendingSpell; spell != nil && (e.State.Phase == PhaseDefenseWindow || counterWindow) &&
-		e.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target) == player && e.decisionPlayer() == player {
-		affected := e.spellAffectedUnits(player, spell.Skill, spell.Target)
-		for _, t := range spell.ExtraTargets {
+		e.defenseSeat(spell) == player && e.decisionPlayer() == player {
+		target := e.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target)
+		affected := e.spellAffectedUnits(target, spell.Skill, spell.Target)
+		for _, t := range e.spellTargetsOnBoard(spell.AttackerID, spell.Target, spell.ExtraTargets) {
 			if unit := e.spellTargetUnitForCaster(spell.AttackerID, t); unit != nil {
 				affected = append(affected, unit)
 			}
 		}
-		damage := e.effectiveSpellDamage(spell.AttackerID, spell.Skill, max(0, spell.Skill.Card.Attack+spell.Skill.AttackBonus), spell.BoostSkills, affected)
-		for _, impact := range e.decisionSpellImpacts(spell.AttackerID, spell.Skill, damage, affected) {
+		for _, impact := range e.decisionIncomingImpacts(spell, target, affected) {
 			opt := result.Cards[impact.InstanceID]
 			copy := impact
 			opt.Incoming = &copy

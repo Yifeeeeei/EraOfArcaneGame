@@ -11,8 +11,9 @@ func (Card2321111CounterWindHoleScroll) CounterTriggers() []EffectTrigger {
 }
 
 func (Card2321111CounterWindHoleScroll) CanTriggerCounter(ctx *CounterContext) bool {
-	return ctx.Event.Trigger == TriggerOnSpellMissOrCancelled && ctx.Event.PlayerID != ctx.Source.OwnerID && ctx.Event.Card != nil &&
-		isSpellLikeCard(ctx.Event.Card.Card) && ctx.Engine.effectiveSpellArea(ctx.Event.Card) == SpellAreaSingle &&
+	return ctx.Event.Trigger == TriggerOnSpellMissOrCancelled && ctx.EventIsEnemy() && ctx.Event.Card != nil &&
+		isSpellLikeCard(ctx.Event.Card.Card) && !isSorcerySkill(ctx.Event.Card.Card) &&
+		ctx.Engine.effectiveSpellArea(ctx.Event.Card) == SpellAreaSingle &&
 		len(ctx.Engine.enemyUnits(ctx.Source.OwnerID, true, func(unit *CardInstance) bool {
 			return unit != nil && unit.Card != nil && !ctx.Engine.hasStealthFromOpponent(ctx.Source.OwnerID, unit)
 		})) > 0

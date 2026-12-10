@@ -19,7 +19,7 @@ func (Card1511001WhiteRobeSage) OnUltimate(ctx *EffectContext) error {
 		if card == nil || card.Position == nil || !card.Card.IsCompanion() {
 			return false
 		}
-		if !ctx.Engine.IsInSpellRange(ctx.PlayerID, card.Position.Col, card.Position.Row, cardHasPierce(ctx.Source)) {
+		if !ctx.Engine.isInSpellRangeOn(ctx.PlayerID, card.OwnerID, card.Position.Col, card.Position.Row, cardHasPierce(ctx.Source)) {
 			return false
 		}
 		return ctx.Engine.canPayCost(ps, ctx.Engine.effectiveCardPlayCost(ps, card))
@@ -34,7 +34,7 @@ func (Card1511001WhiteRobeSage) OnUltimate(ctx *EffectContext) error {
 			if target == nil || target.Position == nil || !target.Card.IsCompanion() {
 				return
 			}
-			if !ctx.Engine.IsInSpellRange(ctx.PlayerID, target.Position.Col, target.Position.Row, cardHasPierce(ctx.Source)) {
+			if !ctx.Engine.isInSpellRangeOn(ctx.PlayerID, target.OwnerID, target.Position.Col, target.Position.Row, cardHasPierce(ctx.Source)) {
 				return
 			}
 			cost := ctx.Engine.effectiveCardPlayCost(ps, target)

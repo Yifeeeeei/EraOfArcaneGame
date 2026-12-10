@@ -7,13 +7,13 @@ func (Card1521110CouncilSpeaker) ID() string { return "1521110" }
 func (Card1521110CouncilSpeaker) Name() string { return "议庭言客" }
 
 func (Card1521110CouncilSpeaker) OnEnter(ctx *EffectContext) error {
-	addGeneratedCardsToPlayerDeck(ctx, ctx.OpponentID, "2001102", 4)
+	addGeneratedCardsToPlayerDeck(ctx, ctx.OpponentID, jiuxiaoMarkNumber, 3)
 	return nil
 }
 
 func (Card1521110CouncilSpeaker) OnDeath(ctx *EffectContext) error {
 	ctx.Engine.moveDeckCardToTop(ctx.OpponentID, func(card *CardInstance) bool {
-		return card != nil && card.Card != nil && card.Card.Number == "2001102"
+		return card != nil && card.Card != nil && card.Card.Number == jiuxiaoMarkNumber
 	})
 	return nil
 }

@@ -1022,16 +1022,41 @@ func TestHighRiskWaterAndAirCompanionSemantics(t *testing.T) {
 		}
 	})
 
-	t.Run("1221006 水栖狸猫 gains water load when adjacent to two water companions", func(t *testing.T) {
+	t.Run("1221006 水栖狸猫 updates water load immediately when adjacency changes", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
-		tanuki := placeUnit(baseCard(t, "1221006"), 0, 1, 1, engine)
+		p := engine.State.Players[0]
+		tanuki := placeUnit(baseCard(t, "1221006"), 0, 0, 2, engine)
 		placeUnit(baseCard(t, "1221001"), 0, 0, 1, engine)
-		placeUnit(baseCard(t, "1221003"), 0, 1, 0, engine)
+		pirate := NewCardInstance(baseCard(t, "1221003"), 0, engine.State.TurnNumber)
+		p.Hand = []*CardInstance{pirate}
+		p.Elements[model.ElementWater] = 10
 
-		engine.triggerEffects(TriggerOnTurnStart, tanuki, nil, nil)
-
-		if tanuki.ElementsGainBonus[model.ElementWater] != 1 {
-			t.Fatalf("aquatic tanuki should gain +1 water load, bonuses=%v", tanuki.ElementsGainBonus)
+		if got := engine.effectiveElementsGain(tanuki)[model.ElementWater]; got != 1 {
+			t.Fatalf("water load with one neighbor = %d, want 1", got)
+		}
+		if err := engine.HandleAction(0, ActionMessage{Action: "summon", Data: map[string]any{
+			"instance_id": pirate.InstanceID, "col": 1, "row": 2,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		gains := engine.cardToInfoForPlayer(p, tanuki)["elements_gain"].(map[string]int)
+		if got := gains[model.ElementWater]; got != 2 {
+			t.Fatalf("displayed water load after summon = %d, want 2", got)
+		}
+		before := p.Elements[model.ElementWater]
+		if err := engine.HandleAction(0, ActionMessage{Action: "consume", Data: map[string]any{
+			"instance_id": tanuki.InstanceID,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		if got := p.Elements[model.ElementWater] - before; got != 2 {
+			t.Fatalf("water gained by consuming tanuki = %d, want 2", got)
+		}
+		if !engine.moveFriendlyUnitToPosition(0, pirate.InstanceID, Position{Col: 1, Row: 1}) {
+			t.Fatal("could not move the pirate to a diagonal space")
+		}
+		if got := engine.effectiveElementsGain(tanuki)[model.ElementWater]; got != 1 {
+			t.Fatalf("water load after losing adjacency = %d, want 1", got)
 		}
 	})
 
@@ -2545,12 +2570,34 @@ func TestHighRiskItemSemanticsBatch(t *testing.T) {
 		p0.Equipment[0] = boots
 		placeUnit(baseCard(t, "1221001"), 0, 0, 1, engine)
 		placeUnit(baseCard(t, "1221003"), 0, 1, 0, engine)
-		placeUnit(baseCard(t, "1221006"), 0, 2, 1, engine)
+		baseLoad := boots.Card.ElementsGain[model.ElementWater]
+		load := func() int { return engine.effectiveElementsGain(boots)[model.ElementWater] }
+		if load() != baseLoad {
+			t.Fatal("two water companions must not activate the boots")
+		}
+		third := NewCardInstance(baseCard(t, "1221006"), 0, engine.State.TurnNumber)
+		p0.Hand = append(p0.Hand, third)
+		p0.Elements[model.ElementWater] = 10
+		if err := engine.HandleAction(0, ActionMessage{Action: "summon", Data: map[string]any{
+			"instance_id": third.InstanceID, "col": 2, "row": 1,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		if load() != baseLoad+1 || engine.cardToInfo(boots)["elements_gain"].(map[string]int)[model.ElementWater] != baseLoad+1 {
+			t.Fatal("the load and card view must update on the summoning turn")
+		}
+		boots.IsHorizontal = false
+		before := p0.Elements[model.ElementWater]
+		if err := engine.HandleAction(0, ActionMessage{Action: "consume", Data: map[string]any{"instance_id": boots.InstanceID}}); err != nil {
+			t.Fatal(err)
+		}
+		if p0.Elements[model.ElementWater]-before != baseLoad+1 {
+			t.Fatal("consumption must use the live load")
+		}
 
-		engine.triggerEffects(TriggerOnTurnStart, boots, nil, nil)
-
-		if effectiveElementsGain(boots)[model.ElementWater] != boots.Card.ElementsGain[model.ElementWater]+1 {
-			t.Fatalf("water walking boots should gain +1 water load, load=%v", effectiveElementsGain(boots))
+		engine.destroyUnit(third, 0)
+		if load() != baseLoad || len(boots.ElementsGainBonus) != 0 {
+			t.Fatal("the aura must expire immediately when a companion leaves")
 		}
 	})
 
@@ -2636,7 +2683,7 @@ func TestHighRiskItemSemanticsBatch(t *testing.T) {
 		scroll := NewCardInstance(baseCard(t, "2121011"), 0, 1)
 		p0.Hand = []*CardInstance{scroll}
 
-		boosts, cost, err := engine.collectHandBoostScrollUses(p0, []string{scroll.InstanceID}, nil, skillPurposeDefenseBoost)
+		boosts, cost, err := engine.collectHandBoostScrollUses(p0, []string{scroll.InstanceID}, nil, skillPurposeDefenseBoost, nil)
 		if err != nil {
 			t.Fatalf("collect meteor scroll as defense boost: %v", err)
 		}
@@ -2691,7 +2738,7 @@ func TestHighRiskItemSemanticsBatch(t *testing.T) {
 					p0.Hand = []*CardInstance{first, second}
 					p0.TempModifiers = []TemporaryModifier{testCase.modifier}
 
-					scrolls, cost, err := engine.collectHandBoostScrollUses(p0, []string{first.InstanceID, second.InstanceID}, nil, purpose)
+					scrolls, cost, err := engine.collectHandBoostScrollUses(p0, []string{first.InstanceID, second.InstanceID}, nil, purpose, nil)
 					if err != nil {
 						t.Fatalf("collect hand boost scrolls: %v", err)
 					}
@@ -3677,7 +3724,11 @@ func TestDawnRules(t *testing.T) {
 
 	t.Run("3511010 hits all enemy units sharing the target companion element", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
+		p0 := engine.State.Players[0]
 		dawn := readySkill(baseCard(t, "3511010"), 0)
+		dawn.PowerBonus = 8
+		p0.Skills[0] = dawn
+		p0.Elements[model.ElementLight] = 3
 		waterA := placeUnit(baseCard(t, "1221001"), 1, 0, 0, engine)
 		waterB := placeUnit(baseCard(t, "1221002"), 1, 1, 1, engine)
 		fireUnit := placeUnit(baseCard(t, "1121001"), 1, 2, 0, engine)
@@ -3691,6 +3742,30 @@ func TestDawnRules(t *testing.T) {
 		if !ids[waterA.InstanceID] || !ids[waterB.InstanceID] || ids[fireUnit.InstanceID] || !ids[hero.InstanceID] {
 			t.Fatalf("Dawn should affect all matching-element enemy units, affected=%v", ids)
 		}
+
+		if err := engine.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
+			"instance_id": dawn.InstanceID, "target_type": "unit", "target_col": 0, "target_row": 0,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := engine.HandleAction(1, ActionMessage{Action: "no_defend"}); err != nil {
+			t.Fatal(err)
+		}
+		for _, event := range engine.log {
+			if event.Type != "spell_hit" {
+				continue
+			}
+			positions, _ := event.Data["affected_positions"].([]map[string]int)
+			want := map[[3]int]bool{{1, 0, 0}: true, {1, 1, 0}: true, {1, 1, 1}: true}
+			for _, pos := range positions {
+				delete(want, [3]int{pos["owner_id"], pos["col"], pos["row"]})
+			}
+			if len(positions) != 3 || len(want) != 0 {
+				t.Fatalf("Dawn hit event should carry the exact public cells, got %v", positions)
+			}
+			return
+		}
+		t.Fatal("Dawn did not emit a hit event")
 	})
 }
 
@@ -5067,13 +5142,14 @@ func TestSoulPriestSacrificesCompanionAndDrawsTwo(t *testing.T) {
 	}
 }
 
-func TestWhimWandConsumesToResetLowCostSkillFromEquipmentSlot(t *testing.T) {
+func TestWhimWandSeparatesNormalConsumeFromActiveReset(t *testing.T) {
 	engine := setupReportedBugEngine(t)
 	p0 := engine.State.Players[0]
 	wand := NewCardInstance(baseCard(t, "2021003"), 0, 1)
 	wand.IsHorizontal = false
 	p0.Equipment[0] = wand
-	lowCost := readySkill(baseCard(t, "3021005"), 0)
+	lowCost := readySkill(baseCard(t, "3211101"), 0)
+	lowCost.Statuses["使用费用水-1"] = 1
 	lowCost.IsHorizontal = true
 	p0.Skills[0] = lowCost
 
@@ -5082,16 +5158,32 @@ func TestWhimWandConsumesToResetLowCostSkillFromEquipmentSlot(t *testing.T) {
 	}}); err != nil {
 		t.Fatalf("consume whim wand: %v", err)
 	}
+	if p0.Elements[model.ElementArcane] != 1 || !wand.IsHorizontal || engine.State.PendingAction != nil || !lowCost.IsHorizontal {
+		t.Fatal("normal consumption only gains the printed load")
+	}
+	useAbility := ActionMessage{Action: "use_ability", Data: map[string]any{
+		"instance_id": wand.InstanceID, "ability_type": "per_turn",
+	}}
+	if err := engine.HandleAction(0, useAbility); err == nil {
+		t.Fatal("a horizontal wand cannot pay its active ability")
+	}
+	wand.IsHorizontal = false
+	if err := engine.HandleAction(0, useAbility); err != nil {
+		t.Fatal(err)
+	}
 	if engine.State.Phase != PhaseWaitingAction {
 		t.Fatalf("expected low-cost skill selection, phase=%v", engine.State.Phase)
+	}
+	if wand.IsHorizontal || !lowCost.IsHorizontal {
+		t.Fatal("the active choice must wait before paying its cost")
 	}
 	if err := engine.HandleAction(0, ActionMessage{Action: "resolve_action", Data: map[string]any{
 		"selected": []any{lowCost.InstanceID},
 	}}); err != nil {
 		t.Fatalf("resolve whim wand: %v", err)
 	}
-	if !wand.IsHorizontal {
-		t.Fatalf("whim wand should tap")
+	if !wand.IsHorizontal || p0.Elements[model.ElementArcane] != 1 {
+		t.Fatal("the ability taps the wand without gaining its load")
 	}
 	if lowCost.IsHorizontal {
 		t.Fatalf("selected low-cost skill should be reset")
@@ -9799,9 +9891,9 @@ func TestEnemyAndGlobalSpellDamageReducers(t *testing.T) {
 		target.CurrentLife = 3
 		cloak := NewCardInstance(baseCard(t, "2621012"), 1, 1)
 		p1.Equipment[0] = cloak
-		p0.Skills[0] = readySkill(baseCard(t, "3021005"), 0)
-		p0.Skills[1] = readySkill(baseCard(t, "3021005"), 0)
-		p0.Elements[model.ElementArcane] = 4
+		p0.Skills[0] = readySkill(baseCard(t, "3121001"), 0)
+		p0.Skills[1] = readySkill(baseCard(t, "3121001"), 0)
+		p0.Elements[model.ElementFire] = 4
 
 		if damage := engine.effectiveSpellDamage(0, p0.Skills[0], p0.Skills[0].Card.Attack, nil); damage != p0.Skills[0].Card.Attack {
 			t.Fatalf("shadow cloak should not prevent damage during stat calculation, damage=%d", damage)
@@ -9817,7 +9909,10 @@ func TestEnemyAndGlobalSpellDamageReducers(t *testing.T) {
 				"target_col":  float64(1),
 				"target_row":  float64(0),
 			}}); err != nil {
-				t.Fatalf("cast arcane arrow %d into shadow cloak: %v", i+1, err)
+				t.Fatalf("cast fireball %d into shadow cloak: %v", i+1, err)
+			}
+			if err := engine.HandleAction(1, ActionMessage{Action: "no_defend"}); err != nil {
+				t.Fatalf("resolve fireball %d: %v", i+1, err)
 			}
 		}
 		if target.CurrentLife != 2 || cloak.Statuses[shadowCloakUsedStatus] != 1 {
@@ -10010,9 +10105,19 @@ func TestReviewCardsLoadReviveAndFriendlyTargetSpells(t *testing.T) {
 		}}); err != nil {
 			t.Fatalf("equip mask: %v", err)
 		}
-		load := effectiveElementsGain(hero)
+		load := engine.effectiveElementsGain(hero)
 		if load[model.ElementArcane] != 3 || load[model.ElementFire] != 0 || load[model.ElementWater] != 0 {
 			t.Fatalf("mask should convert hero load to arcane with same total, load=%v", load)
+		}
+		addElementsGainBonus(hero, model.ElementWater, 1)
+		if load := engine.effectiveElementsGain(hero); load[model.ElementArcane] != 4 {
+			t.Fatalf("mask should also convert the new load, got %v", load)
+		}
+		if !engine.sacrificeEquipment(0, mask.InstanceID) {
+			t.Fatal("could not remove equipped mask")
+		}
+		if load := engine.effectiveElementsGain(hero); load[model.ElementFire] != 1 || load[model.ElementWater] != 3 || load[model.ElementArcane] != 0 {
+			t.Fatalf("mask should stop converting load when it leaves, got %v", load)
 		}
 	})
 
@@ -10341,6 +10446,66 @@ func TestWizardVolleyLineResetsSkillAndMakesNextCastFrontRow(t *testing.T) {
 	}
 	if skill.Statuses["下一次范围前排"] != 0 {
 		t.Fatalf("front-row range mark should be consumed, statuses=%v", skill.Statuses)
+	}
+}
+
+func TestBoundPureArcaneTriggersOnlyWhenCast(t *testing.T) {
+	engine := setupReportedBugEngine(t)
+	owner := engine.State.Players[0]
+	host := placeUnit(baseCard(t, "1011003"), 0, 0, 0, engine)
+	earth := placeUnit(baseCard(t, "1421001"), 0, 1, 0, engine)
+	earth.IsHorizontal = true
+	placeUnit(baseCard(t, "1021013"), 1, 1, 0, engine)
+	engine.triggerEffects(TriggerOnEnter, host, nil, nil)
+	if len(host.BoundSkills) != 1 || host.BoundSkills[0].Card.Number != "3001002" {
+		t.Fatal("Farolank did not bind Pure Arcane")
+	}
+	pure := host.BoundSkills[0]
+	pure.IsHorizontal = false
+	regen := readySkill(baseCard(t, "3421004"), 0)
+	echo := readySkill(baseCard(t, "3421104"), 0)
+	owner.Skills[0], owner.Skills[1] = regen, echo
+	owner.Elements[model.ElementEarth] = 5
+
+	if err := engine.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
+		"instance_id": regen.InstanceID, "target_type": "none",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if pending := engine.State.PendingAction; pending == nil || pending.Type != "regeneration_reset" {
+		t.Fatalf("only Regeneration should prompt for a choice, pending=%+v", pending)
+	}
+	if err := engine.HandleAction(0, ActionMessage{Action: "resolve_action", Data: map[string]any{
+		"selected": []any{earth.InstanceID},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if engine.State.PendingAction != nil || earth.IsHorizontal {
+		t.Fatal("Regeneration should reset the Earth companion and finish")
+	}
+
+	if err := engine.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
+		"instance_id": echo.InstanceID, "target_type": "unit", "target_col": 1, "target_row": 0,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if engine.State.PendingAction != nil || engine.State.Phase != PhaseDefenseWindow {
+		t.Fatalf("Natural Echo should reach defense immediately, phase=%s, pending=%+v", engine.State.Phase, engine.State.PendingAction)
+	}
+	if err := engine.HandleAction(1, ActionMessage{Action: "no_defend"}); err != nil {
+		t.Fatal(err)
+	}
+	if pure.IsHorizontal || owner.Elements[model.ElementEarth] != 2 || len(owner.TempModifiers) != 0 {
+		t.Fatal("the other spells should leave Pure Arcane unused")
+	}
+
+	if err := engine.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
+		"instance_id": pure.InstanceID, "target_type": "none",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if pending := engine.State.PendingAction; pending == nil || pending.Type != "pure_arcane_spend" {
+		t.Fatalf("casting the bound skill should still open its spending choice, pending=%+v", pending)
 	}
 }
 

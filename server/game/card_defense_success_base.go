@@ -55,7 +55,7 @@ func (Card3221102SummonFloodDragon) OnDefend(ctx *EffectContext) error {
 		return nil
 	}
 	for _, candidate := range ctx.Engine.enemyUnits(ctx.PlayerID, true, func(unit *CardInstance) bool {
-		return unit.Position != nil && ctx.Engine.isPositionInSpellRange(ctx.PlayerID, unit.Position.Col, unit.Position.Row, false)
+		return unit.Position != nil && ctx.Engine.isPositionInSpellRangeOn(ctx.PlayerID, unit.OwnerID, unit.Position.Col, unit.Position.Row, false)
 	}) {
 		target := selectedUnitFromCandidates(ctx.Engine, []string{candidate["instance_id"].(string)}, []map[string]any{candidate})
 		if target != nil {
@@ -99,14 +99,14 @@ func defenseSuccessDamageCandidates(ctx *EffectContext) []map[string]any {
 
 func validDefenseSuccessDamageTarget(ctx *EffectContext, instanceID string) *CardInstance {
 	target := ctx.Engine.findUnitByInstanceID(instanceID)
-	if target == nil || target.OwnerID != ctx.OpponentID || !defenseSuccessDamageTargetInRange(ctx, target) {
+	if target == nil || !ctx.Engine.isEnemy(ctx.PlayerID, target.OwnerID) || !defenseSuccessDamageTargetInRange(ctx, target) {
 		return nil
 	}
 	return target
 }
 
 func defenseSuccessDamageTargetInRange(ctx *EffectContext, card *CardInstance) bool {
-	return card != nil && card.Card != nil && card.Position != nil && ctx.Engine.IsInSpellRange(ctx.PlayerID, card.Position.Col, card.Position.Row, false)
+	return card != nil && card.Card != nil && card.Position != nil && ctx.Engine.isInSpellRangeOn(ctx.PlayerID, card.OwnerID, card.Position.Col, card.Position.Row, false)
 }
 
 type Card3121102LionGuardian struct{ AlwaysActive }

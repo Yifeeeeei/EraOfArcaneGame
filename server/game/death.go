@@ -93,8 +93,8 @@ func (e *Engine) resolveQueuedDeathTriggers() {
 	defer e.endResolution()
 
 	sort.SliceStable(e.deathTriggers, func(i, j int) bool {
-		leftCurrent := e.deathTriggers[i].ownerID == e.State.CurrentTurn
-		rightCurrent := e.deathTriggers[j].ownerID == e.State.CurrentTurn
+		leftCurrent := e.isOwnTurn(e.deathTriggers[i].ownerID)
+		rightCurrent := e.isOwnTurn(e.deathTriggers[j].ownerID)
 		return leftCurrent && !rightCurrent
 	})
 	for len(e.deathTriggers) > 0 {
@@ -120,10 +120,14 @@ func (e *Engine) resolveDeathTriggersWithData(unit *CardInstance, ownerID int, d
 	}
 
 	// Notify friendly cards about the death
-	e.triggerFieldEffectsWithData(TriggerOnFriendlyDeath, ownerID, unit, deathData)
+	for _, seat := range e.teamSeats(ownerID) {
+		e.triggerFieldEffectsWithData(TriggerOnFriendlyDeath, seat, unit, deathData)
+	}
 
 	// Notify enemy cards about the death
-	e.triggerFieldEffectsWithData(TriggerOnEnemyDeath, 1-ownerID, unit, deathData)
+	for _, seat := range e.enemySeats(ownerID) {
+		e.triggerFieldEffectsWithData(TriggerOnEnemyDeath, seat, unit, deathData)
+	}
 }
 
 func (e *Engine) unitInOwnerGrid(unit *CardInstance, ownerID int) bool {
@@ -150,6 +154,10 @@ func (e *Engine) destroyUnitWithCause(unit *CardInstance, ownerID int, cause str
 	data := map[string]any{}
 	if cause != "" {
 		data["death_cause"] = cause
+	}
+	if cause == DeathCauseSacrifice || cause == DeathCauseDevour {
+		// These costs are paid with the acting player's own battlefield cards.
+		data["attacker"] = ownerID
 	}
 	e.destroyUnitWithData(unit, ownerID, data)
 }
@@ -179,6 +187,7 @@ func (e *Engine) destroyUnitWithData(unit *CardInstance, ownerID int, deathData 
 		Data: map[string]any{
 			"player": ownerID,
 			"card":   cardToInfo(snapshot),
+			"cause":  deathData["death_cause"],
 		},
 	})
 

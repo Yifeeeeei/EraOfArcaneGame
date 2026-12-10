@@ -24,17 +24,17 @@ func TestPackagedRecipesMatchCurrentPlayablePool(t *testing.T) {
 		t.Fatal(err)
 	}
 	if snapshot.Source != repository || !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(snapshot.Revision) {
-		t.Fatal("catalog must identify its exact official source commit")
+		t.Fatal("catalog must identify its exact official index commit")
 	}
 	if len(snapshot.Decks) == 0 {
 		t.Fatal("empty player catalog")
 	}
-	seen := map[string]bool{}
+	seen := map[string]recipe{}
 	for _, r := range append(append([]recipe{}, snapshot.Decks...), snapshot.Unavailable...) {
-		if r.ID == "" || r.Name == "" || seen[r.ID] || !supported(r) {
+		if r.ID == "" || r.Name == "" || seen[r.ID].ID != "" || !supported(r) {
 			t.Fatalf("invalid recipe identity or unsupported version: %+v", r)
 		}
-		seen[r.ID] = true
+		seen[r.ID] = r
 		deck, err := model.ParseDeckCode(r.DeckCode)
 		if err == nil {
 			err = deck.Validate(cards.PlayableCardDB)
@@ -46,23 +46,36 @@ func TestPackagedRecipesMatchCurrentPlayablePool(t *testing.T) {
 			t.Errorf("recipe %s is now legal; re-sync to make it available", r.ID)
 		}
 	}
+	overrides := map[string]recipe{}
+	for _, id := range snapshot.LocalOverrides {
+		r, found := seen[id]
+		if !found || overrides[id].ID != "" {
+			t.Fatalf("unknown or duplicate local override: %s", id)
+		}
+		overrides[id] = r
+	}
 	// Unsupported packs are excluded by metadata, even when they reuse legal IDs.
 	other := snapshot.Decks[0]
 	other.ID = "future/test"
 	other.Version = []string{"future"}
 	input := append(append([]recipe{}, snapshot.Decks...), snapshot.Unavailable...)
 	input = append(input, other)
+	for i := range input {
+		if _, overridden := overrides[input[i].ID]; overridden {
+			input[i].DeckCode = "stale published deck code"
+		}
+	}
 	encoded, err := json.Marshal(struct {
 		Decks []recipe `json:"decks"`
 	}{input})
 	if err != nil {
 		t.Fatal(err)
 	}
-	regenerated, err := selectRecipes(encoded, snapshot.Revision)
+	regenerated, err := selectRecipes(encoded, snapshot.Revision, overrides)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(regenerated, snapshot) {
-		t.Fatal("sync must preserve official recipes and keep rejected decks out of the playable list")
+		t.Fatal("sync must preserve the selected recipes and keep rejected decks out of the playable list")
 	}
 }

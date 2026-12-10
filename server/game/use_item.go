@@ -10,7 +10,7 @@ func (e *Engine) handleUseItem(playerID int, action ActionMessage) error {
 	if e.State.Phase != PhaseMain {
 		return fmt.Errorf("not in main phase")
 	}
-	if e.State.CurrentTurn != playerID {
+	if !e.mayPlay(playerID) {
 		return fmt.Errorf("not your turn")
 	}
 	if e.actionRestricted(RuleUseItem, nil) {
@@ -90,8 +90,7 @@ func (e *Engine) handleUseItem(playerID int, action ActionMessage) error {
 			return
 		}
 		e.triggerEffects(TriggerOnUseItem, card, nil, nil)
-		e.triggerFieldEffectsWithData(TriggerOnUseItem, playerID, card, useData)
-		e.triggerFieldEffectsWithData(TriggerOnUseItem, 1-playerID, card, useData)
+		e.triggerAllFields(TriggerOnUseItem, playerID, card, useData)
 	}
 	if e.promptOpponentCounterTrap(playerID, TriggerOnUseItem, card, useData, resolveItem) {
 		return nil
@@ -106,7 +105,7 @@ func (e *Engine) validateConsumableItemUse(playerID int, card *CardInstance) err
 	if !ok {
 		return nil
 	}
-	return behavior.ValidateItemUse(&EffectContext{Engine: e, Source: card, PlayerID: playerID, OpponentID: 1 - playerID})
+	return behavior.ValidateItemUse(&EffectContext{Engine: e, Source: card, PlayerID: playerID, OpponentID: e.opponentID(playerID)})
 }
 
 func (e *Engine) handleUseSpellScrollItem(playerID int, action ActionMessage, card *CardInstance, handIdx int) error {
@@ -136,9 +135,8 @@ func (e *Engine) useSpellScrollItemWithCost(playerID int, action ActionMessage, 
 			if err != nil {
 				return err
 			}
-			if ownerF, ok := action.Data["target_owner"].(float64); ok {
-				ownerID := int(ownerF)
-				target.OwnerID = &ownerID
+			if err := e.setDeclaredTargetSeat(playerID, action.Data, &target); err != nil {
+				return err
 			}
 			if err := e.validateSpellTarget(playerID, card, target); err != nil {
 				return err
@@ -163,9 +161,12 @@ func (e *Engine) useSpellScrollItemWithCost(playerID int, action ActionMessage, 
 	if !e.canPayCost(ps, cost) {
 		return fmt.Errorf("not enough elements")
 	}
-	if !e.payCostForAction(ps, cost, action) {
+	payment, strictArcane, ok := e.paymentPlanForAction(ps, cost, action)
+	if !ok {
 		return fmt.Errorf("invalid payment")
 	}
+	e.spendPaymentPlan(ps, payment, strictArcane)
+	card.usePayment = copyElementCost(payment)
 	e.commitSpellTapCosts(tapCosts)
 	e.notifyCardPlayCostPaid(ps, card)
 	ps.RemoveFromHand(handIdx)
@@ -245,9 +246,7 @@ func (e *Engine) startSpellScrollCast(playerID int, scroll *CardInstance, target
 		if e.State.PendingSpell == nil {
 			return
 		}
-		e.State.ResumePhase = PhaseDefenseWindow
-		e.State.Phase = PhaseDefenseWindow
-		e.emit(GameEvent{Type: "defense_window", Player: 1 - playerID, Data: map[string]any{"timeout": 30}})
+		e.openDefenseWindow()
 	}
 	continueSpell := openDefenseWindow
 	if !e.spellAllowsDefense(playerID, scroll, target) {

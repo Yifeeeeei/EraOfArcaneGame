@@ -14,7 +14,7 @@ func (Card1311101SparrowSilverleaf) OnEnter(ctx *EffectContext) error {
 		return nil
 	}
 	candidates := ctx.Engine.enemyUnits(ctx.PlayerID, true, func(card *CardInstance) bool {
-		return card.Position != nil && ctx.Engine.IsInSpellRange(ctx.PlayerID, card.Position.Col, card.Position.Row, false)
+		return card.Position != nil && ctx.Engine.isInSpellRangeOn(ctx.PlayerID, card.OwnerID, card.Position.Col, card.Position.Row, false)
 	})
 	if len(candidates) == 0 {
 		return nil
@@ -23,7 +23,7 @@ func (Card1311101SparrowSilverleaf) OnEnter(ctx *EffectContext) error {
 		"斯帕罗 银叶:选择法力范围内1名敌人造成弃牌数量伤害", candidates, 1, 1,
 		func(selected []string) {
 			target := findEnemyCardCandidate(ctx.Engine, ctx.PlayerID, firstSelected(selected), candidates)
-			if target == nil || target.Position == nil || !ctx.Engine.IsInSpellRange(ctx.PlayerID, target.Position.Col, target.Position.Row, false) {
+			if target == nil || target.Position == nil || !ctx.Engine.isInSpellRangeOn(ctx.PlayerID, target.OwnerID, target.Position.Col, target.Position.Row, false) {
 				return
 			}
 			ctx.DealDamage(target, damage)

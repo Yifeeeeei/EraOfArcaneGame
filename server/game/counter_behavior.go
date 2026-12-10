@@ -50,6 +50,13 @@ type CounterContext struct {
 	payload map[string]any
 }
 
+func (ctx *CounterContext) EventIsEnemy() bool {
+	if ctx.Engine == nil {
+		return ctx.Event.PlayerID >= 0 && ctx.Event.PlayerID != ctx.Source.OwnerID
+	}
+	return ctx.Engine.isEnemy(ctx.Source.OwnerID, ctx.Event.PlayerID)
+}
+
 func (e *Engine) counterContext(source *CardInstance, trigger EffectTrigger, card *CardInstance, data map[string]any) *CounterContext {
 	actor := -1
 	if card != nil {

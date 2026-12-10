@@ -32,8 +32,8 @@ func (Card2521005RebirthScroll) OnUseItem(ctx *EffectContext) error {
 			if len(positions) == 0 {
 				return
 			}
-			ctx.Engine.SetPendingAction(ctx.PlayerID, "rebirth_scroll_position",
-				"选择复活位置", positions, 1, 1,
+			ctx.Engine.setPendingActionWithOptions(ctx.PlayerID, "rebirth_scroll_position",
+				"选择复活位置", positions, 1, 1, nil, false,
 				func(posSelected []string) {
 					if len(posSelected) == 0 {
 						return
@@ -43,7 +43,7 @@ func (Card2521005RebirthScroll) OnUseItem(ctx *EffectContext) error {
 						return
 					}
 					ctx.Engine.reviveCompanionFromGraveyardWithLifeAtPosition(ctx.PlayerID, reviveID, 0, true, pos)
-				})
+				}, nil, nil, map[string]any{"reviving_instance_id": reviveID}, nil)
 		})
 	return nil
 }

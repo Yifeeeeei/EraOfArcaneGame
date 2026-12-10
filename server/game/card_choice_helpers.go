@@ -61,17 +61,16 @@ func (e *Engine) resolveConsumedCardForEffect(playerID int, card *CardInstance, 
 		consumeData["consume_source"] = sourceNumber
 	}
 	e.triggerEffects(TriggerOnConsume, card, nil, consumeData)
-	e.triggerFieldEffectsWithData(TriggerOnConsume, playerID, card, consumeData)
-	e.triggerFieldEffectsWithData(TriggerOnConsume, 1-playerID, card, consumeData)
+	e.triggerAllFields(TriggerOnConsume, playerID, card, consumeData)
 	e.advanceMastery(card, playerID, 1)
 	e.destroyFuyeDoomedCardAfterExert(card)
 }
 
-func isThunderlightItem(card *CardInstance) bool {
+func (e *Engine) isThunderlightItem(card *CardInstance) bool {
 	if card == nil || card.Card == nil || !card.Card.IsItem() {
 		return false
 	}
-	gain := effectiveElementsGain(card)
+	gain := e.effectiveElementsGain(card)
 	return gain[model.ElementAir] > 0 && gain[model.ElementLight] > 0
 }
 
@@ -171,8 +170,9 @@ func (e *Engine) promptCounterWindHoleScroll(counter *CardInstance, original *Ca
 			virtual := e.cloneVirtualSpell(original, ownerID, e.State.TurnNumber)
 			boosts := e.cloneSpellInstances(spellInstancesFromData(extraData, "boost_skills"), ownerID, e.State.TurnNumber)
 			target := SpellTarget{Type: "unit", Position: *targetUnit.Position, ignoreRange: true}
-			if targetUnit.OwnerID == ownerID {
-				target.OwnerID = &ownerID
+			if e.isTeamGame() {
+				seat := targetUnit.OwnerID
+				target.OwnerID = &seat
 			}
 			return e.replacePendingSpell(func() error {
 				return e.startVirtualSpellCastWithBoosts(ownerID, virtual, target, boosts, map[string]any{

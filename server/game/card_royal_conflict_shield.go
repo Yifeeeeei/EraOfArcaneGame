@@ -47,9 +47,12 @@ type Card2011101ArcaneArmorSky struct{ AlwaysActive }
 func (Card2011101ArcaneArmorSky) ID() string   { return "2011101" }
 func (Card2011101ArcaneArmorSky) Name() string { return "奥术铠甲 天穹" }
 func (Card2011101ArcaneArmorSky) OnEnter(ctx *EffectContext) error {
-	ctx.Engine.gainPlayerShield(ctx.PlayerID, 2)
-	ctx.Engine.State.Players[ctx.PlayerID].CannotGainShield = true
+	ctx.Engine.gainPlayerShield(ctx.PlayerID, 4)
 	return nil
+}
+
+func (Card2011101ArcaneArmorSky) ModifyShieldGain(_ *CardInstance, amount int) int {
+	return amount / 2
 }
 
 type Card2021102DemonBreakingBlade struct{ AlwaysActive }

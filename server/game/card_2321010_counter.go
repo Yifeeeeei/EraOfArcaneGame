@@ -5,7 +5,7 @@ func (Card2321010IllusionScroll) CounterTriggers() []EffectTrigger {
 }
 
 func (Card2321010IllusionScroll) CanTriggerCounter(ctx *CounterContext) bool {
-	return ctx.Event.Trigger == TriggerOnSpellCast && ctx.Event.PlayerID != ctx.Source.OwnerID && ctx.Event.Card != nil && !isSorcerySkill(ctx.Event.Card.Card) && ctx.Engine.State.PendingSpell != nil
+	return ctx.Event.Trigger == TriggerOnSpellCast && ctx.EventIsEnemy() && ctx.Event.Card != nil && !isSorcerySkill(ctx.Event.Card.Card) && ctx.Engine.State.PendingSpell != nil
 }
 
 type Card2321010IllusionScroll struct{ AlwaysActive }

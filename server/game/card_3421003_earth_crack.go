@@ -14,7 +14,7 @@ func (Card3421003EarthCrack) OnMastery(ctx *EffectContext, level int) error {
 	return nil
 }
 
-func (Card3421003EarthCrack) ModifySkillContribution(ctx *EffectContext, stats *SpellStats) {
+func (Card3421003EarthCrack) ModifyIntrinsicSpellStats(ctx *EffectContext, stats *SpellStats) {
 	mastery := ctx.Source.Statuses[StatusMastery]
 	if mastery >= 1 {
 		stats.PowerBonus++

@@ -118,9 +118,12 @@ func (e *Engine) notifyCardDrawn(playerID int, card *CardInstance) {
 	}
 	ps.DrawnTurn[card.InstanceID] = e.State.TurnNumber
 	ps.DrawCountThisTurn++
-	for _, modifier := range e.State.Players[1-playerID].TempModifiers {
-		if modifier.Type == TempModRoyalTax {
-			e.State.Players[1-playerID].Elements[model.ElementArcane] += modifier.Amount
+	for _, seat := range e.enemySeats(playerID) {
+		opponent := e.State.Players[seat]
+		for _, modifier := range opponent.TempModifiers {
+			if modifier.Type == TempModRoyalTax {
+				opponent.Elements[model.ElementArcane] += modifier.Amount
+			}
 		}
 	}
 	e.emit(GameEvent{
@@ -134,14 +137,13 @@ func (e *Engine) notifyCardDrawn(playerID int, card *CardInstance) {
 		"draw_count_this_turn": ps.DrawCountThisTurn,
 		"initial_hand":         e.State.Phase == PhaseWaitingPlayers || e.State.Phase == PhaseMulligan,
 	}
-	e.triggerFieldEffectsWithData(TriggerOnDraw, playerID, card, data)
-	e.triggerFieldEffectsWithData(TriggerOnDraw, 1-playerID, card, data)
+	e.triggerAllFields(TriggerOnDraw, playerID, card, data)
 	if h, ok := cardBehavior(card).(OnSelfDrawBehavior); ok && h.HasActiveDraw(card) {
 		_ = h.OnSelfDraw(&EffectContext{
 			Engine:     e,
 			Source:     card,
 			PlayerID:   playerID,
-			OpponentID: 1 - playerID,
+			OpponentID: e.opponentID(playerID),
 			ExtraData:  data,
 		})
 	}

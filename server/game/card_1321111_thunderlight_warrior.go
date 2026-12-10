@@ -15,7 +15,7 @@ func (Card1321111ThunderlightWarrior) Name() string { return "雷光战士" }
 func (Card1321111ThunderlightWarrior) OnEnter(ctx *EffectContext) error {
 	count := 0
 	for _, item := range ctx.Engine.State.Players[ctx.PlayerID].Equipment {
-		if isThunderlightItem(item) {
+		if ctx.Engine.isThunderlightItem(item) {
 			count++
 		}
 	}

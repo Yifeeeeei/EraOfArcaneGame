@@ -2,16 +2,18 @@ package game
 
 type Card1021115JiuxiaoAssassin struct{ AlwaysActive }
 
+const jiuxiaoMarkNumber = "2001101"
+
 func (Card1021115JiuxiaoAssassin) ID() string { return "1021115" }
 
 func (Card1021115JiuxiaoAssassin) Name() string { return "九霄刺客" }
 
 func (Card1021115JiuxiaoAssassin) OnEnter(ctx *EffectContext) error {
-	addGeneratedCardToPlayerHand(ctx, ctx.OpponentID, "2001102")
+	addGeneratedCardToPlayerHand(ctx, ctx.OpponentID, jiuxiaoMarkNumber)
 	return nil
 }
 
 func (Card1021115JiuxiaoAssassin) OnDeath(ctx *EffectContext) error {
-	addGeneratedCardsToPlayerDeck(ctx, ctx.OpponentID, "2001102", 4)
+	addGeneratedCardsToPlayerDeck(ctx, ctx.OpponentID, jiuxiaoMarkNumber, 3)
 	return nil
 }

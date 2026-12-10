@@ -14,7 +14,7 @@ func (Card1011003ArchleaderFarolank) OnEnter(ctx *EffectContext) error {
 	gains := make(map[string]int)
 	for _, unit := range adjacentUnits(ctx.Engine.State.Players[ctx.PlayerID], ctx.Source.Position) {
 		if unit.Card.IsCompanion() {
-			for elem, amount := range effectiveElementsGain(unit) {
+			for elem, amount := range ctx.Engine.effectiveElementsGain(unit) {
 				gains[elem] += amount
 			}
 		}

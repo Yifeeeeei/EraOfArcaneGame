@@ -5,7 +5,7 @@ func (Card2021022CounterRune) CounterTriggers() []EffectTrigger {
 }
 
 func (Card2021022CounterRune) CanTriggerCounter(ctx *CounterContext) bool {
-	return ctx.Event.Trigger == TriggerOnUseItem && ctx.Event.PlayerID != ctx.Source.OwnerID && ctx.Event.Card != nil && ctx.Event.Card.Card != nil && ctx.Event.Card.Card.IsItem() && (hasCardTag(ctx.Event.Card.Card, "卷轴") || hasCardTag(ctx.Event.Card.Card, "符文"))
+	return ctx.Event.Trigger == TriggerOnUseItem && ctx.EventIsEnemy() && ctx.Event.Card != nil && ctx.Event.Card.Card != nil && ctx.Event.Card.Card.IsItem() && (hasCardTag(ctx.Event.Card.Card, "卷轴") || hasCardTag(ctx.Event.Card.Card, "符文"))
 }
 
 func (Card2021022CounterRune) ResolveCounter(ctx *CounterContext) { ctx.CancelItem() }

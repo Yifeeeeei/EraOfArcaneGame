@@ -147,7 +147,7 @@ func (p *PlayerHasFieldUnits) Check(ctx *ConditionContext) PreconditionResult {
 	if pid == -1 {
 		pid = ctx.PlayerID
 	} else if pid == -2 {
-		pid = 1 - ctx.PlayerID
+		pid = ctx.Engine.opponentID(ctx.PlayerID)
 	}
 
 	ps := ctx.Engine.State.Players[pid]

@@ -29,6 +29,17 @@ func (e *Engine) resolveSketchScrollSkill(playerID int, skillID string) error {
 	filtered := targets[:0]
 	for _, candidate := range targets {
 		id, _ := candidate["instance_id"].(string)
+		if candidate["zone"] == "area" {
+			if target := selectedSpellTargetFromCandidates(e, playerID, skill, id, targets); target != nil {
+				for _, unit := range e.spellAffectedUnits(e.targetBoard(playerID, *target), skill, *target) {
+					if !unit.Card.IsHero() {
+						filtered = append(filtered, candidate)
+						break
+					}
+				}
+			}
+			continue
+		}
 		unit := e.findUnitByInstanceID(id)
 		if unit != nil && unit.Card != nil && !unit.Card.IsHero() {
 			filtered = append(filtered, candidate)
@@ -45,15 +56,11 @@ func (e *Engine) resolveSketchScrollSkill(playerID int, skillID string) error {
 				if len(selected) == 0 {
 					return nil
 				}
-				target := selectedUnitFromCandidates(e, selected, targets)
-				if target == nil || target.Position == nil {
+				target := selectedSpellTargetFromCandidates(e, playerID, skill, firstSelected(selected), targets)
+				if target == nil {
 					return fmt.Errorf("invalid sketch scroll target")
 				}
-				spellTarget := SpellTarget{Type: "unit", Position: *target.Position}
-				if err := e.validateSpellTarget(playerID, skill, spellTarget); err != nil {
-					return err
-				}
-				return e.castSkillFromSketchScroll(playerID, skill, spellTarget)
+				return e.castSkillFromSketchScroll(playerID, skill, *target)
 			})
 		return nil
 	}
@@ -62,18 +69,30 @@ func (e *Engine) resolveSketchScrollSkill(playerID int, skillID string) error {
 
 func (e *Engine) spellTargetCandidates(playerID int, skill *CardInstance) []map[string]any {
 	candidates := make([]map[string]any, 0)
-	ps := e.State.Players[1-playerID]
-	for col := 0; col < 3; col++ {
-		for row := 0; row < 3; row++ {
-			unit := ps.Units[col][row]
-			if unit == nil || unit.Position == nil {
-				continue
+	for _, enemy := range e.enemySeats(playerID) {
+		ps := e.State.Players[enemy]
+		for col := 0; col < 3; col++ {
+			for row := 0; row < 3; row++ {
+				unit := ps.Units[col][row]
+				target := SpellTarget{Type: "unit", Position: Position{Col: col, Row: row}, OwnerID: &enemy}
+				if unit == nil && e.spellAreaForTarget(skill, target) != SpellAreaSplashCross {
+					continue
+				}
+				if err := e.validateSpellTarget(playerID, skill, target); err != nil {
+					continue
+				}
+				if unit == nil {
+					candidates = append(candidates, map[string]any{
+						"instance_id": fmt.Sprintf("splash:%d:%d:%d", enemy, col, row),
+						"name":        fmt.Sprintf("%s · 第%d列第%d排", ps.PlayerName, col+1, row+1),
+						"zone":        "area", "side": "enemy", "target_owner": enemy, "position": target.Position,
+					})
+					continue
+				}
+				candidate := candidateInfo(unit, "unit", "enemy")
+				candidate["target_owner"] = enemy
+				candidates = append(candidates, candidate)
 			}
-			target := SpellTarget{Type: "unit", Position: *unit.Position}
-			if err := e.validateSpellTarget(playerID, skill, target); err != nil {
-				continue
-			}
-			candidates = append(candidates, candidateInfo(unit, "unit", "enemy"))
 		}
 	}
 	return candidates
@@ -132,9 +151,7 @@ func (e *Engine) castSkillFromSketchScroll(playerID int, skill *CardInstance, ta
 		if e.State.PendingSpell == nil {
 			return
 		}
-		e.State.ResumePhase = PhaseDefenseWindow
-		e.State.Phase = PhaseDefenseWindow
-		e.emit(GameEvent{Type: "defense_window", Player: 1 - playerID, Data: map[string]any{"timeout": 30}})
+		e.openDefenseWindow()
 	}
 	if e.triggerSpellCastFieldEffectsWithContinuation(playerID, skill, spellCastData, openDefenseWindow) {
 		e.State.ResumePhase = PhaseDefenseWindow

@@ -5,7 +5,7 @@ func (Card2621011FrenzyRune) CounterTriggers() []EffectTrigger {
 }
 
 func (Card2621011FrenzyRune) CanTriggerCounter(ctx *CounterContext) bool {
-	return ctx.Event.Trigger == TriggerOnConsume && ctx.Event.PlayerID != ctx.Source.OwnerID && ctx.Event.Card != nil && ctx.Event.Card.Card.IsCompanion() && ctx.Event.Card.CurrentAttack > 0 && len(ctx.Engine.adjacentUnitCandidatesForCounter(ctx.Source.OwnerID, ctx.Event.Card)) > 0
+	return ctx.Event.Trigger == TriggerOnConsume && ctx.EventIsEnemy() && ctx.Event.Card != nil && ctx.Event.Card.Card.IsCompanion() && ctx.Event.Card.CurrentAttack > 0 && len(ctx.Engine.adjacentUnitCandidatesForCounter(ctx.Source.OwnerID, ctx.Event.Card)) > 0
 }
 
 type Card2621011FrenzyRune struct{ AlwaysActive }

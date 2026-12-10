@@ -93,7 +93,9 @@ func (e *Engine) promptCounterTrapIfEligible(counter *CardInstance, trigger Effe
 			if err := e.payAndRevealCounterTrap(ownerID, counter, cost, data); err != nil {
 				return err
 			}
-			e.executeCounterTrap(counter, trigger, eventSource, extraData)
+			e.runResolution("counter after payment", func() {
+				e.executeCounterTrap(counter, trigger, eventSource, extraData)
+			})
 
 			return nil
 		}, context, available)
@@ -317,6 +319,7 @@ func (e *Engine) payAndRevealCounterTrap(playerID int, counter *CardInstance, co
 	}
 	e.destroyFuyeDoomedAfterExert(overexertUnits)
 	counter.IsSetCounter = false
+	e.notifyItemCommitted(e.State.Players[playerID], counter)
 	e.emit(GameEvent{Type: "counter_revealed", Player: -1, Data: map[string]any{
 		"player": playerID,
 		"card":   cardToInfo(counter),
@@ -365,8 +368,15 @@ func (e *Engine) cancelBoostSpellWithIceSoulSeal(boost *CardInstance, extraData 
 }
 
 func (e *Engine) promptOpponentCounterTrap(playerID int, trigger EffectTrigger, eventSource *CardInstance, extraData map[string]any, afterDecline func()) bool {
-	opponentID := 1 - playerID
-	return e.promptCounterTrapQueue(e.eligibleCounterTraps(opponentID, trigger, eventSource, extraData), trigger, eventSource, extraData, afterDecline)
+	return e.promptCounterTrapQueue(e.enemyCounterTraps(playerID, trigger, eventSource, extraData), trigger, eventSource, extraData, afterDecline)
+}
+
+func (e *Engine) enemyCounterTraps(playerID int, trigger EffectTrigger, source *CardInstance, data map[string]any) []*CardInstance {
+	var result []*CardInstance
+	for _, seat := range e.enemySeats(playerID) {
+		result = append(result, e.eligibleCounterTraps(seat, trigger, source, data)...)
+	}
+	return result
 }
 
 func (e *Engine) discardCounterTrap(playerID int, counter *CardInstance) {

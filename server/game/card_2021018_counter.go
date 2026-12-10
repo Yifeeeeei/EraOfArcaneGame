@@ -5,7 +5,7 @@ func (Card2021018ArcaneRune) CounterTriggers() []EffectTrigger {
 }
 
 func (Card2021018ArcaneRune) CanTriggerCounter(ctx *CounterContext) bool {
-	return ctx.Event.Trigger == TriggerOnSpellCast && ctx.Event.PlayerID != ctx.Source.OwnerID && len(ctx.Engine.friendlySkillsIncludingBound(ctx.Source.OwnerID, nil)) > 0
+	return ctx.Event.Trigger == TriggerOnSpellCast && ctx.EventIsEnemy() && len(ctx.Engine.friendlySkillsIncludingBound(ctx.Source.OwnerID, nil)) > 0
 }
 
 type Card2021018ArcaneRune struct{ AlwaysActive }

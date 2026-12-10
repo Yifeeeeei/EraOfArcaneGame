@@ -2,7 +2,28 @@ package game
 
 import (
 	"eraofarcane/model"
+	"fmt"
 )
+
+type MatchSeat struct {
+	Name  string
+	Deck  *model.Deck
+	IsBot bool
+}
+
+// SetupTeamGame uses seats 0–1 against seats 2–3. A negative first team is
+// randomized; diagnostics can supply a team explicitly.
+func (e *Engine) SetupTeamGame(seats [4]MatchSeat, firstTeam int) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if firstTeam < 0 {
+		firstTeam = e.randomIntn(2)
+	}
+	if firstTeam > 1 {
+		return fmt.Errorf("invalid first team")
+	}
+	return e.setupMatch(ModeTeams, seats[:], firstTeam*2, false)
+}
 
 // SetupGame initializes both players and starts the game
 func (e *Engine) SetupGame(p1Name string, p1Deck *model.Deck, p2Name string, p2Deck *model.Deck) error {
@@ -23,19 +44,24 @@ func (e *Engine) setupGameWithFirstPlayer(p1Name string, p1Deck *model.Deck, p2N
 }
 
 func (e *Engine) setupGameWithOrder(p1Name string, p1Deck *model.Deck, p2Name string, p2Deck *model.Deck, firstPlayer int, fixedOrder bool) error {
-	defer func() { e.revision++ }()
 	if firstPlayer < 0 || firstPlayer > 1 {
 		firstPlayer = 0
 	}
+	return e.setupMatch(ModeDuel, []MatchSeat{{Name: p1Name, Deck: p1Deck}, {Name: p2Name, Deck: p2Deck}}, firstPlayer, fixedOrder)
+}
 
-	// Create player states
-	e.State.Players[0] = NewPlayerState(0, p1Name, p1Deck)
-	e.State.Players[1] = NewPlayerState(1, p2Name, p2Deck)
+func (e *Engine) setupMatch(mode MatchMode, seats []MatchSeat, firstPlayer int, fixedOrder bool) error {
+	defer func() { e.revision++ }()
+	e.State.Mode = mode
+	e.State.Players = make([]*PlayerState, len(seats))
+	e.State.MulliganDone = make([]bool, len(seats))
 	e.State.FirstPlayer = firstPlayer
 
-	// Initialize cards
-	e.initPlayerCards(e.State.Players[0], 0)
-	e.initPlayerCards(e.State.Players[1], 0)
+	for i, seat := range seats {
+		e.State.Players[i] = NewPlayerState(i, seat.Name, seat.Deck)
+		e.State.Players[i].IsBot = seat.IsBot
+		e.initPlayerCards(e.State.Players[i], 0)
+	}
 	if fixedOrder {
 		// Only authored scenarios use declared draw order; normal setup is shuffled.
 		for _, ps := range e.State.Players {
@@ -54,7 +80,7 @@ func (e *Engine) setupGameWithOrder(p1Name string, p1Deck *model.Deck, p2Name st
 	})
 
 	// Draw initial hands (4 cards each; Raven starts with one extra card)
-	for i := 0; i < 2; i++ {
+	for i := range e.State.Players {
 		drawn := e.drawCards(i, e.initialHandSizeForPlayer(e.State.Players[i]))
 		e.emit(GameEvent{
 			Type:   "initial_draw",
@@ -78,7 +104,7 @@ func (e *Engine) setupGameWithOrder(p1Name string, p1Deck *model.Deck, p2Name st
 }
 
 func (e *Engine) triggerGameStartEffects() {
-	for playerID := 0; playerID < 2; playerID++ {
+	for playerID := range e.State.Players {
 		data := map[string]any{"initial_setup": true}
 		for _, card := range e.getAllFieldCards(e.State.Players[playerID]) {
 			e.triggerEffects(TriggerOnGameStart, card, nil, data)
@@ -87,7 +113,7 @@ func (e *Engine) triggerGameStartEffects() {
 }
 
 func (e *Engine) triggerInitialHeroEnterEffects() {
-	for playerID := 0; playerID < 2; playerID++ {
+	for playerID := range e.State.Players {
 		hero := e.State.Players[playerID].Hero
 		if hero == nil {
 			continue
@@ -95,8 +121,7 @@ func (e *Engine) triggerInitialHeroEnterEffects() {
 		data := map[string]any{"initial_setup": true, "entered_player": playerID}
 		e.triggerEffects(TriggerOnEnter, hero, nil, data)
 		e.notifyCardEntered(playerID, hero, data)
-		e.triggerFieldEffectsWithData(TriggerOnUnitEnter, playerID, hero, data)
-		e.triggerFieldEffectsWithData(TriggerOnUnitEnter, 1-playerID, hero, data)
+		e.triggerAllFields(TriggerOnUnitEnter, playerID, hero, data)
 	}
 }
 

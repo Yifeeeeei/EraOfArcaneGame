@@ -22,7 +22,7 @@ func (Card1211003SnowWoman) OnCardSearched(ctx *EffectContext, event CardSearche
 		return
 	}
 	targets := e.enemyUnits(playerID, true, func(target *CardInstance) bool {
-		return target.Position != nil && e.IsInSpellRange(playerID, target.Position.Col, target.Position.Row, false)
+		return target.Position != nil && e.isInSpellRangeOn(playerID, target.OwnerID, target.Position.Col, target.Position.Row, false)
 	})
 	if len(targets) == 0 || !useTriggeredTurn(source) {
 		return

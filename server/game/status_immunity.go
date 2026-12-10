@@ -40,8 +40,7 @@ func (e *Engine) addStatus(card *CardInstance, status string, amount int) bool {
 			"status":             status,
 			"amount":             amount,
 		}
-		e.triggerFieldEffectsWithData(TriggerOnStatusGain, card.OwnerID, card, data)
-		e.triggerFieldEffectsWithData(TriggerOnStatusGain, 1-card.OwnerID, card, data)
+		e.triggerAllFields(TriggerOnStatusGain, card.OwnerID, card, data)
 	}
 	return true
 }

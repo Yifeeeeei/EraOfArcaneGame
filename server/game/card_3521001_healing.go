@@ -15,7 +15,7 @@ func (Card3521001Healing) OnSpellHit(ctx *EffectContext) error {
 		return nil
 	}
 	target := ctx.Target
-	if target == nil || target.OwnerID != ctx.PlayerID {
+	if target == nil || !ctx.Engine.sameTeam(target.OwnerID, ctx.PlayerID) {
 		return nil
 	}
 	ctx.Engine.healUnit(target, 2, ctx.Source)

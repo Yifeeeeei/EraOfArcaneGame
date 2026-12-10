@@ -7,7 +7,7 @@ func (Card2521110AngelPrayer) CounterTriggers() []EffectTrigger {
 }
 
 func (Card2521110AngelPrayer) CanTriggerCounter(ctx *CounterContext) bool {
-	return ctx.Event.Trigger == TriggerOnSpellCast && ctx.Event.PlayerID != ctx.Source.OwnerID &&
+	return ctx.Event.Trigger == TriggerOnSpellCast && ctx.EventIsEnemy() &&
 		!ctx.Event.BoostUse && (ctx.Event.Purpose == "" || ctx.Event.Purpose == skillPurposeAttack) &&
 		ctx.Event.Card != nil && isCombatSpellCard(ctx.Event.Card.Card)
 }

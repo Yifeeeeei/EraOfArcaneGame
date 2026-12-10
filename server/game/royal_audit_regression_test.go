@@ -112,7 +112,7 @@ func TestRoyalAuditSoulChainsDoNotShareMarkedGroups(t *testing.T) {
 	}
 }
 
-func TestRoyalAuditLopsiusRejectsOtherEffectsButKeepsOwnGrowth(t *testing.T) {
+func TestRoyalAuditLopsiusAllowsBonusesButKeepsNegativeStatusImmunity(t *testing.T) {
 	e := setupEffectTest(t)
 	p := e.State.Players[0]
 	source := readySkill(baseCard(t, "3111102"), 0)
@@ -122,14 +122,12 @@ func TestRoyalAuditLopsiusRejectsOtherEffectsButKeepsOwnGrowth(t *testing.T) {
 		t.Fatal("printed boost and negative-effect immunity must apply")
 	}
 	e.addTemporaryModifier(0, TemporaryModifier{Type: TempModSkillPowerBonus, TargetInstanceID: source.InstanceID, Amount: 10})
-	if got := e.effectiveSpellPower(0, source, nil); got != source.Card.Power {
-		t.Fatal("another card's temporary bonus must not affect Lopsius")
+	if got := e.effectiveSpellPower(0, source, nil); got != source.Card.Power+10 {
+		t.Fatal("another card may now increase Lopsius's power")
 	}
-	if err := e.HandleAction(0, ActionMessage{Action: "use_ability", Data: map[string]any{"instance_id": source.InstanceID, "ability_type": "per_turn"}}); err != nil {
-		t.Fatal(err)
-	}
+	e.executePrayerAbility(0, source)
 	resolvePendingSelection(t, e, 0, fuel.InstanceID)
-	if e.effectiveSpellPower(0, source, nil) != source.Card.Power+2 || source.AttackBonus != 1 || len(p.Exile) != 1 {
+	if e.effectiveSpellPower(0, source, nil) != source.Card.Power+12 || source.AttackBonus != 1 || len(p.Exile) != 1 {
 		t.Fatal("its own sacrifice ability must still grow the spell")
 	}
 }
@@ -284,28 +282,6 @@ func TestRoyalAuditDecliningCursedFireDoesNotDiscountTheScroll(t *testing.T) {
 	resolvePendingSelection(t, e, 0)
 	if cost := e.effectiveCardPlayCost(p, scroll); !sameElementCost(cost, scroll.Card.ElementsCost) {
 		t.Fatalf("declining immediate use must preserve the scroll's printed cost, got %v", cost)
-	}
-}
-
-func TestRoyalAuditPlainActiveCanBeUsedAgainAfterResetWithoutGrantingLoad(t *testing.T) {
-	e := setupEffectTest(t)
-	p := e.State.Players[0]
-	conductor := placeUnit(baseCard(t, "1011102"), 0, 0, 0, e)
-	p.Elements = map[string]int{}
-	for use := 1; use <= 2; use++ {
-		if err := e.HandleAction(0, ActionMessage{Action: "use_ability", Data: map[string]any{"instance_id": conductor.InstanceID, "ability_type": "per_turn"}}); err != nil {
-			t.Fatalf("plain active use %d failed after reset: %v", use, err)
-		}
-		if !conductor.IsHorizontal || totalElementCost(p.Elements) != 0 {
-			t.Fatal("the active's tap payment must not grant the printed load")
-		}
-		e.resetCard(conductor)
-	}
-	if conductor.Statuses[conductorConsumedCountStatus] != 2 {
-		t.Fatal("the conductor must include itself in its global consume count")
-	}
-	if info := e.cardToInfo(conductor); info["per_turn_unlimited"] != true {
-		t.Fatal("the frontend must see the repeated-use permission")
 	}
 }
 

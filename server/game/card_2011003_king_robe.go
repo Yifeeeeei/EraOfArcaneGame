@@ -7,7 +7,7 @@ func (Card2011003KingRobe) ID() string { return "2011003" }
 func (Card2011003KingRobe) Name() string { return "君王法袍 至贤" }
 
 func (Card2011003KingRobe) OnUltimate(ctx *EffectContext) error {
-	diff := totalFieldLoad(ctx.Engine.State.Players[ctx.PlayerID]) - totalFieldLoad(ctx.Engine.State.Players[ctx.OpponentID])
+	diff := ctx.Engine.totalFieldLoad(ctx.Engine.State.Players[ctx.PlayerID]) - ctx.Engine.totalFieldLoad(ctx.Engine.State.Players[ctx.OpponentID])
 	amount := diff / 2
 	if amount <= 0 {
 		return nil

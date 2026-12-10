@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"eraofarcane/bot"
 	"eraofarcane/cards"
 	"eraofarcane/game"
 	"eraofarcane/match"
@@ -93,14 +94,29 @@ func sendAction(t *testing.T, conn *websocket.Conn, action string, data map[stri
 	}
 }
 
-func drainMessages(conn *websocket.Conn, count int) {
-	for i := 0; i < count; i++ {
-		conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-		conn.ReadMessage()
+func readMatchingMessage(t *testing.T, conn *websocket.Conn, matches func(map[string]any) bool) map[string]any {
+	t.Helper()
+	for range 32 {
+		message := readMessage(t, conn)
+		if matches(message) {
+			return message
+		}
 	}
+	t.Fatal("expected WebSocket message did not arrive")
+	return nil
 }
 
-func TestWebSocketGameFlow(t *testing.T) {
+func readRoomEvent(t *testing.T, conn *websocket.Conn, name string, matches func(map[string]any) bool) map[string]any {
+	t.Helper()
+	msg := readMatchingMessage(t, conn, func(msg map[string]any) bool {
+		event, _ := msg["event"].(map[string]any)
+		data, _ := event["data"].(map[string]any)
+		return event["type"] == name && (matches == nil || matches(data))
+	})
+	return msg["event"].(map[string]any)["data"].(map[string]any)
+}
+
+func TestWebSocketDuelReadinessAndGameFlow(t *testing.T) {
 	server, rm := setupTestServer(t)
 	defer server.Close()
 
@@ -119,41 +135,114 @@ func TestWebSocketGameFlow(t *testing.T) {
 		t.Fatalf("Expected 'joined', got %v", msg1["type"])
 	}
 
-	// Player 2 connects (triggers game start)
+	// Player 2 fills the room, which must still wait for both ready actions.
 	conn2 := connectWS(t, server, roomID, "p2", "Player2")
 	defer conn2.Close()
 
-	msg2 := readMessage(t, conn2) // "joined" message
-	t.Logf("P2 joined: %v", msg2["type"])
+	readMatchingMessage(t, conn2, func(msg map[string]any) bool { return msg["type"] == "joined" })
+	spectator := connectSpectatorWS(t, server, roomID, "spectator", "Watcher")
+	defer spectator.Close()
+	readMatchingMessage(t, spectator, func(msg map[string]any) bool { return msg["type"] == "joined" })
 
-	// Both should receive game events (initial_draw, phase_change, state_sync)
-	// Drain the initial events
-	drainMessages(conn1, 10)
-	drainMessages(conn2, 10)
+	assertLobby := func(p1Ready, p2Ready bool) {
+		t.Helper()
+		view := readRoomEvent(t, spectator, "room_update", func(data map[string]any) bool {
+			players, _ := data["players"].([]any)
+			return len(players) == 2 &&
+				players[0].(map[string]any)["ready"] == p1Ready &&
+				players[1].(map[string]any)["ready"] == p2Ready
+		})
+		if view["requires_ready"] != true || view["is_started"] != false || room.EngineSnapshot() != nil {
+			t.Fatal("the duel started without two ready players")
+		}
+		cover := view["players"].([]any)[0].(map[string]any)["hero"].(map[string]any)
+		if cover["number"] != "4311003" || cover["output_path"] == "" {
+			t.Fatalf("waiting player needs public hero artwork, got %v", cover)
+		}
+	}
+	assertLobby(false, false)
+	sendAction(t, conn1, "room_ready", map[string]any{"ready": true})
+	assertLobby(true, false)
+	sendAction(t, conn1, "room_ready", map[string]any{"ready": false})
+	assertLobby(false, false)
+	sendAction(t, conn2, "room_ready", map[string]any{"ready": true})
+	assertLobby(false, true)
+	sendAction(t, conn1, "room_ready", map[string]any{"ready": true})
+	for _, conn := range []*websocket.Conn{conn1, conn2, spectator} {
+		readRoomEvent(t, conn, "state_sync", func(state map[string]any) bool { return state["phase"] == "mulligan" })
+	}
 
-	// Both players mulligan (keep)
 	sendAction(t, conn1, "mulligan", map[string]any{"keep": true})
-	time.Sleep(100 * time.Millisecond)
-	drainMessages(conn1, 5)
-
 	sendAction(t, conn2, "mulligan", map[string]any{"keep": true})
-	time.Sleep(100 * time.Millisecond)
+	state := readRoomEvent(t, conn1, "state_sync", func(state map[string]any) bool { return state["phase"] == "main" })
+	turn := state["current_turn"]
+	active := conn1
+	if turn == float64(1) {
+		active = conn2
+	}
+	sendAction(t, active, "end_turn", map[string]any{})
+	readRoomEvent(t, conn1, "state_sync", func(state map[string]any) bool {
+		return state["phase"] == "main" && state["current_turn"] != turn
+	})
+}
 
-	// Drain game_start and turn_start events
-	drainMessages(conn1, 10)
-	drainMessages(conn2, 10)
-
-	// Player 0 ends turn
-	sendAction(t, conn1, "end_turn", map[string]any{})
-	time.Sleep(100 * time.Millisecond)
-	drainMessages(conn1, 10)
-	drainMessages(conn2, 10)
-
-	// Player 1 ends turn
-	sendAction(t, conn2, "end_turn", map[string]any{})
-	time.Sleep(100 * time.Millisecond)
-
-	t.Log("Full WebSocket game flow test passed!")
+func TestWebSocketTeamLobbyManagesBotSeatsAndStartsMixedMatch(t *testing.T) {
+	server, rm := setupTestServer(t)
+	defer server.Close()
+	room := rm.CreateTeamRoom(false)
+	defer rm.RemoveRoom(room.ID)
+	human := connectWS(t, server, room.ID, "human", "Human")
+	defer human.Close()
+	spectator := connectSpectatorWS(t, server, room.ID, "watcher", "Watcher")
+	defer spectator.Close()
+	for _, conn := range []*websocket.Conn{human, spectator} {
+		readMatchingMessage(t, conn, func(msg map[string]any) bool { return msg["type"] == "joined" })
+	}
+	check := func(conn *websocket.Conn, action string, data map[string]any, allowed bool) {
+		t.Helper()
+		if err := conn.WriteJSON(map[string]any{"action": action, "data": data, "request_id": action}); err != nil {
+			t.Fatal(err)
+		}
+		msg := readMatchingMessage(t, conn, func(msg map[string]any) bool {
+			return msg["type"] == "action_result" && msg["request_id"] == action
+		})
+		if msg["ok"] != allowed {
+			t.Fatalf("%s %v: %v", action, data, msg)
+		}
+	}
+	add := func(slot int, profile string, allowed bool) {
+		t.Helper()
+		check(human, "room_add_bot", map[string]any{"seat": slot, "profile": profile}, allowed)
+	}
+	check(spectator, "room_add_bot", map[string]any{"seat": 1, "profile": bot.ProfileID}, false)
+	check(human, "room_remove_bot", map[string]any{"seat": 0}, false)
+	add(0, bot.ProfileID, false)
+	add(1, "unknown", false)
+	add(1, bot.DawnProfileID, true)
+	lobby := readRoomEvent(t, spectator, "room_update", func(data map[string]any) bool {
+		return data["player_count"] == float64(2)
+	})
+	ai := lobby["players"].([]any)[1].(map[string]any)
+	if ai["slot"] != float64(1) || ai["is_bot"] != true || ai["ready"] != true ||
+		ai["hero"].(map[string]any)["number"] != "4511003" {
+		t.Fatalf("bot seat did not expose selected hero and readiness: %v", ai)
+	}
+	check(spectator, "room_remove_bot", map[string]any{"seat": 1}, false)
+	check(human, "room_remove_bot", map[string]any{"seat": 1}, true)
+	readRoomEvent(t, spectator, "room_update", func(data map[string]any) bool {
+		return data["player_count"] == float64(1)
+	})
+	add(1, bot.ProfileID, true)
+	add(2, bot.ThunderlightProfileID, true)
+	add(3, bot.DawnProfileID, true)
+	if room.EngineSnapshot() != nil {
+		t.Fatal("ready bots must wait for the human to ready")
+	}
+	check(human, "room_ready", map[string]any{"ready": true}, true)
+	readRoomEvent(t, human, "state_sync", func(data map[string]any) bool { return data["phase"] == "mulligan" })
+	check(human, "room_remove_bot", map[string]any{"seat": 1}, false)
+	sendAction(t, human, "mulligan", map[string]any{"keep": true})
+	readRoomEvent(t, human, "state_sync", func(data map[string]any) bool { return data["phase"] == "main" })
 }
 
 func TestWebSocketSpectatorCanWatchWithoutDeck(t *testing.T) {
@@ -171,9 +260,10 @@ func TestWebSocketSpectatorCanWatchWithoutDeck(t *testing.T) {
 
 	conn2 := connectWS(t, server, roomID, "p2", "Player2")
 	defer conn2.Close()
-	if msg := readMessage(t, conn2); msg["type"] != "joined" {
-		t.Fatalf("expected p2 joined, got %v", msg["type"])
-	}
+	readMatchingMessage(t, conn2, func(msg map[string]any) bool { return msg["type"] == "joined" })
+	sendAction(t, conn1, "room_ready", map[string]any{"ready": true})
+	sendAction(t, conn2, "room_ready", map[string]any{"ready": true})
+	readRoomEvent(t, conn2, "state_sync", nil)
 
 	spectator := connectSpectatorWS(t, server, roomID, "s1", "Watcher")
 	defer spectator.Close()
@@ -237,7 +327,7 @@ func TestWebSocketActionResultCorrelatesRejectedAction(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("send requested action: %v", err)
 	}
-	result := readMessage(t, conn)
+	result := readMatchingMessage(t, conn, func(msg map[string]any) bool { return msg["type"] == "action_result" })
 	if result["type"] != "action_result" || result["request_id"] != "request-17" || result["ok"] != false {
 		t.Fatalf("unexpected action result: %v", result)
 	}

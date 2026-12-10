@@ -7,7 +7,7 @@ import (
 func (Card2221010TideRune) CounterTriggers() []EffectTrigger { return []EffectTrigger{TriggerOnDraw} }
 
 func (Card2221010TideRune) CanTriggerCounter(ctx *CounterContext) bool {
-	return ctx.Event.Trigger == TriggerOnDraw && ctx.Event.PlayerID != ctx.Source.OwnerID && ctx.Event.DrawCount >= 3 &&
+	return ctx.Event.Trigger == TriggerOnDraw && ctx.EventIsEnemy() && ctx.Event.DrawCount >= 3 &&
 		len(ctx.Engine.friendlyUnits(ctx.Source.OwnerID, false, isWaterCompanion)) > 0
 }
 

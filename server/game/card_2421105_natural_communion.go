@@ -161,7 +161,6 @@ func (e *Engine) notifyRedistributedLoad(playerID int, card *CardInstance, befor
 		}
 		data := map[string]any{key + "_player": playerID, key + "_target": card, key + "_source": source, "element": elem, "amount": amount}
 		e.triggerEffects(trigger, card, source, data)
-		e.triggerFieldEffectsWithData(trigger, playerID, card, data)
-		e.triggerFieldEffectsWithData(trigger, 1-playerID, card, data)
+		e.triggerAllFields(trigger, playerID, card, data)
 	}
 }

@@ -12,6 +12,10 @@ func (e *Engine) checkWinCondition() {
 	if e.resolutionDepth > 0 || e.resolvingDeaths || len(e.deathQueue) > 0 {
 		return
 	}
+	if e.isTeamGame() {
+		e.checkTeamWinCondition()
+		return
+	}
 
 	p0Dead := e.State.Players[0].Hero != nil && e.State.Players[0].Hero.CurrentLife <= 0
 	p1Dead := e.State.Players[1].Hero != nil && e.State.Players[1].Hero.CurrentLife <= 0
@@ -85,6 +89,10 @@ func (e *Engine) handleSurrender(playerID int) error {
 	if err := e.ensureMatchActionPlayer(playerID); err != nil {
 		return err
 	}
+	if e.isTeamGame() {
+		e.forfeitTeamSeat(playerID)
+		return nil
+	}
 	e.finishGame(1-playerID, "surrender", playerID)
 	return nil
 }
@@ -92,6 +100,15 @@ func (e *Engine) handleSurrender(playerID int) error {
 func (e *Engine) handleOfferDraw(playerID int) error {
 	if err := e.ensureMatchActionPlayer(playerID); err != nil {
 		return err
+	}
+	if e.isTeamGame() {
+		if e.State.DrawOfferBy >= 0 {
+			return fmt.Errorf("draw offer already pending")
+		}
+		e.State.DrawOfferBy = playerID
+		e.teamDrawVotes = map[int]bool{playerID: true}
+		e.emit(GameEvent{Type: "draw_offer", Player: -1, Data: map[string]any{"player": playerID}})
+		return nil
 	}
 	if e.State.DrawOfferBy == 1-playerID {
 		e.finishGame(-2, "draw_agreement", playerID)
@@ -114,6 +131,9 @@ func (e *Engine) handleOfferDraw(playerID int) error {
 func (e *Engine) handleRespondDrawOffer(playerID int, action ActionMessage) error {
 	if err := e.ensureMatchActionPlayer(playerID); err != nil {
 		return err
+	}
+	if e.isTeamGame() {
+		return e.respondToTeamDrawOffer(playerID, boolFromData(action.Data, "accept"))
 	}
 	if e.State.DrawOfferBy != 1-playerID {
 		return fmt.Errorf("no draw offer to respond to")

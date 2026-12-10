@@ -146,11 +146,16 @@ async function solo(browser, profile = 'royal-fire-aggro-v1') {
   });
   assert(await page.locator('.room-browser').count() === 0, 'single-player mode contains multiplayer rooms');
   assert(soloRequests === 0, 'opening single-player mode created a room');
-  for (const id of Object.keys(soloProfiles)) {
-    assert(await page.locator(`#solo-opponent option[value="${id}"]`).count() === 1, 'missing AI opponent ' + id);
+  const opponentMenu = page.locator('#solo-opponent');
+  for (const [id, { hero }] of Object.entries(soloProfiles)) {
+    await opponentMenu.selectOption(id);
+    await page.waitForFunction(number => {
+      const covers = document.querySelectorAll('.solo-opponent-cover img');
+      return covers.length === 1 && covers[0].getAttribute('src').includes(`/${number}.`);
+    }, hero);
   }
-  await page.locator('#solo-opponent').selectOption(profile);
-  assert((await page.locator('#solo-opponent option:checked').innerText()).includes(opponent.label), 'wrong selected AI');
+  await opponentMenu.selectOption(profile);
+  assert((await opponentMenu.locator('option:checked').innerText()).includes(opponent.label), 'wrong selected AI');
   await page.getByRole('button', {name:'← 返回大厅',exact:true}).click();
   assert(!(await page.locator('[data-solo-start]').isVisible()), 'AI setup is visible on the home menu');
   await page.locator('[data-solo-open]').focus();

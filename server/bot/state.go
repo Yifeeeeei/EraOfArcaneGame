@@ -58,6 +58,7 @@ type card struct {
 
 type player struct {
 	ID         int            `json:"player_id"`
+	Defeated   bool           `json:"defeated"`
 	Hero       *card          `json:"hero"`
 	Units      [3][3]*card    `json:"units"`
 	Hand       []*card        `json:"hand"`
@@ -89,29 +90,43 @@ type pending struct {
 }
 
 type state struct {
-	Revision uint64   `json:"revision"`
-	Phase    string   `json:"phase"`
-	Turn     int      `json:"current_turn"`
-	Number   int      `json:"turn_number"`
-	First    int      `json:"first_player"`
-	Decision int      `json:"decision_player"`
-	Mulligan [2]bool  `json:"mulligan_done"`
-	You      player   `json:"you"`
-	Opponent player   `json:"opponent"`
-	Pending  *pending `json:"pending_action"`
-	Spell    *struct {
-		Power    int   `json:"power"`
-		Skill    *card `json:"skill"`
-		Affected []struct {
+	Mode               game.MatchMode `json:"mode"`
+	CanAct             bool           `json:"can_act"`
+	Revision           uint64         `json:"revision"`
+	Phase              string         `json:"phase"`
+	Turn               int            `json:"current_turn"`
+	Number             int            `json:"turn_number"`
+	First              int            `json:"first_player"`
+	HeroConsumeLimited bool           `json:"hero_consume_limited"`
+	Decision           int            `json:"decision_player"`
+	Mulligan           []bool         `json:"mulligan_done"`
+	You                player         `json:"you"`
+	Opponent           player         `json:"opponent"`
+	Pending            *pending       `json:"pending_action"`
+	Spell              *struct {
+		TargetPlayer int                     `json:"target_player"`
+		Power        int                     `json:"power"`
+		Required     int                     `json:"-"`
+		Skill        *card                   `json:"skill"`
+		Sources      []game.SpellPowerSource `json:"power_sources"`
+		WindowID     uint64                  `json:"window_id"`
+		Affected     []struct {
 			Owner int `json:"owner_id"`
 			Col   int `json:"col"`
 			Row   int `json:"row"`
 		} `json:"affected_positions"`
 	} `json:"pending_spell"`
-	DrawOffer    int  `json:"draw_offer_by"`
-	IncomingBurn int  `json:"-"`
-	Suppressed   bool `json:"-"`
-	ResumesMain  bool `json:"-"`
+	DrawOffer          int                              `json:"draw_offer_by"`
+	IncomingBurn       int                              `json:"-"`
+	Suppressed         bool                             `json:"-"`
+	ResumesMain        bool                             `json:"-"`
+	NextSpellAreas     map[string][]game.DecisionTarget `json:"-"`
+	EnemyDefenseLoad   map[string]int                   `json:"-"`
+	EnemyDefenseStrict int                              `json:"-"`
+}
+
+func (s state) defensePower() int {
+	return max(s.Spell.Power, s.Spell.Required)
 }
 
 type Decision struct {

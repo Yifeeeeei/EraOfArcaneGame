@@ -34,8 +34,7 @@ func (e *Engine) dispatchPreparedSpell(spell *SpellCast, data map[string]any, vi
 			e.resolvePendingSpellHit()
 			return
 		}
-		e.State.ResumePhase, e.State.Phase = PhaseDefenseWindow, PhaseDefenseWindow
-		e.emit(GameEvent{Type: "defense_window", Player: 1 - playerID, Data: map[string]any{"timeout": 30}})
+		e.openDefenseWindow()
 	}
 	resumeDefense := func() {
 		if e.spellAllowsDefense(playerID, skill, target) {

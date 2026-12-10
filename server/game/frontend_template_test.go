@@ -103,7 +103,7 @@ func TestGameHTMLDefenseWindowClickHandlersAreReturned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"defenseStepCandidates", "defenseFallback", "defenseHandPages", "pickDefenseCard", "defenseKeydown", "locateDefenseCards", `@click.capture="guardInteraction"`, `data-defense-action="submit"`, `:disabled="!canSubmitDefense || !defensePaymentValid || actionBusy"`} {
+	for _, want := range []string{"defenseStepCandidates", "defenseFallback", "defenseHandPages", "pickDefenseCard", "defenseKeydown", "locateDefenseCards", `@click.capture="guardInteraction"`, `data-defense-action="submit"`, `:disabled="!canSubmitDefense || !defensePaymentValid || actionBusy || (!ownsDefenseWindow && !defenseReactionCard)"`} {
 		if !strings.Contains(string(content), want) {
 			t.Fatalf("missing step defense control %q", want)
 		}

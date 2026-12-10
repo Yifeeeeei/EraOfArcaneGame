@@ -10,7 +10,7 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 	if e.State.Phase != PhaseMain {
 		return fmt.Errorf("not in main phase")
 	}
-	if e.State.CurrentTurn != playerID {
+	if !e.mayPlay(playerID) {
 		return fmt.Errorf("not your turn")
 	}
 	instanceID, _ := action.Data["instance_id"].(string)
@@ -22,6 +22,10 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 		if err != nil {
 			return err
 		}
+	}
+	target := SpellTarget{Type: targetType, Position: targetPos}
+	if err := e.setDeclaredTargetSeat(playerID, action.Data, &target); err != nil {
+		return err
 	}
 	extraTargetPos, hasExtraTarget, err := optionalBoardPosition(action.Data, "extra_target_col", "extra_target_row")
 	if err != nil {
@@ -67,14 +71,6 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 		return err
 	}
 
-	target := SpellTarget{
-		Type:     targetType,
-		Position: targetPos,
-	}
-	if ownerF, ok := action.Data["target_owner"].(float64); ok {
-		ownerID := int(ownerF)
-		target.OwnerID = &ownerID
-	}
 	target, err = e.spellAreaSelection(skill, target, action)
 	if err != nil {
 		return err
@@ -105,12 +101,12 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 	// Process boost skills (法术强化)
 	boostIDs := stringsFromAnySlice(boostIDsRaw)
 	boostSkillIDs, boostScrollIDs := e.splitBoostIDs(ps, boostIDs)
-	boostSkills, _, err := e.collectSkillUses(ps, boostSkillIDs, skillPurposeAttackBoost, map[string]bool{instanceID: true}, forms)
+	boostSkills, _, err := e.collectSkillUses(ps, boostSkillIDs, skillPurposeAttackBoost, map[string]bool{instanceID: true}, forms, skill)
 	if err != nil {
 		return err
 	}
 	usedBoostIDs := mergeSkillIDSet(map[string]bool{instanceID: true}, skillIDSet(boostSkills))
-	boostScrolls, _, err := e.collectHandBoostScrollUses(ps, boostScrollIDs, usedBoostIDs, skillPurposeAttackBoost, forms)
+	boostScrolls, _, err := e.collectHandBoostScrollUses(ps, boostScrollIDs, usedBoostIDs, skillPurposeAttackBoost, forms, skill)
 	if err != nil {
 		return err
 	}
@@ -121,7 +117,7 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 	}
 	extraTargets := make([]SpellTarget, 0, 1)
 	if (options.AllowExtraTarget || e.hasNextDriveSpellExtraTarget(ps, skill)) && hasExtraTarget {
-		extra := SpellTarget{Type: "unit", Position: extraTargetPos}
+		extra := SpellTarget{Type: "unit", Position: extraTargetPos, OwnerID: target.OwnerID}
 		if err := e.validateSpellExtraTargetForSkill(playerID, skill, target, extra, hasPierce); err != nil {
 			return err
 		}
@@ -172,6 +168,14 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 		return err
 	}
 	tapCosts, handled, err := e.prepareSpellTapCosts(playerID, append([]*CardInstance{skill}, boostSources...), action, func(a ActionMessage) error { return e.handleCastSpell(playerID, a) })
+	if handled || err != nil {
+		return err
+	}
+	reservedSacrificeTargets := []*CardInstance{powerSacrifice}
+	for _, tap := range tapCosts {
+		reservedSacrificeTargets = append(reservedSacrificeTargets, tap.target)
+	}
+	sacrifices, handled, err := e.prepareSpellSacrifices(playerID, append([]*CardInstance{skill}, boostSources...), reservedSacrificeTargets, action, func(a ActionMessage) error { return e.handleCastSpell(playerID, a) })
 	if handled || err != nil {
 		return err
 	}
@@ -259,42 +263,45 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 		if powerSacrifice != nil && powerSacrificeBonus > 0 {
 			e.destroyUnitWithCause(powerSacrifice, playerID, DeathCauseSacrifice)
 		}
-		e.applyCoralBellyFirstSpellAttackBonus(playerID, skill)
-		powerTargets := append([]SpellTarget{target}, extraTargets...)
-		totalPower := e.effectiveSpellPower(playerID, skill, boostSources, powerTargets...)
-		if powerSacrificeSource != nil && powerSacrificeBonus > 0 {
-			totalPower += powerSacrificeBonus
-		}
-		powerSources := e.spellPowerSources(playerID, skill, boostSources, totalPower, powerTargets...)
-		e.consumeNextSpellPowerBonuses(ps, skill)
-		if len(extraTargets) > 0 {
-			e.consumeNextDriveSpellExtraTarget(ps, skill)
-		} else if consumeNextExtraTargetModifier {
-			e.consumeNextSpellExtraTarget(ps, skill)
-		}
+		e.commitSpellSacrifices(playerID, sacrifices)
+		e.runResolution("cast after sacrifice", func() {
+			e.applyCoralBellyFirstSpellAttackBonus(playerID, skill)
+			powerTargets := append([]SpellTarget{target}, extraTargets...)
+			totalPower := e.effectiveSpellPower(playerID, skill, boostSources, powerTargets...)
+			if powerSacrificeSource != nil && powerSacrificeBonus > 0 {
+				totalPower += powerSacrificeBonus
+			}
+			powerSources := e.spellPowerSources(playerID, skill, boostSources, totalPower, powerTargets...)
+			e.consumeNextSpellPowerBonuses(ps, skill)
+			if len(extraTargets) > 0 {
+				e.consumeNextDriveSpellExtraTarget(ps, skill)
+			} else if consumeNextExtraTargetModifier {
+				e.consumeNextSpellExtraTarget(ps, skill)
+			}
 
-		// Check if it's a 咒术 (sorcery - unblockable)
-		isSorcery := isSorcerySkill(skill.Card)
-		e.recordSpellAttack(playerID, skill)
-		e.triggerMagicMothAfterFocusSpellCast(playerID, skill)
-		spellCastData := map[string]any{
-			"cast_player": playerID,
-			"attacker":    playerID,
-			"purpose":     string(skillPurposeAttack),
-			"skill":       cardToInfo(skill),
-			"target":      target,
-			"power":       totalPower,
-			"boost_count": len(boostSources),
-			"is_sorcery":  isSorcery,
-		}
-		e.emit(GameEvent{
-			Type:   "spell_cast",
-			Player: -1,
-			Data:   spellCastData,
+			// Check if it's a 咒术 (sorcery - unblockable)
+			isSorcery := isSorcerySkill(skill.Card)
+			e.recordSpellAttack(playerID, skill)
+			e.triggerMagicMothAfterFocusSpellCast(playerID, skill)
+			spellCastData := map[string]any{
+				"cast_player": playerID,
+				"attacker":    playerID,
+				"purpose":     string(skillPurposeAttack),
+				"skill":       cardToInfo(skill),
+				"target":      target,
+				"power":       totalPower,
+				"boost_count": len(boostSources),
+				"is_sorcery":  isSorcery,
+			}
+			e.emit(GameEvent{
+				Type:   "spell_cast",
+				Player: -1,
+				Data:   spellCastData,
+			})
+			e.triggerEffects(TriggerOnSpellCast, skill, nil, spellCastData)
+			e.dispatchPreparedSpell(&SpellCast{AttackerID: playerID, Skill: skill, Target: target,
+				TotalPower: totalPower, PowerSources: powerSources, BoostSkills: boostSources, ExtraTargets: extraTargets}, spellCastData, false)
 		})
-		e.triggerEffects(TriggerOnSpellCast, skill, nil, spellCastData)
-		e.dispatchPreparedSpell(&SpellCast{AttackerID: playerID, Skill: skill, Target: target,
-			TotalPower: totalPower, PowerSources: powerSources, BoostSkills: boostSources, ExtraTargets: extraTargets}, spellCastData, false)
 	}
 	continueCast := func() {
 		if handSource != nil {
@@ -303,8 +310,7 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 			resolveItem := func() {
 				if !cancelled {
 					e.runResolution("copied item use", func() {
-						e.triggerFieldEffectsWithData(TriggerOnUseItem, playerID, handSource, useData)
-						e.triggerFieldEffectsWithData(TriggerOnUseItem, 1-playerID, handSource, useData)
+						e.triggerAllFields(TriggerOnUseItem, playerID, handSource, useData)
 					}, resolveCastAfterTap)
 				} else {
 					e.finishSkillUses(append([]*CardInstance{skill}, boostSources...)...)
@@ -342,7 +348,7 @@ func (e *Engine) startFreeSpellCastNoBoost(playerID int, skill *CardInstance, ta
 		return err
 	}
 
-	skill.usePayment = nil
+	skill.usePayment = map[string]int{}
 	skill.IsHorizontal = true
 	if !e.shouldSkipCooldown(ps, skill) {
 		e.ApplyKeywordOnSkillUse(skill)
@@ -384,7 +390,6 @@ func (e *Engine) promptAttackBoostSpellCastCounters(attackerID int, boostSkills 
 	if len(boostSkills) == 0 || e.State.PendingSpell == nil {
 		return false
 	}
-	defenderID := 1 - attackerID
 	var promptNext func(int, bool)
 	promptNext = func(index int, continuing bool) {
 		for index < len(boostSkills) {
@@ -406,7 +411,7 @@ func (e *Engine) promptAttackBoostSpellCastCounters(attackerID int, boostSkills 
 				"cancel_boost": &cancelled,
 			}
 			continueAfterFieldEffects := func() {
-				counters := e.eligibleCounterTraps(defenderID, TriggerOnSpellCast, boost, data)
+				counters := e.enemyCounterTraps(attackerID, TriggerOnSpellCast, boost, data)
 				if e.promptCounterTrapQueue(counters, TriggerOnSpellCast, boost, data, func() {
 					promptNext(index, true)
 				}) {
@@ -417,7 +422,7 @@ func (e *Engine) promptAttackBoostSpellCastCounters(attackerID int, boostSkills 
 			if e.triggerSpellUseFieldEffectsWithContinuation(attackerID, boost, data, continueAfterFieldEffects) {
 				return
 			}
-			counters := e.eligibleCounterTraps(defenderID, TriggerOnSpellCast, boost, data)
+			counters := e.enemyCounterTraps(attackerID, TriggerOnSpellCast, boost, data)
 			if e.promptCounterTrapQueue(counters, TriggerOnSpellCast, boost, data, func() {
 				promptNext(index, true)
 			}) {

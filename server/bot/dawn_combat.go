@@ -158,6 +158,7 @@ func (d dawnPosition) placement(c *card, removeID string) (game.Position, bool) 
 			board.Units[removed.Position.Col][removed.Position.Row] = nil
 		}
 	}
+	protectLoad := c.Number == dawnArchmage && d.needsArchmageLoad(c)
 	bestScore, best := -10000, game.Position{}
 	for row := 0; row < 3; row++ {
 		for col := 0; col < 3; col++ {
@@ -165,38 +166,66 @@ func (d dawnPosition) placement(c *card, removeID string) (game.Position, bool) 
 				continue
 			}
 			pos := game.Position{Col: col, Row: row}
-			projected := board
-			projected.Units[col][row] = c
-			score := 5 * row
-			if d.fodder(c) {
-				score = 5 * (2 - row)
-			}
-			h := board.Hero
-			if h != nil && h.Position != nil {
-				score -= 20 * d.publicDamage(projected, h, *h.Position)
-				if col == h.Position.Col && len(board.units()) < 5 {
-					score -= 3
-				}
-			}
-			damage := d.publicDamage(projected, c, pos)
-			score -= damage * 3
-			if damage >= c.Life && !d.fodder(c) {
-				score -= 20
-			}
-			for _, u := range board.units() {
-				if u.Position != nil && (u.Gain["光"] > 1 || u.Type == "人物") {
-					dist := absDiff(col, u.Position.Col) + absDiff(row, u.Position.Row)
-					if dist == 1 {
-						score -= 3
-					}
-				}
-			}
-			if score > bestScore {
+			if score := d.placementScore(board, c, pos, protectLoad); score > bestScore {
 				bestScore, best = score, pos
 			}
 		}
 	}
 	return best, bestScore > -10000
+}
+
+func (d dawnPosition) placementScore(board player, c *card, pos game.Position, protectLoad bool) int {
+	projected := board
+	projected.Units[pos.Col][pos.Row] = c
+	fodder := d.fodder(c)
+	score := 5 * pos.Row
+	if fodder || c.Number == dawnArchmage {
+		score = 5 * (2 - pos.Row)
+	}
+	damage := d.publicDamage(projected, c, pos)
+	if c.Number == dawnArchmage {
+		// The front row enables direct attacks and makes opponents trade into the deathrattle.
+		if pos.Row == projected.front() {
+			score += 25
+		}
+		if protectLoad && damage >= c.Life {
+			score -= 50
+		}
+	} else {
+		score -= damage * 3
+		if damage >= c.Life && !fodder {
+			score -= 20
+		}
+	}
+	units := board.units()
+	if h := board.Hero; h != nil && h.Position != nil {
+		score -= 20 * d.publicDamage(projected, h, *h.Position)
+		if pos.Col == h.Position.Col && len(units) < 5 {
+			score -= 3
+		}
+	}
+	for _, u := range units {
+		if u.Position != nil && (u.Gain["光"] > 1 || u.Type == "人物") &&
+			absDiff(pos.Col, u.Position.Col)+absDiff(pos.Row, u.Position.Row) == 1 {
+			score -= 3
+		}
+	}
+	return score
+}
+
+func (d dawnPosition) needsArchmageLoad(c *card) bool {
+	needed := func(light int) bool {
+		return d.nextLight < light && d.nextLight+c.Gain["光"] >= light
+	}
+	// Save the load only when it pays for a concrete follow-up against the visible board.
+	if pegasus := dawnFind(d.You.Hand, dawnPegasus); pegasus != nil && d.space > 1 &&
+		needed(pegasus.Cost["光"]) && d.visibleSpellPressure() > 0 {
+		return true
+	}
+	if d.dawn == nil || d.dawn.AttackPower+1 < dawnAttackPower || !d.liveDawnTargets(1) {
+		return false
+	}
+	return needed(d.options[d.dawn.ID].UseCost["光"])
 }
 
 func absDiff(a, b int) int { return max(a-b, b-a) }
@@ -506,31 +535,7 @@ func (d dawnPosition) consumeForGospel(t game.DecisionTarget) (game.ActionMessag
 }
 
 func (d dawnPosition) incomingThreat() int {
-	score := 0
-	for _, u := range d.You.units() {
-		hit := d.options[u.ID].Incoming
-		if hit == nil || hit.Damage == 0 && hit.Burn == 0 && hit.Stun == 0 {
-			continue
-		}
-		remaining := u.Life - hit.Damage - u.Statuses[game.StatusBurn] - hit.Burn
-		if u.Type == "人物" {
-			if remaining <= 0 {
-				return 150
-			}
-			if remaining <= 2 || hit.Damage >= 3 {
-				score += 70
-			} else if hit.Stun > 0 && !u.Horizontal {
-				score += 35
-			}
-		} else if remaining <= 0 {
-			score += 11 + 13*sum(u.Gain)
-			if u.Aura || u.Number == dawnSunwheel && !u.UltimateUsed || u.Number == dawnChild && u.Gain["光"] > 1 {
-				score += 32
-			}
-		} else if hit.Stun > 0 && !u.Horizontal {
-			score += 5 * sum(u.Gain)
-		}
-	}
+	score, _ := incomingSpellThreat(d.state, d.options)
 	return score
 }
 
@@ -541,6 +546,10 @@ func (p *Policy) dawnDefend(s state, opts map[string]game.DecisionCard) Decision
 	if risk < 35 || s.Spell == nil {
 		return decline
 	}
+	return p.singleMainDefense(s, opts, risk, decline)
+}
+
+func (p *Policy) singleMainDefense(s state, opts map[string]game.DecisionCard, risk int, decline Decision) Decision {
 	var sources []dawnDefenseSource
 	for _, c := range s.You.spells() {
 		if c != nil && (opts[c.ID].CanDefend || opts[c.ID].CanDefenseBoost) {
@@ -550,7 +559,7 @@ func (p *Policy) dawnDefend(s state, opts map[string]game.DecisionCard) Decision
 	}
 	best, chosen := 10000, decline
 	eachDawnDefense(sources, func(main *card, boosts []string, cost map[string]int, power int) {
-		if power < s.Spell.Power {
+		if power < s.defensePower() {
 			return
 		}
 		pay, sources, ok := defensivePayment(s, opts, cost, true)
@@ -561,6 +570,9 @@ func (p *Policy) dawnDefend(s state, opts map[string]game.DecisionCard) Decision
 		if main.Number == dawnSpell {
 			penalty += 12
 		}
+		if p.profile == DreamWaterProfileID && main.Number == dreamMind {
+			penalty += 22
+		}
 		for _, id := range sources {
 			if s.You.Hero != nil && id == s.You.Hero.ID {
 				penalty += 13
@@ -568,7 +580,7 @@ func (p *Policy) dawnDefend(s state, opts map[string]game.DecisionCard) Decision
 		}
 		move := action("defend", map[string]any{"skill_ids": []string{main.ID}, "boost_ids": boosts, "overexert_ids": sources, "payment": pay})
 		if penalty < best && (risk >= 70 || penalty < risk) && !p.blocked[Fingerprint(move)] {
-			best, chosen = penalty, Decision{move, "破晓光防守：覆盖人物、关键伙伴或群体伤害"}
+			best, chosen = penalty, Decision{move, "防守：用同一席的主防和强化覆盖来袭威力"}
 		}
 	})
 	return chosen

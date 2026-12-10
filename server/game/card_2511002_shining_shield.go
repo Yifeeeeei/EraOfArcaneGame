@@ -19,7 +19,7 @@ func (Card2511002ShiningShield) OnDefend(ctx *EffectContext) error {
 		return nil
 	}
 	for _, target := range ctx.Engine.getAllFieldCards(ctx.Engine.State.Players[ctx.OpponentID]) {
-		if target == nil || target.Position == nil || !ctx.Engine.IsInSpellRange(ctx.PlayerID, target.Position.Col, target.Position.Row, false) {
+		if target == nil || target.Position == nil || !ctx.Engine.isInSpellRangeOn(ctx.PlayerID, target.OwnerID, target.Position.Col, target.Position.Row, false) {
 			continue
 		}
 		ctx.Engine.addStatus(target, StatusStun, 1)
