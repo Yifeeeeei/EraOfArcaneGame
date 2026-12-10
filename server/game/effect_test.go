@@ -7964,53 +7964,107 @@ func TestRoyalConflictSimpleSkillEffects(t *testing.T) {
 		}
 	})
 
-	t.Run("summon defense spells damage enemies only after successful defense", func(t *testing.T) {
-		engine := setupEffectTest(t)
-		fireSnake := readySkill(baseCard(t, "3121101"), 0)
-		target := placeUnit(baseCard(t, "1021001"), 1, 0, 0, engine)
-		startLife := target.CurrentLife
-		behavior := Card3121101SummonFireSnake{}
+	t.Run("summon retaliation requires successful defense with the card as the main spell", func(t *testing.T) {
+		for _, card := range []struct {
+			number string
+			prompt string
+			damage int
+		}{
+			{number: "3121101", prompt: "summon_fire_snake_defense_damage", damage: 1},
+			{number: "3221102", damage: 1},
+			{number: "2121109", prompt: "blazing_hound_scroll_defense_damage", damage: 2},
+		} {
+			for _, role := range []string{"blocked attack", "successful defense", "failed defense", "defense boost"} {
+				t.Run(card.number+"/"+role, func(t *testing.T) {
+					e := setupEffectTest(t)
+					p0, p1 := e.State.Players[0], e.State.Players[1]
+					setAllElements(p0, 20)
+					setAllElements(p1, 20)
+					first := placeUnit(baseCard(t, "1021001"), 0, 0, 0, e)
+					second := placeUnit(baseCard(t, "1021002"), 0, 1, 0, e)
+					back := placeUnit(baseCard(t, "1021001"), 0, 0, 2, e)
+					target := placeUnit(baseCard(t, "1021002"), 1, 0, 0, e)
+					first.CurrentLife, second.CurrentLife, back.CurrentLife, target.CurrentLife = 8, 8, 8, 8
 
-		if err := behavior.OnDefend(&EffectContext{Engine: engine, Source: fireSnake, PlayerID: 0, OpponentID: 1, ExtraData: map[string]any{"defense_success": false}}); err != nil {
-			t.Fatalf("3121101 failed defense: %v", err)
-		}
-		if engine.State.PendingAction != nil || target.CurrentLife != startLife {
-			t.Fatalf("3121101 should do nothing on failed defense, pending=%+v life=%d", engine.State.PendingAction, target.CurrentLife)
-		}
-		if err := behavior.OnDefend(&EffectContext{Engine: engine, Source: fireSnake, PlayerID: 0, OpponentID: 1, ExtraData: map[string]any{"defense_success": true}}); err != nil {
-			t.Fatalf("3121101 successful defense: %v", err)
-		}
-		if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "summon_fire_snake_defense_damage" || !candidateContains(engine.State.PendingAction.Candidates, target.InstanceID) {
-			t.Fatalf("3121101 should ask for an in-range enemy target, pending=%+v", engine.State.PendingAction)
-		}
-		resolvePendingSelection(t, engine, 0, target.InstanceID)
-		if target.CurrentLife != startLife-1 {
-			t.Fatalf("3121101 should deal 1 damage to selected target, life=%d start=%d", target.CurrentLife, startLife)
-		}
+					attack, defend := readySkill(baseCard(t, "3121001"), 0), readySkill(baseCard(t, "3121001"), 1)
+					p0.Skills[0], p1.Skills[0] = attack, defend
+					owner := 1
+					if role == "blocked attack" {
+						owner = 0
+						defend.PowerBonus = 10
+					}
+					if role == "failed defense" {
+						attack.PowerBonus = 10
+					}
+					summon := readySkill(baseCard(t, card.number), owner)
+					scroll := isSpellScrollCard(summon.Card)
+					if scroll {
+						e.State.Players[owner].Hand = append(e.State.Players[owner].Hand, summon)
+					}
+					switch role {
+					case "blocked attack":
+						attack = summon
+						if !scroll {
+							p0.Skills[0] = summon
+						}
+					case "defense boost":
+						if !scroll {
+							p1.Skills[1] = summon
+						}
+					default:
+						defend = summon
+						if !scroll {
+							p1.Skills[0] = summon
+						}
+					}
 
-		houndEngine := setupEffectTest(t)
-		hound := NewCardInstance(baseCard(t, "2121109"), 0, houndEngine.State.TurnNumber)
-		houndTarget := placeUnit(baseCard(t, "1021002"), 1, 0, 0, houndEngine)
-		houndStart := houndTarget.CurrentLife
-		if err := (Card2121109SummonBlazingHoundScroll{}).OnDefend(&EffectContext{Engine: houndEngine, Source: hound, PlayerID: 0, OpponentID: 1, ExtraData: map[string]any{"defense_success": true}}); err != nil {
-			t.Fatalf("2121109 successful defense: %v", err)
-		}
-		resolvePendingSelection(t, houndEngine, 0, houndTarget.InstanceID)
-		if houndTarget.CurrentLife != houndStart-2 {
-			t.Fatalf("2121109 should deal 2 damage to selected target, life=%d start=%d", houndTarget.CurrentLife, houndStart)
-		}
+					attackAction := "cast_spell"
+					if scroll && attack == summon {
+						attackAction = "use_item"
+					}
+					if err := e.HandleAction(0, ActionMessage{Action: attackAction, Data: map[string]any{
+						"instance_id": attack.InstanceID, "target_type": "unit", "target_col": float64(0), "target_row": float64(0),
+					}}); err != nil {
+						t.Fatalf("cast: %v", err)
+					}
+					defenseData := map[string]any{"skill_ids": []any{defend.InstanceID}}
+					if scroll && defend == summon {
+						defenseData = map[string]any{"scroll_ids": []any{summon.InstanceID}}
+					}
+					if role == "defense boost" {
+						defenseData["boost_ids"] = []any{summon.InstanceID}
+					}
+					if err := e.HandleAction(1, ActionMessage{Action: "defend", Data: defenseData}); err != nil {
+						t.Fatalf("defend: %v", err)
+					}
 
-		dragonEngine := setupEffectTest(t)
-		dragon := readySkill(baseCard(t, "3221102"), 0)
-		first := placeUnit(baseCard(t, "1021001"), 1, 0, 0, dragonEngine)
-		second := placeUnit(baseCard(t, "1021002"), 1, 1, 0, dragonEngine)
-		firstStart := first.CurrentLife
-		secondStart := second.CurrentLife
-		if err := (Card3221102SummonFloodDragon{}).OnDefend(&EffectContext{Engine: dragonEngine, Source: dragon, PlayerID: 0, OpponentID: 1, ExtraData: map[string]any{"defense_success": true}}); err != nil {
-			t.Fatalf("3221102 successful defense: %v", err)
-		}
-		if first.CurrentLife != firstStart-1 || second.CurrentLife != secondStart-1 {
-			t.Fatalf("3221102 should deal 1 damage to each in-range enemy, first=%d/%d second=%d/%d", first.CurrentLife, firstStart, second.CurrentLife, secondStart)
+					wantFirst, wantSecond := 8, 8
+					if role == "successful defense" {
+						wantFirst -= card.damage
+						if card.prompt != "" {
+							pending := e.State.PendingAction
+							if pending == nil || pending.Type != card.prompt || pending.PlayerID != 1 ||
+								!candidateContains(pending.Candidates, first.InstanceID) || candidateContains(pending.Candidates, back.InstanceID) {
+								t.Fatalf("expected defender's choice among in-range enemies: %+v", pending)
+							}
+							resolvePendingSelection(t, e, 1, first.InstanceID)
+						} else {
+							wantSecond -= card.damage
+						}
+					}
+					if e.State.PendingAction != nil || first.CurrentLife != wantFirst || second.CurrentLife != wantSecond || back.CurrentLife != 8 {
+						t.Fatalf("unexpected retaliation, pending=%+v lives=%d/%d/%d want=%d/%d/8",
+							e.State.PendingAction, first.CurrentLife, second.CurrentLife, back.CurrentLife, wantFirst, wantSecond)
+					}
+					wantTarget := 8
+					if role == "failed defense" {
+						wantTarget -= attack.Card.Attack
+					}
+					if target.CurrentLife != wantTarget {
+						t.Fatalf("defended target life=%d, want %d", target.CurrentLife, wantTarget)
+					}
+				})
+			}
 		}
 	})
 
