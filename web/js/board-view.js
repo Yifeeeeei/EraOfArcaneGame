@@ -4,10 +4,11 @@
   if (typeof module === "object" && module.exports) module.exports = view;
   else root.ArcaneBoardView = view;
 })(typeof window === "undefined" ? globalThis : window, function () {
-  function cells(side, active = [], center = null) {
-    const order = side === "enemy" ? [2, 1, 0] : [0, 1, 2];
-    return order.flatMap((row) =>
-      order.map((col) => ({
+  function cells(side, active = [], center = null, mirrorEnemyColumns = true) {
+    const rows = side === "enemy" ? [2, 1, 0] : [0, 1, 2];
+    const cols = mirrorEnemyColumns ? rows : [0, 1, 2];
+    return rows.flatMap((row) =>
+      cols.map((col) => ({
         key: `${col}-${row}`,
         col,
         row,
@@ -21,5 +22,11 @@
       [0, 1].map((dr) => ({ col: origin.col + dc, row: origin.row + dr })),
     );
   }
-  return { cells, square };
+  function coordinate(col, row) {
+    return `${Number(col) + 1}列${Number(row) + 1}排`;
+  }
+  function squareLabel({ col, row }) {
+    return `${col + 1}–${col + 2}列 · ${row + 1}–${row + 2}排方阵`;
+  }
+  return { cells, square, coordinate, squareLabel };
 });

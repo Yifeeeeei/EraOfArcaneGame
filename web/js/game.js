@@ -320,12 +320,14 @@
                 return 'idle';
             });
             function findVisibleCard(id) {
+                if (!id) return null;
                 const s = gameState.value;
-                const cards = [...myHand.value, ...allMySkills.value, ...allMyFieldCards(), ...(pendingAction.value?.candidates || []), ...(s?.you?.skill_pool || [])];
+                const cards = [...myHand.value, ...allMySkills.value, ...allMyFieldCards(), ...(s?.you?.skill_pool || [])];
                 for (const player of [s?.you, s?.opponent, ...(s?.players || [])]) {
                     if (!player) continue;
-                    cards.push(player.hero, ...(player.skills || []), ...(player.equipment || []), ...(player.graveyard || []), ...(player.exile || []));
+                    cards.push(player.hero, ...(player.skills || []), ...(player.equipment || []), ...(player.graveyard || []), ...(player.exile || []), ...(player.revealed_hand || []));
                     for (const col of player.units || []) cards.push(...(col || []));
+                    for (const col of player.terrain || []) cards.push(...(col || []));
                 }
                 const seen = new Set();
                 while (cards.length) {
@@ -335,7 +337,7 @@
                     seen.add(c);
                     cards.push(...(c.bound_skills || []), ...(c.under_cards || []));
                 }
-                return null;
+                return pendingAction.value?.candidates?.find(card => card.instance_id === id) || null;
             }
             const draftSummary = computed(() => {
                 const d = actionDraft.value?.data || {};
@@ -344,14 +346,23 @@
                 for (const [key, label] of Object.entries(names)) {
                     if (!d[key]) continue;
                     const ids = Array.isArray(d[key]) ? d[key] : [d[key]];
-                    if (ids.length) lines.push(`${label}：${ids.map(id => { const c = findVisibleCard(id); return c ? `${c.name}${c.position ? ` (${c.position.col+1}-${c.position.row+1})` : ''}` : id; }).join(' → ')}`);
+                    if (ids.length) {
+                        const labels = ids.map(id => {
+                            const card = findVisibleCard(id);
+                            if (!card) return id;
+                            if (!card.number && isPendingPositionCandidate(card)) return pendingPositionLabel(card);
+                            return card.position ? `${card.name}（${boardCoordinate(card.position.col, card.position.row)}）` : card.name;
+                        });
+                        lines.push(`${label}：${labels.join(' → ')}`);
+                    }
                 }
                 for (const target of [d.target, ...(d.extra_targets || []), d.position && {position:d.position}].filter(Boolean)) {
-                    lines.push(`目标：${target.type === 'hero' ? '人物' : target.position ? `${Number(target.position.col)+1}-${Number(target.position.row)+1}` : target.instance_id ? findVisibleCard(target.instance_id)?.name || target.instance_id : '区域'}`);
+                    lines.push(`目标：${target.type === 'hero' ? '人物' : target.position ? boardCoordinate(target.position.col, target.position.row) : target.instance_id ? findVisibleCard(target.instance_id)?.name || target.instance_id : '区域'}`);
                 }
-                if (d.target_col !== undefined) lines.push(`目标位置：${d.target_col+1}-${d.target_row+1}${d.target_owner !== undefined ? ` · 玩家${d.target_owner+1}` : ''}`);
-                if (d.extra_target_col !== undefined) lines.push(`追加目标：${d.extra_target_col+1}-${d.extra_target_row+1}`);
-                if (d.col !== undefined) lines.push(`放置位置：${d.col+1}-${d.row+1}`);
+                if (d.target_col !== undefined) lines.push(`目标位置：${boardCoordinate(d.target_col, d.target_row)}${d.target_owner !== undefined ? ` · ${boardName(d.target_owner)}` : ''}`);
+                if (d.extra_target_col !== undefined) lines.push(`追加目标：${boardCoordinate(d.extra_target_col, d.extra_target_row)}`);
+                if (d.area_col !== undefined) lines.push(`范围：${ArcaneBoardView.squareLabel({col:d.area_col, row:d.area_row})}`);
+                if (d.col !== undefined) lines.push(`放置位置：${boardCoordinate(d.col, d.row)}`);
                 if (d.payments) for (const p of d.payments) lines.push(`${findVisibleCard(p.instance_id)?.name || p.instance_id}：${p.amount} 点${p.mode === 'life' ? '生命' : p.element+'负载'}`);
                 if (d.allocations) for (const [id,n] of Object.entries(d.allocations)) lines.push(`${findVisibleCard(id)?.name || id}：分配 ${n}`);
                 if (d.keep !== undefined) lines.push(d.keep ? '保留当前全部手牌' : '重抽全部手牌');
@@ -664,6 +675,7 @@
                     boost_skills: Array.isArray(spell.boost_skills) ? spell.boost_skills : [],
                     power_sources: Array.isArray(spell.power_sources) ? spell.power_sources : [],
                     power: Number.isFinite(power) ? power : 0,
+                    attack: Number.isFinite(spell.attack) ? spell.attack : null,
                 };
             }
 
@@ -710,6 +722,18 @@
                 const ownerID = myBoardOwnerID();
                 return ownerID >= 0 ? 1 - ownerID : -1;
             }
+            const boardCoordinate = ArcaneBoardView.coordinate;
+            function boardName(owner) {
+                if (isTeamMatch.value) return teamName(owner);
+                return Number(owner) === myBoardOwnerID() ? '己方' : '敌方';
+            }
+            function boardSide(owner) {
+                if (isTeamMatch.value) return teamPlayer(owner)?.team === (gameState.value.your_team ?? 0) ? 'own' : 'enemy';
+                return Number(owner) === myBoardOwnerID() ? 'own' : 'enemy';
+            }
+            function boardCells(side, positions, center = null) {
+                return ArcaneBoardView.cells(side, positions, center, !isTeamMatch.value);
+            }
             function spellTargetPosition(target) {
                 if (!target || target.type !== 'unit') return null;
                 const pos = target.position || target.Position || {};
@@ -752,10 +776,10 @@
                     const positions = affected.filter(pos => Number(pos?.owner_id) === board.owner)
                         .map(pos => ({ col: Number(pos.col), row: Number(pos.row) }));
                     if (positions.length === 0) continue;
-                    const cells = ArcaneBoardView.cells(board.side, positions).map(cell => ({
+                    const cells = boardCells(board.side, positions).map(cell => ({
                         ...cell, center: isPendingSpellCenter(board.owner, cell.col, cell.row),
                     }));
-                    const coordinates = positions.map(({ col, row }) => `第 ${col + 1} 列第 ${row + 1} 排`);
+                    const coordinates = positions.map(({ col, row }) => boardCoordinate(col, row));
                     areas.push({
                         ...board, cells, count: positions.length, hasCenter: cells.some(cell => cell.center),
                         accessibleLabel: `${board.label}受击范围 ${coordinates.join('、')}`,
@@ -767,7 +791,7 @@
                 const spell = pendingSpellView.value;
                 if (!spell) return myState.value;
                 if (isTeamMatch.value) return teamPlayer(spellTargetOwnerID(target, spell)) || {};
-                return spell.attacker_id === currentPlayerSlot() ? opponent.value : myState.value;
+                return spellTargetOwnerID(target, spell) === myBoardOwnerID() ? myState.value : opponent.value;
             }
             function cardAtSpellTarget(target) {
                 if (!target || target.type !== 'unit') return null;
@@ -784,7 +808,7 @@
                 const col = Number(pos.col ?? pos.Col);
                 const row = Number(pos.row ?? pos.Row);
                 const card = cardAtSpellTarget(target);
-                const coord = Number.isFinite(col) && Number.isFinite(row) ? `${col + 1}-${row + 1}` : '未知位置';
+                const coord = Number.isFinite(col) && Number.isFinite(row) ? boardCoordinate(col, row) : '未知位置';
                 const board = isTeamMatch.value ? `${teamName(spellTargetOwnerID(target))} · ` : '';
                 return card ? `${board}${card.name}（${coord}）` : `${board}单位（${coord}）`;
             }
@@ -836,7 +860,13 @@
             function hasLightWildcardPayment() {
                 return !!myState.value.light_wildcard;
             }
-            function showCardDetail(card) { if (!card?.is_hidden && !card?.hidden) { previewCard(card); detailCard.value = card; } }
+            function showCardDetail(card) {
+                if (!card || card.is_hidden || card.hidden) return;
+                const current = findVisibleCard(card.instance_id);
+                const visible = !card.copy_source && card.number === current?.number ? current : card;
+                previewCard(visible);
+                detailCard.value = visible;
+            }
             function previewCard(card) {
                 if (card && !card.is_hidden && !card.hidden) {
                     recentDiscardCard.value = null;
@@ -2092,7 +2122,7 @@
                 for (let c = 0; c < 2; c++) {
                     for (let r = 0; r < 2; r++) {
                         if (col >= c && col <= c + 1 && row >= r && row <= r + 1) {
-                            options.push({ col: c, row: r, label: `${r === 0 ? '前' : '后'}${c === 0 ? '左' : '右'}方阵` });
+                            options.push({ col: c, row: r, label: ArcaneBoardView.squareLabel({col:c, row:r}) });
                         }
                     }
                 }
@@ -2105,7 +2135,7 @@
             function squareAreaCells(origin) {
                 const request = squareAreaRequest.value;
                 if (!request) return [];
-                return ArcaneBoardView.cells(request.owner === myBoardOwnerID() ? 'own' : 'enemy', ArcaneBoardView.square(origin), request);
+                return boardCells(boardSide(request.owner), ArcaneBoardView.square(origin), request);
             }
             function chooseSquareArea(origin) {
                 const request = squareAreaRequest.value;
@@ -2898,15 +2928,18 @@
             function pendingCandidateDetail(candidate) {
                 if (!candidate) return '';
                 const parts = [];
-                if (typeof candidate.power === 'number' && candidate.power >= 0) {
-                    const role = typeof candidate.is_main === 'boolean' ? (candidate.is_main ? '主法术 · ' : '强化法术 · ') : '';
-                    parts.push(`${role}威力 ${candidate.power}`);
+                if (candidate.number) {
+                    const current = findVisibleCard(candidate.instance_id);
+                    const card = current?.number === candidate.number ? current : candidate;
+                    const stats = ArcaneBattlePresentation.combatStats({ ...card, power: typeof candidate.is_main === 'boolean' ? candidate.power : card.power });
+                    if (typeof candidate.is_main === 'boolean') parts.push(candidate.is_main ? '主法术' : '强化法术');
+                    parts.push(...stats.map(stat => stat.title));
                 }
                 if (candidate.elements_gain && totalCost(candidate.elements_gain) > 0) {
                     parts.push(`负载 ${costLabel(candidate.elements_gain)}`);
                 }
-                if (candidate.position && typeof candidate.position.col === 'number' && typeof candidate.position.row === 'number') {
-                    parts.push(`位置 ${candidate.position.col + 1}-${candidate.position.row + 1}`);
+                if (candidate.number && typeof candidate.position?.col === 'number' && typeof candidate.position?.row === 'number') {
+                    parts.push(boardCoordinate(candidate.position.col, candidate.position.row));
                 }
                 if (candidate.side) parts.unshift(candidate.side === 'own' ? '己方' : candidate.side === 'enemy' ? '敌方' : candidate.side);
                 else if (candidate.owner !== undefined) parts.unshift(pendingContextPlayerLabel(candidate.owner));
@@ -2959,7 +2992,7 @@
                     if (targetType === 'hero') parts.push('目标:人物');
                     else if (ctx.spell_target.position) {
                         const pos = ctx.spell_target.position;
-                        parts.push(`目标:${Number(pos.col) + 1}-${Number(pos.row) + 1}`);
+                        parts.push(`目标:${boardCoordinate(pos.col, pos.row)}`);
                     }
                 }
                 return parts.join(' | ');
@@ -2997,27 +3030,27 @@
             }
 
             function pendingPositionLabel(candidate) {
+                const owner = pendingPositionOwner(candidate);
+                const board = owner != null ? boardName(owner) : pendingPositionSide(candidate) === 'enemy' ? '敌方' : '己方';
+                if (candidate.area_origin) return `${board} · ${ArcaneBoardView.squareLabel(candidate.area_origin)}`;
                 const pos = pendingCandidatePosition(candidate);
                 if (!pos) return candidate?.name || '位置';
-                const colLabels = ['左列', '中列', '右列'];
-                const rowLabels = ['前排', '中排', '后排'];
-                const col = colLabels[pos.col] || `${pos.col + 1}列`;
-                const row = rowLabels[pos.row] || `${pos.row + 1}排`;
-                return `${pendingPositionSide(candidate) === 'enemy' ? '敌方' : '己方'} · ${row}${col}`;
+                return `${board} · ${boardCoordinate(pos.col, pos.row)}`;
+            }
+            function pendingPositionOwner(candidate) {
+                return candidate?.target_owner ?? candidate?.owner ?? candidate?.owner_id ?? candidate?.player_id;
             }
             function pendingPositionSide(candidate) {
-                if (candidate?.side === 'enemy' || candidate?.side === 'own') return candidate.side;
-                const owner = candidate?.owner ?? candidate?.owner_id ?? candidate?.player_id;
-                if (owner !== undefined && owner !== null) return Number(owner) === myBoardOwnerID() ? 'own' : 'enemy';
-                return 'own';
+                const owner = pendingPositionOwner(candidate);
+                return owner != null ? boardSide(owner) : candidate?.side === 'enemy' ? 'enemy' : 'own';
             }
 
             function pendingPositionCells(candidate) {
                 if (candidate.area_origin) {
-                    return ArcaneBoardView.cells(pendingPositionSide(candidate), ArcaneBoardView.square(candidate.area_origin), pendingAction.value?.context?.center);
+                    return boardCells(pendingPositionSide(candidate), ArcaneBoardView.square(candidate.area_origin), pendingAction.value?.context?.center);
                 }
                 const pos = pendingCandidatePosition(candidate);
-                return ArcaneBoardView.cells(pendingPositionSide(candidate), pos ? [pos] : []);
+                return boardCells(pendingPositionSide(candidate), pos ? [pos] : []);
             }
 
             function isPendingBottom(id) {
@@ -3499,8 +3532,8 @@
                         gameState.value = d;
                         if (d.phase === 'mulligan') mulliganSubmitted.value = !!d.mulligan_done?.[mySlot.value];
                         rememberMatch();
-                        if (detailCard.value?.instance_id) detailCard.value = findVisibleCard(detailCard.value.instance_id) || null;
-                        if (hoverCard.value?.instance_id) hoverCard.value = findVisibleCard(hoverCard.value.instance_id) || null;
+                        if (detailCard.value?.instance_id && !detailCard.value.copy_source) detailCard.value = findVisibleCard(detailCard.value.instance_id) || null;
+                        if (hoverCard.value?.instance_id && !hoverCard.value.copy_source) hoverCard.value = findVisibleCard(hoverCard.value.instance_id) || null;
                         logDefenseWindowStateSync(gameState.value);
                         break;
                     case 'defense_delegated': addLog(`${teamName(d.target_player)}将防御交给${teamName(d.defender)}`); break;
@@ -3723,6 +3756,7 @@
                 isMyTurn, showDefenseWindow, pendingSpellView, myFrontRow, opponentFrontRow,
                 incomingDrawOffer, outgoingDrawOffer, canUseMatchActions,
                 getCardImage, getElementIcon, getMyUnit, getOpponentUnit, getMyTerrain, getOpponentTerrain, elemFull, costHTML, descriptionHTML, hasCost, hasUseCost, hasGain, playCost, learnCost, entryCostLabel, effectLabels,
+                combatStats: ArcaneBattlePresentation.combatStats,
                 pendingSpellTargetLabel, pendingSpellExtraTargetLabels, pendingSpellSources, pendingSpellAreas,
                 showCardDetail, previewCard, mulligan, selectHandCard, isConsumable, canSummonAt,
                 handleCellClick, canConsumeUnit, consumeCard,
@@ -3732,7 +3766,7 @@
                 canCastSkill, selectSkillToCast, canBoostWith, toggleBoostSkill, noDefend,
                 guideKicker, currentHint, waitingNotice, clearSelection, statusEntries,
                 hasActiveTargeting, activeTargetSpell, isValidOpponentTarget, isSpellTarget, isFriendlySpellTarget, isFriendlyHeroSpellTarget, handleMyHeroClick, canUseMyCell,
-                myBoardOwnerID, opponentBoardOwnerID, isPendingSpellCenter, isPendingSpellAffected,
+                myBoardOwnerID, opponentBoardOwnerID, isPendingSpellCenter, isPendingSpellAffected, boardCoordinate, boardName,
                 canShowCostHint, missingCostText, skillUseCost, attackActionCost, reactionActionCost, canLearnSkill, costLabel,
                 skillReplaceRequest, replaceableSkills, confirmSkillReplacement,
                 equipmentReplaceRequest, replaceableEquipment, confirmEquipmentReplacement,

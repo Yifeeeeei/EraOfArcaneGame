@@ -137,30 +137,7 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 	defer e.endResolution()
 
 	defenderID := e.spellDefenderID(attackerID, skill, target)
-	affectedUnits := e.spellAffectedUnits(defenderID, skill, target)
-	for _, extraTarget := range e.spellTargetsOnBoard(attackerID, target, extraTargets) {
-		if extraTarget.Type != "unit" || !extraTarget.Position.Valid() {
-			continue
-		}
-		extraUnit := e.spellTargetUnitForCaster(attackerID, extraTarget)
-		if extraUnit == nil {
-			continue
-		}
-		if target.Type == "unit" && extraTarget.Position == target.Position {
-			affectedUnits = append(affectedUnits, extraUnit)
-			continue
-		}
-		alreadyIncluded := false
-		for _, unit := range affectedUnits {
-			if unit == extraUnit {
-				alreadyIncluded = true
-				break
-			}
-		}
-		if !alreadyIncluded {
-			affectedUnits = append(affectedUnits, extraUnit)
-		}
-	}
+	affectedUnits := e.spellHitUnits(attackerID, defenderID, skill, target, extraTargets)
 	if target.Type == "unit" && len(affectedUnits) == 0 {
 		if !combatHit {
 			return false
@@ -180,26 +157,8 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 		}
 		return false
 	}
-	var targetUnit *CardInstance
-	if target.Type == "hero" {
-		targetUnit = e.State.Players[defenderID].Hero
-	}
-	if len(affectedUnits) > 0 {
-		targetUnit = affectedUnits[0]
-	}
-	ctx := &EffectContext{
-		Engine:     e,
-		Source:     skill,
-		Target:     targetUnit,
-		PlayerID:   attackerID,
-		OpponentID: defenderID,
-		ExtraData:  map[string]any{"target": target},
-	}
-	dmg := max(skill.Card.Attack+skill.AttackBonus, 0)
-	if override, ok := globalRegistry.SpellDamage(skill.Card.Number, ctx); ok {
-		dmg = max(override, 0)
-	}
-	dmg = e.effectiveSpellDamage(attackerID, skill, dmg, boostSkills, affectedUnits)
+	targetUnit := e.spellHitTargetUnit(defenderID, target, affectedUnits)
+	dmg := e.spellHitAttack(attackerID, defenderID, skill, target, boostSkills, affectedUnits)
 	e.consumeNextElementSpellDamageBonus(e.State.Players[attackerID], skill)
 
 	{

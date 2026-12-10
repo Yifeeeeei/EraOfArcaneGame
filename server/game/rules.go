@@ -565,8 +565,18 @@ func (e *Engine) effectiveSpellPower(playerID int, skill *CardInstance, boostSki
 	return power
 }
 
+// spellHitAttack is the attack before target-side damage prevention or hit triggers.
+func (e *Engine) spellHitAttack(attackerID, defenderID int, skill *CardInstance, target SpellTarget, boosts, units []*CardInstance) int {
+	ctx := &EffectContext{Engine: e, Source: skill, PlayerID: attackerID, OpponentID: defenderID,
+		Target: e.spellHitTargetUnit(defenderID, target, units), ExtraData: map[string]any{"target": target}}
+	baseAttack := max(skill.Card.Attack+skill.AttackBonus, 0)
+	if override, ok := globalRegistry.SpellDamage(skill.Card.Number, ctx); ok {
+		baseAttack = max(override, 0)
+	}
+	return e.effectiveSpellDamage(attackerID, skill, baseAttack, boosts, units)
+}
+
 func (e *Engine) effectiveSpellDamage(playerID int, skill *CardInstance, baseDamage int, boostSkills []*CardInstance, affectedUnitGroups ...[]*CardInstance) int {
-	damage := baseDamage + e.genericSpellBonus(playerID, skill, "攻")
 	extra := map[string]any{"stat": "damage"}
 	if e.State.PendingSpell != nil && e.State.PendingSpell.Skill == skill {
 		extra["final_power"] = e.State.PendingSpell.TotalPower
@@ -577,11 +587,16 @@ func (e *Engine) effectiveSpellDamage(playerID int, skill *CardInstance, baseDam
 	if len(affectedUnitGroups) > 0 {
 		extra["affected_units"] = affectedUnitGroups[0]
 	}
-	damage += e.skillContributionStatsWithData(playerID, skill, skill, skillPurposeAttack, extra).DamageBonus
-	for _, boostSkill := range boostSkills {
+	return e.spellAttackWithModifiers(playerID, skill, baseDamage, boostSkills, skillPurposeAttack, extra)
+}
+
+func (e *Engine) spellAttackWithModifiers(playerID int, skill *CardInstance, baseAttack int, boosts []*CardInstance, purpose skillPurpose, extra map[string]any) int {
+	damage := baseAttack + e.genericSpellBonus(playerID, skill, "攻")
+	damage += e.skillContributionStatsWithData(playerID, skill, skill, purpose, extra).DamageBonus
+	for _, boostSkill := range boosts {
 		damage += e.skillContributionStatsWithData(playerID, boostSkill, skill, skillPurposeAttackBoost, extra).DamageBonus
 	}
-	damage += e.spellStatBonusesWithData(playerID, skill, skillPurposeAttack, extra).DamageBonus
+	damage += e.spellStatBonusesWithData(playerID, skill, purpose, extra).DamageBonus
 	damage += e.temporarySpellDamageBonus(playerID, skill)
 	return max(damage, 0)
 }

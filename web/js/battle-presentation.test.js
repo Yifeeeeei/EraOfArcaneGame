@@ -60,3 +60,8 @@ test("targeting follows structured needs_target for all skill categories", () =>
   }
   assert.equal(P.needsTarget(null), false);
 });
+test("combat stats show the current value, including zero and decreases", () => {
+  const card = { base_attack: 3, attack: 3, current_attack: 0, base_power: 4, power: 6 };
+  assert.deepEqual(P.combatStats(card).map(stat => stat.title), ["攻击 0（-3）", "威力 6（+2）"]);
+  assert.deepEqual(P.combatStats({ ...card, is_hidden: true }), []);
+});

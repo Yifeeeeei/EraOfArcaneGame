@@ -76,7 +76,19 @@
   function needsTarget(spell) {
     return !!spell?.needs_target;
   }
-  const api = { statuses, slotPages, cardPage, needsTarget };
+  function combatStats(card) {
+    if (!card || card.hidden || card.is_hidden) return [];
+    return [
+      ["attack", "攻击", "攻", card.current_attack ?? card.attack],
+      ["power", "威力", "威", card.power],
+    ].flatMap(([key, label, short, value]) => {
+      const base = card[`base_${key}`] ?? card[key];
+      if (!Number.isFinite(value) || value < 0 || (!(base >= 0) && value === 0 && key === "attack")) return [];
+      const change = Number.isFinite(base) ? value - Math.max(base, 0) : 0;
+      return [{ key, label, short, value, change, title: `${label} ${value}${change ? `（${change > 0 ? "+" : ""}${change}）` : ""}` }];
+    });
+  }
+  const api = { statuses, slotPages, cardPage, needsTarget, combatStats };
   if (typeof module !== "undefined") module.exports = api;
   root.ArcaneBattlePresentation = api;
 })(typeof window === "undefined" ? globalThis : window);
