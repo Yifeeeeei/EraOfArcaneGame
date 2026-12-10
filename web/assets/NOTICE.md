@@ -48,9 +48,9 @@ ArcaneImages' `upload.py`. The image repository's `drawings/` files
 are unchanged copies of `arcane_go/drawings/`; no new ownership or licence is
 assigned to these project images. Artwork pixels are not duplicated here.
 
-Players load artwork from the public ArcaneImages GitHub Pages site, with the
-repository's raw files as a fallback. The game server does not read or serve
-an adjacent image checkout, and players need no local image repository.
+Players load artwork from the raw files on the public ArcaneImages `main`
+branch. The game server does not read or serve an adjacent image checkout,
+and players need no local image repository.
 
 ## Fonts
 
