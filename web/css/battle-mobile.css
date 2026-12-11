@@ -1,0 +1,223 @@
+.mobile-defense-cards { display: none; }
+
+@media (max-width: 820px), (max-width: 1099px) and (pointer: coarse) {
+  .match-page,
+  .match-page #app {
+    min-width: 0;
+    min-height: 0;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .match-page .match-status {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "brand room settings" "turn decision connection";
+    min-width: 0;
+    height: auto;
+    min-height: 48px;
+    gap: 0 8px;
+    padding: calc(4px + env(safe-area-inset-top)) max(9px, env(safe-area-inset-right)) 4px max(9px, env(safe-area-inset-left));
+  }
+  .match-status .brand { grid-area: brand; gap: 5px; margin: 0; }
+  .match-status .brand-mark { width: 24px; height: 24px; }
+  .match-status .brand strong { font-size: 15px; }
+  .match-status .brand small { display: none; }
+  .match-status .match-room { grid-area: room; font-size: 11px; }
+  .match-status .match-turn { grid-area: turn; font-size: 11px; }
+  .match-status .connection-dot { grid-area: connection; white-space: nowrap; }
+  .match-status > strong {
+    grid-area: decision;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font-size: 11px;
+  }
+  .match-status [data-open-settings] { grid-area: settings; justify-self: end; }
+  .match-status .match-reveal-result { grid-column: 1 / -1; }
+  .match-status .mini-btn { min-width: 44px; min-height: 44px; padding: 5px; }
+
+  .match-page .mobile-jump,
+  .match-page:has(.is-team-match) .mobile-jump,
+  .match-page.tutorial-mode .mobile-jump {
+    position: static;
+    order: 1;
+    flex: none;
+    display: flex;
+    width: 100%;
+    max-width: none;
+    flex-wrap: nowrap;
+    gap: 0;
+    border: 0;
+    border-top: 1px solid var(--arcane-line-strong);
+    background: var(--arcane-ink);
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .mobile-jump a {
+    display: grid;
+    place-items: center;
+    flex: 1;
+    min-width: 0;
+    min-height: 46px;
+    padding: 3px;
+    color: var(--arcane-muted);
+    font-size: 13px;
+    text-align: center;
+  }
+  .mobile-jump a[aria-current] { color: var(--arcane-gold-bright); box-shadow: inset 0 2px var(--arcane-gold); }
+  .mobile-jump .decision-needed { color: #ffdb9f; background: #392b20; }
+
+  .match-page .game-layout {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    height: auto;
+    max-width: 760px;
+    gap: 12px;
+    overflow: auto;
+    overscroll-behavior-y: contain;
+    padding: 10px max(10px, env(safe-area-inset-right)) 14px max(10px, env(safe-area-inset-left));
+  }
+  .game-layout > * { flex: none; min-width: 0; }
+  .game-layout :is(#arena, #decision, #hand, #match-dock, #tutorial-guide) { scroll-margin-top: 8px; }
+  .game-layout .sidebar-left {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 12px;
+    overflow: visible;
+    padding: 0;
+  }
+  .game-layout .sidebar-left > :not(.player-panel) { grid-column: 1 / -1; }
+  .game-layout.is-team-match .sidebar-left { order: 4; grid-template-columns: minmax(0, 1fr); }
+  .game-layout.is-team-spectator .sidebar-left { display: none; }
+  .sidebar-left .sidebar-divider { display: none; }
+  .sidebar-left .player-panel { min-width: 0; padding: 4px 0; }
+  .player-panel .panel-header, .player-panel .player-meta { margin-bottom: 3px; }
+  .player-panel .hero-row { gap: 6px; margin: 4px 0; }
+  .player-panel .hero-portrait { width: 34px; height: 42px; }
+  .player-panel .hero-hp { font-size: 22px; }
+  .player-panel .hero-hp-label { display: none; }
+  .player-panel .elem-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; }
+  .player-panel .elem-item { gap: 2px; min-height: 23px; }
+  .player-panel .elem-icon { width: 13px; height: 13px; }
+  .player-panel :is(.hero-abilities, .pile-buttons) button { min-height: 40px; }
+  .sidebar-left .match-actions .mini-btn { min-height: 40px; }
+
+  .battlefield-center { overflow: visible; }
+  .battlefield-center .action-guide { height: auto; min-height: 42px; gap: 6px; }
+  .action-guide .guide-text { white-space: normal; overflow: visible; font-size: 12px; }
+  .action-guide :is(button, .guide-clear) { min-height: 40px; white-space: normal; }
+  .boards-wrapper { grid-template-rows: auto 22px auto; gap: 5px; }
+  .player-board {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+    gap: 3px;
+  }
+  .unit-grid.board-grid { grid-template-rows: repeat(3, clamp(50px, 15vw, 92px)); gap: 4px; }
+  .player-board > .board-side { grid-column: 1; grid-row: 3; }
+  .board-side .slot-bank { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  .board-side .slots { grid-template-columns: repeat(var(--slot-columns, 5), minmax(48px, 1fr)); padding-bottom: 5px; }
+  .board-side .slot { height: 46px; min-height: 46px; }
+  .slot-pager button { width: 30px; height: 36px; }
+  .team-board-tabs button { min-height: 44px; }
+  .team-board-body { height: clamp(190px, 48vw, 320px); }
+  .team-slot-list { grid-auto-rows: 38px; }
+
+  .game-layout > .fixed-inspector { display: none !important; }
+  .game-layout > .decision-workspace {
+    order: 1;
+    padding: 11px;
+    overflow: visible;
+  }
+  .decision-workspace .workspace-heading { flex-wrap: wrap; padding-bottom: 6px; margin-bottom: 8px; }
+  .decision-workspace h2 { margin-bottom: 8px; }
+  .decision-workspace :is(.workspace-mechanism, .action-review, .interaction-panel, .decision-scroll) {
+    max-height: none;
+    overflow: visible;
+  }
+  .decision-workspace :is(.btn, .mini-btn, .payment-token, .defense-steps button, .defense-locators button, .defense-fallback button) {
+    min-height: 44px;
+  }
+  .decision-workspace :is(.pending-card, .defense-skill-card) { min-width: 0; overflow-wrap: anywhere; }
+  .decision-workspace .pending-card-img { aspect-ratio: 2 / 3; object-fit: contain; }
+  .decision-workspace .defense-steps button { white-space: normal; }
+  .decision-workspace .defense-actions { min-width: 0; }
+  .mobile-defense-cards { display: grid; gap: 5px; margin: 8px 0; }
+  .mobile-defense-cards > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px; }
+  .mobile-defense-cards .btn { justify-content: start; white-space: normal; text-align: start; }
+  .mobile-defense-cards [aria-pressed="true"] { border-color: var(--arcane-gold); color: var(--arcane-gold-bright); }
+  .defense-panel:has(.mobile-defense-cards) .defense-fallback { display: none; }
+  .game-layout .board-side .defense-inspect { display: none; }
+  .decision-workspace .payment-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(83px, 1fr)); }
+  .decision-workspace .mulligan-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .decision-workspace .mulligan-cards .card-mini { min-width: 0; width: 100%; }
+  .decision-workspace .card-img-small { max-width: 100%; }
+
+  .game-layout > .turn-actions { order: 2; justify-content: space-between; flex-flow: row wrap; }
+  .turn-actions :is(.btn, .mini-btn) { min-height: 44px; }
+  .game-layout > :is(.dock-tabs, .sidebar-right, .hand-bar) { order: 3; }
+  .game-layout > .dock-tabs { width: 100%; height: auto; padding: 0; gap: 0; }
+  .dock-tabs > button { flex: 1; min-height: 44px; padding-inline: 5px; }
+  .game-layout > .hand-bar, .game-layout > .sidebar-right { padding: 0; overflow: visible; }
+  .hand-bar .fan-toolbar { position: static; justify-content: flex-start; height: auto; margin-bottom: 7px; }
+  .fan-toolbar button { min-width: 44px; min-height: 44px; font-size: 14px; }
+  .fan-toolbar .fan-layout-toggle { display: none; }
+  .hand-bar .hand-cards {
+    display: flex;
+    gap: 8px;
+    width: 100%;
+    height: auto;
+    overflow-x: auto;
+    padding: 3px 2px 8px;
+    scroll-snap-type: x proximity;
+  }
+  .hand-bar .hand-card, .hand-bar .hand-card:last-child {
+    position: relative;
+    left: auto;
+    bottom: auto;
+    flex: 0 0 96px;
+    width: 96px;
+    min-width: 96px;
+    height: 137px;
+    scroll-snap-align: start;
+  }
+  .hand-bar .hand-card .fan-face { width: 100%; height: 100%; transform: none; }
+  .hand-bar .fan-boost { position: static; min-height: 44px; }
+  .sidebar-right .sp-card .mini-btn { min-height: 40px; }
+
+  .match-page .context-menu {
+    inset: auto max(10px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom))
+      max(10px, env(safe-area-inset-left)) !important;
+    width: auto;
+    min-width: 0;
+    max-height: 65dvh;
+    overflow: auto;
+  }
+  .context-menu .context-menu-item { min-height: 46px; font-size: 15px; }
+  .match-page .card-detail-modal {
+    grid-template-columns: minmax(0, 1fr);
+    width: min(94vw, 520px);
+    max-height: 90dvh;
+    gap: 11px;
+    padding: 13px;
+  }
+  .card-detail-modal .card-img-large { width: min(100%, 280px); margin-inline: auto; }
+  .card-detail-modal .close-btn { position: sticky; top: 0; justify-self: end; z-index: 1; min-width: 44px; min-height: 44px; }
+  .card-detail-modal .card-detail-info { min-width: 0; }
+  .match-page .pile-modal { width: min(94vw, 560px); max-height: 90dvh; padding: 12px; }
+  .match-page .match-scene { inset: 0; }
+  .waiting-scene { width: min(93vw, 640px); padding: max(14px, env(safe-area-inset-top)) 0 max(14px, env(safe-area-inset-bottom)); }
+  .waiting-scene .scene-heading { gap: 8px; margin-bottom: 12px; }
+  .waiting-scene .scene-heading h2 { font-size: 21px; }
+  .waiting-scene .scene-heading .btn { flex: none; min-height: 44px; }
+  .waiting-scene .waiting-seats { grid-template-columns: minmax(0, 1fr) 25px minmax(0, 1fr); margin-bottom: 12px; }
+  .waiting-scene .seat-versus { font-size: 15px; }
+  .waiting-scene .duelist-seat { height: clamp(133px, 26vh, 214px); }
+  .waiting-scene .seat-caption { padding: 20px 5px 7px; }
+  .waiting-scene .seat-caption h3 { font-size: 15px; overflow-wrap: anywhere; }
+  .waiting-scene .seat-caption p { font-size: 11px; }
+  .waiting-scene .waiting-invite { gap: 6px; padding: 8px; flex-wrap: wrap; }
+  .waiting-scene .room-waiting-actions { flex-wrap: wrap; }
+  .waiting-scene .room-waiting-actions .btn { min-height: 44px; }
+}

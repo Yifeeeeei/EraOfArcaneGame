@@ -1888,7 +1888,7 @@ func TestRoyalConflictLightweightSpellAndItemEffects(t *testing.T) {
 			t.Fatalf("3611102 should gain power for enemy weakened spell layers, got=%d base=%d", got, claw.Card.Power)
 		}
 
-		engine.triggerEffects(TriggerOnSpellCast, claw, nil, map[string]any{"cast_player": 0})
+		engine.finishSkillUses(claw)
 		if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "claw_of_erebos_weaken" {
 			t.Fatalf("3611102 should prompt to weaken enemy spells after use, pending=%+v", engine.State.PendingAction)
 		}
@@ -8366,6 +8366,7 @@ func TestRoyalConflictSimpleSkillEffects(t *testing.T) {
 		friend := placeUnit(baseCard(t, "1021001"), 0, 0, 0, engine)
 		enemy := placeUnit(baseCard(t, "1021001"), 1, 0, 0, engine)
 		skill := readySkill(baseCard(t, "3621101"), 0)
+		p0.Skills[0] = skill
 		behavior := Card3621101BloodPledge{}
 
 		if err := behavior.OnSpellHit(&EffectContext{
@@ -8395,23 +8396,47 @@ func TestRoyalConflictSimpleSkillEffects(t *testing.T) {
 		if p0.Elements[model.ElementShadow] != 2 {
 			t.Fatalf("3621101 should gain 2 shadow after damaging friendly unit, elements=%v", p0.Elements)
 		}
-		if len(p0.TempModifiers) != 2 || p0.TempModifiers[0].TargetInstanceID != "" || p0.TempModifiers[1].TargetInstanceID != "" {
-			t.Fatalf("3621101 should add two next spell modifiers, modifiers=%+v", p0.TempModifiers)
+		if len(p0.TempModifiers) != 2 || p0.TempModifiers[0].TargetInstanceID != skill.InstanceID || p0.TempModifiers[1].TargetInstanceID != skill.InstanceID {
+			t.Fatalf("3621101 should add two modifiers scoped to itself, modifiers=%+v", p0.TempModifiers)
 		}
 		if p0.TempModifiers[0].Type != TempModNextAttackSpellPowerBonus || p0.TempModifiers[0].Amount != 2 || p0.TempModifiers[1].Type != TempModNextSkillUseAttackBonus || p0.TempModifiers[1].Amount != 1 {
-			t.Fatalf("3621101 should grant +2 power and +1 attack to the next spell, modifiers=%+v", p0.TempModifiers)
+			t.Fatalf("3621101 should gain +2 power and +1 attack on its next cast, modifiers=%+v", p0.TempModifiers)
 		}
-		nextSpell := readySkill(baseCard(t, "3621107"), 0)
-		if power := engine.effectiveSpellPower(0, nextSpell, nil); power != nextSpell.Card.Power+2 {
-			t.Fatalf("3621101 should grant +2 power to next spell, power=%d want=%d", power, nextSpell.Card.Power+2)
+		info := engine.cardToInfoForPlayer(p0, skill)
+		if info["power"] != 2 || info["next_attack_power"] != 4 || info["current_attack"] != 2 ||
+			info["effective_attack_boost_power"] != 2 || info["effective_defense_power"] != 2 {
+			t.Fatalf("the field view should preview the charged main attack while retaining the base contribution: %v", info)
 		}
-		if damage := engine.effectiveSpellDamage(0, nextSpell, nextSpell.Card.Attack, nil); damage != nextSpell.Card.Attack+1 {
-			t.Fatalf("3621101 should grant +1 attack to next spell, damage=%d want=%d", damage, nextSpell.Card.Attack+1)
+		for _, other := range []*CardInstance{readySkill(baseCard(t, "3621105"), 0), readySkill(skill.Card, 0)} {
+			p0.Skills[1] = other
+			if info := engine.cardToInfo(other); info["next_attack_power"] != nil {
+				t.Fatalf("a different instance must not show the source's bonus: %v", info)
+			}
+			if power := engine.effectiveSpellPower(0, other, nil); power != other.Card.Power {
+				t.Fatalf("3621101 should not increase %s's power, power=%d", other.Card.Name, power)
+			}
+			if damage := engine.effectiveSpellDamage(0, other, other.Card.Attack, nil); damage != other.Card.Attack {
+				t.Fatalf("3621101 should not increase %s's damage, damage=%d", other.Card.Name, damage)
+			}
+			engine.consumeNextSpellPowerBonuses(p0, other)
+			engine.consumeNextSpellAttackBonuses(p0, other)
+			if len(p0.TempModifiers) != 2 {
+				t.Fatalf("%s should leave both of the source's modifiers available, modifiers=%+v", other.Card.Name, p0.TempModifiers)
+			}
 		}
-		engine.consumeNextSpellPowerBonuses(p0, nextSpell)
-		engine.consumeNextSpellAttackBonuses(p0, nextSpell)
+		if power := engine.effectiveSpellPower(0, skill, nil); power != skill.Card.Power+2 {
+			t.Fatalf("3621101 should gain +2 power on its next cast, power=%d", power)
+		}
+		if damage := engine.effectiveSpellDamage(0, skill, skill.Card.Attack, nil); damage != skill.Card.Attack+1 {
+			t.Fatalf("3621101 should gain +1 attack on its next cast, damage=%d", damage)
+		}
+		engine.consumeNextSpellPowerBonuses(p0, skill)
+		engine.consumeNextSpellAttackBonuses(p0, skill)
 		if len(p0.TempModifiers) != 0 {
-			t.Fatalf("3621101 next spell modifiers should be consumed together, modifiers=%+v", p0.TempModifiers)
+			t.Fatalf("3621101 should consume both its modifiers, modifiers=%+v", p0.TempModifiers)
+		}
+		if info := engine.cardToInfo(skill); info["next_attack_power"] != nil || info["power"] != 2 || info["current_attack"] != 1 {
+			t.Fatalf("the field view should clear both bonuses after use: %v", info)
 		}
 
 		defendedEngine := setupEffectTest(t)
@@ -8430,19 +8455,20 @@ func TestRoyalConflictSimpleSkillEffects(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("3621101 defended setup: %v", err)
 		}
-		defendedSpell := readySkill(baseCard(t, "3121002"), 0)
 		defenseSpell := readySkill(baseCard(t, "3521013"), 1)
-		defendedP0.Skills[0] = defendedSpell
+		defendedP0.Skills[0] = defendedBloodPledge
 		defendedP1.Skills[0] = defenseSpell
-		defendedP0.Elements[model.ElementFire] = 10
 		defendedP1.Elements[model.ElementLight] = 10
 		if err := defendedEngine.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
-			"instance_id": defendedSpell.InstanceID,
+			"instance_id": defendedBloodPledge.InstanceID,
 			"target_type": "unit",
 			"target_col":  float64(defendedEnemy.Position.Col),
 			"target_row":  float64(defendedEnemy.Position.Row),
 		}}); err != nil {
 			t.Fatalf("cast next spell after 3621101: %v", err)
+		}
+		if spell := defendedEngine.State.PendingSpell; spell == nil || spell.TotalPower != defendedBloodPledge.Card.Power+2 {
+			t.Fatalf("3621101's declared cast should include its +2 power, spell=%+v", spell)
 		}
 		if err := defendedEngine.HandleAction(1, ActionMessage{Action: "defend", Data: map[string]any{
 			"skill_ids": []any{defenseSpell.InstanceID},
@@ -8486,6 +8512,13 @@ func TestRoyalConflictSimpleSkillEffects(t *testing.T) {
 		}
 		if lethalEngine.State.Players[0].Units[0][0] != nil {
 			t.Fatalf("3621101 test target should have died from real spell damage")
+		}
+		relearned := lethalEngine.leaveBattlefield(lethalSkill)
+		lethalP0.Skills[0] = relearned
+		if relearned.InstanceID != lethalSkill.InstanceID ||
+			lethalEngine.effectiveSpellPower(0, relearned, nil) != relearned.Card.Power ||
+			lethalEngine.effectiveSpellDamage(0, relearned, relearned.Card.Attack, nil) != relearned.Card.Attack {
+			t.Fatalf("3621101's bonus should end when that field visit ends, modifiers=%+v", lethalP0.TempModifiers)
 		}
 
 		preventEngine := setupEffectTest(t)
@@ -9160,7 +9193,7 @@ func containsDreamCreationCard(cards []*CardInstance) bool {
 	return false
 }
 
-func TestRoyalConflictRottenAncientTreeHeartRemovesLoadEveryTwoSpells(t *testing.T) {
+func TestRoyalConflictRottenAncientTreeHeartRemovesLoadEveryThreeSpells(t *testing.T) {
 	engine := setupEffectTest(t)
 	p0 := engine.State.Players[0]
 	heart := NewCardInstance(baseCard(t, "2411102"), 0, engine.State.TurnNumber)
@@ -9187,8 +9220,12 @@ func TestRoyalConflictRottenAncientTreeHeartRemovesLoadEveryTwoSpells(t *testing
 		t.Fatalf("2411102 should count first spell only, pending=%+v statuses=%v", engine.State.PendingAction, heart.Statuses)
 	}
 	trigger()
+	if engine.State.PendingAction != nil || heart.Statuses[rottenAncientTreeHeartSpellCountPrefix+"0"] != 2 {
+		t.Fatal("second spell must be counted without removing load")
+	}
+	trigger()
 	if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "rotten_ancient_tree_heart_remove_load" {
-		t.Fatalf("2411102 should ask current caster to remove load on second spell, pending=%+v", engine.State.PendingAction)
+		t.Fatalf("2411102 should ask current caster to remove load on third spell, pending=%+v", engine.State.PendingAction)
 	}
 	allyEarthBefore := reducibleElementLoad(ally, model.ElementEarth)
 	resolvePendingSelection(t, engine, 0, ally.InstanceID+"|"+model.ElementEarth)
@@ -9199,6 +9236,7 @@ func TestRoyalConflictRottenAncientTreeHeartRemovesLoadEveryTwoSpells(t *testing
 	p0.Equipment[0] = heart
 	heart.SlotIndex = 0
 	setElementsGain(heart, map[string]int{model.ElementEarth: 1})
+	trigger()
 	trigger()
 	trigger()
 	if engine.State.PendingAction != nil {
@@ -10581,14 +10619,14 @@ func TestRoyalConflictScatterAwayProtectsDamagedAirCompanion(t *testing.T) {
 	}
 }
 
-func TestRoyalConflictInfusionRuneEResetsDefenseSpells(t *testing.T) {
+func TestRoyalConflictInfusionRuneEResetsOnlyMainDefenseAndWaivesItsCost(t *testing.T) {
 	engine := setupEffectTest(t)
-	defense := readySkill(baseCard(t, "3221004"), 0)
+	ps := engine.State.Players[0]
+	defense := readySkill(baseCard(t, "3121001"), 0)
 	boost := readySkill(baseCard(t, "3221003"), 0)
+	ps.Skills[0], ps.Skills[1] = defense, boost
 	defense.IsHorizontal = true
 	boost.IsHorizontal = true
-	defense.Statuses[StatusCooldown] = 1
-	boost.Statuses[StatusCooldown] = 1
 	rune := NewCardInstance(baseCard(t, "2021115"), 0, engine.State.TurnNumber)
 
 	if err := (Card2021115InfusionRuneE{}).OnDefend(&EffectContext{
@@ -10603,8 +10641,14 @@ func TestRoyalConflictInfusionRuneEResetsDefenseSpells(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("2021115 defend: %v", err)
 	}
-	if !defense.IsHorizontal || !boost.IsHorizontal {
-		t.Fatalf("2021115 must respect cooldown on defense and boost spells, defense=%v boost=%v", defense.IsHorizontal, boost.IsHorizontal)
+	if defense.IsHorizontal || !boost.IsHorizontal ||
+		totalElementCost(engine.effectiveSkillUseCost(ps, defense)) != 0 ||
+		totalElementCost(engine.effectiveSkillUseCost(ps, boost)) == 0 {
+		t.Fatal("2021115 must reset and waive the cost of the main defense spell only")
+	}
+	engine.clearTemporaryModifiersAtTurnEnd(engine.State.CurrentTurn)
+	if totalElementCost(engine.effectiveSkillUseCost(ps, defense)) == 0 {
+		t.Fatal("2021115 must expire at the end of the current turn")
 	}
 }
 
@@ -10801,7 +10845,7 @@ func TestRoyalConflictLavaArmorYeYanSacrificesAndEquipsMoltenArmorAfterShieldBre
 	}
 }
 
-func TestRoyalConflictErebosSoulChainMarksOverexertSpellAndWeakensOnConsumeOrOverexert(t *testing.T) {
+func TestRoyalConflictErebosSoulChainMarksOnEnterAndWeakensOnConsumeOrOverexert(t *testing.T) {
 	engine := setupEffectTest(t)
 	p0 := engine.State.Players[0]
 	p1 := engine.State.Players[1]
@@ -10813,42 +10857,33 @@ func TestRoyalConflictErebosSoulChainMarksOverexertSpellAndWeakensOnConsumeOrOve
 	p1.Skills[0] = spell
 	p1.Skills[1] = boost
 
-	engine.triggerFieldEffectsWithData(TriggerOnSpellCast, 0, spell, map[string]any{
-		"cast_player":     1,
-		"attacker":        1,
-		"overexert_units": []*CardInstance{payer},
-		"boost_skills":    []*CardInstance{boost},
-	})
-	if payer.Statuses[erebosSoulChainMarkedUnitStatus] == 0 || spell.Statuses[erebosSoulChainMarkedSpellStatus] == 0 || boost.Statuses[erebosSoulChainMarkedSpellStatus] == 0 {
-		t.Fatalf("2611101 should mark overexerted companion and used spells, payer=%v spell=%v boost=%v", payer.Statuses, spell.Statuses, boost.Statuses)
+	unmarked := placeUnit(baseCard(t, "1021002"), 1, 1, 0, engine)
+	sorcery := readySkill(baseCard(t, "3521011"), 1)
+	p1.Skills[2] = sorcery
+	if err := (Card2611101ErebosSoulChain{}).OnEnter(engine.skillContext(0, chain)); err != nil {
+		t.Fatal(err)
 	}
-	if !chain.UltimateUsed {
-		t.Fatalf("2611101 should spend its triggered ultimate after marking, used=%v", chain.UltimateUsed)
-	}
-	secondPayer := placeUnit(baseCard(t, "1021002"), 1, 1, 0, engine)
-	secondSpell := readySkill(baseCard(t, "3121002"), 1)
-	engine.triggerFieldEffectsWithData(TriggerOnSpellCast, 0, secondSpell, map[string]any{
-		"cast_player":     1,
-		"attacker":        1,
-		"overexert_units": []*CardInstance{secondPayer},
-	})
-	if secondPayer.Statuses[erebosSoulChainMarkedUnitStatus] != 0 || secondSpell.Statuses[erebosSoulChainMarkedSpellStatus] != 0 {
-		t.Fatalf("2611101 should not mark another spell after its ultimate is spent, payer=%v spell=%v", secondPayer.Statuses, secondSpell.Statuses)
+	resolvePendingSelection(t, engine, 0, payer.InstanceID)
+	if payer.Statuses[erebosSoulChainMarkedUnitStatus] != 1 || unmarked.Statuses[erebosSoulChainMarkedUnitStatus] != 0 {
+		t.Fatal("2611101 should mark only the selected enemy companion on entry")
 	}
 
 	engine.triggerFieldEffectsWithData(TriggerOnConsume, 0, payer, map[string]any{"consumed_player": 1})
 	if spell.Statuses[StatusWeaken] != 1 || boost.Statuses[StatusWeaken] != 1 {
 		t.Fatalf("2611101 should weaken marked spells when marked companion is consumed, spell=%v boost=%v", spell.Statuses, boost.Statuses)
 	}
-	engine.triggerErebosSoulChainMarkedOverexert(1, []*CardInstance{payer})
-	if spell.Statuses[StatusWeaken] != 2 || boost.Statuses[StatusWeaken] != 2 {
-		t.Fatalf("2611101 should weaken marked spells when marked companion is overexerted, spell=%v boost=%v", spell.Statuses, boost.Statuses)
+	engine.notifyOverexertPayment(p1, []*CardInstance{payer}, nil, nil)
+	if spell.Statuses[StatusWeaken] != 2 || boost.Statuses[StatusWeaken] != 2 || sorcery.Statuses[StatusWeaken] != 0 {
+		t.Fatal("2611101 should weaken all enemy combat spells on overexert, with sorceries excluded")
 	}
 
-	unmarked := placeUnit(baseCard(t, "1021002"), 1, 1, 0, engine)
-	engine.triggerErebosSoulChainMarkedOverexert(1, []*CardInstance{unmarked})
+	engine.notifyOverexertPayment(p1, []*CardInstance{unmarked}, nil, nil)
 	if spell.Statuses[StatusWeaken] != 2 || boost.Statuses[StatusWeaken] != 2 {
 		t.Fatalf("2611101 should ignore unmarked overexerted companions, spell=%v boost=%v", spell.Statuses, boost.Statuses)
+	}
+	engine.sacrificeEquipment(0, chain.InstanceID)
+	if payer.Statuses[erebosSoulChainMarkedUnitStatus] != 0 {
+		t.Fatal("the mark should clear when its chain leaves the field")
 	}
 }
 

@@ -249,6 +249,7 @@
             const selectedAttacker = ref(null);
             const selectedSkill = ref(null);
             const selectedItemSpellScroll = ref(null);
+            const selectedMainSpell = computed(() => selectedSkill.value || selectedItemSpellScroll.value);
             const selectedSpellScrollConsumeId = ref('');
             const selectedSpellScrollSupportId = ref('');
             const selectedSpellPowerConsumeId = ref('');
@@ -269,8 +270,21 @@
             const session = new ArcaneDecisions.DecisionSession();
             const actionDraft = ref(null);
             const actionBusy = ref(false);
+            const consumeSequence = ref(null);
             const decisionError = ref('');
             const railTab = ref('hand');
+            const mobileSection = ref('arena');
+            const mobileViewport = matchMedia('(max-width: 820px), (max-width: 1099px) and (pointer: coarse)');
+            async function openMobileSection(section, tab) {
+                if (tab) railTab.value = tab;
+                mobileSection.value = section;
+                await nextTick();
+                let target = document.getElementById(section);
+                if (section === 'decision' && !target?.getClientRects().length) {
+                    target = document.getElementById('turn-actions');
+                }
+                target?.scrollIntoView({ block: 'start', inline: 'nearest' });
+            }
             const fanPage = ref(0);
             const fanSpread = ref(105);
             const fanLayout = ref('fan');
@@ -311,7 +325,7 @@
             });
             const workspaceMode = computed(() => {
                 if (tutorial.value && (tutorial.value.reading || tutorial.value.waiting)) return 'idle';
-                if (actionDraft.value) return 'review';
+                if (actionDraft.value && !consumeSequence.value) return 'review';
                 if (incomingDrawOffer.value) return 'draw';
                 if (paymentRequest.value) return 'payment';
                 if (gameState.value?.phase === 'mulligan' && !mulliganSubmitted.value && !isSpectator) return 'mulligan';
@@ -395,7 +409,7 @@
                 if (defenseCard && workspaceMode.value==='defense' && !event.target.closest('[data-inspect]')) {
                     event.stopImmediatePropagation(); event.preventDefault(); pickDefenseCard(defenseCard.dataset.defenseCard); return;
                 }
-                if (!actionBusy.value && (!actionDraft.value && !paymentRequest.value || inWorkspace)) return;
+                if (!consumeSequence.value && !actionBusy.value && (!actionDraft.value && !paymentRequest.value || inWorkspace)) return;
                 if (event.target.closest('.card-inspect, .interaction-detail-link, .detail-close, .close-btn, [data-inspect], [data-reconnect], a')) return;
                 event.stopImmediatePropagation(); event.preventDefault();
             }
@@ -406,7 +420,10 @@
                 if (!session.begin(id, draft.revision)) { decisionError.value = '状态已改变或动作结果未知，请同步战场后重新选择'; return; }
                 actionBusy.value = true;
                 decisionError.value = '';
-                try { ws.send(JSON.stringify({action:draft.action, data:draft.data, request_id:id, expected_revision:draft.revision})); }
+                try {
+                    ws.send(JSON.stringify({action:draft.action, data:draft.data, request_id:id, expected_revision:draft.revision}));
+                    return id;
+                }
                 catch (error) { session.disconnect(); actionBusy.value = false; decisionError.value = '发送中断，结果未知，请重新连接核对'; }
             }
             function cancelDraft() {
@@ -1376,17 +1393,8 @@
                         break;
                     case 'use':
                         if (source === 'hand') {
-                            if (isSpellScrollItem(card) && card.needs_target) {
-                                selectedHandCard.value = null;
-                                selectedItemSpellScroll.value = card;
-                                selectedSpellScrollConsumeId.value = '';
-                                selectedSpellScrollSupportId.value = '';
-                                const prefix = card.preparation === 'fire_consume'
-                                    ? `选择 ${card.name}，先在右侧选择要消耗的火焰伙伴`
-                                    : card.preparation === 'companion_support'
-                                        ? `选择 ${card.name}，先点击友方伙伴支援`
-                                        : `选择 ${card.name}，点击法力范围内目标`;
-                                addLog(prefix);
+                            if (canPrepareHandScroll(card)) {
+                                selectSpellScrollToCast(card);
                             } else if (isConsumable(card)) {
                                 selectedHandCard.value = null;
                                 if (card.is_counter_trap) {
@@ -1554,21 +1562,15 @@
                     selectedHandCard.value = null;
                     return;
                 }
+                if (canPrepareHandScroll(card)) {
+                    selectSpellScrollToCast(card);
+                    return;
+                }
                 if (selectedHandCard.value === card) {
                     if (card.type === '道具' && !card.is_terrain) {
                         if (isConsumable(card)) {
                             if (card.is_counter_trap) {
                                 setCounterCard(card);
-                            } else if (isSpellScrollItem(card) && card.needs_target) {
-                                selectedItemSpellScroll.value = card;
-                                selectedSpellScrollConsumeId.value = '';
-                                selectedSpellScrollSupportId.value = '';
-                                const prefix = card.preparation === 'fire_consume'
-                                    ? `选择 ${card.name}，先在右侧选择要消耗的火焰伙伴`
-                                    : card.preparation === 'companion_support'
-                                        ? `选择 ${card.name}，先点击友方伙伴支援`
-                                        : `选择 ${card.name}，点击法力范围内目标`;
-                                addLog(prefix);
                             } else {
                                 sendPaidAction('use_item', { instance_id: card.instance_id }, playCost(card), `使用 ${card.name}`, () => addLog(`使用 ${card.name}`));
                             }
@@ -1587,21 +1589,18 @@
                     }
                     if (card.type === '伙伴') addLog(`选择 ${card.name}，点击空格放置`);
                     else if (card.type === '道具' && card.is_terrain) addLog(`选择地形 ${card.name}，点击空格放置`);
-                    else if (card.type === '道具' && isSpellScrollItem(card) && card.needs_target) {
-                        selectedHandCard.value = null;
-                        selectedItemSpellScroll.value = card;
-                        selectedSpellScrollConsumeId.value = '';
-                        selectedSpellScrollSupportId.value = '';
-                        const prefix = card.preparation === 'fire_consume'
-                            ? `选择 ${card.name}，先在右侧选择要消耗的火焰伙伴`
-                            : card.preparation === 'companion_support'
-                                ? `选择 ${card.name}，先点击友方伙伴支援`
-                                : `选择 ${card.name}，点击法力范围内目标`;
-                        addLog(prefix);
-                    }
                     else if (card.type === '道具' && isConsumable(card)) addLog(`选择 ${card.name}，再次点击使用`);
                     else if (card.type === '道具') addLog(`选择 ${card.name}，再次点击装备`);
                 }
+            }
+
+            function canPrepareHandScroll(card) {
+                return isSpellScrollItem(card) && !card.copies_spell && (card.needs_target || card.can_be_boosted);
+            }
+
+            function selectSpellScrollToCast(card) {
+                clearSelection();
+                selectedItemSpellScroll.value = card;
             }
 
             function isHandCompanionCard(card) {
@@ -1704,6 +1703,12 @@
                 else if (unit && board.player_id === currentPlayerSlot()) handleUnitImageClick(board.player_id,col,row,unit,event);
                 else if (unit) showCardDetail(unit);
                 else if (board.terrain?.[col]?.[row]) showCardDetail(board.terrain[col][row]);
+            }
+
+            function teamRackClick(board, kind, card, event) {
+                if (board.player_id !== mySlot.value) showCardDetail(card);
+                else if (kind === 'skills' && canBoostWith(card)) toggleBoostSkill(card);
+                else showCardContextMenu(event, card, kind === 'skills' ? 'skill' : 'field');
             }
 
             function handleTerrainClick(owner, col, row, terrain) {
@@ -1901,13 +1906,81 @@
                 if (canUseUltimate(unit)) chips.push('绝');
                 return chips;
             }
-            function consumeCard(unit) {
+            function consumeCard(unit, finalize = true) {
                 if (isFirstTurnHeroConsumeChoice(unit)) {
                     openConsumeGainChoice(unit);
+                    return false;
+                }
+                const sent = sendAction('consume', { instance_id: unit.instance_id }, null, finalize);
+                if (sent) addLog(`消耗 ${unit.name}`);
+                return sent;
+            }
+
+            function consumeAllCandidates() {
+                const terrain = (myState.value.terrain || []).flat().filter(Boolean);
+                return [...allMyFieldCards(), ...terrain].filter(card =>
+                    !card.is_hidden && !card.hidden && !card.is_set_counter &&
+                    canConsumeUnit(card) && totalPositiveLoad(card) > 0
+                );
+            }
+
+            function canContinueConsumeAll() {
+                const state = gameState.value;
+                return connected.value && isMyTurn.value && state.phase === 'main' &&
+                    !state.pending_action && !state.pending_spell && !incomingDrawOffer.value;
+            }
+
+            const canStartConsumeAll = computed(() => !tutorial.value && !consumeSequence.value &&
+                canContinueConsumeAll() && !actionBusy.value && !session.unknown &&
+                workspaceMode.value === 'idle' && !selectedHandCard.value && !selectedAttacker.value &&
+                !selectedMainSpell.value && consumeAllCandidates().length > 0);
+
+            function stopConsumeAll(message = '已停止后续消耗') {
+                if (!consumeSequence.value) return;
+                consumeSequence.value = null;
+                ArcaneUI.toast(message);
+            }
+
+            function toggleConsumeAll() {
+                if (consumeSequence.value) {
+                    stopConsumeAll();
                     return;
                 }
-                sendAction('consume', { instance_id: unit.instance_id });
-                addLog(`消耗 ${unit.name}`);
+                if (!canStartConsumeAll.value) return;
+                consumeSequence.value = {
+                    remaining: consumeAllCandidates().map(card => card.instance_id),
+                    request: null,
+                };
+                advanceConsumeAll();
+            }
+
+            function advanceConsumeAll() {
+                const run = consumeSequence.value;
+                if (!run) return;
+                if (!canContinueConsumeAll()) {
+                    stopConsumeAll('一键消耗已停止 · 请处理当前事项');
+                    return;
+                }
+                const pending = run.request;
+                // A teammate's snapshot can arrive before our own receipt in 2v2.
+                if (pending && (pending.revision === null || gameState.value.revision < pending.revision)) return;
+                if (actionBusy.value || actionDraft.value) return;
+
+                const candidates = new Map(consumeAllCandidates().map(card => [card.instance_id, card]));
+                let card;
+                while (run.remaining.length && !card) card = candidates.get(run.remaining.shift());
+                if (!card) {
+                    stopConsumeAll('一键消耗完成');
+                    return;
+                }
+                if (isFirstTurnHeroConsumeChoice(card)) {
+                    stopConsumeAll('一键消耗已停止 · 请选择首回合获得的元素');
+                    consumeCard(card);
+                    return;
+                }
+                const requestID = consumeCard(card, false) && commitDraft();
+                if (requestID) run.request = { id: requestID, revision: null };
+                else stopConsumeAll('一键消耗已停止 · 请核对战场');
             }
 
             function canAttackWith(unit) {
@@ -2006,14 +2079,13 @@
                 return !!spell && !!spell.needs_target && spell.can_attack !== false && !spell.is_sorcery;
             }
             function activeTargetSpell() {
-                const spell = selectedSkill.value || selectedItemSpellScroll.value;
+                const spell = selectedMainSpell.value;
                 return skillNeedsTarget(spell) ? spell : null;
             }
             function activeTargetSpellHasPierce() {
                 const spell = activeTargetSpell();
                 if (!spell) return false;
                 if (spell.has_pierce) return true;
-                if (!selectedSkill.value) return false;
                 return selectedBoostSkills.value.some(id => {
                     const boost = defensePaymentCardById(id);
                     return boost?.boost_grants_pierce;
@@ -2050,7 +2122,7 @@
                 if (!isMyTurn.value || gameState.value.phase !== 'main' || !skill) return [];
                 const chips = [];
                 if (canCastSkill(skill)) chips.push('施');
-                if (selectedSkill.value && canBoostWith(skill)) chips.push('强');
+                if (canBoostWith(skill)) chips.push('强');
                 if (canUsePerTurn(skill)) chips.push('技');
                 return chips;
             }
@@ -2062,6 +2134,9 @@
                 if (!tutorialAllows('cast_spell', skill)) return;
                 selectedHandCard.value = null; selectedAttacker.value = null;
                 selectedSkill.value = selectedSkill.value === skill ? null : skill;
+                selectedItemSpellScroll.value = null;
+                selectedSpellScrollConsumeId.value = '';
+                selectedSpellScrollSupportId.value = '';
                 selectedBoostSkills.value = [];
                 selectedSpellPowerConsumeId.value = '';
                 if (!selectedSkill.value) return;
@@ -2075,10 +2150,10 @@
 
             function canBoostWith(skill) {
                 if (tutorial.value) return false;
-                if (!selectedSkill.value || !skill) return false;
-                if (selectedSkill.value.can_be_boosted === false) return false;
-                if (skill.instance_id === selectedSkill.value.instance_id) return false;
-                const requiredElement = selectedSkill.value.defense_only_boost_element;
+                const main = selectedMainSpell.value;
+                if (!main || !skill || !isMyTurn.value || gameState.value?.phase !== 'main') return false;
+                if (main.can_be_boosted === false || skill.instance_id === main.instance_id) return false;
+                const requiredElement = main.defense_only_boost_element;
                 if (requiredElement) {
                     if (!isMatchingDefenseOnlyBoost(skill, requiredElement)) return false;
                     if (skill.type === '道具' ? !canUseScrollAsDefenseBoost(skill) : !canUseSkillAsDefenseBoost(skill)) return false;
@@ -2090,7 +2165,7 @@
                 const boostIds = selectedBoostSkills.value.includes(skill.instance_id)
                     ? [...selectedBoostSkills.value]
                     : [...selectedBoostSkills.value, skill.instance_id];
-                if (!canPayAttackAction(selectedSkill.value, boostIds)) return false;
+                if (!canPayAttackAction(main, boostIds)) return false;
                 return true;
             }
             function selectedSkillHasPierce() {
@@ -2169,13 +2244,11 @@
                     requestSquareArea(card, col, row, origin => useSpellScrollAt(col, row, targetOwner, origin), targetOwner);
                     return;
                 }
-                const data = {
-                    instance_id: card.instance_id,
-                    target_type: 'unit',
-                    target_col: col,
-                    target_row: row,
-                    target_owner: targetOwner,
-                };
+                const boostIds = [...selectedBoostSkills.value];
+                const data = { instance_id: card.instance_id, target_type: 'none', boost_ids: boostIds };
+                if (col != null) {
+                    Object.assign(data, { target_type: 'unit', target_col: col, target_row: row, target_owner: targetOwner });
+                }
                 if (selectedSpellScrollConsumeId.value) {
                     data.consume_id = selectedSpellScrollConsumeId.value;
                 }
@@ -2186,12 +2259,9 @@
                 if (selectedSpellScrollSupportId.value) {
                     data.support_id = selectedSpellScrollSupportId.value;
                 }
-                sendPaidAction('use_item', data, playCost(card), `使用 ${card.name}`, () => {
-                    addLog(`使用 ${card.name} → (${col},${row})`);
-                    selectedItemSpellScroll.value = null;
-                    selectedHandCard.value = null;
-                    selectedSpellScrollConsumeId.value = '';
-                    selectedSpellScrollSupportId.value = '';
+                sendPaidAction('use_item', data, attackActionCost(card, boostIds), `使用 ${card.name}`, () => {
+                    addLog(`使用 ${card.name}`);
+                    clearSelection();
                 });
             }
             function castSpellAt(col, row, targetOwner = 1 - mySlot.value, areaOrigin = null) {
@@ -2563,7 +2633,9 @@
                 const baseCost = myState.value.attack_target_costs?.[mainSkill.instance_id]?.[targetKey];
                 const boosts = splitActionCostCards(boostIDs);
                 return plannedActionCost([
-                    { kind: 'skill', purpose: 'attack', card: mainSkill, baseCost },
+                    isSpellScrollItem(mainSkill)
+                        ? { kind: 'card', card: mainSkill }
+                        : { kind: 'skill', purpose: 'attack', card: mainSkill, baseCost },
                     ...boosts.skills.map(card => ({ kind: 'skill', purpose: 'attack_boost', card })),
                     ...boosts.cards.map(card => ({ kind: 'card', card })),
                 ]);
@@ -2943,7 +3015,7 @@
                 if (candidate.number) {
                     const current = findVisibleCard(candidate.instance_id);
                     const card = current?.number === candidate.number ? current : candidate;
-                    const stats = ArcaneBattlePresentation.combatStats({ ...card, power: typeof candidate.is_main === 'boolean' ? candidate.power : card.power });
+                    const stats = ArcaneBattlePresentation.combatStats(card, typeof candidate.is_main === 'boolean' ? candidate.power : undefined);
                     if (typeof candidate.is_main === 'boolean') parts.push(candidate.is_main ? '主法术' : '强化法术');
                     parts.push(...stats.map(stat => stat.title));
                 }
@@ -2969,6 +3041,7 @@
             }
 
             function pendingConfirmLabel() {
+                if (pendingAction.value?.max_select === 0 && !isDeckReorderPending()) return '确认';
                 if (!pendingSelected.value.length && pendingAction.value?.min_select === 0 && !isDeckReorderPending()) return '不选择 / 放弃发动';
                 return '确认选择';
             }
@@ -3353,6 +3426,7 @@
                     const name = selectedItemSpellScroll.value.name;
                     if (selectedItemSpellScroll.value.preparation === 'fire_consume' && !selectedSpellScrollConsumeId.value) return `在右侧选择要消耗的友方火焰伙伴，再选择敌方目标使用 ${name}。`;
                     if (selectedItemSpellScroll.value.preparation === 'companion_support' && !selectedSpellScrollSupportId.value) return `先选择生命值+负载大于5的友方伙伴支援，再选择目标使用 ${name}。`;
+                    if (!skillNeedsTarget(selectedItemSpellScroll.value)) return `确认强化后点击“准备施放”使用 ${name}。`;
                     return `选择敌方目标使用 ${name}。`;
                 }
                 if (selectedHandCard.value) {
@@ -3461,6 +3535,7 @@
                     window.ArcaneEffects?.clear();
                     revealResult();
                     connected.value = false;
+                    stopConsumeAll('连接已断开 · 一键消耗已停止');
                     connectionStatus.value = '连接断开';
                     session.disconnect();
                     resetDefenseDraft();
@@ -3497,8 +3572,21 @@
                     actionBusy.value = session.busy;
                     if (outcome.startsWith('error')) decisionError.value = msg.message || '操作失败，请编辑后重试';
                     if (outcome === 'success') decisionError.value = '';
+                    const request = consumeSequence.value?.request;
+                    if (request && request.id === msg.request_id) {
+                        if (!msg.ok || !Number.isInteger(msg.revision)) {
+                            stopConsumeAll('一键消耗已停止 · 请核对战场');
+                        } else {
+                            request.revision = msg.revision;
+                            advanceConsumeAll();
+                        }
+                    }
                 }
-                else if (msg.type === 'error') { decisionError.value = msg.message; addLog(`错误: ${msg.message}`); }
+                else if (msg.type === 'error') {
+                    stopConsumeAll('一键消耗已停止 · 请核对战场');
+                    decisionError.value = msg.message;
+                    addLog(`错误: ${msg.message}`);
+                }
             }
 
             function handleGameEvent(evt) {
@@ -3542,6 +3630,7 @@
                         if (detailCard.value?.instance_id && !detailCard.value.copy_source) detailCard.value = findVisibleCard(detailCard.value.instance_id) || null;
                         if (hoverCard.value?.instance_id && !hoverCard.value.copy_source) hoverCard.value = findVisibleCard(hoverCard.value.instance_id) || null;
                         logDefenseWindowStateSync(gameState.value);
+                        advanceConsumeAll();
                         break;
                     case 'defense_delegated': addLog(`${teamName(d.target_player)}将防御交给${teamName(d.defender)}`); break;
                     case 'player_defeated': addLog(`${teamName(d.player)}已败阵`); break;
@@ -3687,6 +3776,16 @@
                 }
                 await locateTutorial(innerWidth >= 1100);
             });
+            watch(workspaceMode, (mode) => {
+                if (!mobileViewport.matches || isSpectator) return;
+                if (mode !== 'idle') openMobileSection('decision');
+                else if (mobileSection.value === 'decision') openMobileSection('arena');
+            });
+            watch([selectedHandCard, selectedAttacker, selectedMainSpell], ([card, attacker, spell]) => {
+                if (!mobileViewport.matches || workspaceMode.value !== 'idle' || !(card || attacker || spell)) return;
+                const section = spell && !skillNeedsTarget(spell) ? 'decision' : 'arena';
+                if (mobileSection.value !== section) openMobileSection(section);
+            });
             onMounted(() => {
                 loadWaitingDeckCounts();
                 if (typeof window !== 'undefined') {
@@ -3749,14 +3848,15 @@
                 crest: ArcaneUI.crest, artAttrs: ArcaneUI.artAttrs, showInspector, defenseReactionCard, resultDismissed, resultRevealTimer, revealResult, copyRoomLink, returnToLobby,
                 waitingHero, waitingCounts, playerName, resultKind, resultTitle, resultMotto, resultHero, resultSummary, slotStyle, squareAreaCells,
                 fanPage, fanSpread, fanLayout, fanPreviewID, fanPageCount, currentFanPage, fanCards, fanPreviewCard, showFanPreview, previewHand, changeFanPage, activateFanCard, navigateFan, selectedBattleCard,
-                publicEventLog, resourceModes, skillNeedsTarget, castSpellWithoutTarget, railTab, reloadMatch, allocationAmounts, imageFallback, actionDraft, actionBusy, decisionError, workspaceMode, decisionOwnerLabel, draftTitle, draftSummary, commitDraft, cancelDraft, guardInteraction, legacyURL, loadDistribution, setLoadDistribution, paymentAvailable, removePayment,
+                publicEventLog, resourceModes, skillNeedsTarget, castSpellWithoutTarget, railTab, mobileSection, openMobileSection, reloadMatch, allocationAmounts, imageFallback, actionDraft, actionBusy, decisionError, workspaceMode, decisionOwnerLabel, draftTitle, draftSummary, commitDraft, cancelDraft, guardInteraction, legacyURL, loadDistribution, setLoadDistribution, paymentAvailable, removePayment,
+                consumeSequence, canStartConsumeAll, toggleConsumeAll,
                 connected, connectionStatus, error,
                 gameState, mySlot, roomID, isSpectator, mulliganSubmitted, detailCard, hoverCard, recentDiscardCard, graveyardFlash, activePreviewCard,
                 isTeamMatch, roomSeats, roomGroups, roomRequiresReady, roomLobbyAction, chooseRoomBot,
                 teamBoards, teamSelectedSeat, teamName, teamFrontRow, teamCellIsTarget, teamUnitClick, delegateDefense, resumeTeamTurn,
                 teamReactions, teamReact,
                 ownsDefenseWindow, teamDefensePreview, mayPrepareTeamDefense,
-                selectedHandCard, selectedAttacker, selectedSkill, selectedItemSpellScroll, selectedSpellScrollConsumeId, flameArrayConsumeCandidates, selectFlameArrayCompanion, selectedSpellScrollSupportId, selectedSpellPowerConsumeId, selectedBoostSkills, pileView, actionLog,
+                selectedHandCard, selectedAttacker, selectedSkill, selectedMainSpell, selectedItemSpellScroll, useSpellScrollAt, selectedSpellScrollConsumeId, flameArrayConsumeCandidates, selectFlameArrayCompanion, selectedSpellScrollSupportId, selectedSpellPowerConsumeId, selectedBoostSkills, pileView, actionLog,
                 isTestRoom, testCardNumber, testElement, testElementAmount, ELEMENT_ORDER,
                 myState, opponent, myHand, opponentHandCards, mySkills, myEquipment, mySkillSlotCount, myEquipmentSlotCount, opponentSkillSlotCount, opponentEquipmentSlotCount, allMySkills, allMyBoundSkills,
                 mySkillPages, opponentSkillPages, myEquipmentPages, opponentEquipmentPages, mySkillPage, opponentSkillPage, myEquipmentPage, opponentEquipmentPage, opponentBoundSkills, changeSlotPage,
@@ -3772,7 +3872,7 @@
                 abilityLabel, consumeActionLabel, compactAbilityLabel, castDetailSkill, useDetailAbility,
                 canCastSkill, selectSkillToCast, canBoostWith, toggleBoostSkill, noDefend,
                 guideKicker, currentHint, waitingNotice, clearSelection, statusEntries,
-                hasActiveTargeting, activeTargetSpell, isValidOpponentTarget, isSpellTarget, isFriendlySpellTarget, isFriendlyHeroSpellTarget, handleMyHeroClick, canUseMyCell,
+                hasActiveTargeting, activeTargetSpell, isValidOpponentTarget, isSpellTarget, isFriendlySpellTarget, isFriendlyHeroSpellTarget, handleMyHeroClick, canUseMyCell, teamRackClick,
                 myBoardOwnerID, opponentBoardOwnerID, isPendingSpellCenter, isPendingSpellAffected, boardCoordinate, boardName,
                 canShowCostHint, missingCostText, skillUseCost, attackActionCost, reactionActionCost, canLearnSkill, costLabel,
                 skillReplaceRequest, replaceableSkills, confirmSkillReplacement,

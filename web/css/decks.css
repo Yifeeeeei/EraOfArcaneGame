@@ -6,6 +6,7 @@
     linear-gradient(#0c1417ea, #0c1417e8),
     url("../assets/backgrounds/battlefield.png") center/cover;
 }
+.archive-jump { display: none; }
 .archive-layout {
   height: calc(100dvh - 76px);
   display: grid;
@@ -414,4 +415,40 @@
   .archive-inspector {
     max-height: 340px;
   }
+}
+@media (max-width: 1099px) {
+  .archive-page { height: auto; min-width: 0; overflow: visible; }
+  .archive-layout {
+    height: auto;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding: 12px max(12px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  .archive-jump {
+    position: sticky;
+    top: 0;
+    z-index: 18;
+    display: flex;
+    background: var(--arcane-ink);
+    border-bottom: 1px solid var(--arcane-line-strong);
+  }
+  .archive-jump a { flex: 1; text-align: center; min-height: 44px; padding: 10px 4px; }
+  .archive-layout > * { min-width: 0; scroll-margin-top: 50px; }
+  .catalog-heading { flex-wrap: wrap; margin-bottom: 10px; gap: 5px; }
+  .catalog-heading > input { width: 100%; }
+  .catalog-grid { grid-template-columns: repeat(auto-fill, minmax(87px, 1fr)); max-height: 66dvh; }
+  .archive-layout :is(.btn, .mini-btn, .filter-btn, select) { min-height: 42px; }
+  .archive-layout :is(select, input.input-field, textarea) { font-size: 16px; }
+  .type-filters { flex-wrap: wrap; }
+  .saved-decks, .draft-list { max-height: 45dvh; }
+  .archive-inspector {
+    inset: auto 8px max(8px, env(safe-area-inset-bottom));
+    width: auto;
+    grid-template-columns: clamp(75px, 23vw, 140px) minmax(0, 1fr);
+    max-height: 68dvh;
+    overflow: auto;
+    gap: 11px;
+    padding: 10px;
+  }
+  .archive-inspector .close-inspector { min-width: 44px; min-height: 44px; }
 }

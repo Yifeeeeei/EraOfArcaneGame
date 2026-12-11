@@ -76,11 +76,13 @@
   function needsTarget(spell) {
     return !!spell?.needs_target;
   }
-  function combatStats(card) {
+  function combatStats(card, declaredPower) {
     if (!card || card.hidden || card.is_hidden) return [];
+    const nextAttack = declaredPower == null && Number.isFinite(card.next_attack_power);
+    const power = declaredPower ?? (nextAttack ? card.next_attack_power : card.power);
     return [
       ["attack", "攻击", "攻", card.current_attack ?? card.attack],
-      ["power", "威力", "威", card.power],
+      ["power", nextAttack ? "下次主攻威力" : "威力", "威", power],
     ].flatMap(([key, label, short, value]) => {
       const base = card[`base_${key}`] ?? card[key];
       if (!Number.isFinite(value) || value < 0 || (!(base >= 0) && value === 0 && key === "attack")) return [];

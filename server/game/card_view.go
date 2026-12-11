@@ -155,6 +155,9 @@ func (e *Engine) cardToInfo(ci *CardInstance) map[string]any {
 		if owner := e.State.Players[ci.OwnerID]; owner != nil && e.findSkill(owner, ci.InstanceID) == ci {
 			info["power"] = e.currentSpellPower(ci)
 			e.addCurrentSpellAttack(info, ci)
+			if hasScopedNextAttackPowerBonus(owner, ci) {
+				info["next_attack_power"] = e.effectiveSkillPowerForPurpose(ci.OwnerID, ci, skillPurposeAttack)
+			}
 		}
 	}
 	info["elements_gain"] = e.effectiveElementsGain(ci)

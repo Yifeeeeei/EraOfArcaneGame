@@ -44,14 +44,26 @@ func (e *Engine) allocateSpellPowerBonuses(playerID int, mains, boosts []*CardIn
 func nextPowerBonusApplies(modifier TemporaryModifier, skill *CardInstance, purpose skillPurpose) bool {
 	switch modifier.Type {
 	case TempModSkillPowerBonus:
-		return (modifier.Element == "" || modifier.Element == skill.Card.Category) &&
-			(modifier.TargetInstanceID == "" || modifier.TargetInstanceID == skill.InstanceID)
+		return (modifier.Element == "" || modifier.Element == skill.Card.Category) && modifier.matchesSpellInstance(skill)
 	case TempModNextAttackSpellPowerBonus:
-		return purpose == skillPurposeAttack && (modifier.TargetInstanceID == "" || modifier.TargetInstanceID == skill.InstanceID)
+		return purpose == skillPurposeAttack && modifier.matchesSpellInstance(skill)
 	case TempModNextElementSpellPowerBonus:
 		return modifier.Status == skill.Card.Category
 	case TempModNextTaggedSpellPowerBonus:
 		return hasCardTag(skill.Card, modifier.Status)
+	}
+	return false
+}
+
+func hasScopedNextAttackPowerBonus(ps *PlayerState, skill *CardInstance) bool {
+	if cardImmuneToOtherEffects(skill) {
+		return false
+	}
+	for _, modifier := range ps.TempModifiers {
+		if modifier.Type == TempModNextAttackSpellPowerBonus && modifier.TargetInstanceID != "" &&
+			modifier.RemainingUses > 0 && nextPowerBonusApplies(modifier, skill, skillPurposeAttack) {
+			return true
+		}
 	}
 	return false
 }

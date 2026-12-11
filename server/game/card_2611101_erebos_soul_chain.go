@@ -1,103 +1,75 @@
 package game
 
+import "fmt"
+
 type Card2611101ErebosSoulChain struct{ AlwaysActive }
 
-func (Card2611101ErebosSoulChain) ID() string { return "2611101" }
-
+func (Card2611101ErebosSoulChain) ID() string   { return "2611101" }
 func (Card2611101ErebosSoulChain) Name() string { return "厄瑞波斯的魂链" }
 
-func (Card2611101ErebosSoulChain) OnSpellCast(ctx *EffectContext) error {
-	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Source.UltimateUsed || ctx.Target == nil || ctx.Target.Card == nil || ctx.ExtraData == nil {
+const erebosSoulChainMarkedUnitStatus = "厄瑞波斯的魂链标记物"
+
+func (b Card2611101ErebosSoulChain) OnEnter(ctx *EffectContext) error {
+	e := ctx.Engine
+	candidates := e.enemyUnits(ctx.PlayerID, false, func(unit *CardInstance) bool {
+		return !e.hasStealthFromOpponent(ctx.PlayerID, unit) && e.acceptsCardEffect(ctx.Source, unit)
+	})
+	if len(candidates) == 0 {
 		return nil
 	}
-	castPlayer, _ := ctx.ExtraData["cast_player"].(int)
-	if castPlayer == ctx.PlayerID {
-		return nil
-	}
-	overexertUnits := spellInstancesFromData(ctx.ExtraData, "overexert_units")
-	if len(overexertUnits) == 0 {
-		return nil
-	}
-	markedUnits := 0
-	for _, unit := range overexertUnits {
-		if unit == nil || unit.Card == nil || unit.OwnerID != castPlayer || !unit.Card.IsCompanion() {
-			continue
-		}
-		if unit.Statuses == nil {
-			unit.Statuses = make(map[string]int)
-		}
-		unit.Statuses[erebosSoulChainMarkedUnitStatus]++
-		unit.Statuses[soulChainUnitKey(ctx.Source)] = 1
-		markedUnits++
-	}
-	if markedUnits == 0 {
-		return nil
-	}
-	markedSpells := 0
-	for _, spell := range append([]*CardInstance{ctx.Target}, spellInstancesFromData(ctx.ExtraData, "boost_skills")...) {
-		if spell == nil || spell.Card == nil || spell.OwnerID != castPlayer || !isCombatSpellCard(spell.Card) {
-			continue
-		}
-		if spell.Statuses == nil {
-			spell.Statuses = make(map[string]int)
-		}
-		spell.Statuses[erebosSoulChainMarkedSpellStatus]++
-		spell.Statuses[soulChainSpellKey(ctx.Source)] = 1
-		markedSpells++
-	}
-	if markedSpells > 0 {
-		ctx.Source.UltimateUsed = true
-		ctx.Engine.emit(GameEvent{Type: "effect_trigger", Player: ctx.PlayerID, Data: map[string]any{
-			"source":        cardToInfo(ctx.Source),
-			"effect":        "erebos_soul_chain_mark",
-			"cast_player":   castPlayer,
-			"marked_units":  markedUnits,
-			"marked_spells": markedSpells,
-		}})
-	}
+	e.SetPendingActionWithError(ctx.PlayerID, "erebos_soul_chain_mark", "厄瑞波斯的魂链:标记1个敌方伙伴",
+		candidates, 1, 1, nil, false, func(selected []string, _ map[string]any) error {
+			target := selectedUnitFromCandidates(e, selected, candidates)
+			if target == nil || !e.unitStillOnField(target) || !e.isEnemy(ctx.PlayerID, target.OwnerID) ||
+				!e.cardStillOnField(ctx.Source) || !e.acceptsCardEffect(ctx.Source, target) {
+				return fmt.Errorf("厄瑞波斯的魂链的目标已失效")
+			}
+			b.ClearFieldExitState(e, ctx.Source)
+			target.Statuses[soulChainUnitKey(ctx.Source)] = 1
+			target.Statuses[erebosSoulChainMarkedUnitStatus]++
+			return nil
+		})
 	return nil
 }
 
-func (Card2611101ErebosSoulChain) OnConsume(ctx *EffectContext) error {
-	if ctx == nil || ctx.Engine == nil || ctx.Target == nil {
-		return nil
+func (Card2611101ErebosSoulChain) ClearFieldExitState(e *Engine, source *CardInstance) {
+	key := soulChainUnitKey(source)
+	for _, player := range e.State.Players {
+		for _, unit := range e.ruleSources(player) {
+			if unit.Statuses[key] > 0 {
+				delete(unit.Statuses, key)
+				unit.Statuses[erebosSoulChainMarkedUnitStatus]--
+				if unit.Statuses[erebosSoulChainMarkedUnitStatus] <= 0 {
+					delete(unit.Statuses, erebosSoulChainMarkedUnitStatus)
+				}
+			}
+		}
 	}
-	ctx.Engine.weakenSoulChainGroup(ctx.Source, ctx.Target)
+}
+
+func (b Card2611101ErebosSoulChain) OnConsume(ctx *EffectContext) error {
+	b.weakenAfterMarkedUnit(ctx, ctx.Target)
 	return nil
 }
 
-var _ OnSpellCastBehavior = Card2611101ErebosSoulChain{}
-
-var _ OnConsumeBehavior = Card2611101ErebosSoulChain{}
-
-func soulChainUnitKey(source *CardInstance) string  { return "soul_chain_unit:" + source.InstanceID }
-func soulChainSpellKey(source *CardInstance) string { return "soul_chain_spell:" + source.InstanceID }
-
-func (e *Engine) weakenErebosSoulChainMarkedSpellsForUnit(unit *CardInstance) int {
-	if e == nil || unit == nil {
-		return 0
+func (b Card2611101ErebosSoulChain) OnEnemyOverexertPayment(ctx *EffectContext, event OverexertPaymentEvent) {
+	for _, unit := range event.Units {
+		b.weakenAfterMarkedUnit(ctx, unit)
 	}
-	total := 0
-	for _, ps := range e.State.Players {
-		for _, source := range e.ruleSources(ps) {
-			if source.Card != nil && source.Card.Number == "2611101" && !e.hasEffectiveStatus(source, StatusPetrify) {
-				total += e.weakenSoulChainGroup(source, unit)
+}
+
+func (Card2611101ErebosSoulChain) weakenAfterMarkedUnit(ctx *EffectContext, unit *CardInstance) {
+	e, source := ctx.Engine, ctx.Source
+	if unit == nil || !e.isEnemy(ctx.PlayerID, unit.OwnerID) || unit.Statuses[soulChainUnitKey(source)] == 0 {
+		return
+	}
+	for _, seat := range e.enemySeats(ctx.PlayerID) {
+		for _, spell := range e.ruleSources(e.State.Players[seat]) {
+			if isCombatSpellCard(spell.Card) && canInstanceBeWeakened(spell) && e.acceptsCardEffect(source, spell) {
+				e.addStatus(spell, StatusWeaken, 1)
 			}
 		}
 	}
-	return total
 }
-func (e *Engine) weakenSoulChainGroup(source, unit *CardInstance) int {
-	if source == nil || unit == nil || unit.Statuses[soulChainUnitKey(source)] <= 0 {
-		return 0
-	}
-	count := 0
-	for _, ps := range e.State.Players {
-		for _, spell := range e.ruleSources(ps) {
-			if spell.Statuses[soulChainSpellKey(source)] > 0 && canInstanceBeWeakened(spell) && e.addStatus(spell, StatusWeaken, 1) {
-				count++
-			}
-		}
-	}
-	return count
-}
+
+func soulChainUnitKey(source *CardInstance) string { return "soul_chain_source:" + source.InstanceID }

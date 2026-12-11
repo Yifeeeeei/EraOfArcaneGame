@@ -26,19 +26,24 @@ func (Card3621101BloodPledge) OnSpellHit(ctx *EffectContext) error {
 		return nil
 	}
 	ctx.Engine.State.Players[ctx.PlayerID].GainElements(map[string]int{model.ElementShadow: 2})
-	ctx.Engine.addTemporaryModifier(ctx.PlayerID, TemporaryModifier{
+	if ctx.Source.copySource != nil {
+		return nil
+	}
+	visit := fieldVisit(ctx.Source)
+	if visit.departed != nil {
+		return nil
+	}
+	bonus := TemporaryModifier{
 		Type:             TempModNextAttackSpellPowerBonus,
 		SourceCardNumber: ctx.Source.Card.Number,
 		SourceName:       ctx.Source.Card.Name,
+		TargetInstanceID: ctx.Source.InstanceID,
 		Amount:           2,
 		RemainingUses:    1,
-	})
-	ctx.Engine.addTemporaryModifier(ctx.PlayerID, TemporaryModifier{
-		Type:             TempModNextSkillUseAttackBonus,
-		SourceCardNumber: ctx.Source.Card.Number,
-		SourceName:       ctx.Source.Card.Name,
-		Amount:           1,
-		RemainingUses:    1,
-	})
+		targetVisit:      visit,
+	}
+	ctx.Engine.addTemporaryModifier(ctx.PlayerID, bonus)
+	bonus.Type, bonus.Amount = TempModNextSkillUseAttackBonus, 1
+	ctx.Engine.addTemporaryModifier(ctx.PlayerID, bonus)
 	return nil
 }

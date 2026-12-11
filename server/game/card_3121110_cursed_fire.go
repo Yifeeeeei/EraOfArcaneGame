@@ -103,7 +103,7 @@ func (e *Engine) useCursedFireScrollFromHand(playerID int, scroll *CardInstance,
 		data["area_row"] = float64(target.AreaOrigin.Row)
 	}
 	return e.replacePendingSpell(func() error {
-		return e.useSpellScrollItemWithCost(playerID, ActionMessage{Data: data}, scroll, handIdx, map[string]int{})
+		return e.castSpellWithScrollCost(playerID, ActionMessage{Data: data}, map[string]int{})
 	})
 }
 

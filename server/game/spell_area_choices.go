@@ -22,7 +22,7 @@ func (e *Engine) spellAreaForTarget(skill *CardInstance, target SpellTarget) Spe
 	}
 	return e.effectiveSpellArea(skill)
 }
-func (e *Engine) chooseCastSpellArea(playerID int, skill *CardInstance, action ActionMessage) bool {
+func (e *Engine) chooseCastSpellArea(playerID int, skill *CardInstance, action ActionMessage, retry func(ActionMessage) error) bool {
 	choices := e.spellAreaChoices(skill)
 	if len(choices) < 2 || action.Data["area"] != nil {
 		return false
@@ -38,7 +38,7 @@ func (e *Engine) chooseCastSpellArea(playerID int, skill *CardInstance, action A
 			data[k] = v
 		}
 		data["area"] = firstSelected(selected)
-		return e.handleCastSpell(playerID, ActionMessage{Data: data})
+		return retry(ActionMessage{Data: data})
 	})
 	return true
 }

@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>奥术纪元 — 对战</title>
     <link rel="icon" href="/favicon.ico">
     <script src="vendor/vue.global.prod.js"></script>
@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="css/card-keywords.css">
     <link rel="stylesheet" href="css/tutorial.css">
     <link rel="stylesheet" href="css/battle-teams.css">
+    <link rel="stylesheet" href="css/battle-mobile.css">
     <script src="js/tutorial.js"></script>
     <script src="assets/card-keyword-index.js"></script>
     <script src="js/card-keywords.js"></script>
@@ -28,8 +29,13 @@
 </head>
 <body class="match-page">
     <div id="app" v-cloak>
-        <header class="match-status"><a href="/" class="brand" @click.prevent="returnToLobby"><span v-html="crest"></span><span><strong>奥术纪元</strong><small>ERA OF ARCANE</small></span></a><span>房间 {{ roomID }}<template v-if="gameState"> · <template v-if="gameState.phase === 'mulligan'">起手准备</template><template v-else>第 {{ gameState.turn_number }} 回合</template></template></span><span v-if="gameState && gameState.phase !== 'game_over' && gameState.phase !== 'mulligan'">{{ isTeamMatch ? (gameState.active_team === 0 ? '甲队回合' : '乙队回合') : '回合：' + (isSpectator ? '玩家' + ((gameState.current_turn || 0) + 1) : isMyTurn ? '己方' : '对方') }}</span><strong aria-live="polite"><template v-if="gameState">决策：</template>{{ decisionOwnerLabel }}</strong><span class="connection-dot">{{ connected ? '已连接' : '已断线' }}</span>
-            <button v-if="resultRevealTimer !== null" class="mini-btn" type="button" @click="revealResult">查看结果</button>
+        <header class="match-status">
+            <a href="/" class="brand" @click.prevent="returnToLobby"><span v-html="crest"></span><span><strong>奥术纪元</strong><small>ERA OF ARCANE</small></span></a>
+            <span class="match-room">房间 {{ roomID }}<template v-if="gameState"> · <template v-if="gameState.phase === 'mulligan'">起手准备</template><template v-else>第 {{ gameState.turn_number }} 回合</template></template></span>
+            <span class="match-turn" v-if="gameState && gameState.phase !== 'game_over' && gameState.phase !== 'mulligan'">{{ isTeamMatch ? (gameState.active_team === 0 ? '甲队回合' : '乙队回合') : '回合：' + (isSpectator ? '玩家' + ((gameState.current_turn || 0) + 1) : isMyTurn ? '己方' : '对方') }}</span>
+            <strong aria-live="polite"><template v-if="gameState">决策：</template>{{ decisionOwnerLabel }}</strong>
+            <span class="connection-dot">{{ connected ? '已连接' : '已断线' }}</span>
+            <button v-if="resultRevealTimer !== null" class="mini-btn match-reveal-result" type="button" @click="revealResult">查看结果</button>
             <button class="mini-btn" data-open-settings aria-label="界面设置">⚙</button>
         </header>
 
@@ -219,7 +225,13 @@
         <!-- ═══════════════════════════════════════ -->
         <!-- ═══       MAIN GAME LAYOUT         ═══ -->
         <!-- ═══════════════════════════════════════ -->
-        <nav v-if="gameState" class="mobile-jump"><a v-if="tutorial" href="#tutorial-guide">教学指引</a><a href="#arena">战场</a><a href="#hand">手牌</a><a href="#decision">当前决策</a></nav>
+        <nav v-if="gameState" class="mobile-jump" aria-label="手机对局导航">
+            <a v-if="tutorial" href="#tutorial-guide" :aria-current="mobileSection === 'tutorial-guide' ? 'location' : null" @click.prevent="openMobileSection('tutorial-guide')">教学</a>
+            <a href="#arena" :aria-current="mobileSection === 'arena' ? 'location' : null" @click.prevent="openMobileSection('arena')">战场</a>
+            <a v-if="!isSpectator" href="#hand" :aria-current="mobileSection === 'hand' ? 'location' : null" @click.prevent="openMobileSection('hand', 'hand')">手牌</a>
+            <a href="#match-dock" :aria-current="mobileSection === 'match-dock' ? 'location' : null" @click.prevent="openMobileSection('match-dock', isSpectator ? 'events' : 'skills')">{{ isSpectator ? '记录' : '技能池' }}</a>
+            <a v-if="!isSpectator" href="#decision" :aria-current="mobileSection === 'decision' ? 'location' : null" :class="{ 'decision-needed': workspaceMode !== 'idle' }" @click.prevent="openMobileSection('decision')">决策</a>
+        </nav>
         <div v-if="gameState" class="game-layout" :class="{'is-team-match':isTeamMatch,'is-team-spectator':isTeamMatch && isSpectator}" :data-mode="workspaceMode" :inert="!connected || (gameState.phase === 'game_over' && !resultDismissed)" @click.capture="guardInteraction" @keydown.capture="defenseKeydown">
 
             <!-- ── LEFT SIDEBAR ── -->
@@ -405,10 +417,11 @@
                                                     :data-slot-index="index" :data-instance-id="card?.instance_id"
                                                     :disabled="!card" :aria-hidden="!card || undefined" :title="card?.is_hidden ? '盖放' : card?.name"
                                                     v-bind="card && board.player_id===mySlot ? defenseCardAttrs(card) : {}"
-                                                    @mouseenter="previewCard(card)" @click="card && (board.player_id===mySlot ? showCardContextMenu($event,card,kind==='skills'?'skill':'field') : showCardDetail(card))">
+                                                    @mouseenter="previewCard(card)" @click="card && teamRackClick(board,kind,card,$event)">
                                                 <template v-if="card">
                                                     <span class="team-slot-art"><img v-bind="artAttrs(card)" class="slot-img" :class="{horizontal:card.is_horizontal,'set-card-back':card.is_hidden}" alt="" @error="imageFallback"></span>
                                                     <span class="slot-card-name">{{ card.is_hidden ? '盖放' : card.name }}</span>
+                                                    <span v-if="board.player_id===mySlot && kind==='skills' && canBoostWith(card)" class="badge">{{ selectedBoostSkills.includes(card.instance_id) ? '取消强化' : '强化' }}</span>
                                                     <span v-if="combatStats(card).length" class="slot-combat-stats">
                                                         <b v-for="stat in combatStats(card)" :key="stat.key" class="combat-stat" :class="{increased:stat.change > 0, decreased:stat.change < 0}" :title="stat.title">{{ stat.short }}{{ stat.value }}</b>
                                                     </span>
@@ -644,7 +657,7 @@
                                                 <div v-if="canShowCostHint(entry.card) && !(canCastSkill(entry.card) || canUsePerTurn(entry.card))" class="slot-cost-hint">
                                                     {{ missingCostText(attackActionCost(entry.card, [])) }}
                                                 </div>
-                                                <button v-if="selectedSkill && canBoostWith(entry.card)" type="button" class="boost-btn" :aria-pressed="selectedBoostSkills.includes(entry.card.instance_id)"
+                                                <button v-if="canBoostWith(entry.card)" type="button" class="boost-btn" :aria-pressed="selectedBoostSkills.includes(entry.card.instance_id)"
                                                      @click.stop="toggleBoostSkill(entry.card)">
                                                     {{ selectedBoostSkills.includes(entry.card.instance_id) ? '取消强化' : '强化' }}
                                                 </button>
@@ -765,7 +778,7 @@
                 </div>
                 <p v-else>将鼠标移到可见卡牌上查看详情。</p>
             </aside>
-            <nav class="dock-tabs" aria-label="手牌与技能池">
+            <nav id="match-dock" class="dock-tabs" aria-label="手牌与技能池">
                 <button data-inspect @click="railTab = 'hand'" :aria-pressed="railTab === 'hand'">{{ isSpectator ? '隐藏手牌' : '手牌 ' + myHand.length }}</button>
                 <button v-if="!isSpectator" data-inspect @click="railTab = 'skills'" :aria-pressed="railTab === 'skills'">技能池</button>
                 <button data-inspect @click="railTab = 'events'" :aria-pressed="railTab === 'events'">记录</button>
@@ -868,6 +881,12 @@
                 <div class="decision-scroll">
                 <section v-if="tutorialDefenseHint" class="tutorial-defense-coach" aria-live="polite"><small>本教程 · 当前操作</small><h3>{{ tutorialDefenseHint.title }}</h3><p>{{ tutorialDefenseHint.text }}</p><button v-if="tutorialDefenseHint.cardId" class="btn tutorial-defense-choice" :disabled="actionBusy" @click="pickDefenseCard(tutorialDefenseHint.cardId)">{{ tutorialDefenseHint.choiceLabel }}</button></section>
                 <p v-else class="defense-instruction" aria-live="polite">{{ defenseStep===0?'选择主防御牌，或选择响应。':defenseStep===1?'选择强化，也可跳过。':defenseStep===2?'选择透支；不足时可返回重选防御。':'核对组合与实际支付。' }}</p>
+                <div v-if="!tutorialDefenseHint && defenseStepCandidates.length" class="mobile-defense-cards" aria-label="当前可选牌">
+                    <div v-for="{card} in defenseStepCandidates" :key="card.instance_id">
+                        <button class="btn" :aria-pressed="defenseIsSelected(card.instance_id)" :disabled="actionBusy" @click="pickDefenseCard(card.instance_id)">{{ card.name }}</button>
+                        <button class="mini-btn" data-inspect :aria-label="'查看'+card.name" @click="showCardDetail(card)">查看</button>
+                    </div>
+                </div>
                 <p v-if="defensePickMode!=='normal'">{{ defensePickMode==='reaction'?'当前选择响应牌，发动前仍需确认。':'选择要消耗的火焰伙伴。确认防御后，该伙伴横置并留在场上。' }} <button @click="defensePickMode='normal'">返回当前步骤</button></p>
                 <div class="defense-locators" v-if="defenseStep<3 && !tutorialDefenseHint">
                     <button class="defense-locate-button" @click="locateDefenseCards()" :disabled="!defenseStepCandidates.length"><span aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="6"></circle><path d="M12 2v5m0 10v5M2 12h5m10 0h5"></path><circle cx="12" cy="12" r="1.5"></circle></svg></span> 定位可选牌 <b>{{ defenseStepCandidates.length }}</b></button>
@@ -1160,16 +1179,18 @@
                     <div class="eyebrow">{{ isMyTurn ? '行动准备' : '等待交接' }}</div>
                     <h2>{{ guideKicker }}</h2><p>{{ currentHint }}</p>
                     <button v-for="card in teamReactions" :key="card.instance_id" type="button" class="btn" :disabled="actionBusy" @click="teamReact(card)">响应 · {{ card.name }}</button>
-                    <button v-if="selectedHandCard || selectedAttacker || selectedSkill" class="btn" @click="clearSelection">取消本地选择</button>
-                    <div v-if="selectedSkill" class="local-selection"><strong>{{ selectedSkill.name }}</strong><p>当前费用：{{ costLabel(attackActionCost(selectedSkill, selectedBoostSkills)) }}</p><p v-if="tutorial">本教程只使用这张主法术，当前不添加强化。</p><p v-else>已选强化 {{ selectedBoostSkills.length }} 项；可点击手牌或技能的强化按钮调整。</p><button v-if="!skillNeedsTarget(selectedSkill)" class="btn btn-success" @click="castSpellWithoutTarget">准备施放</button></div>
+                    <button v-if="selectedHandCard || selectedAttacker || selectedMainSpell" class="btn" @click="clearSelection">取消本地选择</button>
+                    <div v-if="selectedMainSpell" class="local-selection"><strong>{{ selectedMainSpell.name }}</strong><p>当前费用：{{ costLabel(attackActionCost(selectedMainSpell, selectedBoostSkills)) }}</p><p v-if="tutorial">本教程只使用这张主法术，当前不添加强化。</p><p v-else-if="selectedMainSpell.can_be_boosted">已选强化 {{ selectedBoostSkills.length }} 项，可点击手牌或技能的强化按钮调整。</p><button v-if="!skillNeedsTarget(selectedMainSpell)" class="btn btn-success" @click="selectedItemSpellScroll ? useSpellScrollAt() : castSpellWithoutTarget()">准备施放</button></div>
                     <button v-if="selectedHandCard && selectedHandCard.type === '道具' && !selectedHandCard.is_terrain" class="btn" @click="selectHandCard(selectedHandCard)">准备使用 {{ selectedHandCard.name }}</button>
 
                 </div>
             </aside>
-            <div class="turn-actions">
-                <button v-if="isMyTurn && gameState.phase === 'main'" @click="endTurn" class="btn btn-primary btn-end-turn" :disabled="actionBusy || workspaceMode !== 'idle' || !tutorialAllows('end_turn')">{{ isTeamMatch ? '结束出牌' : '结束回合' }}</button>
+            <div id="turn-actions" class="turn-actions">
+                <button v-if="isMyTurn && gameState.phase === 'main'" @click="endTurn" class="btn btn-primary btn-end-turn" :disabled="!!consumeSequence || actionBusy || workspaceMode !== 'idle' || !tutorialAllows('end_turn')">{{ isTeamMatch ? '结束出牌' : '结束回合' }}</button>
                 <button v-else-if="isTeamMatch && !isSpectator && gameState.you?.turn_ready && gameState.phase==='main'" type="button" class="btn" @click="resumeTeamTurn" :disabled="actionBusy">继续出牌</button>
                 <div v-else class="turn-waiting">{{ decisionOwnerLabel }}</div>
+                <button v-if="!tutorial && isMyTurn && gameState.phase === 'main'" type="button" class="btn" data-inspect @click="toggleConsumeAll"
+                        :disabled="!consumeSequence && !canStartConsumeAll" title="按人物、伙伴、装备、地形的顺序，逐张消耗有负载的卡牌">{{ consumeSequence ? '停止后续消耗' : '一键消耗' }}</button>
                 <button class="mini-btn" data-inspect @click="railTab = railTab === 'events' ? 'hand' : 'events'">对局记录</button>
             </div>
             <!-- ── HAND BAR ── -->
@@ -1178,7 +1199,7 @@
                     <button data-inspect @click="changeFanPage(-1)" :disabled="currentFanPage === 0" aria-label="上一页手牌">‹</button>
                     <span>{{ currentFanPage+1 }} / {{ fanPageCount }} · 共 {{ myHand.length }} 张</span>
                     <button data-inspect @click="changeFanPage(1)" :disabled="currentFanPage+1 >= fanPageCount" aria-label="下一页手牌">›</button>
-                    <button data-inspect @click="fanLayout = fanLayout === 'fan' ? 'flat' : 'fan'">{{ fanLayout === 'fan' ? '平铺' : '扇形' }}</button>
+                    <button class="fan-layout-toggle" data-inspect @click="fanLayout = fanLayout === 'fan' ? 'flat' : 'fan'">{{ fanLayout === 'fan' ? '平铺' : '扇形' }}</button>
                     <label>间距<input data-inspect type="range" aria-label="手牌间距" min="60" max="125" v-model.number="fanSpread"></label>
                 </div>
                 <details v-if="tutorialArchivedHand.length" class="tutorial-unused"><summary>本教程暂不用的手牌（{{ tutorialArchivedHand.length }} 张）· 仍计入手牌数量</summary><button v-for="card in tutorialArchivedHand" :key="card.instance_id" class="mini-btn" data-inspect @click="showCardDetail(card)">{{ card.name }} · 查看</button></details>
@@ -1202,7 +1223,7 @@
                         </div>
                     </div>
                 </div>
-                <button v-if="selectedSkill && fanPreviewCard && canBoostWith(fanPreviewCard)" class="fan-boost" @click="toggleBoostSkill(fanPreviewCard)">{{ selectedBoostSkills.includes(fanPreviewCard.instance_id) ? '取消强化' : '强化' }} {{ fanPreviewCard.name }}</button>
+                <button v-if="selectedMainSpell && fanPreviewCard && canBoostWith(fanPreviewCard)" class="fan-boost" @click="toggleBoostSkill(fanPreviewCard)">{{ selectedBoostSkills.includes(fanPreviewCard.instance_id) ? '取消强化' : '强化' }} {{ fanPreviewCard.name }}</button>
             </div>
 
         </div><!-- /game-layout -->
