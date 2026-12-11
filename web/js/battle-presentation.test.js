@@ -65,3 +65,16 @@ test("combat stats show the current value, including zero and decreases", () => 
   assert.deepEqual(P.combatStats(card).map(stat => stat.title), ["攻击 0（-3）", "威力 6（+2）"]);
   assert.deepEqual(P.combatStats({ ...card, is_hidden: true }), []);
 });
+
+test("normal consumption and tap abilities use distinct action labels", () => {
+  const pickaxe = { has_per_turn: true, per_turn_requires_tap: true, per_turn_label: "消耗翻取" };
+  assert.equal(P.consumeActionLabel(pickaxe), "消耗（无负载）");
+  assert.equal(P.abilityLabel(pickaxe, "per_turn"), "消耗翻取");
+  assert.equal(P.abilityLabel({ ...pickaxe, per_turn_label: "消耗" }, "per_turn"), "消耗发动");
+  assert.equal(P.abilityLabel({ ...pickaxe, per_turn_label: "回合技" }, "per_turn"), "消耗发动");
+
+  const tapUltimate = { has_ultimate: true, ultimate_requires_tap: true, elements_gain: { 火: 1 } };
+  assert.equal(P.consumeActionLabel(tapUltimate), "消耗取元素");
+  assert.equal(P.abilityLabel(tapUltimate, "ultimate"), "消耗发动绝技");
+  assert.equal(P.consumeActionLabel({ elements_gain: { 火: 1 } }), "消耗");
+});

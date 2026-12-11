@@ -14,6 +14,8 @@ func (Card2011102ForesightOrb) ID() string { return "2011102" }
 
 func (Card2011102ForesightOrb) Name() string { return "预知宝珠" }
 
+func (Card2011102ForesightOrb) PerTurnLabel(*CardInstance) string { return "消耗重排牌库顶" }
+
 func (Card2011102ForesightOrb) OnPerTurn(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil {
 		return nil

@@ -11,6 +11,8 @@ func (Card1121114LegionGeneral) ID() string { return "1121114" }
 
 func (Card1121114LegionGeneral) Name() string { return "军团将星" }
 
+func (Card1121114LegionGeneral) PerTurnLabel(*CardInstance) string { return "消耗其他火焰伙伴" }
+
 func legionGeneralTargets(ctx *EffectContext) []map[string]any {
 	return ctx.Engine.alliedUnits(ctx.PlayerID, false, func(card *CardInstance) bool {
 		return card != ctx.Source && isFireCompanion(card) && ctx.Engine.canConsumeCard(card)

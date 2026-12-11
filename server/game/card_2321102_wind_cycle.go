@@ -12,7 +12,7 @@ func (Card2321102WindCycle) ID() string { return "2321102" }
 func (Card2321102WindCycle) Name() string { return "风之轮回" }
 
 func (Card2321102WindCycle) PerTurnLabel(*CardInstance) string {
-	return "主动"
+	return "消耗并献祭"
 }
 
 func (Card2321102WindCycle) OnPerTurn(ctx *EffectContext) error {

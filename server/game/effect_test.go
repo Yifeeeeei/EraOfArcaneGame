@@ -6793,6 +6793,9 @@ func TestRoyalConflictResetAndTemporaryAbilityEffects(t *testing.T) {
 		pickaxe.SlotIndex = 0
 		pickaxe.IsHorizontal = false
 		p0.Equipment[0] = pickaxe
+		if info := cardToInfo(pickaxe); info["per_turn_label"] != "消耗翻取" || info["per_turn_requires_tap"] != true {
+			t.Fatalf("2421109 should expose its labeled tap ability, info=%v", info)
+		}
 		unflippable := NewCardInstance(baseCard(t, "2211101"), 0, 1)
 		item := NewCardInstance(baseCard(t, "2021101"), 0, 1)
 		companion := NewCardInstance(baseCard(t, "1421101"), 0, 1)
@@ -6814,6 +6817,11 @@ func TestRoyalConflictResetAndTemporaryAbilityEffects(t *testing.T) {
 		}
 		if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "cave_elf_pickaxe_kind" || len(engine.State.PendingAction.Candidates) != 2 {
 			t.Fatalf("2421109 should ask for companion/item kind, pending=%+v", engine.State.PendingAction)
+		}
+		for i, label := range []string{"翻取伙伴", "翻取道具"} {
+			if got := engine.State.PendingAction.Candidates[i]["name"]; got != label {
+				t.Fatalf("2421109 choice %d label = %v, want %s", i, got, label)
+			}
 		}
 		resolvePendingSelection(t, engine, 0, "companion")
 		if !pickaxe.IsHorizontal || pickaxe.UsedThisTurn != 1 {

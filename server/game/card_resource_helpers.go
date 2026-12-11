@@ -43,6 +43,12 @@ func (m markerEquipment) ID() string { return m.id }
 
 func (m markerEquipment) Name() string { return m.name }
 
+func (markerEquipment) AbilityRequiresTap(trigger EffectTrigger) bool {
+	return trigger == TriggerPerTurn
+}
+
+func (markerEquipment) PerTurnLabel(*CardInstance) string { return "消耗并取除标记" }
+
 func (m markerEquipment) PerTurnLimit() int {
 	if m.limit > 0 {
 		return m.limit

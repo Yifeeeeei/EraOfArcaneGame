@@ -141,7 +141,7 @@
                     <div class="detail-actions" v-if="canCastSkill(detailCard) || canUsePerTurn(detailCard) || canUseUltimate(detailCard)">
                         <button v-if="canCastSkill(detailCard)" @click.stop="castDetailSkill(detailCard)">施放</button>
                         <button v-if="canUsePerTurn(detailCard)" @click.stop="useDetailAbility(detailCard, 'per_turn')">{{ abilityLabel(detailCard, 'per_turn') }}</button>
-                        <button v-if="canUseUltimate(detailCard)" @click.stop="useDetailAbility(detailCard, 'ultimate')">绝技</button>
+                        <button v-if="canUseUltimate(detailCard)" @click.stop="useDetailAbility(detailCard, 'ultimate')">{{ abilityLabel(detailCard, 'ultimate') }}</button>
                     </div>
                     <div class="status-badges detail-status-badges" v-if="statusEntries(detailCard, 0).length">
                         <span v-for="s in statusEntries(detailCard, 0)" :key="s.label" class="status-badge">{{ s.label }}</span>
@@ -289,7 +289,7 @@
                                 <button v-if="canUsePerTurn(myState.hero)" class="action-btn ability small"
                                         @click.stop="useAbility(myState.hero, 'per_turn')">{{ abilityLabel(myState.hero, 'per_turn') }}</button>
                                 <button v-if="canUseUltimate(myState.hero)" class="action-btn ability ultimate small"
-                                        @click.stop="useAbility(myState.hero, 'ultimate')">绝技</button>
+                                        @click.stop="useAbility(myState.hero, 'ultimate')">{{ abilityLabel(myState.hero, 'ultimate') }}</button>
                             </div>
                         </div>
                     </div>
@@ -672,13 +672,13 @@
                                                      :class="{horizontal: entry.card.is_horizontal}">
                                                 <div class="equipment-actions" v-if="isMyTurn && gameState.phase === 'main'">
                                                     <button v-if="canConsumeUnit(entry.card)"
-                                                            class="action-btn consume small" @click.stop="consumeCard(entry.card)">消耗</button>
+                                                            class="action-btn consume small" @click.stop="consumeCard(entry.card)">{{ consumeActionLabel(entry.card) }}</button>
                                                     <button v-if="canAttackWith(entry.card)"
                                                             class="action-btn attack small" @click.stop="selectAttacker(entry.card)">攻击</button>
                                                     <button v-if="canUsePerTurn(entry.card)"
                                                             class="action-btn ability small" @click.stop="useAbility(entry.card, 'per_turn')">{{ abilityLabel(entry.card, 'per_turn') }}</button>
                                                     <button v-if="canUseUltimate(entry.card)"
-                                                            class="action-btn ability ultimate small" @click.stop="useAbility(entry.card, 'ultimate')">绝技</button>
+                                                            class="action-btn ability ultimate small" @click.stop="useAbility(entry.card, 'ultimate')">{{ abilityLabel(entry.card, 'ultimate') }}</button>
                                                 </div>
                                             </template>
                                         </div>

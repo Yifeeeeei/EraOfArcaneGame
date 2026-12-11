@@ -11,7 +11,7 @@ func (Card2321101ThunderChain) ID() string { return "2321101" }
 func (Card2321101ThunderChain) Name() string { return "雷之链" }
 
 func (Card2321101ThunderChain) PerTurnLabel(*CardInstance) string {
-	return "充能"
+	return "消耗充能"
 }
 
 func (Card2321101ThunderChain) OnPerTurn(ctx *EffectContext) error {

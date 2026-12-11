@@ -88,7 +88,23 @@
       return [{ key, label, short, value, change, title: `${label} ${value}${change ? `（${change > 0 ? "+" : ""}${change}）` : ""}` }];
     });
   }
-  const api = { statuses, slotPages, cardPage, needsTarget, combatStats };
+  function consumeActionLabel(card) {
+    const hasTapAbility =
+      (card?.has_per_turn && card.per_turn_requires_tap) ||
+      (card?.has_ultimate && card.ultimate_requires_tap);
+    if (!hasTapAbility) return "消耗";
+    return Object.values(card.elements_gain || {}).some((amount) => amount > 0)
+      ? "消耗取元素"
+      : "消耗（无负载）";
+  }
+  function abilityLabel(card, abilityType) {
+    if (abilityType === "ultimate")
+      return card?.ultimate_requires_tap ? "消耗发动绝技" : "绝技";
+    const label = card?.per_turn_label;
+    if (label && label !== "回合技" && label !== "消耗") return label;
+    return card?.per_turn_requires_tap || label === "消耗" ? "消耗发动" : "回合技";
+  }
+  const api = { statuses, slotPages, cardPage, needsTarget, combatStats, consumeActionLabel, abilityLabel };
   if (typeof module !== "undefined") module.exports = api;
   root.ArcaneBattlePresentation = api;
 })(typeof window === "undefined" ? globalThis : window);

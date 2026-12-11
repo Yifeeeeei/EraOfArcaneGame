@@ -6,6 +6,7 @@
     <title>奥术纪元 — 对战</title>
     <link rel="icon" href="/favicon.ico">
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="js/battle-presentation.js"></script>
     <link rel="stylesheet" href="css/game.css?v=20260703-interaction-card-meta">
 </head>
 <body>
@@ -437,7 +438,7 @@
                     <div class="detail-actions" v-if="canCastSkill(detailCard) || canUsePerTurn(detailCard) || canUseUltimate(detailCard)">
                         <button v-if="canCastSkill(detailCard)" @click.stop="castDetailSkill(detailCard)">施放</button>
                         <button v-if="canUsePerTurn(detailCard)" @click.stop="useDetailAbility(detailCard, 'per_turn')">{{ abilityLabel(detailCard, 'per_turn') }}</button>
-                        <button v-if="canUseUltimate(detailCard)" @click.stop="useDetailAbility(detailCard, 'ultimate')">绝技</button>
+                        <button v-if="canUseUltimate(detailCard)" @click.stop="useDetailAbility(detailCard, 'ultimate')">{{ abilityLabel(detailCard, 'ultimate') }}</button>
                     </div>
                     <div class="status-badges detail-status-badges" v-if="statusEntries(detailCard, 0).length">
                         <span v-for="s in statusEntries(detailCard, 0)" :key="s.label" class="status-badge">{{ s.label }}</span>
@@ -623,7 +624,7 @@
                                 <button v-if="canUsePerTurn(myState.hero)" class="action-btn ability small"
                                         @click.stop="useAbility(myState.hero, 'per_turn')">{{ abilityLabel(myState.hero, 'per_turn') }}</button>
                                 <button v-if="canUseUltimate(myState.hero)" class="action-btn ability ultimate small"
-                                        @click.stop="useAbility(myState.hero, 'ultimate')">绝技</button>
+                                        @click.stop="useAbility(myState.hero, 'ultimate')">{{ abilityLabel(myState.hero, 'ultimate') }}</button>
                             </div>
                         </div>
                     </div>
@@ -840,13 +841,13 @@
                                     </div>
                                     <div class="unit-actions" v-if="isMyTurn && gameState.phase === 'main'">
                                         <button v-if="canConsumeUnit(getMyUnit(col, row))"
-                                                class="action-btn consume" @click.stop="consumeCard(getMyUnit(col, row))">消耗</button>
+                                                class="action-btn consume" @click.stop="consumeCard(getMyUnit(col, row))">{{ consumeActionLabel(getMyUnit(col, row)) }}</button>
                                         <button v-if="canAttackWith(getMyUnit(col, row))"
                                                 class="action-btn attack" @click.stop="selectAttacker(getMyUnit(col, row))">攻击</button>
                                         <button v-if="canUsePerTurn(getMyUnit(col, row))"
                                                 class="action-btn ability" @click.stop="useAbility(getMyUnit(col, row), 'per_turn')">{{ abilityLabel(getMyUnit(col, row), 'per_turn') }}</button>
                                         <button v-if="canUseUltimate(getMyUnit(col, row))"
-                                                class="action-btn ability ultimate" @click.stop="useAbility(getMyUnit(col, row), 'ultimate')">绝技</button>
+                                                class="action-btn ability ultimate" @click.stop="useAbility(getMyUnit(col, row), 'ultimate')">{{ abilityLabel(getMyUnit(col, row), 'ultimate') }}</button>
                                     </div>
                                 </template>
                             </div>
@@ -903,13 +904,13 @@
                                                      :class="{horizontal: myEquipment[i-1].is_horizontal}">
                                                 <div class="equipment-actions" v-if="isMyTurn && gameState.phase === 'main'">
                                                     <button v-if="canConsumeUnit(myEquipment[i-1])"
-                                                            class="action-btn consume small" @click.stop="consumeCard(myEquipment[i-1])">消耗</button>
+                                                            class="action-btn consume small" @click.stop="consumeCard(myEquipment[i-1])">{{ consumeActionLabel(myEquipment[i-1]) }}</button>
                                                     <button v-if="canAttackWith(myEquipment[i-1])"
                                                             class="action-btn attack small" @click.stop="selectAttacker(myEquipment[i-1])">攻击</button>
                                                     <button v-if="canUsePerTurn(myEquipment[i-1])"
                                                             class="action-btn ability small" @click.stop="useAbility(myEquipment[i-1], 'per_turn')">{{ abilityLabel(myEquipment[i-1], 'per_turn') }}</button>
                                                     <button v-if="canUseUltimate(myEquipment[i-1])"
-                                                            class="action-btn ability ultimate small" @click.stop="useAbility(myEquipment[i-1], 'ultimate')">绝技</button>
+                                                            class="action-btn ability ultimate small" @click.stop="useAbility(myEquipment[i-1], 'ultimate')">{{ abilityLabel(myEquipment[i-1], 'ultimate') }}</button>
                                                 </div>
                                             </template>
                                         </div>
@@ -3681,20 +3682,19 @@
             function canUsePerTurn(unit) {
                 if (!unit || !unit.has_per_turn) return false;
                 if (unit.statuses?.['石化'] > 0 || unit.statuses?.['眩晕'] > 0) return false;
+                if (unit.per_turn_requires_tap && (unit.is_horizontal || unit.statuses?.['冷却'] > 0)) return false;
                 const limit = unit.per_turn_limit || 1;
-                return (unit.used_this_turn || 0) < limit;
+                return unit.per_turn_unlimited || (unit.used_this_turn || 0) < limit;
             }
 
             function canUseUltimate(unit) {
                 if (!unit || !unit.has_ultimate) return false;
                 if (unit.statuses?.['石化'] > 0 || unit.statuses?.['眩晕'] > 0) return false;
+                if (unit.ultimate_requires_tap && (unit.is_horizontal || unit.statuses?.['冷却'] > 0)) return false;
                 return !unit.ultimate_used;
             }
 
-            function abilityLabel(unit, abilityType) {
-                if (abilityType === 'ultimate') return '绝技';
-                return unit?.per_turn_label || '回合技';
-            }
+            const { abilityLabel, consumeActionLabel } = ArcaneBattlePresentation;
 
             function compactAbilityLabel(unit, abilityType) {
                 const label = abilityLabel(unit, abilityType);
@@ -4478,7 +4478,7 @@
                 handleCellClick, canConsumeUnit, consumeCard,
                 handleUnitImageClick,
                 canAttackWith, selectAttacker, isAttackTarget,
-                abilityLabel, compactAbilityLabel, castDetailSkill, useDetailAbility,
+                abilityLabel, consumeActionLabel, compactAbilityLabel, castDetailSkill, useDetailAbility,
                 canCastSkill, selectSkillToCast, canBoostWith, toggleBoostSkill, noDefend,
                 guideKicker, currentHint, waitingNotice, clearSelection, statusEntries,
                 hasActiveTargeting, activeTargetSpell, isValidOpponentTarget, isSpellTarget, isFriendlySpellTarget, isFriendlyHeroSpellTarget, handleMyHeroClick, canUseMyCell,

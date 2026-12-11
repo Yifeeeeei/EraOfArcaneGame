@@ -281,8 +281,14 @@
             const allocationAmounts = ref({});
             const resourceModes = ref({});
             const legacyURL = '/game-legacy.html' + location.search;
-            const actionLabels = { mulligan:'起手换牌', summon:'召唤伙伴', consume:'消耗获取元素', cast_spell:'声明法术', react_spell:'响应法术', defend:'防御', no_defend:'不防御', delegate_defense:'交给队友防御', attack:'单位攻击', equip:'装备 / 盖反制', learn_skill:'学习技能', use_item:'使用道具', place_terrain:'放置地形', use_ability:'发动能力', resolve_action:'确认选择', end_turn:'结束回合', resume_turn:'继续出牌', surrender:'投降', surrender_team:'队伍认输', offer_draw:'请求和局', respond_draw_offer:'回应和局' };
-            const draftTitle = computed(() => actionLabels[actionDraft.value?.action] || '确认行动');
+            const { abilityLabel, consumeActionLabel } = ArcaneBattlePresentation;
+            const actionLabels = { mulligan:'起手换牌', summon:'召唤伙伴', cast_spell:'声明法术', react_spell:'响应法术', defend:'防御', no_defend:'不防御', delegate_defense:'交给队友防御', attack:'单位攻击', equip:'装备 / 盖反制', learn_skill:'学习技能', use_item:'使用道具', place_terrain:'放置地形', resolve_action:'确认选择', end_turn:'结束回合', resume_turn:'继续出牌', surrender:'投降', surrender_team:'队伍认输', offer_draw:'请求和局', respond_draw_offer:'回应和局' };
+            const draftTitle = computed(() => {
+                const draft = actionDraft.value;
+                if (draft?.action === 'consume') return consumeActionLabel(findVisibleCard(draft.data.instance_id));
+                if (draft?.action === 'use_ability') return abilityLabel(findVisibleCard(draft.data.instance_id), draft.data.ability_type);
+                return actionLabels[draft?.action] || '确认行动';
+            });
             const decisionOwnerLabel = computed(() => {
                 const s = gameState.value;
                 if (!s) {
@@ -1295,11 +1301,11 @@
                 if (source === 'hand') { if (canPlayHandCard(c)) items.push({id:'use',label:c.type === '伙伴' ? '选择召唤位置' : '使用 / 装备'}); }
                 if (source === 'skill_pool' && canLearnSkill(c)) items.push({id:'learn',label:'学习技能'});
                 if (source === 'field' || source === 'skill') {
-                    if (source === 'field' && canConsumeUnit(c)) items.push({id:'consume',label:'消耗'});
+                    if (source === 'field' && canConsumeUnit(c)) items.push({id:'consume',label:consumeActionLabel(c)});
                     if (source === 'field' && canAttackWith(c)) items.push({id:'attack',label:'攻击'});
                     if (canCastSkill(c)) items.push({id:'cast',label:'施放'});
                     if (canUsePerTurn(c)) items.push({id:'per_turn',label:abilityLabel(c,'per_turn')});
-                    if (canUseUltimate(c)) items.push({id:'ultimate',label:'绝技'});
+                    if (canUseUltimate(c)) items.push({id:'ultimate',label:abilityLabel(c,'ultimate')});
                 }
                 return items;
             });
@@ -3200,11 +3206,6 @@
                 return !unit.ultimate_used;
             }
 
-            function abilityLabel(unit, abilityType) {
-                if (abilityType === 'ultimate') return '绝技';
-                return unit?.per_turn_label || '回合技';
-            }
-
             function compactAbilityLabel(unit, abilityType) {
                 const label = abilityLabel(unit, abilityType);
 
@@ -3768,7 +3769,7 @@
                 handleCellClick, canConsumeUnit, consumeCard,
                 handleUnitImageClick, handleTerrainClick,
                 canAttackWith, selectAttacker, isAttackTarget,
-                abilityLabel, compactAbilityLabel, castDetailSkill, useDetailAbility,
+                abilityLabel, consumeActionLabel, compactAbilityLabel, castDetailSkill, useDetailAbility,
                 canCastSkill, selectSkillToCast, canBoostWith, toggleBoostSkill, noDefend,
                 guideKicker, currentHint, waitingNotice, clearSelection, statusEntries,
                 hasActiveTargeting, activeTargetSpell, isValidOpponentTarget, isSpellTarget, isFriendlySpellTarget, isFriendlyHeroSpellTarget, handleMyHeroClick, canUseMyCell,

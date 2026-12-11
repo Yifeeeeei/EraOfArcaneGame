@@ -13,7 +13,7 @@ func (Card1021108AlchemyApprentice) ID() string { return "1021108" }
 func (Card1021108AlchemyApprentice) Name() string { return "炼金术学徒" }
 
 func (Card1021108AlchemyApprentice) PerTurnLabel(*CardInstance) string {
-	return "主动"
+	return "消耗转换元素"
 }
 
 func (Card1021108AlchemyApprentice) OnPerTurn(ctx *EffectContext) error {
