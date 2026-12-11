@@ -9180,7 +9180,7 @@ func containsDreamCreationCard(cards []*CardInstance) bool {
 	return false
 }
 
-func TestRoyalConflictRottenAncientTreeHeartRemovesLoadEveryTwoSpells(t *testing.T) {
+func TestRoyalConflictRottenAncientTreeHeartRemovesLoadEveryThreeSpells(t *testing.T) {
 	engine := setupEffectTest(t)
 	p0 := engine.State.Players[0]
 	heart := NewCardInstance(baseCard(t, "2411102"), 0, engine.State.TurnNumber)
@@ -9207,8 +9207,12 @@ func TestRoyalConflictRottenAncientTreeHeartRemovesLoadEveryTwoSpells(t *testing
 		t.Fatalf("2411102 should count first spell only, pending=%+v statuses=%v", engine.State.PendingAction, heart.Statuses)
 	}
 	trigger()
+	if engine.State.PendingAction != nil || heart.Statuses[rottenAncientTreeHeartSpellCountPrefix+"0"] != 2 {
+		t.Fatal("second spell must be counted without removing load")
+	}
+	trigger()
 	if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "rotten_ancient_tree_heart_remove_load" {
-		t.Fatalf("2411102 should ask current caster to remove load on second spell, pending=%+v", engine.State.PendingAction)
+		t.Fatalf("2411102 should ask current caster to remove load on third spell, pending=%+v", engine.State.PendingAction)
 	}
 	allyEarthBefore := reducibleElementLoad(ally, model.ElementEarth)
 	resolvePendingSelection(t, engine, 0, ally.InstanceID+"|"+model.ElementEarth)
@@ -9219,6 +9223,7 @@ func TestRoyalConflictRottenAncientTreeHeartRemovesLoadEveryTwoSpells(t *testing
 	p0.Equipment[0] = heart
 	heart.SlotIndex = 0
 	setElementsGain(heart, map[string]int{model.ElementEarth: 1})
+	trigger()
 	trigger()
 	trigger()
 	if engine.State.PendingAction != nil {
@@ -10601,14 +10606,14 @@ func TestRoyalConflictScatterAwayProtectsDamagedAirCompanion(t *testing.T) {
 	}
 }
 
-func TestRoyalConflictInfusionRuneEResetsDefenseSpells(t *testing.T) {
+func TestRoyalConflictInfusionRuneEResetsOnlyMainDefenseAndWaivesItsCost(t *testing.T) {
 	engine := setupEffectTest(t)
-	defense := readySkill(baseCard(t, "3221004"), 0)
+	ps := engine.State.Players[0]
+	defense := readySkill(baseCard(t, "3121001"), 0)
 	boost := readySkill(baseCard(t, "3221003"), 0)
+	ps.Skills[0], ps.Skills[1] = defense, boost
 	defense.IsHorizontal = true
 	boost.IsHorizontal = true
-	defense.Statuses[StatusCooldown] = 1
-	boost.Statuses[StatusCooldown] = 1
 	rune := NewCardInstance(baseCard(t, "2021115"), 0, engine.State.TurnNumber)
 
 	if err := (Card2021115InfusionRuneE{}).OnDefend(&EffectContext{
@@ -10623,8 +10628,14 @@ func TestRoyalConflictInfusionRuneEResetsDefenseSpells(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("2021115 defend: %v", err)
 	}
-	if !defense.IsHorizontal || !boost.IsHorizontal {
-		t.Fatalf("2021115 must respect cooldown on defense and boost spells, defense=%v boost=%v", defense.IsHorizontal, boost.IsHorizontal)
+	if defense.IsHorizontal || !boost.IsHorizontal ||
+		totalElementCost(engine.effectiveSkillUseCost(ps, defense)) != 0 ||
+		totalElementCost(engine.effectiveSkillUseCost(ps, boost)) == 0 {
+		t.Fatal("2021115 must reset and waive the cost of the main defense spell only")
+	}
+	engine.clearTemporaryModifiersAtTurnEnd(engine.State.CurrentTurn)
+	if totalElementCost(engine.effectiveSkillUseCost(ps, defense)) == 0 {
+		t.Fatal("2021115 must expire at the end of the current turn")
 	}
 }
 
@@ -10821,7 +10832,7 @@ func TestRoyalConflictLavaArmorYeYanSacrificesAndEquipsMoltenArmorAfterShieldBre
 	}
 }
 
-func TestRoyalConflictErebosSoulChainMarksOverexertSpellAndWeakensOnConsumeOrOverexert(t *testing.T) {
+func TestRoyalConflictErebosSoulChainMarksOnEnterAndWeakensOnConsumeOrOverexert(t *testing.T) {
 	engine := setupEffectTest(t)
 	p0 := engine.State.Players[0]
 	p1 := engine.State.Players[1]
@@ -10833,42 +10844,33 @@ func TestRoyalConflictErebosSoulChainMarksOverexertSpellAndWeakensOnConsumeOrOve
 	p1.Skills[0] = spell
 	p1.Skills[1] = boost
 
-	engine.triggerFieldEffectsWithData(TriggerOnSpellCast, 0, spell, map[string]any{
-		"cast_player":     1,
-		"attacker":        1,
-		"overexert_units": []*CardInstance{payer},
-		"boost_skills":    []*CardInstance{boost},
-	})
-	if payer.Statuses[erebosSoulChainMarkedUnitStatus] == 0 || spell.Statuses[erebosSoulChainMarkedSpellStatus] == 0 || boost.Statuses[erebosSoulChainMarkedSpellStatus] == 0 {
-		t.Fatalf("2611101 should mark overexerted companion and used spells, payer=%v spell=%v boost=%v", payer.Statuses, spell.Statuses, boost.Statuses)
+	unmarked := placeUnit(baseCard(t, "1021002"), 1, 1, 0, engine)
+	sorcery := readySkill(baseCard(t, "3521011"), 1)
+	p1.Skills[2] = sorcery
+	if err := (Card2611101ErebosSoulChain{}).OnEnter(engine.skillContext(0, chain)); err != nil {
+		t.Fatal(err)
 	}
-	if !chain.UltimateUsed {
-		t.Fatalf("2611101 should spend its triggered ultimate after marking, used=%v", chain.UltimateUsed)
-	}
-	secondPayer := placeUnit(baseCard(t, "1021002"), 1, 1, 0, engine)
-	secondSpell := readySkill(baseCard(t, "3121002"), 1)
-	engine.triggerFieldEffectsWithData(TriggerOnSpellCast, 0, secondSpell, map[string]any{
-		"cast_player":     1,
-		"attacker":        1,
-		"overexert_units": []*CardInstance{secondPayer},
-	})
-	if secondPayer.Statuses[erebosSoulChainMarkedUnitStatus] != 0 || secondSpell.Statuses[erebosSoulChainMarkedSpellStatus] != 0 {
-		t.Fatalf("2611101 should not mark another spell after its ultimate is spent, payer=%v spell=%v", secondPayer.Statuses, secondSpell.Statuses)
+	resolvePendingSelection(t, engine, 0, payer.InstanceID)
+	if payer.Statuses[erebosSoulChainMarkedUnitStatus] != 1 || unmarked.Statuses[erebosSoulChainMarkedUnitStatus] != 0 {
+		t.Fatal("2611101 should mark only the selected enemy companion on entry")
 	}
 
 	engine.triggerFieldEffectsWithData(TriggerOnConsume, 0, payer, map[string]any{"consumed_player": 1})
 	if spell.Statuses[StatusWeaken] != 1 || boost.Statuses[StatusWeaken] != 1 {
 		t.Fatalf("2611101 should weaken marked spells when marked companion is consumed, spell=%v boost=%v", spell.Statuses, boost.Statuses)
 	}
-	engine.triggerErebosSoulChainMarkedOverexert(1, []*CardInstance{payer})
-	if spell.Statuses[StatusWeaken] != 2 || boost.Statuses[StatusWeaken] != 2 {
-		t.Fatalf("2611101 should weaken marked spells when marked companion is overexerted, spell=%v boost=%v", spell.Statuses, boost.Statuses)
+	engine.notifyOverexertPayment(p1, []*CardInstance{payer}, nil, nil)
+	if spell.Statuses[StatusWeaken] != 2 || boost.Statuses[StatusWeaken] != 2 || sorcery.Statuses[StatusWeaken] != 0 {
+		t.Fatal("2611101 should weaken all enemy combat spells on overexert, with sorceries excluded")
 	}
 
-	unmarked := placeUnit(baseCard(t, "1021002"), 1, 1, 0, engine)
-	engine.triggerErebosSoulChainMarkedOverexert(1, []*CardInstance{unmarked})
+	engine.notifyOverexertPayment(p1, []*CardInstance{unmarked}, nil, nil)
 	if spell.Statuses[StatusWeaken] != 2 || boost.Statuses[StatusWeaken] != 2 {
 		t.Fatalf("2611101 should ignore unmarked overexerted companions, spell=%v boost=%v", spell.Statuses, boost.Statuses)
+	}
+	engine.sacrificeEquipment(0, chain.InstanceID)
+	if payer.Statuses[erebosSoulChainMarkedUnitStatus] != 0 {
+		t.Fatal("the mark should clear when its chain leaves the field")
 	}
 }
 

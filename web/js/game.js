@@ -2969,6 +2969,7 @@
             }
 
             function pendingConfirmLabel() {
+                if (pendingAction.value?.max_select === 0 && !isDeckReorderPending()) return '确认';
                 if (!pendingSelected.value.length && pendingAction.value?.min_select === 0 && !isDeckReorderPending()) return '不选择 / 放弃发动';
                 return '确认选择';
             }

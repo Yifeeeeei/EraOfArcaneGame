@@ -35,7 +35,7 @@ func (e *Engine) handleLearnSkill(playerID int, action ActionMessage) error {
 	}
 
 	// Check cost
-	cost := e.effectiveSkillLearnCost(ps, skill)
+	cost, consumedModifiers := e.prepareSkillLearnCost(ps, skill)
 	if !e.canPayCost(ps, cost) {
 		return fmt.Errorf("not enough elements")
 	}
@@ -82,7 +82,7 @@ func (e *Engine) handleLearnSkill(playerID int, action ActionMessage) error {
 		return fmt.Errorf("invalid payment")
 	}
 	e.notifyCardPlayCostPaid(ps, skill)
-	e.consumeEarthSkillLearnCostModifier(ps, skill)
+	e.consumeSkillLearnCostModifiers(ps, consumedModifiers)
 	ps.SkillPool = append(ps.SkillPool[:poolIdx], ps.SkillPool[poolIdx+1:]...)
 	if replacedSkill != nil {
 		ps.Skills[slotIdx] = nil

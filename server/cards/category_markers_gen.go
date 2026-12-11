@@ -1594,6 +1594,8 @@ func (CardDef3421109) isSkillCard() {}
 
 func (CardDef3421110) isSkillCard() {}
 
+func (CardDef3421111) isSkillCard() {}
+
 func (CardDef3501001) isSkillCard() {}
 
 func (CardDef3501101) isSkillCard() {}
@@ -1730,6 +1732,8 @@ func (CardDef4111101) isHeroCard() {}
 
 func (CardDef4111102) isHeroCard() {}
 
+func (CardDef4111103) isHeroCard() {}
+
 func (CardDef4211001) isHeroCard() {}
 
 func (CardDef4211002) isHeroCard() {}
@@ -1739,6 +1743,8 @@ func (CardDef4211003) isHeroCard() {}
 func (CardDef4211101) isHeroCard() {}
 
 func (CardDef4211102) isHeroCard() {}
+
+func (CardDef4211103) isHeroCard() {}
 
 func (CardDef4311001) isHeroCard() {}
 
@@ -1750,6 +1756,8 @@ func (CardDef4311101) isHeroCard() {}
 
 func (CardDef4311102) isHeroCard() {}
 
+func (CardDef4311103) isHeroCard() {}
+
 func (CardDef4411001) isHeroCard() {}
 
 func (CardDef4411002) isHeroCard() {}
@@ -1759,6 +1767,8 @@ func (CardDef4411003) isHeroCard() {}
 func (CardDef4411101) isHeroCard() {}
 
 func (CardDef4411102) isHeroCard() {}
+
+func (CardDef4411103) isHeroCard() {}
 
 func (CardDef4511001) isHeroCard() {}
 
@@ -1770,6 +1780,8 @@ func (CardDef4511101) isHeroCard() {}
 
 func (CardDef4511102) isHeroCard() {}
 
+func (CardDef4511103) isHeroCard() {}
+
 func (CardDef4611001) isHeroCard() {}
 
 func (CardDef4611002) isHeroCard() {}
@@ -1779,3 +1791,5 @@ func (CardDef4611003) isHeroCard() {}
 func (CardDef4611101) isHeroCard() {}
 
 func (CardDef4611102) isHeroCard() {}
+
+func (CardDef4611103) isHeroCard() {}

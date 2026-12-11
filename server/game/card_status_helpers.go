@@ -32,15 +32,6 @@ func (e *Engine) resolveLavaArmorYeYanShieldBreak(playerID int) {
 	ps.TempModifiers = kept
 }
 
-func (e *Engine) triggerErebosSoulChainMarkedOverexert(playerID int, units []*CardInstance) {
-	if e == nil || playerID < 0 || playerID >= len(e.State.Players) || len(units) == 0 {
-		return
-	}
-	for _, unit := range units {
-		e.weakenErebosSoulChainMarkedSpellsForUnit(unit)
-	}
-}
-
 func (e *Engine) triggerAshKeltAfterOpponentShieldBreak(playerID int, data map[string]any) {
 	if e == nil || playerID < 0 || playerID >= len(e.State.Players) || data == nil {
 		return

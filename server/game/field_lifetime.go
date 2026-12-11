@@ -7,6 +7,10 @@ type fieldLifetime struct {
 	departed *CardInstance
 }
 
+type FieldExitCleanupBehavior interface {
+	ClearFieldExitState(*Engine, *CardInstance)
+}
+
 func fieldVisit(card *CardInstance) *fieldLifetime {
 	if card == nil {
 		return nil
@@ -56,6 +60,9 @@ func (e *Engine) leaveBattlefield(card *CardInstance) *CardInstance {
 	visit := fieldVisit(card)
 	if card == nil {
 		return nil
+	}
+	if cleanup, ok := cardBehavior(card).(FieldExitCleanupBehavior); ok {
+		cleanup.ClearFieldExitState(e, card)
 	}
 	visit.departed = card
 	// The old field object remains last-known information for in-flight damage

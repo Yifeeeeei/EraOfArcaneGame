@@ -226,15 +226,38 @@ func (e *Engine) effectiveCardPlayCost(ps *PlayerState, card *CardInstance) map[
 }
 
 func (e *Engine) effectiveSkillLearnCost(ps *PlayerState, skill *CardInstance) map[string]int {
+	cost, _ := e.prepareSkillLearnCost(ps, skill)
+	return cost
+}
+
+func (e *Engine) prepareSkillLearnCost(ps *PlayerState, skill *CardInstance) (map[string]int, []string) {
 	cost := e.effectiveCardPlayCost(ps, skill)
+	var consumed []string
 	if modifier := e.nextEarthSkillLearnCostMinus(ps, skill); modifier != nil {
 		amount := modifier.Amount
 		if amount <= 0 {
 			amount = 2
 		}
 		reduceCost(cost, model.ElementEarth, amount)
+		consumed = append(consumed, modifier.ID)
 	}
-	return cost
+	if cardImmuneToOtherEffects(skill) {
+		return cost, consumed
+	}
+	for _, modifier := range ps.TempModifiers {
+		if modifier.Type != TempModTaggedSkillLearnCostMinus || modifier.RemainingUses <= 0 ||
+			totalElementCost(cost) < modifier.MinimumLearnCost || modifier.Amount <= 0 {
+			continue
+		}
+		for _, tag := range modifier.SkillTags {
+			if hasCardTag(skill.Card, tag) {
+				reduceGenericCost(cost, modifier.Element, modifier.Amount)
+				consumed = append(consumed, modifier.ID)
+				break
+			}
+		}
+	}
+	return cost, consumed
 }
 
 func (e *Engine) validateSkillLearnPermissionModifiers(playerID int, skill *CardInstance) error {

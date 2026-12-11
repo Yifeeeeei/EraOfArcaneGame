@@ -7,6 +7,8 @@ import (
 
 type Card2411102RottenAncientTreeHeart struct{ AlwaysActive }
 
+const rottenAncientTreeHeartSpellInterval = 3
+
 func (Card2411102RottenAncientTreeHeart) ID() string { return "2411102" }
 
 func (Card2411102RottenAncientTreeHeart) Name() string { return "腐朽的古树之心" }
@@ -24,7 +26,7 @@ func (Card2411102RottenAncientTreeHeart) OnSpellCast(ctx *EffectContext) error {
 	}
 	key := fmt.Sprintf("%s%d", rottenAncientTreeHeartSpellCountPrefix, castPlayer)
 	ctx.Source.Statuses[key]++
-	if ctx.Source.Statuses[key] < 2 {
+	if ctx.Source.Statuses[key] < rottenAncientTreeHeartSpellInterval {
 		return nil
 	}
 	candidates := loadRemovalCandidates(ctx.Engine, castPlayer, "own")
@@ -41,7 +43,7 @@ func (Card2411102RottenAncientTreeHeart) OnSpellCast(ctx *EffectContext) error {
 			return
 		}
 		ctx.Engine.reduceCardElementLoadWithTriggers(castPlayer, target, elem, 1, ctx.Source)
-		ctx.Source.Statuses[key] -= 2
+		ctx.Source.Statuses[key] -= rottenAncientTreeHeartSpellInterval
 		if ctx.Source.Statuses[key] < 0 {
 			ctx.Source.Statuses[key] = 0
 		}

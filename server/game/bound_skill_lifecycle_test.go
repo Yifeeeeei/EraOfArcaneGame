@@ -30,7 +30,7 @@ func TestPlantationGardenerMarksOnlyFriendlyLoadGains(t *testing.T) {
 	}
 }
 
-func TestBoundBloodSandKeepsTurnStartEffectAndCooldown(t *testing.T) {
+func TestBoundBloodSandKeepsTurnStartEffectAndResetsWithoutCooldown(t *testing.T) {
 	e := setupEffectTest(t)
 	owner := e.State.Players[0]
 	setAllElements(owner, 20)
@@ -69,14 +69,14 @@ func TestBoundBloodSandKeepsTurnStartEffectAndCooldown(t *testing.T) {
 	}
 	act(0, "cast_spell", map[string]any{"instance_id": array.InstanceID, "target_type": "unit", "target_col": 0, "target_row": 0})
 	act(1, "no_defend", nil)
-	if array.Statuses[StatusCooldown] != 1 || !array.IsHorizontal {
-		t.Fatal("using bound Blood Sand should apply cooldown 1")
+	if array.Statuses[StatusCooldown] != 0 || !array.IsHorizontal {
+		t.Fatal("using bound Blood Sand should tap it without applying cooldown")
 	}
 	marks := array.Statuses[bloodSandArrayMarkerStatus]
 	power := e.currentSpellPower(array)
 	act(0, "end_turn", nil)
-	if array.Statuses[StatusCooldown] != 0 || !array.IsHorizontal {
-		t.Fatal("the first owner end turn must tick cooldown after the reset step")
+	if array.Statuses[StatusCooldown] != 0 || array.IsHorizontal {
+		t.Fatal("the first owner end turn must reset Blood Sand")
 	}
 	payBloodSand(1, target.InstanceID+":"+model.ElementEarth)
 	if e.effectiveElementsGain(target)[model.ElementEarth] != 1 || array.Statuses[bloodSandArrayMarkerStatus] != marks+1 || e.currentSpellPower(array) != power+1 {
@@ -84,8 +84,8 @@ func TestBoundBloodSandKeepsTurnStartEffectAndCooldown(t *testing.T) {
 	}
 	act(1, "end_turn", nil)
 	payBloodSand(0, host.InstanceID+":")
-	if !array.IsHorizontal || host.CurrentLife != 5 || array.Statuses[bloodSandArrayMarkerStatus] != marks+2 {
-		t.Fatal("the bound array must also observe its owner's payment and remain horizontal this turn")
+	if array.IsHorizontal || host.CurrentLife != 5 || array.Statuses[bloodSandArrayMarkerStatus] != marks+2 {
+		t.Fatal("the ready bound array must also observe its owner's payment")
 	}
 	act(0, "end_turn", nil)
 	if array.IsHorizontal {

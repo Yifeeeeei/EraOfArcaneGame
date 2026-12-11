@@ -5,10 +5,7 @@ import (
 	"fmt"
 )
 
-const (
-	erebosSoulChainMarkedUnitStatus  = "erebos_soul_chain_marked_unit"
-	erebosSoulChainMarkedSpellStatus = "erebos_soul_chain_marked_spell"
-)
+const ()
 
 func playerHasPainScreamModifier(ps *PlayerState) bool {
 	if ps == nil {

@@ -135,7 +135,7 @@ func traitsForCardNumber(number string) cardTraits {
 	switch number {
 	case "3021006", "3021008", "3021010", "3021012", "3121007", "3121008", "3221006", "3221007", "3221008", "3221010", "3221015", "3321007", "3321008", "3321012", "3321014", "3421009", "3421013", "3421014", "3521014", "3621010":
 		t.cooldown = 1
-	case "3021103", "3021108", "3111101", "3121110", "3221104", "3321105", "3411102", "3421101", "3421107", "3521108":
+	case "3021103", "3021108", "3111101", "3121110", "3221104", "3321105", "3421101", "3421107", "3521108":
 		t.cooldown = 1
 	case "3021004", "3421015", "3521011", "3621015":
 		t.cooldown = 2
@@ -184,7 +184,7 @@ func traitsForCardNumber(number string) cardTraits {
 		t.noBoost = true
 	}
 	switch number {
-	case "3021010", "3221008", "3321008", "3521109", "3521111", "3621015":
+	case "3021010", "3221008", "3321008", "3521109", "3621015":
 		t.noAttack = true
 	}
 	switch number {
@@ -195,7 +195,7 @@ func traitsForCardNumber(number string) cardTraits {
 	switch number {
 	case "3021001", "3021004", "3021006", "3021007", "3021010", "3021012", "3221007", "3221010", "3321007", "3321014", "3621012":
 		t.needsTarget = falsePtr()
-	case "3021103", "3021105", "3021107", "3021108", "3121110", "3211102", "3221101", "3321105", "3321107", "3321111", "3411101", "3421101", "3501101", "3521108", "3611101":
+	case "3021103", "3021105", "3021107", "3021108", "3121110", "3211102", "3221101", "3321105", "3321107", "3321111", "3411101", "3421101", "3501101", "3521108", "3521111", "3611101":
 		t.needsTarget = falsePtr()
 	case "2121003", "2121008", "2121011", "2221008", "2221009", "2321003", "2321009", "2421008", "2421009", "2521008", "2521009", "2621008", "2621009", "3021005", "3021008", "3021009", "3121003", "3121005", "3121006", "3121010", "3121011", "3221001", "3221005", "3221006", "3221011", "3221012", "3321003", "3321004", "3321006", "3321009", "3321011", "3321013", "3421002", "3421007", "3421009", "3421010", "3421012", "3421013", "3421014", "3521001", "3521004", "3521005", "3521008", "3521011", "3521012", "3621003", "3621004", "3621011":
 		t.needsTarget = truePtr()
@@ -511,7 +511,11 @@ func canUseSkillForPurpose(card *model.Card, purpose skillPurpose) bool {
 	if h, ok := behaviorForNumber(card.Number).(SkillUsabilityBehavior); ok && h.HasActiveSkillUsability(instance) {
 		return h.CanUseForSkillPurpose(purpose)
 	}
-	return staticCanUseSkillForPurpose(card, traitsForCardNumber(card.Number), purpose)
+	traits := traitsForCardNumber(card.Number)
+	if h, ok := behaviorForNumber(card.Number).(DefenseOnlySkillBehavior); ok && h.HasActiveDefenseOnlySkill(instance) {
+		traits.defenseOnly = h.IsDefenseOnlySkill()
+	}
+	return staticCanUseSkillForPurpose(card, traits, purpose)
 }
 
 type DefenseOnlyBoostElementBehavior interface {
