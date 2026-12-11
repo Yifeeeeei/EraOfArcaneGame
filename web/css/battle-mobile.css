@@ -154,7 +154,7 @@
   .decision-workspace .mulligan-cards .card-mini { min-width: 0; width: 100%; }
   .decision-workspace .card-img-small { max-width: 100%; }
 
-  .game-layout > .turn-actions { order: 2; justify-content: space-between; flex-direction: row; }
+  .game-layout > .turn-actions { order: 2; justify-content: space-between; flex-flow: row wrap; }
   .turn-actions :is(.btn, .mini-btn) { min-height: 44px; }
   .game-layout > :is(.dock-tabs, .sidebar-right, .hand-bar) { order: 3; }
   .game-layout > .dock-tabs { width: 100%; height: auto; padding: 0; gap: 0; }

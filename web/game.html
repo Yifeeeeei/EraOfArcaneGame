@@ -1186,9 +1186,11 @@
                 </div>
             </aside>
             <div id="turn-actions" class="turn-actions">
-                <button v-if="isMyTurn && gameState.phase === 'main'" @click="endTurn" class="btn btn-primary btn-end-turn" :disabled="actionBusy || workspaceMode !== 'idle' || !tutorialAllows('end_turn')">{{ isTeamMatch ? '结束出牌' : '结束回合' }}</button>
+                <button v-if="isMyTurn && gameState.phase === 'main'" @click="endTurn" class="btn btn-primary btn-end-turn" :disabled="!!consumeSequence || actionBusy || workspaceMode !== 'idle' || !tutorialAllows('end_turn')">{{ isTeamMatch ? '结束出牌' : '结束回合' }}</button>
                 <button v-else-if="isTeamMatch && !isSpectator && gameState.you?.turn_ready && gameState.phase==='main'" type="button" class="btn" @click="resumeTeamTurn" :disabled="actionBusy">继续出牌</button>
                 <div v-else class="turn-waiting">{{ decisionOwnerLabel }}</div>
+                <button v-if="!tutorial && isMyTurn && gameState.phase === 'main'" type="button" class="btn" data-inspect @click="toggleConsumeAll"
+                        :disabled="!consumeSequence && !canStartConsumeAll" title="按人物、伙伴、装备、地形的顺序，逐张消耗有负载的卡牌">{{ consumeSequence ? '停止后续消耗' : '一键消耗' }}</button>
                 <button class="mini-btn" data-inspect @click="railTab = railTab === 'events' ? 'hand' : 'events'">对局记录</button>
             </div>
             <!-- ── HAND BAR ── -->

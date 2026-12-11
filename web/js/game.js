@@ -270,6 +270,7 @@
             const session = new ArcaneDecisions.DecisionSession();
             const actionDraft = ref(null);
             const actionBusy = ref(false);
+            const consumeSequence = ref(null);
             const decisionError = ref('');
             const railTab = ref('hand');
             const mobileSection = ref('arena');
@@ -324,7 +325,7 @@
             });
             const workspaceMode = computed(() => {
                 if (tutorial.value && (tutorial.value.reading || tutorial.value.waiting)) return 'idle';
-                if (actionDraft.value) return 'review';
+                if (actionDraft.value && !consumeSequence.value) return 'review';
                 if (incomingDrawOffer.value) return 'draw';
                 if (paymentRequest.value) return 'payment';
                 if (gameState.value?.phase === 'mulligan' && !mulliganSubmitted.value && !isSpectator) return 'mulligan';
@@ -408,7 +409,7 @@
                 if (defenseCard && workspaceMode.value==='defense' && !event.target.closest('[data-inspect]')) {
                     event.stopImmediatePropagation(); event.preventDefault(); pickDefenseCard(defenseCard.dataset.defenseCard); return;
                 }
-                if (!actionBusy.value && (!actionDraft.value && !paymentRequest.value || inWorkspace)) return;
+                if (!consumeSequence.value && !actionBusy.value && (!actionDraft.value && !paymentRequest.value || inWorkspace)) return;
                 if (event.target.closest('.card-inspect, .interaction-detail-link, .detail-close, .close-btn, [data-inspect], [data-reconnect], a')) return;
                 event.stopImmediatePropagation(); event.preventDefault();
             }
@@ -419,7 +420,10 @@
                 if (!session.begin(id, draft.revision)) { decisionError.value = '状态已改变或动作结果未知，请同步战场后重新选择'; return; }
                 actionBusy.value = true;
                 decisionError.value = '';
-                try { ws.send(JSON.stringify({action:draft.action, data:draft.data, request_id:id, expected_revision:draft.revision})); }
+                try {
+                    ws.send(JSON.stringify({action:draft.action, data:draft.data, request_id:id, expected_revision:draft.revision}));
+                    return id;
+                }
                 catch (error) { session.disconnect(); actionBusy.value = false; decisionError.value = '发送中断，结果未知，请重新连接核对'; }
             }
             function cancelDraft() {
@@ -1902,13 +1906,81 @@
                 if (canUseUltimate(unit)) chips.push('绝');
                 return chips;
             }
-            function consumeCard(unit) {
+            function consumeCard(unit, finalize = true) {
                 if (isFirstTurnHeroConsumeChoice(unit)) {
                     openConsumeGainChoice(unit);
+                    return false;
+                }
+                const sent = sendAction('consume', { instance_id: unit.instance_id }, null, finalize);
+                if (sent) addLog(`消耗 ${unit.name}`);
+                return sent;
+            }
+
+            function consumeAllCandidates() {
+                const terrain = (myState.value.terrain || []).flat().filter(Boolean);
+                return [...allMyFieldCards(), ...terrain].filter(card =>
+                    !card.is_hidden && !card.hidden && !card.is_set_counter &&
+                    canConsumeUnit(card) && totalPositiveLoad(card) > 0
+                );
+            }
+
+            function canContinueConsumeAll() {
+                const state = gameState.value;
+                return connected.value && isMyTurn.value && state.phase === 'main' &&
+                    !state.pending_action && !state.pending_spell && !incomingDrawOffer.value;
+            }
+
+            const canStartConsumeAll = computed(() => !tutorial.value && !consumeSequence.value &&
+                canContinueConsumeAll() && !actionBusy.value && !session.unknown &&
+                workspaceMode.value === 'idle' && !selectedHandCard.value && !selectedAttacker.value &&
+                !selectedMainSpell.value && consumeAllCandidates().length > 0);
+
+            function stopConsumeAll(message = '已停止后续消耗') {
+                if (!consumeSequence.value) return;
+                consumeSequence.value = null;
+                ArcaneUI.toast(message);
+            }
+
+            function toggleConsumeAll() {
+                if (consumeSequence.value) {
+                    stopConsumeAll();
                     return;
                 }
-                sendAction('consume', { instance_id: unit.instance_id });
-                addLog(`消耗 ${unit.name}`);
+                if (!canStartConsumeAll.value) return;
+                consumeSequence.value = {
+                    remaining: consumeAllCandidates().map(card => card.instance_id),
+                    request: null,
+                };
+                advanceConsumeAll();
+            }
+
+            function advanceConsumeAll() {
+                const run = consumeSequence.value;
+                if (!run) return;
+                if (!canContinueConsumeAll()) {
+                    stopConsumeAll('一键消耗已停止 · 请处理当前事项');
+                    return;
+                }
+                const pending = run.request;
+                // A teammate's snapshot can arrive before our own receipt in 2v2.
+                if (pending && (pending.revision === null || gameState.value.revision < pending.revision)) return;
+                if (actionBusy.value || actionDraft.value) return;
+
+                const candidates = new Map(consumeAllCandidates().map(card => [card.instance_id, card]));
+                let card;
+                while (run.remaining.length && !card) card = candidates.get(run.remaining.shift());
+                if (!card) {
+                    stopConsumeAll('一键消耗完成');
+                    return;
+                }
+                if (isFirstTurnHeroConsumeChoice(card)) {
+                    stopConsumeAll('一键消耗已停止 · 请选择首回合获得的元素');
+                    consumeCard(card);
+                    return;
+                }
+                const requestID = consumeCard(card, false) && commitDraft();
+                if (requestID) run.request = { id: requestID, revision: null };
+                else stopConsumeAll('一键消耗已停止 · 请核对战场');
             }
 
             function canAttackWith(unit) {
@@ -3463,6 +3535,7 @@
                     window.ArcaneEffects?.clear();
                     revealResult();
                     connected.value = false;
+                    stopConsumeAll('连接已断开 · 一键消耗已停止');
                     connectionStatus.value = '连接断开';
                     session.disconnect();
                     resetDefenseDraft();
@@ -3499,8 +3572,21 @@
                     actionBusy.value = session.busy;
                     if (outcome.startsWith('error')) decisionError.value = msg.message || '操作失败，请编辑后重试';
                     if (outcome === 'success') decisionError.value = '';
+                    const request = consumeSequence.value?.request;
+                    if (request && request.id === msg.request_id) {
+                        if (!msg.ok || !Number.isInteger(msg.revision)) {
+                            stopConsumeAll('一键消耗已停止 · 请核对战场');
+                        } else {
+                            request.revision = msg.revision;
+                            advanceConsumeAll();
+                        }
+                    }
                 }
-                else if (msg.type === 'error') { decisionError.value = msg.message; addLog(`错误: ${msg.message}`); }
+                else if (msg.type === 'error') {
+                    stopConsumeAll('一键消耗已停止 · 请核对战场');
+                    decisionError.value = msg.message;
+                    addLog(`错误: ${msg.message}`);
+                }
             }
 
             function handleGameEvent(evt) {
@@ -3544,6 +3630,7 @@
                         if (detailCard.value?.instance_id && !detailCard.value.copy_source) detailCard.value = findVisibleCard(detailCard.value.instance_id) || null;
                         if (hoverCard.value?.instance_id && !hoverCard.value.copy_source) hoverCard.value = findVisibleCard(hoverCard.value.instance_id) || null;
                         logDefenseWindowStateSync(gameState.value);
+                        advanceConsumeAll();
                         break;
                     case 'defense_delegated': addLog(`${teamName(d.target_player)}将防御交给${teamName(d.defender)}`); break;
                     case 'player_defeated': addLog(`${teamName(d.player)}已败阵`); break;
@@ -3762,6 +3849,7 @@
                 waitingHero, waitingCounts, playerName, resultKind, resultTitle, resultMotto, resultHero, resultSummary, slotStyle, squareAreaCells,
                 fanPage, fanSpread, fanLayout, fanPreviewID, fanPageCount, currentFanPage, fanCards, fanPreviewCard, showFanPreview, previewHand, changeFanPage, activateFanCard, navigateFan, selectedBattleCard,
                 publicEventLog, resourceModes, skillNeedsTarget, castSpellWithoutTarget, railTab, mobileSection, openMobileSection, reloadMatch, allocationAmounts, imageFallback, actionDraft, actionBusy, decisionError, workspaceMode, decisionOwnerLabel, draftTitle, draftSummary, commitDraft, cancelDraft, guardInteraction, legacyURL, loadDistribution, setLoadDistribution, paymentAvailable, removePayment,
+                consumeSequence, canStartConsumeAll, toggleConsumeAll,
                 connected, connectionStatus, error,
                 gameState, mySlot, roomID, isSpectator, mulliganSubmitted, detailCard, hoverCard, recentDiscardCard, graveyardFlash, activePreviewCard,
                 isTeamMatch, roomSeats, roomGroups, roomRequiresReady, roomLobbyAction, chooseRoomBot,
