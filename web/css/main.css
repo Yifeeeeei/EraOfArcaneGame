@@ -580,3 +580,30 @@ img[data-artwork="true"][data-art-type="人物"]:not([data-art-fallback]) {
     font-size: 21px;
   }
 }
+@media (max-width: 640px) {
+  .site-header {
+    height: auto;
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 4px max(12px, env(safe-area-inset-left));
+  }
+  .site-header .brand { min-height: 36px; }
+  .site-header .brand-mark { width: 30px; height: 30px; }
+  .site-header .site-nav {
+    flex: 1 0 100%;
+    min-width: 0;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .site-header .site-nav :is(a, button) {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    font-size: 12px;
+  }
+  :is(input, select, textarea).input-field, dialog :is(input, select, textarea) { font-size: 16px; }
+  .preconstructed-dialog { width: calc(100vw - 20px); max-height: 92dvh; overflow: auto; }
+  .preconstructed-dialog .preconstructed-list { grid-template-columns: minmax(0, 1fr); }
+  .preconstructed-tabs button { min-height: 44px; }
+}

@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>奥术纪元 · 卡组与图鉴</title>
     <link rel="icon" href="/favicon.ico" />
     <link rel="stylesheet" href="css/main.css" />
@@ -32,8 +32,11 @@
           </button>
         </nav>
       </header>
+      <nav class="archive-jump" aria-label="卡组与图鉴导航">
+        <a href="#saved-decks">本地卡组</a><a href="#card-catalog">卡牌图鉴</a><a href="#deck-editor">当前卡组</a>
+      </nav>
       <main class="archive-layout">
-        <aside class="deck-library surface">
+        <aside id="saved-decks" class="deck-library surface">
           <div class="section-title">
             <h2>本地卡组</h2>
             <button class="mini-btn" @click="newDeck">新建</button>
@@ -88,7 +91,7 @@
             ><small>保存在当前浏览器</small>
           </footer>
         </aside>
-        <section class="catalog">
+        <section id="card-catalog" class="catalog">
           <div class="catalog-heading">
             <div>
               <div class="eyebrow">CARD ARCHIVE</div>
@@ -186,7 +189,7 @@
             </button>
           </footer>
         </section>
-        <aside class="deck-draft surface">
+        <aside id="deck-editor" class="deck-draft surface">
           <div class="section-title">
             <h2>构筑</h2>
             <span class="tag" :class="validCode===deckCode?'tag-valid':''"

@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>奥术纪元 · 大厅</title>
     <link rel="icon" href="/favicon.ico" />
     <link rel="stylesheet" href="css/main.css" />
@@ -168,6 +168,7 @@
                 class="input-field"
                 v-model.trim="joinRoomID"
                 aria-label="房间号"
+                inputmode="numeric"
                 placeholder="输入房间号"
                 @keydown.enter="joinRoom()"
               /><button

@@ -272,6 +272,18 @@
             const actionBusy = ref(false);
             const decisionError = ref('');
             const railTab = ref('hand');
+            const mobileSection = ref('arena');
+            const mobileViewport = matchMedia('(max-width: 820px), (max-width: 1099px) and (pointer: coarse)');
+            async function openMobileSection(section, tab) {
+                if (tab) railTab.value = tab;
+                mobileSection.value = section;
+                await nextTick();
+                let target = document.getElementById(section);
+                if (section === 'decision' && !target?.getClientRects().length) {
+                    target = document.getElementById('turn-actions');
+                }
+                target?.scrollIntoView({ block: 'start', inline: 'nearest' });
+            }
             const fanPage = ref(0);
             const fanSpread = ref(105);
             const fanLayout = ref('fan');
@@ -3677,6 +3689,16 @@
                 }
                 await locateTutorial(innerWidth >= 1100);
             });
+            watch(workspaceMode, (mode) => {
+                if (!mobileViewport.matches || isSpectator) return;
+                if (mode !== 'idle') openMobileSection('decision');
+                else if (mobileSection.value === 'decision') openMobileSection('arena');
+            });
+            watch([selectedHandCard, selectedAttacker, selectedMainSpell], ([card, attacker, spell]) => {
+                if (!mobileViewport.matches || workspaceMode.value !== 'idle' || !(card || attacker || spell)) return;
+                const section = spell && !skillNeedsTarget(spell) ? 'decision' : 'arena';
+                if (mobileSection.value !== section) openMobileSection(section);
+            });
             onMounted(() => {
                 loadWaitingDeckCounts();
                 if (typeof window !== 'undefined') {
@@ -3739,7 +3761,7 @@
                 crest: ArcaneUI.crest, artAttrs: ArcaneUI.artAttrs, showInspector, defenseReactionCard, resultDismissed, resultRevealTimer, revealResult, copyRoomLink, returnToLobby,
                 waitingHero, waitingCounts, playerName, resultKind, resultTitle, resultMotto, resultHero, resultSummary, slotStyle, squareAreaCells,
                 fanPage, fanSpread, fanLayout, fanPreviewID, fanPageCount, currentFanPage, fanCards, fanPreviewCard, showFanPreview, previewHand, changeFanPage, activateFanCard, navigateFan, selectedBattleCard,
-                publicEventLog, resourceModes, skillNeedsTarget, castSpellWithoutTarget, railTab, reloadMatch, allocationAmounts, imageFallback, actionDraft, actionBusy, decisionError, workspaceMode, decisionOwnerLabel, draftTitle, draftSummary, commitDraft, cancelDraft, guardInteraction, legacyURL, loadDistribution, setLoadDistribution, paymentAvailable, removePayment,
+                publicEventLog, resourceModes, skillNeedsTarget, castSpellWithoutTarget, railTab, mobileSection, openMobileSection, reloadMatch, allocationAmounts, imageFallback, actionDraft, actionBusy, decisionError, workspaceMode, decisionOwnerLabel, draftTitle, draftSummary, commitDraft, cancelDraft, guardInteraction, legacyURL, loadDistribution, setLoadDistribution, paymentAvailable, removePayment,
                 connected, connectionStatus, error,
                 gameState, mySlot, roomID, isSpectator, mulliganSubmitted, detailCard, hoverCard, recentDiscardCard, graveyardFlash, activePreviewCard,
                 isTeamMatch, roomSeats, roomGroups, roomRequiresReady, roomLobbyAction, chooseRoomBot,
