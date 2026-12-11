@@ -562,7 +562,7 @@ func staticCanUseSkillForPurpose(card *model.Card, t cardTraits, purpose skillPu
 }
 
 func canSkillBeBoosted(skill *CardInstance) bool {
-	if skill == nil || skill.Card == nil || !skill.Card.IsSkill() {
+	if skill == nil || skill.Card == nil || !(skill.Card.IsSkill() || spellScrollUsesGenericCast(skill.Card)) {
 		return false
 	}
 	return !isSorcerySkill(skill.Card) && !traitsForCardNumber(skill.Card.Number).noBoosted

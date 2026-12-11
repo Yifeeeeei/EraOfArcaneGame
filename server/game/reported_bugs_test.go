@@ -2450,8 +2450,10 @@ func TestHighRiskItemSemanticsBatch(t *testing.T) {
 		eye := NewCardInstance(baseCard(t, "2111002"), 0, 1)
 		p0.Equipment[0] = eye
 
-		engine.triggerEffects(TriggerOnDamaged, eye, nil, map[string]any{"damage_element": model.ElementAir})
-		engine.triggerEffects(TriggerOnDamaged, eye, nil, map[string]any{"damage_element": model.ElementFire})
+		target := placeUnit(baseCard(t, "1021001"), 1, 1, 0, engine)
+		target.CurrentLife = 4
+		engine.ApplyDamage(DamageRequest{Target: target, Amount: 1, Element: model.ElementAir})
+		engine.ApplyDamage(DamageRequest{Target: target, Amount: 1, Element: model.ElementFire})
 		if eye.Statuses["火焰标记"] != 1 {
 			t.Fatalf("nur eye should count only fire damage, statuses=%v", eye.Statuses)
 		}

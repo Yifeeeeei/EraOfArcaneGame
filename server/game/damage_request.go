@@ -24,7 +24,14 @@ type DamageRequest struct {
 }
 
 func (r DamageRequest) triggerData() map[string]any {
-	data := map[string]any{"damage_source": r.Kind, "damage_element": r.Element, "status_damage": r.Status}
+	element := r.Element
+	if r.Source != nil && r.Source.Card != nil && (element == "" || r.Source.Card.Category == model.ElementFire) {
+		element = r.Source.Card.Category
+	}
+	if element == "" && r.Spell != nil {
+		element = r.Spell.Category
+	}
+	data := map[string]any{"damage_source": r.Kind, "damage_element": element, "status_damage": r.Status}
 	if r.Source != nil {
 		data["source_card"] = r.Source
 		data["attacker"] = r.Source.OwnerID

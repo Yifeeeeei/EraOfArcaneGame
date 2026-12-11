@@ -16,7 +16,7 @@ func (Card1121111LoneStarFireSeed) OnDamaged(ctx *EffectContext, event DamageEve
 	if ctx == nil || ctx.Source == nil || ctx.Source.UltimateUsed || event.Target == nil || event.Target == ctx.Source || event.Target.Card == nil || !event.Target.Card.IsCompanion() {
 		return nil
 	}
-	if event.Element != model.ElementFire && event.Status != StatusBurn {
+	if !event.IsFire() {
 		return nil
 	}
 	ctx.Engine.addElementsGainBonus(ctx.Source, ctx.PlayerID, model.ElementFire, 1, ctx.Source)

@@ -109,7 +109,7 @@ func (e *Engine) handleAttack(playerID int, action ActionMessage) error {
 
 	// Deal damage (unit attacks cannot be defended)
 	if dmg > 0 {
-		e.ApplyDamage(DamageRequest{Target: target, Amount: dmg, Kind: "attack", SourcePlayer: playerID, SourceKnown: true})
+		e.ApplyDamage(DamageRequest{Target: target, Amount: dmg, Kind: "attack", Source: attacker})
 		// Trigger 命中 effects
 	}
 
@@ -155,7 +155,7 @@ func (e *Engine) resolveForcedUnitAttack(attackerOwnerID int, attacker *CardInst
 			"reason":          reason,
 		},
 	})
-	e.ApplyDamage(DamageRequest{Target: target, Amount: dmg, Kind: "attack", SourcePlayer: attackerOwnerID, SourceKnown: true, ForcedAttack: true, Reason: reason})
+	e.ApplyDamage(DamageRequest{Target: target, Amount: dmg, Kind: "attack", Source: attacker, ForcedAttack: true, Reason: reason})
 }
 
 func attackSourceKind(isEquipment bool) string {

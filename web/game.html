@@ -405,10 +405,11 @@
                                                     :data-slot-index="index" :data-instance-id="card?.instance_id"
                                                     :disabled="!card" :aria-hidden="!card || undefined" :title="card?.is_hidden ? '盖放' : card?.name"
                                                     v-bind="card && board.player_id===mySlot ? defenseCardAttrs(card) : {}"
-                                                    @mouseenter="previewCard(card)" @click="card && (board.player_id===mySlot ? showCardContextMenu($event,card,kind==='skills'?'skill':'field') : showCardDetail(card))">
+                                                    @mouseenter="previewCard(card)" @click="card && teamRackClick(board,kind,card,$event)">
                                                 <template v-if="card">
                                                     <span class="team-slot-art"><img v-bind="artAttrs(card)" class="slot-img" :class="{horizontal:card.is_horizontal,'set-card-back':card.is_hidden}" alt="" @error="imageFallback"></span>
                                                     <span class="slot-card-name">{{ card.is_hidden ? '盖放' : card.name }}</span>
+                                                    <span v-if="board.player_id===mySlot && kind==='skills' && canBoostWith(card)" class="badge">{{ selectedBoostSkills.includes(card.instance_id) ? '取消强化' : '强化' }}</span>
                                                     <span v-if="combatStats(card).length" class="slot-combat-stats">
                                                         <b v-for="stat in combatStats(card)" :key="stat.key" class="combat-stat" :class="{increased:stat.change > 0, decreased:stat.change < 0}" :title="stat.title">{{ stat.short }}{{ stat.value }}</b>
                                                     </span>
@@ -644,7 +645,7 @@
                                                 <div v-if="canShowCostHint(entry.card) && !(canCastSkill(entry.card) || canUsePerTurn(entry.card))" class="slot-cost-hint">
                                                     {{ missingCostText(attackActionCost(entry.card, [])) }}
                                                 </div>
-                                                <button v-if="selectedSkill && canBoostWith(entry.card)" type="button" class="boost-btn" :aria-pressed="selectedBoostSkills.includes(entry.card.instance_id)"
+                                                <button v-if="canBoostWith(entry.card)" type="button" class="boost-btn" :aria-pressed="selectedBoostSkills.includes(entry.card.instance_id)"
                                                      @click.stop="toggleBoostSkill(entry.card)">
                                                     {{ selectedBoostSkills.includes(entry.card.instance_id) ? '取消强化' : '强化' }}
                                                 </button>
@@ -1160,8 +1161,8 @@
                     <div class="eyebrow">{{ isMyTurn ? '行动准备' : '等待交接' }}</div>
                     <h2>{{ guideKicker }}</h2><p>{{ currentHint }}</p>
                     <button v-for="card in teamReactions" :key="card.instance_id" type="button" class="btn" :disabled="actionBusy" @click="teamReact(card)">响应 · {{ card.name }}</button>
-                    <button v-if="selectedHandCard || selectedAttacker || selectedSkill" class="btn" @click="clearSelection">取消本地选择</button>
-                    <div v-if="selectedSkill" class="local-selection"><strong>{{ selectedSkill.name }}</strong><p>当前费用：{{ costLabel(attackActionCost(selectedSkill, selectedBoostSkills)) }}</p><p v-if="tutorial">本教程只使用这张主法术，当前不添加强化。</p><p v-else>已选强化 {{ selectedBoostSkills.length }} 项；可点击手牌或技能的强化按钮调整。</p><button v-if="!skillNeedsTarget(selectedSkill)" class="btn btn-success" @click="castSpellWithoutTarget">准备施放</button></div>
+                    <button v-if="selectedHandCard || selectedAttacker || selectedMainSpell" class="btn" @click="clearSelection">取消本地选择</button>
+                    <div v-if="selectedMainSpell" class="local-selection"><strong>{{ selectedMainSpell.name }}</strong><p>当前费用：{{ costLabel(attackActionCost(selectedMainSpell, selectedBoostSkills)) }}</p><p v-if="tutorial">本教程只使用这张主法术，当前不添加强化。</p><p v-else-if="selectedMainSpell.can_be_boosted">已选强化 {{ selectedBoostSkills.length }} 项，可点击手牌或技能的强化按钮调整。</p><button v-if="!skillNeedsTarget(selectedMainSpell)" class="btn btn-success" @click="selectedItemSpellScroll ? useSpellScrollAt() : castSpellWithoutTarget()">准备施放</button></div>
                     <button v-if="selectedHandCard && selectedHandCard.type === '道具' && !selectedHandCard.is_terrain" class="btn" @click="selectHandCard(selectedHandCard)">准备使用 {{ selectedHandCard.name }}</button>
 
                 </div>
@@ -1202,7 +1203,7 @@
                         </div>
                     </div>
                 </div>
-                <button v-if="selectedSkill && fanPreviewCard && canBoostWith(fanPreviewCard)" class="fan-boost" @click="toggleBoostSkill(fanPreviewCard)">{{ selectedBoostSkills.includes(fanPreviewCard.instance_id) ? '取消强化' : '强化' }} {{ fanPreviewCard.name }}</button>
+                <button v-if="selectedMainSpell && fanPreviewCard && canBoostWith(fanPreviewCard)" class="fan-boost" @click="toggleBoostSkill(fanPreviewCard)">{{ selectedBoostSkills.includes(fanPreviewCard.instance_id) ? '取消强化' : '强化' }} {{ fanPreviewCard.name }}</button>
             </div>
 
         </div><!-- /game-layout -->
