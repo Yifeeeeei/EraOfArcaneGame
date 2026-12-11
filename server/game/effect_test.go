@@ -8395,23 +8395,35 @@ func TestRoyalConflictSimpleSkillEffects(t *testing.T) {
 		if p0.Elements[model.ElementShadow] != 2 {
 			t.Fatalf("3621101 should gain 2 shadow after damaging friendly unit, elements=%v", p0.Elements)
 		}
-		if len(p0.TempModifiers) != 2 || p0.TempModifiers[0].TargetInstanceID != "" || p0.TempModifiers[1].TargetInstanceID != "" {
-			t.Fatalf("3621101 should add two next spell modifiers, modifiers=%+v", p0.TempModifiers)
+		if len(p0.TempModifiers) != 2 || p0.TempModifiers[0].TargetInstanceID != skill.InstanceID || p0.TempModifiers[1].TargetInstanceID != skill.InstanceID {
+			t.Fatalf("3621101 should add two modifiers scoped to itself, modifiers=%+v", p0.TempModifiers)
 		}
 		if p0.TempModifiers[0].Type != TempModNextAttackSpellPowerBonus || p0.TempModifiers[0].Amount != 2 || p0.TempModifiers[1].Type != TempModNextSkillUseAttackBonus || p0.TempModifiers[1].Amount != 1 {
-			t.Fatalf("3621101 should grant +2 power and +1 attack to the next spell, modifiers=%+v", p0.TempModifiers)
+			t.Fatalf("3621101 should gain +2 power and +1 attack on its next cast, modifiers=%+v", p0.TempModifiers)
 		}
-		nextSpell := readySkill(baseCard(t, "3621107"), 0)
-		if power := engine.effectiveSpellPower(0, nextSpell, nil); power != nextSpell.Card.Power+2 {
-			t.Fatalf("3621101 should grant +2 power to next spell, power=%d want=%d", power, nextSpell.Card.Power+2)
+		for _, other := range []*CardInstance{readySkill(baseCard(t, "3621105"), 0), readySkill(skill.Card, 0)} {
+			if power := engine.effectiveSpellPower(0, other, nil); power != other.Card.Power {
+				t.Fatalf("3621101 should not increase %s's power, power=%d", other.Card.Name, power)
+			}
+			if damage := engine.effectiveSpellDamage(0, other, other.Card.Attack, nil); damage != other.Card.Attack {
+				t.Fatalf("3621101 should not increase %s's damage, damage=%d", other.Card.Name, damage)
+			}
+			engine.consumeNextSpellPowerBonuses(p0, other)
+			engine.consumeNextSpellAttackBonuses(p0, other)
+			if len(p0.TempModifiers) != 2 {
+				t.Fatalf("%s should leave both of the source's modifiers available, modifiers=%+v", other.Card.Name, p0.TempModifiers)
+			}
 		}
-		if damage := engine.effectiveSpellDamage(0, nextSpell, nextSpell.Card.Attack, nil); damage != nextSpell.Card.Attack+1 {
-			t.Fatalf("3621101 should grant +1 attack to next spell, damage=%d want=%d", damage, nextSpell.Card.Attack+1)
+		if power := engine.effectiveSpellPower(0, skill, nil); power != skill.Card.Power+2 {
+			t.Fatalf("3621101 should gain +2 power on its next cast, power=%d", power)
 		}
-		engine.consumeNextSpellPowerBonuses(p0, nextSpell)
-		engine.consumeNextSpellAttackBonuses(p0, nextSpell)
+		if damage := engine.effectiveSpellDamage(0, skill, skill.Card.Attack, nil); damage != skill.Card.Attack+1 {
+			t.Fatalf("3621101 should gain +1 attack on its next cast, damage=%d", damage)
+		}
+		engine.consumeNextSpellPowerBonuses(p0, skill)
+		engine.consumeNextSpellAttackBonuses(p0, skill)
 		if len(p0.TempModifiers) != 0 {
-			t.Fatalf("3621101 next spell modifiers should be consumed together, modifiers=%+v", p0.TempModifiers)
+			t.Fatalf("3621101 should consume both its modifiers, modifiers=%+v", p0.TempModifiers)
 		}
 
 		defendedEngine := setupEffectTest(t)
@@ -8430,19 +8442,20 @@ func TestRoyalConflictSimpleSkillEffects(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("3621101 defended setup: %v", err)
 		}
-		defendedSpell := readySkill(baseCard(t, "3121002"), 0)
 		defenseSpell := readySkill(baseCard(t, "3521013"), 1)
-		defendedP0.Skills[0] = defendedSpell
+		defendedP0.Skills[0] = defendedBloodPledge
 		defendedP1.Skills[0] = defenseSpell
-		defendedP0.Elements[model.ElementFire] = 10
 		defendedP1.Elements[model.ElementLight] = 10
 		if err := defendedEngine.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
-			"instance_id": defendedSpell.InstanceID,
+			"instance_id": defendedBloodPledge.InstanceID,
 			"target_type": "unit",
 			"target_col":  float64(defendedEnemy.Position.Col),
 			"target_row":  float64(defendedEnemy.Position.Row),
 		}}); err != nil {
 			t.Fatalf("cast next spell after 3621101: %v", err)
+		}
+		if spell := defendedEngine.State.PendingSpell; spell == nil || spell.TotalPower != defendedBloodPledge.Card.Power+2 {
+			t.Fatalf("3621101's declared cast should include its +2 power, spell=%+v", spell)
 		}
 		if err := defendedEngine.HandleAction(1, ActionMessage{Action: "defend", Data: map[string]any{
 			"skill_ids": []any{defenseSpell.InstanceID},
@@ -8486,6 +8499,13 @@ func TestRoyalConflictSimpleSkillEffects(t *testing.T) {
 		}
 		if lethalEngine.State.Players[0].Units[0][0] != nil {
 			t.Fatalf("3621101 test target should have died from real spell damage")
+		}
+		relearned := lethalEngine.leaveBattlefield(lethalSkill)
+		lethalP0.Skills[0] = relearned
+		if relearned.InstanceID != lethalSkill.InstanceID ||
+			lethalEngine.effectiveSpellPower(0, relearned, nil) != relearned.Card.Power ||
+			lethalEngine.effectiveSpellDamage(0, relearned, relearned.Card.Attack, nil) != relearned.Card.Attack {
+			t.Fatalf("3621101's bonus should end when that field visit ends, modifiers=%+v", lethalP0.TempModifiers)
 		}
 
 		preventEngine := setupEffectTest(t)

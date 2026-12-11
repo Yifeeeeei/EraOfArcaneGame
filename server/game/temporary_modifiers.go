@@ -71,6 +71,12 @@ type TemporaryModifier struct {
 	CombatSpellsOnly       bool         `json:"combat_spells_only,omitempty"`
 	ExtraTargetIgnoreRange bool         `json:"extra_target_ignore_range,omitempty"`
 	AllowSameTarget        bool         `json:"allow_same_target,omitempty"`
+	targetVisit            *fieldLifetime
+}
+
+func (m TemporaryModifier) matchesSpellInstance(skill *CardInstance) bool {
+	return (m.TargetInstanceID == "" || m.TargetInstanceID == skill.InstanceID) &&
+		(m.targetVisit == nil || m.targetVisit == skill.fieldLife && m.targetVisit.departed == nil)
 }
 
 func (e *Engine) addTemporaryModifier(playerID int, modifier TemporaryModifier) {
@@ -103,7 +109,7 @@ func (e *Engine) clearExpiredTemporaryModifiers(playerID int) {
 	ps := e.State.Players[playerID]
 	kept := ps.TempModifiers[:0]
 	for _, modifier := range ps.TempModifiers {
-		if modifier.expiresAfterTurn(e.State.TurnNumber) {
+		if modifier.expiresAfterTurn(e.State.TurnNumber) || (modifier.targetVisit != nil && modifier.targetVisit.departed != nil) {
 			continue
 		}
 		kept = append(kept, modifier)
@@ -465,13 +471,13 @@ func (e *Engine) temporarySpellDamageBonus(playerID int, skill *CardInstance) in
 	}
 	for _, modifier := range e.State.Players[playerID].TempModifiers {
 		if modifier.Type == TempModSkillAttackBonus {
-			if modifier.RemainingUses != 0 && (modifier.TargetInstanceID == "" || modifier.TargetInstanceID == skill.InstanceID) {
+			if modifier.RemainingUses != 0 && modifier.matchesSpellInstance(skill) {
 				total += modifier.Amount
 			}
 			continue
 		}
 		if modifier.Type == TempModNextSkillUseAttackBonus {
-			if modifier.RemainingUses != 0 && (modifier.TargetInstanceID == "" || modifier.TargetInstanceID == skill.InstanceID) {
+			if modifier.RemainingUses != 0 && modifier.matchesSpellInstance(skill) {
 				total += modifier.Amount
 			}
 			continue
@@ -506,7 +512,7 @@ func (e *Engine) consumeNextSpellAttackBonuses(ps *PlayerState, skill *CardInsta
 		if modifier.RemainingUses <= 0 {
 			continue
 		}
-		if modifier.TargetInstanceID != "" && modifier.TargetInstanceID != skill.InstanceID {
+		if !modifier.matchesSpellInstance(skill) {
 			continue
 		}
 		modifier.spendUse()
