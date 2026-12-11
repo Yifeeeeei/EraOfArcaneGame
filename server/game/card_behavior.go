@@ -212,6 +212,11 @@ type OnSpellHitBeforeDamageBehavior interface {
 	OnSpellHitBeforeDamage(*EffectContext) error
 }
 
+type OnSpellHitCancellationBehavior interface {
+	HasActiveSpellHitCancellation(*CardInstance) bool
+	OnSpellHitCancellation(*EffectContext) error
+}
+
 type OnSpellHitBehavior interface {
 	HasActiveSpellHit(*CardInstance) bool
 	OnSpellHit(*EffectContext) error
@@ -697,6 +702,14 @@ func registerBehavior(r *EffectRegistry, behavior CardBehavior) {
 				return nil
 			}
 			return h.OnSpellCast(ctx)
+		})
+	}
+	if h, ok := behavior.(OnSpellHitCancellationBehavior); ok {
+		r.Register(id, TriggerOnSpellHitCancellation, func(ctx *EffectContext) error {
+			if !h.HasActiveSpellHitCancellation(ctx.Source) {
+				return nil
+			}
+			return h.OnSpellHitCancellation(ctx)
 		})
 	}
 	if h, ok := behavior.(OnSpellHitBeforeDamageBehavior); ok {

@@ -51,7 +51,7 @@ func (Card3221102SummonFloodDragon) ID() string   { return "3221102" }
 func (Card3221102SummonFloodDragon) Name() string { return "唤灵术 蛟龙" }
 
 func (Card3221102SummonFloodDragon) OnDefend(ctx *EffectContext) error {
-	if !defenseSucceeded(ctx) {
+	if !sourceDefendedSuccessfully(ctx) {
 		return nil
 	}
 	for _, candidate := range ctx.Engine.enemyUnits(ctx.PlayerID, true, func(unit *CardInstance) bool {
@@ -66,7 +66,7 @@ func (Card3221102SummonFloodDragon) OnDefend(ctx *EffectContext) error {
 }
 
 func promptDefenseSuccessDamage(ctx *EffectContext, actionType, prompt string, amount int) error {
-	if !defenseSucceeded(ctx) {
+	if !sourceDefendedSuccessfully(ctx) {
 		return nil
 	}
 	candidates := defenseSuccessDamageCandidates(ctx)
@@ -83,12 +83,12 @@ func promptDefenseSuccessDamage(ctx *EffectContext, actionType, prompt string, a
 	return nil
 }
 
-func defenseSucceeded(ctx *EffectContext) bool {
-	if ctx == nil || ctx.Engine == nil || ctx.ExtraData == nil {
+func sourceDefendedSuccessfully(ctx *EffectContext) bool {
+	if ctx == nil || ctx.Engine == nil || ctx.Source == nil {
 		return false
 	}
-	success, _ := ctx.ExtraData["defense_success"].(bool)
-	return success
+	return boolFromData(ctx.ExtraData, "defense_success") &&
+		cardInstanceInSlice(spellInstancesFromData(ctx.ExtraData, "defense_skills"), ctx.Source)
 }
 
 func defenseSuccessDamageCandidates(ctx *EffectContext) []map[string]any {

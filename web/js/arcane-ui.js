@@ -2,7 +2,8 @@
 (function (root) {
   "use strict";
   const KEY = "eraofarcane.preferences.v1";
-  const IMAGE_BASE = "https://yifeeeeei.github.io/ArcaneImages/";
+  const IMAGE_BASE =
+    "https://raw.githubusercontent.com/Yifeeeeei/ArcaneImages/main/";
   const defaults = { motion: "full", effects: "normal", largeText: false };
   function preferences() {
     try {
@@ -221,12 +222,7 @@
     artObserver?.unobserve(img);
     img.style.removeProperty("--art-position");
     const url = img.getAttribute("src") || "";
-    if (url.includes("yifeeeeei.github.io/ArcaneImages/")) {
-      img.src = url.replace(
-        "https://yifeeeeei.github.io/ArcaneImages/",
-        "https://raw.githubusercontent.com/Yifeeeeei/ArcaneImages/main/",
-      );
-    } else if (img.dataset.artwork === "true" && url.includes("/drawings/")) {
+    if (img.dataset.artwork === "true" && url.includes("/drawings/")) {
       img.setAttribute("data-art-fallback", "true");
       img.src = img.dataset.cardSrc || "/images/card-back.svg";
     } else if (!url.includes("/images/card-back.svg")) {

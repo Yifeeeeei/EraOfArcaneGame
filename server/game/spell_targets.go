@@ -1,5 +1,31 @@
 package game
 
+import "slices"
+
+func (e *Engine) spellHitTargetUnit(defenderID int, target SpellTarget, units []*CardInstance) *CardInstance {
+	if len(units) > 0 {
+		return units[0]
+	}
+	if target.Type == "hero" {
+		return e.State.Players[defenderID].Hero
+	}
+	return nil
+}
+
+func (e *Engine) spellHitUnits(attackerID, defenderID int, skill *CardInstance, target SpellTarget, extraTargets []SpellTarget) []*CardInstance {
+	units := e.spellAffectedUnits(defenderID, skill, target)
+	for _, extra := range e.spellTargetsOnBoard(attackerID, target, extraTargets) {
+		unit := e.spellTargetUnitForCaster(attackerID, extra)
+		if unit == nil {
+			continue
+		}
+		if (target.Type == "unit" && extra.Position == target.Position) || !slices.Contains(units, unit) {
+			units = append(units, unit)
+		}
+	}
+	return units
+}
+
 func (e *Engine) spellAffectedUnits(defenderID int, skill *CardInstance, target SpellTarget) []*CardInstance {
 	if target.Type != "unit" || !e.liveSeat(defenderID) {
 		return nil

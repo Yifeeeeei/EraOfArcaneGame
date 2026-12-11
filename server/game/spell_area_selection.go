@@ -25,6 +25,7 @@ func (e *Engine) chooseEffectSpellSquare(playerID int, skill *CardInstance, targ
 	}
 	origins := map[string]Position{}
 	candidates := []map[string]any{}
+	owner := e.targetBoard(playerID, target)
 	for col := 0; col < 2; col++ {
 		for row := 0; row < 2; row++ {
 			if target.Position.Col < col || target.Position.Col > col+1 || target.Position.Row < row || target.Position.Row > row+1 {
@@ -32,7 +33,13 @@ func (e *Engine) chooseEffectSpellSquare(playerID int, skill *CardInstance, targ
 			}
 			id := fmt.Sprintf("square:%d:%d", col, row)
 			origins[id] = Position{Col: col, Row: row}
-			candidates = append(candidates, map[string]any{"instance_id": id, "name": fmt.Sprintf("%d–%d列 · %d–%d排方阵", col+1, col+2, row+1, row+2), "zone": "area"})
+			candidates = append(candidates, map[string]any{
+				"instance_id": id,
+				"name":        fmt.Sprintf("%d–%d列 · %d–%d排方阵", col+1, col+2, row+1, row+2),
+				"zone":        "area",
+				"area_origin": origins[id],
+				"owner":       owner,
+			})
 		}
 	}
 	if len(candidates) == 1 {

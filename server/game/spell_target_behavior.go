@@ -10,7 +10,7 @@ type SpellAffectedUnitsBehavior interface {
 
 type SpellTargetExpansionBehavior interface {
 	HasActiveSpellTargetExpansion(*CardInstance) bool
-	ExpandSpellTargets(*EffectContext, SpellTarget, []SpellTarget) []SpellTarget
+	ExpandSpellTargets(*EffectContext, SpellTarget, []SpellTarget, []*CardInstance) []SpellTarget
 }
 
 type DefenseSpellCancellationBehavior interface {
@@ -27,7 +27,7 @@ func (e *Engine) customSpellAffectedUnits(defenderID int, skill *CardInstance, t
 	return nil, false
 }
 
-func (e *Engine) expandSpellTargets(playerID int, skill *CardInstance, target SpellTarget, extra []SpellTarget) []SpellTarget {
+func (e *Engine) expandSpellTargets(playerID int, skill *CardInstance, target SpellTarget, extra []SpellTarget, boosts []*CardInstance) []SpellTarget {
 	if cardImmuneToOtherEffects(skill) {
 		return e.spellTargetsOnBoard(playerID, target, extra)
 	}
@@ -38,7 +38,7 @@ func (e *Engine) expandSpellTargets(playerID int, skill *CardInstance, target Sp
 		if b, ok := cardBehavior(source).(SpellTargetExpansionBehavior); ok && b.HasActiveSpellTargetExpansion(source) {
 			ctx := e.skillContext(playerID, source)
 			ctx.Target = skill
-			extra = b.ExpandSpellTargets(ctx, target, extra)
+			extra = b.ExpandSpellTargets(ctx, target, extra, boosts)
 		}
 	}
 	return e.spellTargetsOnBoard(playerID, target, extra)

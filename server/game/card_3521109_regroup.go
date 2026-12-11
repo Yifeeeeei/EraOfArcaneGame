@@ -15,8 +15,7 @@ func (Card3521109Regroup) OnSpellHit(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.ExtraData == nil {
 		return nil
 	}
-	attacker, ok := ctx.ExtraData["attacker"].(int)
-	if !ok || attacker == ctx.PlayerID || !canTriggeredRegroupBeUsed(ctx.Source) || !ctx.Engine.canUseTriggeredRegroup(ctx.Source) {
+	if !isEnemySpellCast(ctx) || !ctx.Engine.canUseTriggeredRegroup(ctx.Source) {
 		return nil
 	}
 	candidates := ctx.Engine.friendlyUnits(ctx.PlayerID, false, func(card *CardInstance) bool {

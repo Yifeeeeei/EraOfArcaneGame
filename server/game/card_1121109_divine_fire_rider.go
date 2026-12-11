@@ -10,26 +10,32 @@ func (Card1121109DivineFireRider) ID() string { return "1121109" }
 
 func (Card1121109DivineFireRider) Name() string { return "神火兽骑手" }
 
-func (Card1121109DivineFireRider) OnUltimate(ctx *EffectContext) error {
-	candidates := ctx.Engine.friendlyUnits(ctx.PlayerID, false, func(card *CardInstance) bool {
-		return card != ctx.Source && isFireCompanion(card) && ctx.Engine.canConsumeCard(card)
-	})
-	if len(candidates) == 0 {
-		return nil
+func (Card1121109DivineFireRider) OnEnter(ctx *EffectContext) error {
+	choices := []map[string]any{
+		{"instance_id": "power", "name": "火焰法术+2威", "zone": "choice", "side": "own"},
+		{"instance_id": "attack", "name": "火焰法术+1攻", "zone": "choice", "side": "own"},
 	}
-	ctx.Engine.SetPendingAction(ctx.PlayerID, "divine_fire_rider_consume_companion",
-		"神火兽骑手:消耗1个其他友方火焰伙伴", candidates, 1, 1,
+	ctx.Engine.SetPendingAction(ctx.PlayerID, "divine_fire_rider_spell_bonus",
+		"神火兽骑手:选择你的火焰法术直到下个回合结束获得的效果", choices, 1, 1,
 		func(selected []string) {
-			target, zone := ctx.Engine.findFriendlyCandidate(ctx.PlayerID, firstSelected(selected))
-			if target == nil || target == ctx.Source || zone != "unit" || !isFireCompanion(target) || !ctx.Engine.canConsumeCard(target) {
-				return
+			switch firstSelected(selected) {
+			case "power":
+				ctx.Engine.addTemporaryModifier(ctx.PlayerID, TemporaryModifier{
+					Type:              TempModSkillPowerBonus,
+					Element:           model.ElementFire,
+					Amount:            2,
+					ExpiresAtTurnEnd:  true,
+					ExpiresOnPlayerID: ctx.OpponentID,
+				})
+			case "attack":
+				ctx.Engine.addTemporaryModifier(ctx.PlayerID, TemporaryModifier{
+					Type:              TempModCurrentTurnElementDamage,
+					Element:           model.ElementFire,
+					Amount:            1,
+					ExpiresAtTurnEnd:  true,
+					ExpiresOnPlayerID: ctx.OpponentID,
+				})
 			}
-			bonus := totalElementCost(target.Card.ElementsCost)
-			if bonus <= 0 {
-				return
-			}
-			ctx.Engine.consumeCardForEffectWithTriggers(ctx.PlayerID, target, nil, "1121109")
-			ctx.Engine.addNextElementSpellPowerBonus(ctx.PlayerID, model.ElementFire, bonus)
 		})
 	return nil
 }

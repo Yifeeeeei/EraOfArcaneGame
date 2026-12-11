@@ -1,6 +1,7 @@
 package match
 
 import (
+	"eraofarcane/bot"
 	"eraofarcane/cards"
 	"eraofarcane/game"
 	"eraofarcane/model"
@@ -468,11 +469,11 @@ func (r *Room) StartGame() error {
 		return fmt.Errorf("players have not all readied")
 	}
 	player0 := r.Players[0]
-	player1 := r.Players[1]
 	var seats [4]game.MatchSeat
-	if r.Mode == game.ModeTeams {
-		for i, player := range r.Players {
-			seats[i] = game.MatchSeat{Name: player.Name, Deck: player.Deck, IsBot: player.IsBot}
+	for i, player := range r.Players[:r.Capacity()] {
+		seats[i] = game.MatchSeat{
+			Name: player.Name, Deck: player.Deck, IsBot: player.IsBot,
+			DreamWaterChallenge: player.botProfile == bot.DreamWaterProfileID,
 		}
 	}
 	isTutorial := r.tutorialPlayerID != ""
@@ -492,7 +493,7 @@ func (r *Room) StartGame() error {
 	} else if r.Mode == game.ModeTeams {
 		err = engine.SetupTeamGame(seats, -1)
 	} else {
-		err = engine.SetupGameWithFirstPlayer(player0.Name, player0.Deck, player1.Name, player1.Deck, firstPlayer)
+		err = engine.SetupDuelGame([2]game.MatchSeat(seats[:2]), firstPlayer)
 	}
 	if err != nil {
 		r.mu.Lock()

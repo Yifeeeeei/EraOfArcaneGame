@@ -1,0 +1,63 @@
+package game
+
+// Spell power bonuses are assigned in declaration order. One charge pays for
+// one qualifying source, even if the declaration contains several spells.
+type spellPowerBonuses map[string]int
+
+func (e *Engine) consumeNextSpellPowerBonuses(ps *PlayerState, skill *CardInstance) {
+	e.allocateSpellPowerBonuses(ps.PlayerID, []*CardInstance{skill}, nil, skillPurposeAttack, skillPurposeAttackBoost, true)
+}
+
+func (e *Engine) allocateSpellPowerBonuses(playerID int, mains, boosts []*CardInstance, mainPurpose, boostPurpose skillPurpose, commit bool) spellPowerBonuses {
+	ps := e.State.Players[playerID]
+	uses := make([]int, len(ps.TempModifiers))
+	allocated := make(spellPowerBonuses)
+	assign := func(cards []*CardInstance, purpose skillPurpose) {
+		for _, card := range cards {
+			if card == nil || card.Card == nil || cardImmuneToOtherEffects(card) {
+				continue
+			}
+			for i, modifier := range ps.TempModifiers {
+				if modifier.RemainingUses <= uses[i] || !nextPowerBonusApplies(modifier, card, purpose) {
+					continue
+				}
+				allocated[card.InstanceID] += modifier.Amount
+				uses[i]++
+			}
+		}
+	}
+	assign(mains, mainPurpose)
+	assign(boosts, boostPurpose)
+	if commit {
+		kept := ps.TempModifiers[:0]
+		for i, modifier := range ps.TempModifiers {
+			modifier.RemainingUses -= uses[i]
+			if uses[i] == 0 || modifier.RemainingUses > 0 {
+				kept = append(kept, modifier)
+			}
+		}
+		ps.TempModifiers = kept
+	}
+	return allocated
+}
+
+func nextPowerBonusApplies(modifier TemporaryModifier, skill *CardInstance, purpose skillPurpose) bool {
+	switch modifier.Type {
+	case TempModSkillPowerBonus:
+		return (modifier.Element == "" || modifier.Element == skill.Card.Category) &&
+			(modifier.TargetInstanceID == "" || modifier.TargetInstanceID == skill.InstanceID)
+	case TempModNextAttackSpellPowerBonus:
+		return purpose == skillPurposeAttack && (modifier.TargetInstanceID == "" || modifier.TargetInstanceID == skill.InstanceID)
+	case TempModNextElementSpellPowerBonus:
+		return modifier.Status == skill.Card.Category
+	case TempModNextTaggedSpellPowerBonus:
+		return hasCardTag(skill.Card, modifier.Status)
+	}
+	return false
+}
+
+func (e *Engine) commitAttackSpellPower(playerID int, skill *CardInstance, boosts []*CardInstance, targets ...SpellTarget) (int, []SpellPowerSource, spellPowerBonuses) {
+	bonuses := e.allocateSpellPowerBonuses(playerID, []*CardInstance{skill}, boosts, skillPurposeAttack, skillPurposeAttackBoost, true)
+	power, sources := e.attackSpellPower(playerID, skill, boosts, bonuses, targets...)
+	return power, sources, bonuses
+}

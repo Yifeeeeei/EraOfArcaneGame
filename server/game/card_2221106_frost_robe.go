@@ -10,12 +10,10 @@ func (Card2221106FrostRobe) ID() string { return "2221106" }
 
 func (Card2221106FrostRobe) Name() string { return "凛冰法袍" }
 
-func (Card2221106FrostRobe) OnSpellHit(ctx *EffectContext) error {
-	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.ExtraData == nil || ctx.Source.UltimateUsed {
-		return nil
-	}
-	attacker, ok := ctx.ExtraData["attacker"].(int)
-	if !ok || attacker == ctx.PlayerID || !friendlyWaterUnitTookSpellDamage(ctx) {
+func (Card2221106FrostRobe) DamageScope() DamageScope { return DamageFriendly }
+
+func (Card2221106FrostRobe) OnDamaged(ctx *EffectContext, event DamageEvent) error {
+	if ctx.Source.UltimateUsed || event.Kind != "spell" || !event.IsEnemyDamage(ctx.PlayerID) || event.Target.Card.Category != model.ElementWater {
 		return nil
 	}
 	frozen := 0
@@ -38,23 +36,4 @@ func (Card2221106FrostRobe) OnSpellHit(ctx *EffectContext) error {
 		"count":  frozen,
 	}})
 	return nil
-}
-
-func friendlyWaterUnitTookSpellDamage(ctx *EffectContext) bool {
-	if ctx == nil || ctx.ExtraData == nil {
-		return false
-	}
-	actualDamage, _ := ctx.ExtraData["actual_friendly_damage_by_instance"].(map[string]int)
-	if len(actualDamage) == 0 {
-		return false
-	}
-	for _, unit := range spellHitAffectedUnitsFromData(ctx) {
-		if unit == nil || unit.OwnerID != ctx.PlayerID || unit.Card == nil || unit.Card.Category != model.ElementWater {
-			continue
-		}
-		if actualDamage[unit.InstanceID] > 0 {
-			return true
-		}
-	}
-	return false
 }

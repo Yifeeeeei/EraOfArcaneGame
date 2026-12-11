@@ -45,7 +45,8 @@ func (e *Engine) resolveDamage(target *CardInstance, amount int, ownerID int, ex
 	for key, value := range extraData {
 		damageData[key] = value
 	}
-	if e.temporaryDamageAndNegativeImmunityActive(target) || target.Statuses[scatterAwayUntilPlayerStartStatus] > 0 {
+	if e.temporaryDamageAndNegativeImmunityActive(target) || target.Statuses[scatterAwayUntilPlayerStartStatus] > 0 ||
+		(damageData["damage_source"] == "spell" && e.companionSpellDamageImmune(target)) {
 		e.emit(GameEvent{
 			Type:   "damage_prevented",
 			Player: -1,

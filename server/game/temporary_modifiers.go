@@ -12,6 +12,7 @@ import (
 type ModifierKind string
 
 const (
+	TempModCannotDefendWithSpells       ModifierKind = "cannot_defend_with_spells"
 	TempModNextSkillCostZero            ModifierKind = "next_skill_cost_zero"
 	TempModNextSkillUseCostMinus        ModifierKind = "next_skill_use_cost_minus"
 	TempModNextItemOrSkillCostMinus     ModifierKind = "next_item_or_skill_cost_minus"
@@ -35,9 +36,8 @@ const (
 	TempModResetSkillsOnOpponentTurnEnd ModifierKind = "reset_skills_on_opponent_turn_end"
 	TempModLampusSwordDelayedDamage     ModifierKind = "lampus_sword_delayed_damage"
 	TempModNextEarthSkillLearnCostMinus ModifierKind = "next_earth_skill_learn_cost_minus"
-	TempModAllSpellDamageZero           ModifierKind = "all_spell_attack_zero"
 	TempModAllSpellDamageZeroUntilEnd   ModifierKind = "all_spell_attack_zero_until_end"
-	TempModFriendlySpellDamageMinus     ModifierKind = "friendly_spell_damage_minus"
+	TempModCompanionSpellDamageImmunity ModifierKind = "companion_spell_damage_immunity"
 	TempModSkillUseCooldownAdd          ModifierKind = "skill_use_cooldown_add"
 	TempModFriendlyNegativeStatusIgnore ModifierKind = "friendly_negative_status_ignore"
 	TempModPainScreamWeakenOnDamage     ModifierKind = "pain_scream_weaken_on_damage"
@@ -423,7 +423,7 @@ func (e *Engine) temporarySpellPowerBonus(playerID int, skill *CardInstance) int
 	return e.temporarySpellPowerBonusForPurpose(playerID, skill, skillPurposeAttack)
 }
 
-func (e *Engine) temporarySpellPowerBonusForPurpose(playerID int, skill *CardInstance, purpose skillPurpose) int {
+func (e *Engine) temporarySpellPowerBonusForPurpose(playerID int, skill *CardInstance, purpose skillPurpose, allocated ...spellPowerBonuses) int {
 	if cardImmuneToOtherEffects(skill) {
 		return 0
 	}
@@ -436,73 +436,19 @@ func (e *Engine) temporarySpellPowerBonusForPurpose(playerID int, skill *CardIns
 		}
 	}
 	for _, modifier := range e.State.Players[playerID].TempModifiers {
-		if purpose == skillPurposeCurrent && modifier.RemainingUses != 0 {
+		if !nextPowerBonusApplies(modifier, skill, purpose) {
 			continue
 		}
-		switch modifier.Type {
-		case TempModSkillPowerBonus:
-			if modifier.Element != "" && modifier.Element != skill.Card.Category {
-				continue
-			}
-			if modifier.TargetInstanceID == "" || modifier.TargetInstanceID == skill.InstanceID {
-				total += modifier.Amount
-			}
-		case TempModNextAttackSpellPowerBonus:
-			if purpose == skillPurposeAttack && modifier.RemainingUses != 0 && (modifier.TargetInstanceID == "" || modifier.TargetInstanceID == skill.InstanceID) {
-				total += modifier.Amount
-			}
-		case TempModNextElementSpellPowerBonus:
-			if modifier.RemainingUses != 0 && modifier.Status == skill.Card.Category {
-				total += modifier.Amount
-			}
-		case TempModNextTaggedSpellPowerBonus:
-			if modifier.RemainingUses != 0 && hasCardTag(skill.Card, modifier.Status) {
-				total += modifier.Amount
-			}
+		if modifier.Type == TempModSkillPowerBonus && modifier.RemainingUses == 0 {
+			total += modifier.Amount
+		} else if len(allocated) == 0 && purpose != skillPurposeCurrent && modifier.RemainingUses > 0 {
+			total += modifier.Amount
 		}
+	}
+	if len(allocated) > 0 {
+		total += allocated[0][skill.InstanceID]
 	}
 	return total
-}
-
-func (e *Engine) consumeNextSpellPowerBonuses(ps *PlayerState, skill *CardInstance) {
-	if cardImmuneToOtherEffects(skill) {
-		return
-	}
-	for _, modifier := range append([]TemporaryModifier(nil), ps.TempModifiers...) {
-		switch modifier.Type {
-		case TempModSkillPowerBonus:
-			if modifier.RemainingUses == 0 {
-				continue
-			}
-			if modifier.Element != "" && modifier.Element != skill.Card.Category {
-				continue
-			}
-			if modifier.TargetInstanceID != "" && modifier.TargetInstanceID != skill.InstanceID {
-				continue
-			}
-		case TempModNextAttackSpellPowerBonus:
-			if modifier.RemainingUses == 0 {
-				continue
-			}
-			if modifier.TargetInstanceID != "" && modifier.TargetInstanceID != skill.InstanceID {
-				continue
-			}
-		case TempModNextElementSpellPowerBonus:
-			if modifier.RemainingUses == 0 || modifier.Status != skill.Card.Category {
-				continue
-			}
-		case TempModNextTaggedSpellPowerBonus:
-			if modifier.RemainingUses == 0 || !hasCardTag(skill.Card, modifier.Status) {
-				continue
-			}
-		default:
-			continue
-		}
-		modifier.spendUse()
-		if modifier.RemainingUses <= 0 {
-			e.removeTemporaryModifier(ps.PlayerID, modifier.ID)
-		}
-	}
 }
 
 func (e *Engine) temporarySpellDamageBonus(playerID int, skill *CardInstance) int {
@@ -588,40 +534,16 @@ func (e *Engine) consumeNextElementSpellDamageBonus(ps *PlayerState, skill *Card
 	}
 }
 
-func (e *Engine) consumeFriendlySpellDamageMinus(ps *PlayerState, skill *CardInstance) {
-	for _, modifier := range append([]TemporaryModifier(nil), ps.TempModifiers...) {
-		if modifier.Type != TempModFriendlySpellDamageMinus {
-			continue
-		}
-		if modifier.RemainingUses == 0 {
-			continue
-		}
-		if modifier.TargetInstanceID != "" && (skill == nil || modifier.TargetInstanceID != skill.InstanceID) {
-			continue
-		}
-		modifier.spendUse()
-		if modifier.RemainingUses <= 0 {
-			e.removeTemporaryModifier(ps.PlayerID, modifier.ID)
+func (e *Engine) companionSpellDamageImmune(target *CardInstance) bool {
+	if target == nil || target.Card == nil || !target.Card.IsCompanion() || !e.liveSeat(target.OwnerID) {
+		return false
+	}
+	for _, modifier := range e.State.Players[target.OwnerID].TempModifiers {
+		if modifier.Type == TempModCompanionSpellDamageImmunity && modifier.Element == target.Card.Category {
+			return true
 		}
 	}
-}
-
-func (e *Engine) consumeAllSpellDamageZero(ps *PlayerState, skill *CardInstance) {
-	for _, modifier := range append([]TemporaryModifier(nil), ps.TempModifiers...) {
-		if modifier.Type != TempModAllSpellDamageZero {
-			continue
-		}
-		if modifier.RemainingUses == 0 {
-			continue
-		}
-		if modifier.TargetInstanceID != "" && (skill == nil || modifier.TargetInstanceID != skill.InstanceID) {
-			continue
-		}
-		modifier.spendUse()
-		if modifier.RemainingUses <= 0 {
-			e.removeTemporaryModifier(ps.PlayerID, modifier.ID)
-		}
-	}
+	return false
 }
 
 func (e *Engine) addNextElementSpellPowerBonus(playerID int, elem string, amount int) {

@@ -89,15 +89,8 @@ func (e *Engine) isBattlefieldInstance(card *CardInstance) bool {
 		if ps == nil {
 			continue
 		}
-		for _, host := range e.getAllFieldCards(ps) {
-			if host == card {
-				return true
-			}
-			for _, skill := range host.BoundSkills {
-				if skill == card {
-					return true
-				}
-			}
+		if cardInstanceInSlice(e.ruleSources(ps), card) {
+			return true
 		}
 	}
 	return false

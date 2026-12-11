@@ -57,7 +57,7 @@ func cardPreparationUI(card *CardInstance) string {
 	case "2521111":
 		return "companion_support"
 	case "3121104":
-		return "optional_fire_sacrifice"
+		return "optional_fire_consume"
 	}
 	return ""
 }

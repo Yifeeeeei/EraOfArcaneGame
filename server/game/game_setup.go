@@ -6,9 +6,10 @@ import (
 )
 
 type MatchSeat struct {
-	Name  string
-	Deck  *model.Deck
-	IsBot bool
+	Name                string
+	Deck                *model.Deck
+	IsBot               bool
+	DreamWaterChallenge bool
 }
 
 // SetupTeamGame uses seats 0–1 against seats 2–3. A negative first team is
@@ -39,15 +40,26 @@ func (e *Engine) SetupGameWithFirstPlayer(p1Name string, p1Deck *model.Deck, p2N
 	return e.setupGameWithFirstPlayer(p1Name, p1Deck, p2Name, p2Deck, firstPlayer)
 }
 
+// SetupDuelGame initializes a duel with server-assigned seat options.
+func (e *Engine) SetupDuelGame(seats [2]MatchSeat, firstPlayer int) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.setupDuelGame(seats, firstPlayer, false)
+}
+
 func (e *Engine) setupGameWithFirstPlayer(p1Name string, p1Deck *model.Deck, p2Name string, p2Deck *model.Deck, firstPlayer int) error {
 	return e.setupGameWithOrder(p1Name, p1Deck, p2Name, p2Deck, firstPlayer, false)
 }
 
 func (e *Engine) setupGameWithOrder(p1Name string, p1Deck *model.Deck, p2Name string, p2Deck *model.Deck, firstPlayer int, fixedOrder bool) error {
+	return e.setupDuelGame([2]MatchSeat{{Name: p1Name, Deck: p1Deck}, {Name: p2Name, Deck: p2Deck}}, firstPlayer, fixedOrder)
+}
+
+func (e *Engine) setupDuelGame(seats [2]MatchSeat, firstPlayer int, fixedOrder bool) error {
 	if firstPlayer < 0 || firstPlayer > 1 {
 		firstPlayer = 0
 	}
-	return e.setupMatch(ModeDuel, []MatchSeat{{Name: p1Name, Deck: p1Deck}, {Name: p2Name, Deck: p2Deck}}, firstPlayer, fixedOrder)
+	return e.setupMatch(ModeDuel, seats[:], firstPlayer, fixedOrder)
 }
 
 func (e *Engine) setupMatch(mode MatchMode, seats []MatchSeat, firstPlayer int, fixedOrder bool) error {
@@ -58,9 +70,11 @@ func (e *Engine) setupMatch(mode MatchMode, seats []MatchSeat, firstPlayer int, 
 	e.State.FirstPlayer = firstPlayer
 
 	for i, seat := range seats {
-		e.State.Players[i] = NewPlayerState(i, seat.Name, seat.Deck)
-		e.State.Players[i].IsBot = seat.IsBot
-		e.initPlayerCards(e.State.Players[i], 0)
+		player := NewPlayerState(i, seat.Name, seat.Deck)
+		player.IsBot = seat.IsBot
+		player.dreamWaterChallenge = seat.IsBot && seat.DreamWaterChallenge
+		e.State.Players[i] = player
+		e.initPlayerCards(player, 0)
 	}
 	if fixedOrder {
 		// Only authored scenarios use declared draw order; normal setup is shuffled.

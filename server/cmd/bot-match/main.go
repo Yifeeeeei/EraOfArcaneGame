@@ -139,14 +139,17 @@ func run() error {
 		}
 	}
 	engine := game.NewEngineWithSeed("fixed-bot-mirror", nil, *seed)
-	if matchMode == game.ModeTeams {
-		var seats [4]game.MatchSeat
-		for i, profile := range profiles {
-			seats[i] = game.MatchSeat{Name: profile.Name, Deck: decks[i], IsBot: true}
+	var seats [4]game.MatchSeat
+	for i, profile := range profiles {
+		seats[i] = game.MatchSeat{
+			Name: profile.Name, Deck: decks[i], IsBot: true,
+			DreamWaterChallenge: profile.ID == bot.DreamWaterProfileID,
 		}
+	}
+	if matchMode == game.ModeTeams {
 		err = engine.SetupTeamGame(seats, *firstTeam)
 	} else {
-		err = engine.SetupGameWithFirstPlayer(profiles[0].Name, decks[0], profiles[1].Name, decks[1], 0)
+		err = engine.SetupDuelGame([2]game.MatchSeat(seats[:2]), 0)
 	}
 	if err != nil {
 		return err

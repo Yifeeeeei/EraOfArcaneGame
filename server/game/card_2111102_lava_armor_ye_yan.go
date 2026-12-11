@@ -8,12 +8,12 @@ func (Card2111102LavaArmorYeYan) ID() string { return "2111102" }
 
 func (Card2111102LavaArmorYeYan) Name() string { return "熔岩魔甲 业炎" }
 
-func (Card2111102LavaArmorYeYan) OnSpellHit(ctx *EffectContext) error {
+func (Card2111102LavaArmorYeYan) OnSpellHitBeforeDamage(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.ExtraData == nil {
 		return nil
 	}
-	attacker, _ := ctx.ExtraData["attacker"].(int)
-	if attacker == ctx.PlayerID || !ctx.Engine.cardStillOnField(ctx.Source) {
+	attacker, ok := ctx.ExtraData["attacker"].(int)
+	if !ok || !ctx.Engine.isEnemy(ctx.PlayerID, attacker) || !ctx.Engine.cardStillOnField(ctx.Source) {
 		return nil
 	}
 	armor := ctx.Source
@@ -64,7 +64,7 @@ func (Card2111102LavaArmorYeYan) OnDeath(ctx *EffectContext) error {
 	return nil
 }
 
-var _ OnSpellHitBehavior = Card2111102LavaArmorYeYan{}
+var _ OnSpellHitBeforeDamageBehavior = Card2111102LavaArmorYeYan{}
 
 var _ OnDeathBehavior = Card2111102LavaArmorYeYan{}
 

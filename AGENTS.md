@@ -29,7 +29,7 @@ Frontend:
 - Static HTML/CSS/JS.
 - Vue 3 loaded from CDN in each page.
 - No npm frontend build step.
-- Card images are loaded from `https://yifeeeeei.github.io/ArcaneImages/`.
+- Card images are loaded from `https://raw.githubusercontent.com/Yifeeeeei/ArcaneImages/main/`.
 
 Serving:
 - The Go server serves API routes, WebSocket, and static frontend files from one process.

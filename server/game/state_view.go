@@ -176,11 +176,14 @@ func (e *Engine) pendingSpellInfo() any {
 	if spell == nil {
 		return nil
 	}
+	defendedPlayer := e.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target)
+	units := e.spellHitUnits(spell.AttackerID, defendedPlayer, spell.Skill, spell.Target, spell.ExtraTargets)
 	info := map[string]any{
 		"attacker":           spell.AttackerID,
 		"skill":              e.cardToInfo(spell.Skill),
 		"target":             spell.Target,
 		"power":              spell.TotalPower,
+		"attack":             e.spellHitAttack(spell.AttackerID, defendedPlayer, spell.Skill, spell.Target, spell.BoostSkills, units),
 		"power_sources":      append([]SpellPowerSource(nil), spell.PowerSources...),
 		"boost_skills":       e.cardsToInfo(spell.BoostSkills),
 		"extra_targets":      append([]SpellTarget(nil), e.spellTargetsOnBoard(spell.AttackerID, spell.Target, spell.ExtraTargets)...),

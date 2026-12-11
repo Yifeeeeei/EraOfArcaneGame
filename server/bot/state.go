@@ -57,24 +57,25 @@ type card struct {
 }
 
 type player struct {
-	ID         int            `json:"player_id"`
-	Defeated   bool           `json:"defeated"`
-	Hero       *card          `json:"hero"`
-	Units      [3][3]*card    `json:"units"`
-	Hand       []*card        `json:"hand"`
-	Skills     []*card        `json:"skills"`
-	Pool       []*card        `json:"skill_pool"`
-	Equipment  []*card        `json:"equipment"`
-	Elements   map[string]int `json:"elements"`
-	Strict     int            `json:"strict_arcane"`
-	Light      bool           `json:"light_wildcard"`
-	LightCost  bool           `json:"light_cost_wildcard"`
-	Shield     int            `json:"shield"`
-	SkillSlots int            `json:"skill_slot_capacity"`
-	Deck       []*card        `json:"deck_summary"`
-	DeckCount  int            `json:"deck_count"`
-	Graveyard  []*card        `json:"graveyard"`
-	Duplicates bool           `json:"duplicate_equipment_subtypes"`
+	ID         int                      `json:"player_id"`
+	Defeated   bool                     `json:"defeated"`
+	Hero       *card                    `json:"hero"`
+	Units      [3][3]*card              `json:"units"`
+	Hand       []*card                  `json:"hand"`
+	Skills     []*card                  `json:"skills"`
+	Pool       []*card                  `json:"skill_pool"`
+	Equipment  []*card                  `json:"equipment"`
+	Elements   map[string]int           `json:"elements"`
+	Strict     int                      `json:"strict_arcane"`
+	Light      bool                     `json:"light_wildcard"`
+	LightCost  bool                     `json:"light_cost_wildcard"`
+	Shield     int                      `json:"shield"`
+	SkillSlots int                      `json:"skill_slot_capacity"`
+	Deck       []*card                  `json:"deck_summary"`
+	DeckCount  int                      `json:"deck_count"`
+	Graveyard  []*card                  `json:"graveyard"`
+	Duplicates bool                     `json:"duplicate_equipment_subtypes"`
+	Modifiers  []game.TemporaryModifier `json:"temp_modifiers"`
 }
 
 type pending struct {
@@ -123,6 +124,7 @@ type state struct {
 	NextSpellAreas     map[string][]game.DecisionTarget `json:"-"`
 	EnemyDefenseLoad   map[string]int                   `json:"-"`
 	EnemyDefenseStrict int                              `json:"-"`
+	EnemyDefensePower  *int                             `json:"-"`
 }
 
 func (s state) defensePower() int {

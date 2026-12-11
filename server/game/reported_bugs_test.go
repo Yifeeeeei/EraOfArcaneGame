@@ -2504,6 +2504,13 @@ func TestHighRiskItemSemanticsBatch(t *testing.T) {
 		winterComes.IsHorizontal = false
 
 		bow.Statuses[winterBowWaterMark] = 4
+		otherSpell := readySkill(baseCard(t, "3221001"), 0)
+		p0.Skills[0] = otherSpell
+		for _, purpose := range []skillPurpose{skillPurposeAttack, skillPurposeDefenseBoost} {
+			if err := engine.validateSkillForPurpose(otherSpell, purpose); err != nil {
+				t.Fatalf("winter bow's charge requirement should not prevent other spells from %s: %v", purpose, err)
+			}
+		}
 		if err := engine.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
 			"instance_id": winterComes.InstanceID,
 			"target_type": "unit",
@@ -3048,47 +3055,69 @@ func TestHighRiskItemSemanticsBatchTwo(t *testing.T) {
 		}
 	})
 
-	t.Run("2011003 君王法袍 reacts in the defense window and reduces the current enemy spell damage", func(t *testing.T) {
+	t.Run("2011003 君王法袍 reduces attack from the pre-hit window until turn end", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
 		p0 := engine.State.Players[0]
 		p1 := engine.State.Players[1]
 		target := placeUnit(baseCard(t, "1021004"), 1, 1, 0, engine)
+		startLife := target.CurrentLife
 		robe := NewCardInstance(baseCard(t, "2011003"), 1, 1)
 		p1.Equipment[0] = robe
 		poolSkill := NewCardInstance(baseCard(t, "3021005"), 1, 1)
 		p1.SkillPool = []*CardInstance{poolSkill}
-		p0.Skills[0] = readySkill(baseCard(t, "3121002"), 0)
+		attack := readySkill(baseCard(t, "3121002"), 0)
+		p0.Skills[0] = attack
 		p0.Elements[model.ElementFire] = 10
+		defense := readySkill(baseCard(t, "3221001"), 1)
+		defense.PowerBonus = 10
+		p1.Skills[0] = defense
+		p1.Elements[model.ElementWater] = 10
 
-		if err := engine.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
-			"instance_id": p0.Skills[0].InstanceID,
+		cast := ActionMessage{Action: "cast_spell", Data: map[string]any{
+			"instance_id": attack.InstanceID,
 			"target_type": "unit",
 			"target_col":  float64(1),
 			"target_row":  float64(0),
-		}}); err != nil {
+		}}
+		if err := engine.HandleAction(0, cast); err != nil {
 			t.Fatalf("cast burn: %v", err)
 		}
 		if err := engine.HandleAction(1, ActionMessage{Action: "react_spell", Data: map[string]any{
 			"instance_id": robe.InstanceID,
+		}}); err == nil {
+			t.Fatal("king robe should not react while defense is still open")
+		}
+		if err := engine.HandleAction(1, ActionMessage{Action: "defend", Data: map[string]any{
+			"skill_ids": []any{defense.InstanceID},
 		}}); err != nil {
-			t.Fatalf("react with king robe: %v", err)
+			t.Fatalf("defend against burn: %v", err)
 		}
-		if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "king_robe_remove_skill" {
-			t.Fatalf("king robe should ask whether to remove a skill pool card, pending=%+v", engine.State.PendingAction)
+		if engine.State.PendingAction != nil || len(p1.SkillPool) != 1 || target.CurrentLife != startLife {
+			t.Fatal("successful defense should finish without offering king robe or dealing damage")
 		}
-		if err := engine.HandleAction(1, ActionMessage{Action: "resolve_action", Data: map[string]any{
-			"selected": []any{poolSkill.InstanceID},
-		}}); err != nil {
-			t.Fatalf("resolve king robe: %v", err)
+
+		attack.IsHorizontal = false
+		if err := engine.HandleAction(0, cast); err != nil {
+			t.Fatalf("cast burn again: %v", err)
 		}
-		if len(p1.SkillPool) != 0 || len(p1.TempModifiers) != 1 {
-			t.Fatalf("king robe should remove skill pool card and arm a one-spell modifier, pool=%v modifiers=%v", p1.SkillPool, p1.TempModifiers)
+		if err := engine.HandleAction(1, ActionMessage{Action: "no_defend"}); err != nil {
+			t.Fatalf("allow burn to hit: %v", err)
 		}
-		if err := engine.HandleAction(1, ActionMessage{Action: "no_defend", Data: map[string]any{}}); err != nil {
-			t.Fatalf("resolve no defense after king robe: %v", err)
+		if action := engine.State.PendingAction; action == nil || action.Type != "king_robe_remove_skill" || target.CurrentLife != startLife {
+			t.Fatalf("king robe should offer to exile a skill before damage, pending=%+v life=%d", action, target.CurrentLife)
 		}
-		if target.CurrentLife != target.Card.Life || len(p1.TempModifiers) != 0 {
-			t.Fatalf("king robe should reduce burn damage by 2 and consume modifier, life=%d modifiers=%v", target.CurrentLife, p1.TempModifiers)
+		resolvePendingSelection(t, engine, 1, poolSkill.InstanceID)
+		if target.CurrentLife != startLife || len(p1.SkillPool) != 0 || !containsCardInstance(p1.Exile, poolSkill) || engine.State.PendingSpell != nil {
+			t.Fatalf("king robe should exile the chosen skill and reduce the triggering hit by 2, life=%d pool=%v", target.CurrentLife, p1.SkillPool)
+		}
+		if damage := engine.effectiveSpellDamage(0, attack, 2, nil); damage != 0 {
+			t.Fatalf("attack reduction should persist for reuse this turn, damage=%d", damage)
+		}
+		if err := engine.HandleAction(0, ActionMessage{Action: "end_turn"}); err != nil {
+			t.Fatalf("end the attacker's turn: %v", err)
+		}
+		if damage := engine.effectiveSpellDamage(0, attack, 2, nil); damage != 2 {
+			t.Fatalf("attack reduction should expire at turn end, damage=%d", damage)
 		}
 	})
 
@@ -3510,26 +3539,24 @@ func TestHighRiskItemSemanticsBatchTwo(t *testing.T) {
 		}
 	})
 
-	t.Run("2621004, 2621013 shadow item adapters apply current defensive effects", func(t *testing.T) {
+	t.Run("2621013 witchcraft ring amplifies enemy weaken", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
 		p0 := engine.State.Players[0]
 		hero := placeUnit(baseCard(t, "4611001"), 0, 1, 1, engine)
 		p0.Hero = hero
 		enemy := placeUnit(baseCard(t, "1021002"), 1, 1, 0, engine)
 		enemy.CurrentLife = 3
-		veil := NewCardInstance(baseCard(t, "2621004"), 0, 1)
 		ring := NewCardInstance(baseCard(t, "2621013"), 0, 1)
 		p0.Equipment[0] = ring
 		enemySkill := readySkill(baseCard(t, "3121001"), 1)
 		engine.State.Players[1].Skills[0] = enemySkill
 
-		engine.triggerEffects(TriggerOnSpellHit, veil, nil, map[string]any{"cast_player": 1})
 		if !engine.addStatus(enemySkill, StatusWeaken, 1) {
 			t.Fatalf("apply initial weaken to enemy spell")
 		}
 
-		if hero.Statuses["引魔"] != 1 || enemy.CurrentLife != 3 || enemy.Statuses[StatusStun] != 0 || enemySkill.Statuses[StatusWeaken] != 2 {
-			t.Fatalf("shadow item adapters wrong, hero=%v enemy_life=%d enemy_status=%v skill=%v", hero.Statuses, enemy.CurrentLife, enemy.Statuses, enemySkill.Statuses)
+		if enemy.CurrentLife != 3 || enemy.Statuses[StatusStun] != 0 || enemySkill.Statuses[StatusWeaken] != 2 {
+			t.Fatalf("witchcraft ring should add weaken only, enemy_life=%d enemy_status=%v skill=%v", enemy.CurrentLife, enemy.Statuses, enemySkill.Statuses)
 		}
 		if info := engine.cardToInfoForPlayer(p0, ring); info["has_per_turn"] == true {
 			t.Fatalf("witchcraft ring's triggered ability must not be exposed as an active button, info=%v", info)
@@ -9762,6 +9789,54 @@ func TestMasteryIsPerCardAndSettlesAsMark(t *testing.T) {
 	})
 }
 
+func TestShadowVeilPreventsSpellDamageUntilEndOfTurn(t *testing.T) {
+	e := setupReportedBugEngine(t)
+	attacker, defender := e.State.Players[0], e.State.Players[1]
+	shadow := placeUnit(baseCard(t, "1621001"), 1, 1, 1, e)
+	second := placeUnit(baseCard(t, "1621001"), 1, 0, 1, e)
+	hero := placeUnit(baseCard(t, "4611001"), 1, 2, 2, e)
+	defender.Hero = hero
+	shadow.CurrentLife, second.CurrentLife = 3, 3
+	heroLife := hero.CurrentLife
+	defender.Shield = 1
+	veil := NewCardInstance(baseCard(t, "2621004"), 1, 1)
+	defender.Equipment[0] = veil
+	spell := readySkill(baseCard(t, "3221001"), 0)
+	attacker.Skills[0] = spell
+	attacker.Elements[model.ElementWater] = 10
+
+	if err := e.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
+		"instance_id": spell.InstanceID, "target_type": "unit",
+		"target_col": float64(1), "target_row": float64(1), "area_col": float64(0), "area_row": float64(0),
+	}}); err != nil {
+		t.Fatalf("cast square spell: %v", err)
+	}
+	if err := e.HandleAction(1, ActionMessage{Action: "no_defend"}); err != nil {
+		t.Fatalf("allow square spell to hit: %v", err)
+	}
+	if action := e.State.PendingAction; action == nil || action.Type != "shadow_veil_sacrifice" || shadow.CurrentLife != 3 {
+		t.Fatalf("shadow veil should offer before the hit, pending=%+v life=%d", action, shadow.CurrentLife)
+	}
+	resolvePendingSelection(t, e, 1, veil.InstanceID)
+	if shadow.CurrentLife != 3 || second.CurrentLife != 3 || defender.Shield != 1 || hero.Statuses["引魔"] != 1 ||
+		!containsCardInstance(defender.Graveyard, veil) {
+		t.Fatalf("shadow veil should prevent area damage to both shadow companions and give the hero taunt, life=%d/%d shield=%d", shadow.CurrentLife, second.CurrentLife, defender.Shield)
+	}
+	defender.Shield = 0
+	e.ApplyDamage(DamageRequest{Target: shadow, Amount: 1, Source: spell, Kind: "spell", Spell: spell.Card})
+	e.ApplyDamage(DamageRequest{Target: hero, Amount: 1, Source: spell, Kind: "spell", Spell: spell.Card})
+	if shadow.CurrentLife != 3 || hero.CurrentLife != heroLife-1 {
+		t.Fatalf("further spell damage this turn should spare the shadow companion only, life=%d hero=%d", shadow.CurrentLife, hero.CurrentLife)
+	}
+	if err := e.HandleAction(0, ActionMessage{Action: "end_turn"}); err != nil {
+		t.Fatalf("end the attacker's turn: %v", err)
+	}
+	e.ApplyDamage(DamageRequest{Target: shadow, Amount: 1, Source: spell, Kind: "spell", Spell: spell.Card})
+	if shadow.CurrentLife != 2 {
+		t.Fatalf("shadow veil immunity should expire at turn end, life=%d", shadow.CurrentLife)
+	}
+}
+
 func TestEnemyAndGlobalSpellDamageReducers(t *testing.T) {
 	t.Run("wall keeper entry makes every player's spell damage zero", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
@@ -9779,53 +9854,48 @@ func TestEnemyAndGlobalSpellDamageReducers(t *testing.T) {
 		}
 	})
 
-	t.Run("frost heart optionally reacts and sacrifices itself to zero an enemy spell hit", func(t *testing.T) {
+	t.Run("frost heart offers sacrifice after no defense and zeroes only that hit", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
 		p0 := engine.State.Players[0]
 		p1 := engine.State.Players[1]
 		target := placeUnit(baseCard(t, "1021001"), 1, 1, 0, engine)
 		target.CurrentLife = 3
+		otherTarget := placeUnit(baseCard(t, "1021004"), 1, 0, 0, engine)
+		otherLife := otherTarget.CurrentLife
 		frostHeart := NewCardInstance(baseCard(t, "2221001"), 1, 1)
 		p1.Equipment[0] = frostHeart
-		p0.Skills[0] = readySkill(baseCard(t, "3121002"), 0)
+		p0.Skills[0] = readySkill(baseCard(t, "3221001"), 0)
 		p0.Skills[1] = readySkill(baseCard(t, "3121002"), 0)
-		p1Skill := readySkill(baseCard(t, "3121002"), 1)
+		p0.Skills[0].AttackBonus = 100
 		p0.Elements[model.ElementFire] = 10
+		p0.Elements[model.ElementWater] = 10
 		p1.Elements[model.ElementFire] = 10
-		if _, ok := globalRegistry.GetBehavior("2221001").(SpellReactionBehavior); !ok {
-			t.Fatalf("frost heart should expose spell reaction behavior")
-		}
 
 		if err := engine.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
 			"instance_id": p0.Skills[0].InstanceID,
 			"target_type": "unit",
 			"target_col":  float64(1),
 			"target_row":  float64(0),
+			"area_col":    float64(0),
+			"area_row":    float64(0),
 		}}); err != nil {
-			t.Fatalf("cast arcane arrow into frost heart: %v", err)
+			t.Fatalf("cast hail into frost heart: %v", err)
 		}
-		if target.CurrentLife != 3 || p1.Equipment[0] != frostHeart {
-			t.Fatalf("frost heart should not auto-trigger before reaction, life=%d equipment=%v", target.CurrentLife, p1.Equipment[0])
-		}
-		if err := engine.HandleAction(1, ActionMessage{Action: "react_spell", Data: map[string]any{
-			"instance_id": frostHeart.InstanceID,
-		}}); err != nil {
-			t.Fatalf("react with frost heart: %v", err)
-		}
-		if len(p1.TempModifiers) != 1 || p1.TempModifiers[0].TargetInstanceID != p0.Skills[0].InstanceID {
-			t.Fatalf("frost heart should scope damage-zero modifier to the pending spell, modifiers=%v", p1.TempModifiers)
-		}
-		if damage := engine.effectiveSpellDamage(1, p1Skill, p1Skill.Card.Attack, nil); damage != p1Skill.Card.Attack {
-			t.Fatalf("frost heart should not reduce its owner's own spell, damage=%d", damage)
+		if engine.State.PendingAction != nil || p1.Equipment[0] != frostHeart || engine.State.Phase != PhaseDefenseWindow {
+			t.Fatal("frost heart should wait for the defense result")
 		}
 		if err := engine.HandleAction(1, ActionMessage{Action: "no_defend", Data: map[string]any{}}); err != nil {
-			t.Fatalf("resolve spell after frost heart: %v", err)
+			t.Fatalf("allow the spell to hit: %v", err)
 		}
-		if target.CurrentLife != 3 {
-			t.Fatalf("frost heart should zero the incoming spell damage, life=%d", target.CurrentLife)
+		if action := engine.State.PendingAction; action == nil || action.Type != "frost_heart_sacrifice" || target.CurrentLife != 3 {
+			t.Fatalf("frost heart should ask before damage resolves, pending=%+v life=%d", action, target.CurrentLife)
 		}
-		if len(p1.TempModifiers) != 0 {
-			t.Fatalf("frost heart modifier should be consumed by the triggering spell, modifiers=%v", p1.TempModifiers)
+		resolvePendingSelection(t, engine, 1, frostHeart.InstanceID)
+		if target.CurrentLife != 3 || otherTarget.CurrentLife != otherLife {
+			t.Fatalf("frost heart should zero the incoming spell damage for every target, life=%d/%d", target.CurrentLife, otherTarget.CurrentLife)
+		}
+		if engine.State.PendingSpell != nil || len(p1.TempModifiers) != 0 {
+			t.Fatal("frost heart should finish the spell without leaving a modifier")
 		}
 		if p1.Equipment[0] != nil || len(p1.Graveyard) != 1 || !sameCardInstance(p1.Graveyard[0], frostHeart) {
 			t.Fatalf("frost heart should sacrifice to graveyard, equipment=%v graveyard=%v", p1.Equipment[0], cardsToInfo(p1.Graveyard))
@@ -9867,19 +9937,45 @@ func TestEnemyAndGlobalSpellDamageReducers(t *testing.T) {
 		}}); err != nil {
 			t.Fatalf("cast ice cone into frost heart: %v", err)
 		}
-		if err := engine.HandleAction(1, ActionMessage{Action: "react_spell", Data: map[string]any{
-			"instance_id": frostHeart.InstanceID,
-		}}); err != nil {
-			t.Fatalf("react with frost heart: %v", err)
-		}
 		if err := engine.HandleAction(1, ActionMessage{Action: "no_defend", Data: map[string]any{}}); err != nil {
-			t.Fatalf("resolve ice cone after frost heart: %v", err)
+			t.Fatalf("allow ice cone to hit: %v", err)
 		}
+		resolvePendingSelection(t, engine, 1, frostHeart.InstanceID)
 		if iceCone.Card.Attack != beforeAttack || iceCone.AttackBonus != 0 {
 			t.Fatalf("frost heart should not mutate ice cone attack, attack=%d bonus=%d", iceCone.Card.Attack, iceCone.AttackBonus)
 		}
 		if target.CurrentLife != 3 {
 			t.Fatalf("frost heart should still prevent ice cone damage, life=%d", target.CurrentLife)
+		}
+	})
+
+	t.Run("spell that hits the caster's own unit notifies each side once", func(t *testing.T) {
+		e := setupReportedBugEngine(t)
+		caster, opponent := e.State.Players[0], e.State.Players[1]
+		ally := placeUnit(baseCard(t, "1021004"), 0, 1, 0, e)
+		life := ally.CurrentLife
+		feast := readySkill(baseCard(t, "3601101"), 0)
+		snowfield := readySkill(baseCard(t, "3211102"), 0)
+		snowfield.Statuses[StatusAbilityDuration] = 1
+		caster.Skills[0], caster.Skills[1] = feast, snowfield
+		caster.Elements[model.ElementShadow] = 1
+		heart := NewCardInstance(baseCard(t, "2221001"), 1, 1)
+		opponent.Equipment[0] = heart
+
+		if err := e.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
+			"instance_id": feast.InstanceID, "target_type": "unit",
+			"target_owner": float64(0), "target_col": float64(1), "target_row": float64(0),
+		}}); err != nil {
+			t.Fatalf("cast blood feast on a friendly unit: %v", err)
+		}
+		if action := e.State.PendingAction; action == nil || action.Type != "frost_heart_sacrifice" || action.PlayerID != 1 {
+			t.Fatalf("opponent should see the incoming hit even when it targets the caster's unit, pending=%+v", action)
+		}
+		resolvePendingSelection(t, e, 1, heart.InstanceID)
+		resolvePendingSelection(t, e, 0, "gain_shadow")
+		resolvePendingSelection(t, e, 0, ally.InstanceID)
+		if e.State.PendingAction != nil || e.State.PendingSpell != nil || ally.CurrentLife != life || ally.Statuses[StatusFreeze] != 1 {
+			t.Fatalf("hit must resolve once for each observer, life=%d statuses=%v pending=%+v", ally.CurrentLife, ally.Statuses, e.State.PendingAction)
 		}
 	})
 
@@ -10657,8 +10753,10 @@ func TestHighRiskSkillReactionAndBoostSemantics(t *testing.T) {
 		target := placeUnit(baseCard(t, "1021001"), 1, 1, 0, engine)
 		attacker := readySkill(baseCard(t, "3121003"), 0)
 		windHole := readySkill(baseCard(t, "3321008"), 1)
+		cloak := NewCardInstance(baseCard(t, "2621012"), 1, 1)
 		p0.Skills[0] = attacker
 		p1.Skills[0] = windHole
+		p1.Equipment[0] = cloak
 		for _, element := range model.AllElements {
 			p0.Elements[element] = 10
 			p1.Elements[element] = 10
@@ -10672,16 +10770,21 @@ func TestHighRiskSkillReactionAndBoostSemantics(t *testing.T) {
 		}}); err != nil {
 			t.Fatalf("cast spell for wind hole: %v", err)
 		}
-		if err := engine.HandleAction(1, ActionMessage{Action: "react_spell", Data: map[string]any{
-			"instance_id": windHole.InstanceID,
-		}}); err != nil {
-			t.Fatalf("wind hole should react: %v", err)
+		if err := engine.HandleAction(1, ActionMessage{Action: "no_defend"}); err != nil {
+			t.Fatalf("allow the spell to hit: %v", err)
 		}
+		if action := engine.State.PendingAction; action == nil || action.Type != "wind_hole_cancel_hit" {
+			t.Fatalf("wind hole should offer to cancel before the hit resolves, pending=%+v", action)
+		}
+		resolvePendingSelection(t, engine, 1, windHole.InstanceID)
 		if engine.State.PendingSpell != nil || engine.State.Phase != PhaseMain {
 			t.Fatalf("wind hole should cancel pending spell, pending=%+v phase=%s", engine.State.PendingSpell, engine.State.Phase)
 		}
 		if target.CurrentLife != target.Card.Life {
 			t.Fatalf("cancelled spell should not damage target, life=%d", target.CurrentLife)
+		}
+		if cloak.Statuses[shadowCloakUsedStatus] != 0 {
+			t.Fatal("cancelling the spell should leave the first-hit cloak unused")
 		}
 		if !windHole.IsHorizontal || windHole.Statuses[StatusCooldown] != 1 {
 			t.Fatalf("wind hole should be used and cooled down, horizontal=%v statuses=%v", windHole.IsHorizontal, windHole.Statuses)
@@ -10715,13 +10818,15 @@ func TestHighRiskSkillReactionAndBoostSemantics(t *testing.T) {
 		}}); err != nil {
 			t.Fatalf("cast spell for siphon: %v", err)
 		}
-		if err := engine.HandleAction(1, ActionMessage{Action: "react_spell", Data: map[string]any{
-			"instance_id": siphon.InstanceID,
-		}}); err != nil {
-			t.Fatalf("siphon should react: %v", err)
+		if err := engine.HandleAction(1, ActionMessage{Action: "no_defend"}); err != nil {
+			t.Fatalf("allow the spell to hit: %v", err)
 		}
+		if action := engine.State.PendingAction; action == nil || action.Type != "siphon_convert_damage" || target.CurrentLife != 1 || extra.CurrentLife != 1 {
+			t.Fatalf("siphon should offer to convert damage before either target is hit, pending=%+v", action)
+		}
+		resolvePendingSelection(t, engine, 1, siphon.InstanceID)
 		if engine.State.PendingSpell != nil || target.CurrentLife <= 1 {
-			t.Fatalf("siphon should cancel spell and heal target, pending=%+v life=%d", engine.State.PendingSpell, target.CurrentLife)
+			t.Fatalf("siphon should replace damage with healing, pending=%+v life=%d", engine.State.PendingSpell, target.CurrentLife)
 		}
 		if extra.CurrentLife <= 1 {
 			t.Fatalf("siphon should heal extra spell target too, life=%d", extra.CurrentLife)

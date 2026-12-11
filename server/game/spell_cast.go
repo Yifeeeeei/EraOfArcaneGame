@@ -75,12 +75,9 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 	if err != nil {
 		return err
 	}
-	if target.Area == SpellAreaSquare && target.AreaOrigin == nil {
+	if (target.Area == SpellAreaSquare || (skill.copySource != nil && e.spellAreaForTarget(skill, target) == SpellAreaSquare)) && target.AreaOrigin == nil {
 		handled, err := e.chooseEffectSpellSquare(playerID, skill, target, func(chosen SpellTarget) error {
-			data := make(map[string]any, len(action.Data)+2)
-			for k, v := range action.Data {
-				data[k] = v
-			}
+			data := copyActionData(action)
 			data["area_col"] = float64(chosen.AreaOrigin.Col)
 			data["area_row"] = float64(chosen.AreaOrigin.Row)
 			return e.handleCastSpell(playerID, ActionMessage{Data: data})
@@ -133,7 +130,7 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 		extraTargets = append(extraTargets, additional...)
 	}
 	consumeNextExtraTargetModifier := e.hasNextSpellExtraTarget(ps, skill)
-	extraTargets = e.expandSpellTargets(playerID, skill, target, extraTargets)
+	extraTargets = e.expandSpellTargets(playerID, skill, target, extraTargets, boostSources)
 	costPlan := newActionCostPlan(ps)
 	cost := costPlan.skillUseCost(e, skill, skillPurposeAttack, map[string]any{
 		"spell_target":      target,
@@ -163,19 +160,16 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 	if !e.canPayCost(ps, totalCost) {
 		return fmt.Errorf("not enough elements for boost skills")
 	}
-	powerSacrifice, powerSacrificeSource, powerSacrificeBonus, err := e.validateSpellPowerSacrificeForSources(playerID, append([]*CardInstance{skill}, boostSources...), action)
-	if err != nil {
-		return err
-	}
-	tapCosts, handled, err := e.prepareSpellTapCosts(playerID, append([]*CardInstance{skill}, boostSources...), action, func(a ActionMessage) error { return e.handleCastSpell(playerID, a) })
+	spellSources := append([]*CardInstance{skill}, boostSources...)
+	tapCosts, handled, err := e.prepareSpellTapCosts(playerID, spellSources, action, func(a ActionMessage) error { return e.handleCastSpell(playerID, a) })
 	if handled || err != nil {
 		return err
 	}
-	reservedSacrificeTargets := []*CardInstance{powerSacrifice}
+	var reservedSacrificeTargets []*CardInstance
 	for _, tap := range tapCosts {
 		reservedSacrificeTargets = append(reservedSacrificeTargets, tap.target)
 	}
-	sacrifices, handled, err := e.prepareSpellSacrifices(playerID, append([]*CardInstance{skill}, boostSources...), reservedSacrificeTargets, action, func(a ActionMessage) error { return e.handleCastSpell(playerID, a) })
+	sacrifices, handled, err := e.prepareSpellSacrifices(playerID, spellSources, reservedSacrificeTargets, action, func(a ActionMessage) error { return e.handleCastSpell(playerID, a) })
 	if handled || err != nil {
 		return err
 	}
@@ -260,19 +254,11 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 	}
 
 	resolveCastAfterTap := func() {
-		if powerSacrifice != nil && powerSacrificeBonus > 0 {
-			e.destroyUnitWithCause(powerSacrifice, playerID, DeathCauseSacrifice)
-		}
 		e.commitSpellSacrifices(playerID, sacrifices)
 		e.runResolution("cast after sacrifice", func() {
 			e.applyCoralBellyFirstSpellAttackBonus(playerID, skill)
 			powerTargets := append([]SpellTarget{target}, extraTargets...)
-			totalPower := e.effectiveSpellPower(playerID, skill, boostSources, powerTargets...)
-			if powerSacrificeSource != nil && powerSacrificeBonus > 0 {
-				totalPower += powerSacrificeBonus
-			}
-			powerSources := e.spellPowerSources(playerID, skill, boostSources, totalPower, powerTargets...)
-			e.consumeNextSpellPowerBonuses(ps, skill)
+			totalPower, powerSources, powerBonuses := e.commitAttackSpellPower(playerID, skill, boostSources, powerTargets...)
 			if len(extraTargets) > 0 {
 				e.consumeNextDriveSpellExtraTarget(ps, skill)
 			} else if consumeNextExtraTargetModifier {
@@ -300,7 +286,8 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 			})
 			e.triggerEffects(TriggerOnSpellCast, skill, nil, spellCastData)
 			e.dispatchPreparedSpell(&SpellCast{AttackerID: playerID, Skill: skill, Target: target,
-				TotalPower: totalPower, PowerSources: powerSources, BoostSkills: boostSources, ExtraTargets: extraTargets}, spellCastData, false)
+				TotalPower: totalPower, PowerSources: powerSources, BoostSkills: boostSources, ExtraTargets: extraTargets,
+				attackPowerBonuses: powerBonuses}, spellCastData, false)
 		})
 	}
 	continueCast := func() {
@@ -358,9 +345,7 @@ func (e *Engine) startFreeSpellCastNoBoost(playerID int, skill *CardInstance, ta
 	e.advanceMasteryForUsedSkills(playerID, skill)
 
 	e.applyCoralBellyFirstSpellAttackBonus(playerID, skill)
-	totalPower := e.effectiveSpellPower(playerID, skill, nil, target)
-	powerSources := e.spellPowerSources(playerID, skill, nil, totalPower, target)
-	e.consumeNextSpellPowerBonuses(ps, skill)
+	totalPower, powerSources, powerBonuses := e.commitAttackSpellPower(playerID, skill, nil, target)
 
 	isSorcery := isSorcerySkill(skill.Card)
 	e.recordSpellCast(playerID, skill)
@@ -382,7 +367,7 @@ func (e *Engine) startFreeSpellCastNoBoost(playerID int, skill *CardInstance, ta
 	e.emit(GameEvent{Type: "spell_cast", Player: -1, Data: spellCastData})
 	e.triggerEffects(TriggerOnSpellCast, skill, nil, spellCastData)
 	e.dispatchPreparedSpell(&SpellCast{AttackerID: playerID, Skill: skill, Target: target,
-		TotalPower: totalPower, PowerSources: powerSources, BoostSkills: nil, ExtraTargets: nil}, spellCastData, false)
+		TotalPower: totalPower, PowerSources: powerSources, attackPowerBonuses: powerBonuses}, spellCastData, false)
 	return nil
 }
 

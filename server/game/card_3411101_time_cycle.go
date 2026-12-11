@@ -4,8 +4,10 @@ import "eraofarcane/model"
 
 type Card3411101TimeCycle struct{ AlwaysActive }
 
-func (Card3411101TimeCycle) ID() string   { return "3411101" }
-func (Card3411101TimeCycle) Name() string { return "时岁轮转" }
+func (Card3411101TimeCycle) ID() string    { return "3411101" }
+func (Card3411101TimeCycle) Name() string  { return "时岁轮转" }
+func (Card3411101TimeCycle) Cooldown() int { return 3 }
+
 func (Card3411101TimeCycle) PaymentConstraint(_ *CardInstance, purpose paymentPurpose, cost map[string]int) PaymentConstraint {
 	if purpose != paymentPurposeLearn && purpose != paymentPurposeUse {
 		return PaymentConstraint{}
@@ -24,7 +26,7 @@ func (Card3411101TimeCycle) PaymentConstraint(_ *CardInstance, purpose paymentPu
 
 func (Card3411101TimeCycle) RestrictsAction(_ *CardInstance, action RuleAction, card *CardInstance) bool {
 	switch action {
-	case RuleSummon, RuleEquip, RuleUseItem, RulePlaceTerrain, RuleAttack:
+	case RuleSummon, RuleEquip, RuleUseItem, RulePlaceTerrain:
 		return true
 	case RuleUseSkill, RuleLearnSkill:
 		return card != nil && isCombatSpellCard(card.Card)

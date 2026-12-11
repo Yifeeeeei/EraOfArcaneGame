@@ -93,7 +93,32 @@ func (e *Engine) startTurn() {
 	// not be the rule point that removes remaining elements.
 	e.applyTurnStartTemporaryModifiers(ps)
 
-	e.continuePreDrawTurnStartEffects(ps, e.getAllFieldCards(ps), 0, e.continueStartTurnAfterPreDraw)
+	e.runResolution("turn start",
+		func() { e.resolveTurnStartObservers(ps.PlayerID) },
+		func() {
+			e.continuePreDrawTurnStartEffects(ps, e.ruleSources(ps), 0, e.continueStartTurnAfterPreDraw)
+		},
+	)
+}
+
+type turnStartObserver interface {
+	OnTurnStartFor(*EffectContext, int)
+}
+
+func (e *Engine) resolveTurnStartObservers(playerID int) {
+	var steps []func()
+	for _, seat := range e.livingSeats() {
+		for _, card := range e.ruleSources(e.State.Players[seat]) {
+			if observer, ok := cardBehavior(card).(turnStartObserver); ok {
+				steps = append(steps, func() {
+					if e.liveSeat(playerID) && e.cardStillOnField(card) && !e.hasEffectiveStatus(card, StatusPetrify) {
+						observer.OnTurnStartFor(e.skillContext(seat, card), playerID)
+					}
+				})
+			}
+		}
+	}
+	e.runResolution("turn start observers", steps...)
 }
 
 func (e *Engine) continueStartTurnAfterPreDraw(ps *PlayerState) {
@@ -152,8 +177,7 @@ func (e *Engine) continueStartTurnAfterDraw(ps *PlayerState) {
 	})
 
 	// Trigger 回合开始 effects for all cards on the current player's field
-	allCards := e.getAllFieldCards(ps)
-	for _, card := range allCards {
+	for _, card := range e.ruleSources(ps) {
 		e.triggerEffects(TriggerOnTurnStart, card, nil, nil)
 	}
 	if e.State.PendingAction == nil {
@@ -201,7 +225,7 @@ func (e *Engine) triggerPrayerAbilities(playerID int) {
 	if ps == nil {
 		return
 	}
-	e.continuePrayerAbilities(playerID, append([]*CardInstance(nil), e.getAllFieldCards(ps)...), 0)
+	e.continuePrayerAbilities(playerID, e.ruleSources(ps), 0)
 }
 
 func (e *Engine) continuePrayerAbilities(playerID int, cards []*CardInstance, start int) {
@@ -264,18 +288,6 @@ func (e *Engine) executePrayerAbility(playerID int, card *CardInstance) {
 		return
 	}
 	run()
-}
-
-func (e *Engine) cardStillOnField(card *CardInstance) bool {
-	if card == nil || card.OwnerID < 0 || card.OwnerID >= len(e.State.Players) {
-		return false
-	}
-	for _, fieldCard := range e.getAllFieldCards(e.State.Players[card.OwnerID]) {
-		if fieldCard == card {
-			return true
-		}
-	}
-	return false
 }
 
 func (e *Engine) clearDamageTakenThisTurn() {

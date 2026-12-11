@@ -28,7 +28,7 @@ func (e *Engine) actionRestricted(action RuleAction, card *CardInstance) bool {
 		if ps == nil {
 			continue
 		}
-		for _, source := range e.getAllFieldCards(ps) {
+		for _, source := range e.ruleSources(ps) {
 			if source == nil || e.hasEffectiveStatus(source, StatusPetrify) {
 				continue
 			}

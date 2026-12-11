@@ -42,7 +42,7 @@ func LookupProfile(id string) (Profile, error) {
 	case DawnProfileID:
 		return Profile{DawnProfileID, "破晓光 · 蕾曦娅", DawnDeckCode, DawnDeckRevision}, nil
 	case DreamWaterProfileID:
-		return Profile{DreamWaterProfileID, "幻梦水 · 沃尔波特", DreamWaterDeckCode, DreamWaterDeckRevision}, nil
+		return Profile{DreamWaterProfileID, "幻梦水 · 沃尔波特（挑战）", DreamWaterDeckCode, DreamWaterDeckRevision}, nil
 	default:
 		return Profile{}, fmt.Errorf("unknown AI profile")
 	}

@@ -3,6 +3,7 @@ package model_test
 import (
 	"eraofarcane/cards"
 	"eraofarcane/model"
+	"slices"
 	"sort"
 	"testing"
 )
@@ -17,7 +18,7 @@ func validConstruction(t *testing.T) *model.Deck {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
-	d := &model.Deck{HeroID: "4011001", ExtraDeck: []string{"1001101"}}
+	d := &model.Deck{HeroID: "4011001", ExtraDeck: []string{"1501001"}}
 	for _, key := range keys {
 		c := cards.PlayableCardDB[key]
 		if c.HasTag("传奇") || c.HasTag("衍生") {
@@ -43,14 +44,30 @@ func TestConstructionRestrictions166(t *testing.T) {
 			case "legendary_skills":
 				d.SkillPool[0], d.SkillPool[1] = "3011101", "3111101"
 			case "derived_main":
-				d.MainDeck[0] = "1001101"
+				d.MainDeck[0] = "1501001"
 			case "derived_skill":
-				d.SkillPool[0] = "3001101"
+				d.SkillPool[0] = "3201002"
 			}
 			err := d.Validate(cards.PlayableCardDB)
 			if (err == nil) != (scenario == "valid") {
 				t.Fatalf("scenario %s: %v", scenario, err)
 			}
 		})
+	}
+}
+
+func TestDecemberExtraDeckPreservesCurrentNumbers(t *testing.T) {
+	deck := validConstruction(t)
+	deck.MainDeck[0] = "1021115"
+	deck.ExtraDeck = []string{"2001101", "2001102"}
+	parsed, err := model.ParseDeckCode(deck.ToDeckCode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := parsed.Validate(cards.PlayableCardDB); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(parsed.ExtraDeck, deck.ExtraDeck) {
+		t.Fatalf("extra deck numbers changed: %v", parsed.ExtraDeck)
 	}
 }

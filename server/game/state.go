@@ -187,6 +187,9 @@ type PlayerState struct {
 	// Includes damage to friendly units that have since left the battlefield.
 	friendlyUnitDamageThisTurn int
 
+	dreamWaterChallenge    bool
+	mindSeaOpeningCastUsed bool
+
 	// Legacy charge pool. Do not use this for 精通; mastery is a per-card
 	// instance mark stored in CardInstance.Statuses[StatusMastery].
 	Charge int `json:"charge"`
@@ -462,15 +465,17 @@ type GameState struct {
 
 // SpellCast represents an ongoing spell combat
 type SpellCast struct {
-	AttackerID   int                `json:"attacker_id"`
-	Skill        *CardInstance      `json:"skill"`
-	Target       SpellTarget        `json:"target"`
-	TotalPower   int                `json:"total_power"`
-	PowerSources []SpellPowerSource `json:"power_sources,omitempty"`
-	BoostSkills  []*CardInstance    `json:"boost_skills"` // skills used to boost
-	ExtraTargets []SpellTarget      `json:"extra_targets,omitempty"`
-	defense      *defenseWindow
-	defensePower int
+	AttackerID          int                `json:"attacker_id"`
+	Skill               *CardInstance      `json:"skill"`
+	Target              SpellTarget        `json:"target"`
+	TotalPower          int                `json:"total_power"`
+	PowerSources        []SpellPowerSource `json:"power_sources,omitempty"`
+	BoostSkills         []*CardInstance    `json:"boost_skills"` // skills used to boost
+	ExtraTargets        []SpellTarget      `json:"extra_targets,omitempty"`
+	defense             *defenseWindow
+	defensePower        int
+	attackPowerBonuses  spellPowerBonuses
+	defensePowerBonuses spellPowerBonuses
 	// Number of earlier casts of this card number, excluding this committed cast.
 	priorSameNumberCasts *int
 	usedDefenseSpells    []*CardInstance

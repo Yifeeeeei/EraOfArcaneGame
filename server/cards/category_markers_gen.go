@@ -1,8 +1,6 @@
 // Code generated from data/supported_card_infos.json; DO NOT EDIT BY HAND.
 package cards
 
-func (CardDef1001101) isCompanionCard() {}
-
 func (CardDef1011001) isCompanionCard() {}
 
 func (CardDef1011002) isCompanionCard() {}
@@ -537,8 +535,11 @@ func (CardDef1621114) isCompanionCard() {}
 
 func (CardDef1621115) isCompanionCard() {}
 
-func (CardDef2001101) isItemCard()       {}
-func (CardDef2001101) isConsumableCard() {}
+func (CardDef2001101) isItemCard()      {}
+func (CardDef2001101) isEquipmentCard() {}
+
+func (CardDef2001102) isItemCard()       {}
+func (CardDef2001102) isConsumableCard() {}
 
 func (CardDef2011001) isItemCard()      {}
 func (CardDef2011001) isEquipmentCard() {}
@@ -686,10 +687,6 @@ func (CardDef2021115) isConsumableCard() {}
 
 func (CardDef2021116) isItemCard()       {}
 func (CardDef2021116) isConsumableCard() {}
-
-func (CardDef2021117) isItemCard()      {}
-func (CardDef2021117) isEquipmentCard() {}
-func (CardDef2021117) isArtifactCard()  {}
 
 func (CardDef2111001) isItemCard()      {}
 func (CardDef2111001) isEquipmentCard() {}
@@ -1323,8 +1320,6 @@ func (CardDef3001001) isSkillCard() {}
 
 func (CardDef3001002) isSkillCard() {}
 
-func (CardDef3001101) isSkillCard() {}
-
 func (CardDef3011101) isSkillCard() {}
 
 func (CardDef3021001) isSkillCard() {}
@@ -1542,6 +1537,8 @@ func (CardDef3321108) isSkillCard() {}
 func (CardDef3321109) isSkillCard() {}
 
 func (CardDef3321110) isSkillCard() {}
+
+func (CardDef3321111) isSkillCard() {}
 
 func (CardDef3411101) isSkillCard() {}
 

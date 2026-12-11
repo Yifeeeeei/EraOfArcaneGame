@@ -144,6 +144,13 @@ func (e *Engine) ruleSources(ps *PlayerState) []*CardInstance {
 	return sources
 }
 
+func (e *Engine) cardStillOnField(card *CardInstance) bool {
+	if card == nil || !e.validSeat(card.OwnerID) {
+		return false
+	}
+	return cardInstanceInSlice(e.ruleSources(e.State.Players[card.OwnerID]), card)
+}
+
 // spellModifierSources never inserts a virtual source into game state. Only
 // explicitly opted-in self modifiers join this one evaluation, once by identity.
 func (e *Engine) spellModifierSources(ps *PlayerState, skill *CardInstance) []*CardInstance {

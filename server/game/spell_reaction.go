@@ -34,6 +34,28 @@ func (e *Engine) handleReactSpell(playerID int, action ActionMessage) error {
 	if skill.Card.IsSkill() {
 		cost = e.effectiveSkillUseCost(ps, skill)
 	}
+	if err := e.payAndUseSpellReaction(playerID, skill, cost, action); err != nil {
+		return err
+	}
+	behavior := behaviorForNumber(skill.Card.Number).(SpellReactionBehavior)
+	if !behavior.HasActiveSpellReaction(skill) {
+		return fmt.Errorf("skill cannot react to spells")
+	}
+	ctx := &EffectContext{
+		Engine:     e,
+		Source:     skill,
+		PlayerID:   playerID,
+		OpponentID: e.State.PendingSpell.AttackerID,
+		ExtraData: map[string]any{
+			"react_player": playerID,
+			"spell":        e.State.PendingSpell,
+		},
+	}
+	return behavior.OnSpellReaction(ctx, e.State.PendingSpell)
+}
+
+func (e *Engine) payAndUseSpellReaction(playerID int, skill *CardInstance, cost map[string]int, action ActionMessage) error {
+	ps := e.State.Players[playerID]
 	overexertIDsRaw, _ := action.Data["overexert_ids"].([]any)
 	overexertIDs := stringsFromAnySlice(overexertIDsRaw)
 	overexertUnits, err := e.collectOverexertUnits(ps, overexertIDs)
@@ -59,20 +81,43 @@ func (e *Engine) handleReactSpell(playerID int, action ActionMessage) error {
 		e.consumeNextSkillUseModifiers(ps, skill)
 	}
 	e.advanceMasteryForUsedSkills(playerID, skill)
+	return nil
+}
 
-	behavior := behaviorForNumber(skill.Card.Number).(SpellReactionBehavior)
-	if !behavior.HasActiveSpellReaction(skill) {
-		return fmt.Errorf("skill cannot react to spells")
+func (e *Engine) offerSpellHitReaction(ctx *EffectContext, actionType, prompt string, canResolve func() bool, apply func()) {
+	playerID, skill := ctx.PlayerID, ctx.Source
+	ps := e.State.Players[playerID]
+	cost := e.effectiveSkillUseCostForPurpose(ps, skill, skillPurposeReaction)
+	available := func() bool {
+		if !canResolve() || e.findSkill(ps, skill.InstanceID) != skill || e.validateReadySkill(skill) != nil ||
+			e.actionRestricted(RuleUseSkill, skill) || skill.Statuses[StatusCannotUseSkillUntilTurn] >= e.turnOrdinal() ||
+			e.validateSkillUsePermissionModifiers(skill, skillPurposeReaction) != nil {
+			return false
+		}
+		var payers []*CardInstance
+		for _, card := range e.getAllFieldCards(ps) {
+			if (card.Position != nil && (card.Card.IsCompanion() || card.Card.IsHero()) || isEquipmentCard(card.Card)) && e.canConsumeCard(card) {
+				payers = append(payers, card)
+			}
+		}
+		return e.canPayCostWithOverexertOptions(ps, e.effectiveSkillUseCostForPurpose(ps, skill, skillPurposeReaction), payers, e.playerHasLightWildcard(ps))
 	}
-	ctx := &EffectContext{
-		Engine:     e,
-		Source:     skill,
-		PlayerID:   playerID,
-		OpponentID: e.State.PendingSpell.AttackerID,
-		ExtraData: map[string]any{
-			"react_player": playerID,
-			"spell":        e.State.PendingSpell,
-		},
+	action := e.setPendingActionWithOptions(playerID, actionType, prompt,
+		[]map[string]any{candidateInfo(skill, "skill", "own")}, 0, 1, cost, true, nil, nil,
+		func(selected []string, data map[string]any) error {
+			if len(selected) == 0 {
+				return nil
+			}
+			currentCost := e.effectiveSkillUseCostForPurpose(ps, skill, skillPurposeReaction)
+			if err := e.payAndUseSpellReaction(playerID, skill, currentCost, ActionMessage{Data: data}); err != nil {
+				return err
+			}
+			apply()
+			return nil
+		}, nil, available)
+	if action != nil {
+		action.Refresh = func(action *PendingAction) {
+			action.Cost = e.effectiveSkillUseCostForPurpose(ps, skill, skillPurposeReaction)
+		}
 	}
-	return behavior.OnSpellReaction(ctx, e.State.PendingSpell)
 }

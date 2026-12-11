@@ -528,10 +528,10 @@ func TestThunderlightArcaneImpactUsesSpareLight(t *testing.T) {
 	}
 }
 
-func TestDecisionPreviewDoesNotConsumeOneShotProtection(t *testing.T) {
+func TestDecisionPreviewDoesNotMutateDamageProtection(t *testing.T) {
 	e, _ := thunderScenario(t)
 	skill := put(t, e, "3321002", 0, 0, 0)
-	e.State.Players[1].TempModifiers = append(e.State.Players[1].TempModifiers, game.TemporaryModifier{Type: game.TempModAllSpellDamageZero, TargetInstanceID: skill.InstanceID, RemainingUses: 1})
+	e.State.Players[1].TempModifiers = append(e.State.Players[1].TempModifiers, game.TemporaryModifier{Type: game.TempModAllSpellDamageZeroUntilEnd})
 	before, _ := json.Marshal(e.GetStateForPlayer(0))
 	for i := 0; i < 2; i++ {
 		obs, err := e.ObserveDecision(0)
@@ -541,13 +541,13 @@ func TestDecisionPreviewDoesNotConsumeOneShotProtection(t *testing.T) {
 		for _, target := range obs.Cards[skill.InstanceID].Targets {
 			for _, hit := range target.Impacts {
 				if hit.Damage != 0 {
-					t.Fatal("ignored one-shot damage prevention")
+					t.Fatal("ignored spell damage prevention")
 				}
 			}
 		}
 	}
 	after, _ := json.Marshal(e.GetStateForPlayer(0))
-	if string(before) != string(after) || e.State.Players[1].TempModifiers[0].RemainingUses != 1 {
-		t.Fatal("decision query consumed protection")
+	if string(before) != string(after) || len(e.State.Players[1].TempModifiers) != 1 {
+		t.Fatal("decision query changed protection")
 	}
 }

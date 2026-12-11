@@ -52,6 +52,7 @@ func (e *Engine) emptyUnitPositionsForPlayer(boardPlayerID int, viewerID int) []
 				"name":        fmt.Sprintf("位置 (%d,%d)", col, row),
 				"zone":        "unit_position",
 				"side":        side,
+				"owner":       boardPlayerID,
 				"position":    pos,
 			})
 		}

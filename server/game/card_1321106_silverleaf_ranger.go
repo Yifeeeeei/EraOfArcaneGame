@@ -11,7 +11,7 @@ func (Card1321106SilverleafRanger) ID() string { return "1321106" }
 func (Card1321106SilverleafRanger) Name() string { return "银叶游侠" }
 
 func (Card1321106SilverleafRanger) PerTurnLabel(*CardInstance) string {
-	return "主动"
+	return "消耗提高法术攻击"
 }
 
 func (Card1321106SilverleafRanger) OnPerTurn(ctx *EffectContext) error {

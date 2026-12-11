@@ -29,7 +29,7 @@ func (Card2121106BeastTamingCollar) OnEnter(ctx *EffectContext) error {
 }
 
 func (Card2121106BeastTamingCollar) PerTurnLabel(*CardInstance) string {
-	return "消耗目标"
+	return "消耗指定伙伴"
 }
 
 func (Card2121106BeastTamingCollar) OnPerTurn(ctx *EffectContext) error {

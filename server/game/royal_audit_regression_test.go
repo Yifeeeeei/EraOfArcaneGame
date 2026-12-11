@@ -61,15 +61,14 @@ func TestRoyalAuditBloodSandRejectsAllInvalidPaymentsBeforeSpending(t *testing.T
 	a.CurrentLife = 4
 	b.CurrentLife = 1
 	source := readySkill(baseCard(t, "3411102"), 0)
-	_, err := e.applyBloodSandPayments(0, []string{a.InstanceID, b.InstanceID}, map[string]any{"payments": []any{
-		map[string]any{"instance_id": a.InstanceID, "amount": float64(1), "mode": "life"},
-		map[string]any{"instance_id": b.InstanceID, "amount": float64(2), "mode": "life"},
-	}}, source)
-	if err == nil || a.CurrentLife != 4 || b.CurrentLife != 1 {
-		t.Fatal("an invalid later payment must not consume earlier life")
+	e.State.Players[0].Skills[0] = source
+	e.resolveTurnStartObservers(0)
+	if e.State.PendingAction == nil || e.State.PendingAction.MaxSelect != 1 || e.State.PendingAction.MinSelect != 1 {
+		t.Fatal("one payment must be required")
 	}
-	if _, err := e.applyBloodSandPayments(0, nil, map[string]any{"payments": []any{map[string]any{"instance_id": a.InstanceID, "amount": float64(1), "mode": "life"}}}, source); err == nil || a.CurrentLife != 4 {
-		t.Fatal("payment payload cannot spend from an unselected card")
+	resolvePendingSelection(t, e, 0, b.InstanceID+":")
+	if a.CurrentLife != 4 || e.unitInOwnerGrid(b, 0) {
+		t.Fatal("one selection must spend only the chosen card's payment")
 	}
 }
 

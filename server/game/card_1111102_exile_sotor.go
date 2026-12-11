@@ -9,54 +9,89 @@ func (Card1111102ExileSotor) Name() string { return "\"流放者\" 索拓尔" }
 
 func (Card1111102ExileSotor) OnEnter(ctx *EffectContext) error {
 	e, ps := ctx.Engine, ctx.Engine.State.Players[ctx.PlayerID]
-	for i, skill := range ps.SkillPool {
-		if skill == nil || skill.Card.Number != "3121015" || e.validateSkillLearnPermissionModifiers(ctx.PlayerID, skill) != nil {
-			continue
+	var candidates []map[string]any
+	eligible := func(skill *CardInstance) bool {
+		if skill == nil || !isCombatSpellCard(skill.Card) {
+			return false
 		}
-		ps.SkillPool = append(ps.SkillPool[:i], ps.SkillPool[i+1:]...)
-		skill.SlotIndex, skill.EnterTurn, skill.IsHorizontal = -1, e.State.TurnNumber, true
-		e.ApplyKeywordOnEnter(skill)
-		ctx.Source.BoundSkills = append(ctx.Source.BoundSkills, skill)
-		e.applyNextLearnedSkillHasteModifier(ctx.PlayerID, skill)
-		e.emit(GameEvent{Type: "effect_trigger", Player: ctx.PlayerID, Data: map[string]any{
-			"source": cardToInfo(ctx.Source), "effect": "bind_skill", "card": cardToInfo(skill),
-		}})
-		e.triggerEffects(TriggerOnEnter, skill, nil, nil)
-		e.notifyCardEntered(ctx.PlayerID, skill, map[string]any{"entered_player": ctx.PlayerID, "learned_skill": true})
-		break
+		cost := skill.Card.ElementsCost
+		return totalElementCost(cost) < 6 && cost[model.ElementFire] > 0 && cost[model.ElementAir] > 0 &&
+			!e.actionRestricted(RuleLearnSkill, skill) && e.validateSkillLearnPermissionModifiers(ctx.PlayerID, skill) == nil
+	}
+	for _, skill := range ps.SkillPool {
+		if eligible(skill) {
+			candidates = append(candidates, candidateInfo(skill, "skill_pool", "own"))
+		}
+	}
+	if len(candidates) > 0 {
+		e.SetPendingAction(ctx.PlayerID, "exile_sotor_bind_spell", "流放者 索拓尔:选择1个火气法术作为绑定技能", candidates, 1, 1, func(selected []string) {
+			id := firstSelected(selected)
+			for i, skill := range ps.SkillPool {
+				if !eligible(skill) || skill.InstanceID != id || !e.cardStillOnField(ctx.Source) {
+					continue
+				}
+				ps.SkillPool = append(ps.SkillPool[:i], ps.SkillPool[i+1:]...)
+				skill.SlotIndex, skill.EnterTurn, skill.IsHorizontal = -1, e.State.TurnNumber, true
+				e.ApplyKeywordOnEnter(skill)
+				ctx.Source.BoundSkills = append(ctx.Source.BoundSkills, skill)
+				e.applyNextLearnedSkillHasteModifier(ctx.PlayerID, skill)
+				e.emit(GameEvent{Type: "effect_trigger", Player: ctx.PlayerID, Data: map[string]any{
+					"source": cardToInfo(ctx.Source), "effect": "bind_skill", "card": cardToInfo(skill),
+				}})
+				e.triggerEffects(TriggerOnEnter, skill, nil, nil)
+				e.notifyCardEntered(ctx.PlayerID, skill, map[string]any{"entered_player": ctx.PlayerID, "learned_skill": true})
+				break
+			}
+		})
 	}
 	return nil
 }
 
-func (Card1111102ExileSotor) ExpandSpellTargets(ctx *EffectContext, target SpellTarget, extraTargets []SpellTarget) []SpellTarget {
+func (Card1111102ExileSotor) ExpandSpellTargets(ctx *EffectContext, target SpellTarget, extraTargets []SpellTarget, boosts []*CardInstance) []SpellTarget {
 	e, playerID := ctx.Engine, ctx.PlayerID
-	if ctx.Target == nil || ctx.Target.Card == nil || ctx.Target.Card.Category != model.ElementFire || isSorcerySkill(ctx.Target.Card) {
+	if ctx.Target == nil || !isCombatSpellCard(ctx.Target.Card) || target.Type != "unit" {
 		return extraTargets
 	}
-	if e == nil || target.Type != "unit" || !target.Position.Valid() || playerID < 0 || playerID >= len(e.State.Players) {
+	expand := false
+	for _, bound := range ctx.Source.BoundSkills {
+		if physicalSpellSource(ctx.Target) == bound {
+			expand = true
+			break
+		}
+		if ctx.Target.Card.Category == model.ElementFire {
+			for _, boost := range boosts {
+				if physicalSpellSource(boost) == bound {
+					expand = true
+					break
+				}
+			}
+		}
+	}
+	if !expand {
 		return extraTargets
 	}
-	targetOwnerID := e.opponentID(playerID)
-	if target.OwnerID != nil {
-		targetOwnerID = *target.OwnerID
+	board := e.targetBoard(playerID, target)
+	original := e.spellAffectedUnits(board, ctx.Target, target)
+	positions := make(map[Position]bool)
+	for _, unit := range original {
+		if unit.Position != nil {
+			positions[*unit.Position] = true
+		}
 	}
-	if targetOwnerID < 0 || targetOwnerID >= len(e.State.Players) {
-		return extraTargets
-	}
-	for _, delta := range []struct{ col, row int }{{-1, 0}, {1, 0}, {0, -1}, {0, 1}} {
-		extra := SpellTarget{Type: "unit", Position: Position{Col: target.Position.Col + delta.col, Row: target.Position.Row + delta.row}}
-		if !extra.Position.Valid() || e.State.Players[targetOwnerID].Units[extra.Position.Col][extra.Position.Row] == nil {
+	for _, unit := range original {
+		if unit.Position == nil {
 			continue
 		}
-		ownerID := targetOwnerID
-		extra.OwnerID = &ownerID
-		if e.validateSpellTarget(playerID, ctx.Target, extra) != nil {
-			continue
+		for _, delta := range []Position{{Col: -1}, {Col: 1}, {Row: -1}, {Row: 1}} {
+			pos := Position{Col: unit.Position.Col + delta.Col, Row: unit.Position.Row + delta.Row}
+			if pos == target.Position || !pos.Valid() || positions[pos] || e.State.Players[board].Units[pos.Col][pos.Row] == nil {
+				continue
+			}
+			extra := SpellTarget{Type: "unit", Position: pos, OwnerID: &board}
+			if !spellTargetsContain(extraTargets, extra) {
+				extraTargets = append(extraTargets, extra)
+			}
 		}
-		if spellTargetsContain(extraTargets, extra) {
-			continue
-		}
-		extraTargets = append(extraTargets, extra)
 	}
 	return extraTargets
 }

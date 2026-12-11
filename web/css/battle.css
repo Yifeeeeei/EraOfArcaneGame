@@ -358,7 +358,7 @@
   border-bottom: 1px solid;
 }
 .unit-cell:not(.occupied)::after {
-  content: attr(data-col) " · " attr(data-row);
+  content: attr(data-coordinate);
   width: auto;
   height: auto;
   top: 45%;
@@ -366,9 +366,29 @@
   left: 0;
   right: 0;
   text-align: center;
-  font-size: 8px;
+  font-size: 9px;
   border: 0;
-  opacity: 0.22;
+  opacity: 0.55;
+}
+
+.slot-combat-stats,
+.inspector-combat-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 7px;
+}
+.slot-combat-stats {
+  justify-content: center;
+  padding: 1px 2px;
+  color: var(--arcane-gold-bright);
+  font-size: 10px;
+  line-height: 12px;
+}
+.combat-stat.increased {
+  color: #b2d6a3;
+}
+.combat-stat.decreased {
+  color: #f0a298;
 }
 .unit-cell.front-row {
   border-left: 2px solid #bd9e62;
@@ -1902,6 +1922,9 @@
 }
 .overlay-content .lose {
   color: #c39d94;
+}
+.card-detail-overlay {
+  z-index: 101;
 }
 .card-detail-modal {
   position: relative;

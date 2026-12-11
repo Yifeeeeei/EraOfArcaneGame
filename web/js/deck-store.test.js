@@ -9,7 +9,7 @@ test("Composer deck codes preserve zones, duplicates and the optional extra list
   assert.equal(d.hero, "4111001");
   assert.equal(d.main.length, 30);
   assert.equal(d.skills.length, 10);
-  d.extra = ["1001101"];
+  d.extra = ["2001101", "2001102"];
   assert.deepEqual(DS.parse(DS.encode(d)), d);
   assert.deepEqual(DS.groups(["1021001", "1021001", "1321001"]), [
     { number: "1021001", count: 2 },

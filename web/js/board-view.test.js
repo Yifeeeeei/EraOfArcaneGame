@@ -2,6 +2,13 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const view = require("./board-view.js");
 
+test("board and selection labels use one-based columns and rows", () => {
+  assert.equal(view.coordinate(0, 2), "1列3排");
+  assert.equal(view.squareLabel({ col: 0, row: 1 }), "1–2列 · 2–3排方阵");
+  assert.equal(view.cells("enemy", [], null, false)[0].key, "0-2");
+  assert.equal(view.cells("enemy")[0].key, "2-2");
+});
+
 test("front-right is top-right for you and bottom-left for your opponent", () => {
   const position = { col: 2, row: 0 };
   const own = view.cells("own", [position]);

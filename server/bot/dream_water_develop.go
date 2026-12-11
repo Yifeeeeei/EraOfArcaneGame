@@ -2,7 +2,7 @@ package bot
 
 import "eraofarcane/game"
 
-type dreamMoveAdder func(game.ActionMessage, map[string]int, int, string)
+type dreamMoveAdder func(game.ActionMessage, map[string]int, int, string, ...map[string]int)
 
 func (d dreamPosition) develop(cycled map[string]bool, add dreamMoveAdder) {
 	for _, c := range d.You.Hand {
@@ -12,7 +12,7 @@ func (d dreamPosition) develop(cycled map[string]bool, add dreamMoveAdder) {
 		o := d.opts[c.ID]
 		switch {
 		case c.Type == "伙伴" && o.CanSummon:
-			if pos, ok := dreamPlacement(d.You, c); ok {
+			if pos, ok := d.placement(c); ok {
 				add(dawnSummon(c, pos), c.Cost, d.summonValue(c), "部署："+c.Name)
 			}
 		case c.Equipment:
@@ -33,11 +33,22 @@ func (d dreamPosition) develop(cycled map[string]bool, add dreamMoveAdder) {
 	}
 	for _, c := range d.You.spells() {
 		if c != nil && c.Number == dreamDivination && d.opts[c.ID].CanCast && d.You.DeckCount > 0 && len(d.You.Hand) < 5 {
-			score := 330
-			if len(d.You.Hand) <= 2 || d.nextWater < 5 || d.mind != nil && !d.discounted() && len(d.You.Hand) <= 4 {
-				score = 510
+			score := 380
+			if len(d.You.Hand) <= 2 || d.mind == nil && !d.readyToLearnMind() {
+				score = 550
 			}
 			add(dawnCast(c, game.DecisionTarget{Type: "none"}, nil, nil), d.opts[c.ID].UseCost, score, "水占术补齐下一步需要的牌")
+		}
+	}
+	if d.shouldAdvancePrince() {
+		for _, unit := range d.You.units() {
+			if unit.Number == dreamPrince && d.opts[unit.ID].CanConsume && unit.Statuses[game.StatusMastery] < 2 {
+				score := 145
+				if unit.Statuses[game.StatusMastery] == 1 {
+					score = 340
+				}
+				add(action("consume", map[string]any{"instance_id": unit.ID}), nil, score, "消耗龙王子裔推进精通，补齐减费水纹伙伴")
+			}
 		}
 	}
 	for _, c := range d.You.Equipment {
@@ -56,6 +67,18 @@ func (d dreamPosition) develop(cycled map[string]bool, add dreamMoveAdder) {
 	}
 }
 
+func (d dreamPosition) shouldAdvancePrince() bool {
+	if len(d.You.Hand) >= 5 || d.You.DeckCount == 0 {
+		return false
+	}
+	for _, c := range d.You.Deck {
+		if c != nil && c.Type == "伙伴" && c.Category == "水" {
+			return true
+		}
+	}
+	return false
+}
+
 func (d dreamPosition) summonValue(c *card) int {
 	cost := sum(c.Cost)
 	value := 270 + 25*c.Gain["水"] - 9*cost
@@ -72,19 +95,22 @@ func (d dreamPosition) summonValue(c *card) int {
 		}
 		if c.Number == dreamFish {
 			value += 8
+			if d.You.Hero != nil && d.You.Hero.Position != nil && d.You.front() >= d.You.Hero.Position.Row {
+				value += 35
+			}
 		}
 	case dreamWolf:
 		if d.nextWater < 7 {
-			value += 100
+			value += 126
 		}
 	case dreamPrince:
 		if ownTurn(d.state) <= 3 {
-			value += 135
+			value += 175
 		}
 	case dreamMermaid:
 		if ownTurn(d.state) <= 3 {
-			if pos, ok := dreamPlacement(d.You, c); ok && dreamNeighbors(d.You, pos) == 0 {
-				return value + 35
+			if pos, ok := d.placement(c); ok && dreamNeighbors(d.You, pos) == 0 {
+				return value + 95
 			}
 		}
 		value -= 150
@@ -92,18 +118,15 @@ func (d dreamPosition) summonValue(c *card) int {
 		best := 0
 		for _, grave := range d.You.Graveyard {
 			if grave != nil {
-				best = max(best, dreamHandValue(d.state, grave))
+				best = max(best, d.recoveryValue(grave))
 			}
 		}
 		value += best - 90
 	case dreamGuard:
-		if !d.Suppressed && d.pressure > 0 {
-			if d.pressure > d.defense || d.You.Hero != nil && d.You.Hero.Life <= 4 {
-				return 680
-			}
-			return 470
+		if priority := d.guardPriority(); priority > 0 {
+			return priority
 		}
-		value -= 40
+		return 0
 	case dreamMage:
 		if d.discounted() {
 			value += 140
@@ -115,8 +138,8 @@ func (d dreamPosition) summonValue(c *card) int {
 			value -= 120
 		}
 	case dreamAntimage:
-		if d.mind != nil && d.nextWater >= 8 {
-			value += 135
+		if d.nextWater >= 8 && (d.mind != nil || dawnFind(d.You.Skills, dreamDivination) != nil) {
+			value += 215
 		}
 	case dreamMammoth:
 		if d.nextWater < 10 {
@@ -147,33 +170,52 @@ func dreamNeighbors(p player, pos game.Position) int {
 	return count
 }
 
-func dreamPlacement(p player, c *card) (game.Position, bool) {
+func (d dreamPosition) placement(c *card) (game.Position, bool) {
+	p := d.You
 	existingFront := p.front()
 	best, found := -1000, false
 	var chosen game.Position
+	heroRow := 1
+	heroCol := 1
+	if p.Hero != nil && p.Hero.Position != nil {
+		heroRow, heroCol = p.Hero.Position.Row, p.Hero.Position.Col
+	}
+	cover := d.heroNeedsCover()
+	exposedHero := existingFront < 0 || existingFront >= heroRow
 	for row := 0; row < 3; row++ {
+		if row < heroRow && (c.Number == dreamWolf || c.Number == dreamMammoth) {
+			continue
+		}
 		for col := 0; col < 3; col++ {
 			if p.Units[col][row] != nil {
 				continue
 			}
 			pos := game.Position{Col: col, Row: row}
-			score := 4*row - 2*dreamNeighbors(p, pos)
-			if p.Hero != nil && p.Hero.Position != nil {
-				if row < p.Hero.Position.Row && (existingFront < 0 || existingFront >= p.Hero.Position.Row) {
-					score += 26
-				}
-				if col == p.Hero.Position.Col {
-					score -= 4
-				}
+			score := 9*row - 5*dreamNeighbors(p, pos)
+			if col == heroCol {
+				score -= 8
 			}
 			if c.Number == dreamMermaid {
-				score -= 22 * dreamNeighbors(p, pos)
+				score -= 35 * dreamNeighbors(p, pos)
 			}
-			if row <= existingFront && (c.Number == dreamWendy || c.Number == dreamMage || c.Number == dreamAntimage || c.Number == dreamMermaid) {
-				score -= 24
+			if mermaid := dawnFind(p.units(), dreamMermaid); mermaid != nil && mermaid.Position != nil {
+				distance := max(col-mermaid.Position.Col, mermaid.Position.Col-col) + max(row-mermaid.Position.Row, mermaid.Position.Row-row)
+				if distance == 1 && dreamNeighbors(p, *mermaid.Position) == 0 {
+					score -= 30
+				}
 			}
-			if row == 0 && (c.Number == dreamMammoth || c.Number == dreamGuard || c.Number == dreamFish) {
-				score += 9
+			if row < heroRow {
+				switch {
+				case c.Number == dreamFish && exposedHero:
+					score += 55
+				case c.Number == dreamDolphin && exposedHero && cover:
+					score += 45
+				default:
+					score -= 70
+				}
+			}
+			if existingFront >= 0 && row <= existingFront && c.Number != dreamFish && c.Number != dreamDolphin {
+				score -= 26
 			}
 			if score > best {
 				best, found, chosen = score, true, pos
@@ -202,8 +244,8 @@ func (d dreamPosition) itemValue(c *card) int {
 		}
 		return 270
 	case dreamAria:
-		if d.nextWater < 9 && d.pressure <= d.defense {
-			return 508
+		if d.nextWater < 11 && !d.heroNeedsCover() {
+			return 595
 		}
 		return 310
 	case dreamSpring, dreamMirror:
@@ -228,6 +270,9 @@ func (d dreamPosition) itemValue(c *card) int {
 		}
 	case dreamLeaf:
 		if d.You.DeckCount > 1 && len(d.You.Hand) <= 4 {
+			if d.mind == nil && !d.readyToLearnMind() {
+				return 545
+			}
 			return 473 - 22*len(d.You.Hand)
 		}
 	case dreamTear:
@@ -289,28 +334,36 @@ func dreamStarter(c *card) bool {
 func (d dreamPosition) learnValue(c *card) int {
 	switch c.Number {
 	case dreamMind:
-		if d.nextWater >= 6 && (d.pressure <= d.defense || d.You.Hero == nil || d.You.Hero.Life >= 5) {
-			return 596
+		if d.readyToLearnMind() {
+			return 650
 		}
-		return 360
 	case dreamRivers:
 		if d.pressure > d.defense || d.You.Hero != nil && d.You.Hero.Life <= 3 {
 			return 645
 		}
 		if d.nextWater >= 5 {
-			return 516
+			return 442
 		}
 		return 392
 	case dreamMirrorWall:
 		if d.pressure > 0 && (d.defense < 5 || d.You.Hero != nil && d.You.Hero.Life <= 4) {
 			return 565
 		}
+		if d.nextWater >= 7 && d.pressure > 0 && dawnFind(d.You.Skills, dreamRivers) != nil {
+			return 451
+		}
 	case dreamDivination:
-		if d.You.DeckCount > 1 && (d.nextWater <= 5 || len(d.You.Hand) <= 3) {
-			return 421
+		if d.You.DeckCount > 1 {
+			if d.mind == nil {
+				return 520
+			}
+			if len(d.You.Hand) <= 3 {
+				return 480
+			}
 		}
 	case dreamWave:
-		if d.discounted() && d.nextWater >= 6 {
+		discounts, _ := d.mindDiscountsInHand()
+		if d.nextWater >= 7 && (d.discounted() || discounts > 0 && d.nextWater >= 9) {
 			return 480
 		}
 	case dreamSnow, dreamIcicle, dreamCold:
@@ -322,7 +375,7 @@ func (d dreamPosition) learnValue(c *card) int {
 				return 0
 			}
 		}
-		if d.mind != nil && d.nextWater >= 6 {
+		if d.mind != nil && d.nextWater >= 6 || dawnFind(d.You.Skills, dreamWave) != nil && d.nextWater >= 8 {
 			return map[string]int{dreamSnow: 505, dreamIcicle: 470, dreamCold: 470}[c.Number]
 		}
 	case dreamDispel:
@@ -372,9 +425,10 @@ func (d dreamPosition) skillSlot(c *card) (string, bool) {
 func (d dreamPosition) reviveValue(c *card) int {
 	switch c.Number {
 	case dreamGuard:
-		if d.pressure > 0 && !d.Suppressed {
-			return 120
+		if d.guardPriority() > 0 {
+			return 180
 		}
+		return 0
 	case dreamMage, dreamWendy:
 		if d.discounted() {
 			return 90

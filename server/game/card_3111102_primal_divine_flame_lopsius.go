@@ -1,9 +1,6 @@
 package game
 
-import (
-	"eraofarcane/model"
-	"fmt"
-)
+import "eraofarcane/model"
 
 type Card3111102PrimalDivineFlameLopsius struct{ AlwaysActive }
 
@@ -12,13 +9,6 @@ func (Card3111102PrimalDivineFlameLopsius) ID() string { return "3111102" }
 func (Card3111102PrimalDivineFlameLopsius) Name() string { return "原初神炎 洛普修斯" }
 
 func (Card3111102PrimalDivineFlameLopsius) IsPrayerAbility() bool { return true }
-
-func (Card3111102PrimalDivineFlameLopsius) ValidateSkillUse(ctx *EffectContext, skill *CardInstance, purpose skillPurpose) error {
-	if purpose == skillPurposeBoost || purpose == skillPurposeAttackBoost || purpose == skillPurposeDefenseBoost {
-		return fmt.Errorf("原初神炎 洛普修斯不能用于强化")
-	}
-	return nil
-}
 
 func (Card3111102PrimalDivineFlameLopsius) OnPerTurn(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Source.UsedThisTurn >= perTurnLimit(ctx.Source) {
@@ -63,7 +53,5 @@ func (Card3111102PrimalDivineFlameLopsius) OnPerTurn(ctx *EffectContext) error {
 }
 
 var _ PerTurnAbility = Card3111102PrimalDivineFlameLopsius{}
-
-var _ SkillUsePermissionModifier = Card3111102PrimalDivineFlameLopsius{}
 
 func (Card3111102PrimalDivineFlameLopsius) HasNegativeStatusImmunity() bool { return true }

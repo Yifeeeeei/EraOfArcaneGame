@@ -101,7 +101,9 @@ async def check_area_defense(room,actor,a,b):
     await b.evaluate("ArcaneUI.save({...ArcaneUI.preferences(), effects:'off'})")
     await select_cast(a,'次元爆诞')
     await a.locator('.opponent-board .unit-cell[data-col="1"][data-row="0"].spell-target').click()
-    await a.get_by_role('button',name='前右方阵',exact=True).click()
+    assert await a.locator('.opponent-board .unit-cell[data-col="1"][data-row="0"]').get_attribute('data-coordinate') == '2列1排'
+    assert '2列1排' in await a.locator('[data-square-area]').inner_text()
+    await a.get_by_role('button',name='2–3列 · 1–2排方阵',exact=True).click()
     await payment(a); await commit(a)
     await b.locator('.defense-area-grid').wait_for()
     spell=(await state(b))['pending_spell']

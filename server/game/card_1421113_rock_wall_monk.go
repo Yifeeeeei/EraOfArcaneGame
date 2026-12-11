@@ -13,8 +13,7 @@ func (Card1421113RockWallMonk) OnSpellHitBeforeDamage(ctx *EffectContext) error 
 	if ctx.Source.UsedThisTurn >= perTurnLimit(ctx.Source) {
 		return nil
 	}
-	attacker, ok := ctx.ExtraData["attacker"].(int)
-	if !ok || attacker == ctx.PlayerID {
+	if !isEnemySpellCast(ctx) {
 		return nil
 	}
 	if playerHasLearnedSpell(ctx.Engine.State.Players[ctx.PlayerID]) {

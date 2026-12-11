@@ -14,8 +14,7 @@ func (Card2621012ShadowCloak) OnSpellHitBeforeDamage(ctx *EffectContext) error {
 	if ctx == nil || ctx.ExtraData == nil || ctx.Source == nil {
 		return nil
 	}
-	attacker, ok := ctx.ExtraData["attacker"].(int)
-	if !ok || attacker == ctx.PlayerID {
+	if !isEnemySpellCast(ctx) {
 		return nil
 	}
 	damagePtr, ok := ctx.ExtraData["damage_ptr"].(*int)

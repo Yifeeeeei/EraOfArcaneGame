@@ -48,6 +48,9 @@ type dreamPosition struct {
 	opts                                       map[string]game.DecisionCard
 	mind                                       *card
 	nextWater, pressure, defense, enemyDefense int
+	spellDamage, directDamage                  int
+	guardActive                                bool
+	afterDispel                                int
 	available                                  map[string]int
 }
 
@@ -57,15 +60,31 @@ func newDreamPosition(s state, opts map[string]game.DecisionCard) dreamPosition 
 		d.available = plus(d.available, source.gain)
 	}
 	d.nextWater = nextWaterSupply(s.You)
-	d.pressure = dreamPublicPressure(s)
-	d.defense = dawnPublicDefenseAfterReset(s.You)
+	d.pressure, d.spellDamage, d.directDamage = dreamPublicPressure(s)
+	d.defense = dreamDefenseAfterReset(s.You)
+	ordinal := max(0, s.Number-1)*2 + 1
+	if s.Turn != s.First {
+		ordinal++
+	}
+	for _, modifier := range s.You.Modifiers {
+		if modifier.Type == game.TempModAllSpellDamageZeroUntilEnd && modifier.ExpiresAtOrdinal > ordinal {
+			d.guardActive = true
+		}
+	}
 	budget := s.EnemyDefenseLoad
 	if budget == nil {
 		budget = dawnPublicBudget(s.Opponent)
 	}
 	enemy := s.Opponent
 	enemy.Strict = max(enemy.Strict, s.EnemyDefenseStrict)
-	d.enemyDefense = dreamPublicDefense(enemy, budget, s.Mode == game.ModeTeams)
+	if s.EnemyDefensePower != nil {
+		d.enemyDefense = *s.EnemyDefensePower
+	} else {
+		d.enemyDefense = dreamPublicDefense(enemy, budget, s.Mode == game.ModeTeams, false)
+	}
+	if d.mind != nil && d.enemyDefense > 0 && dawnReady(dawnFind(d.You.Skills, dreamDispel)) {
+		d.afterDispel = dreamPublicDefense(enemy, budget, s.Mode == game.ModeTeams, true)
+	}
 	return d
 }
 
@@ -113,32 +132,53 @@ func dreamIncomes(s state, opts map[string]game.DecisionCard) []income {
 	return result
 }
 
-func dreamPublicPressure(s state) int {
-	available := dawnPublicBudget(s.Opponent)
-	for _, unit := range s.Opponent.field() {
-		if unit != nil && unit.Horizontal && unit.Statuses[game.StatusFreeze] == 0 && unit.Statuses[game.StatusCooldown] == 0 {
-			available = plus(available, unit.Gain)
-		}
+func dreamPublicPressure(s state) (power, spellDamage, directDamage int) {
+	enemy := s.Opponent
+	available, strict := plus(s.EnemyDefenseLoad, nil), s.EnemyDefenseStrict
+	if s.EnemyDefenseLoad == nil {
+		available, strict = dawnPublicBudget(enemy), enemy.Strict
 	}
-	pressure := 0
+	var attacks []*card
 	for _, c := range s.Opponent.spells() {
-		if c == nil || !c.CanAttack || c.Sorcery || c.Horizontal && c.Statuses[game.StatusFreeze] > 0 || c.Statuses[game.StatusCooldown] > 0 {
+		if !dawnReady(c) || !c.CanAttack || c.Sorcery {
 			continue
 		}
-		if _, ok := game.DecisionPayment(available, c.AttackCost, s.Opponent.Strict, s.Opponent.Light, s.Opponent.LightCost); ok {
-			if s.You.Shield < c.Attack || c.Attack == 0 {
-				pressure = max(pressure, c.AttackPower)
+		if _, ok := game.DecisionPayment(available, c.AttackCost, strict, enemy.Light, enemy.LightCost); ok {
+			power = max(power, c.AttackPower)
+			if c.Attack > 0 {
+				attacks = append(attacks, c)
 			}
 		}
 	}
-	return pressure
+	sort.SliceStable(attacks, func(i, j int) bool { return attacks[i].Attack > attacks[j].Attack })
+	for _, c := range attacks {
+		pay, ok := game.DecisionPayment(available, c.AttackCost, strict, enemy.Light, enemy.LightCost)
+		if !ok {
+			continue
+		}
+		for elem, n := range pay {
+			if elem == "无" {
+				spent := min(n, strict)
+				strict -= spent
+				n -= spent
+			}
+			available[elem] -= n
+		}
+		spellDamage += c.Attack
+	}
+	for _, unit := range enemy.units() {
+		if !unit.Horizontal && unit.Statuses[game.StatusStun] == 0 && unit.Position.Row == enemy.front() {
+			directDamage += max(0, unit.Attack)
+		}
+	}
+	return power, max(0, spellDamage-s.You.Shield), directDamage
 }
 
-func dawnPublicDefenseAfterReset(p player) int {
+func dreamDefenseAfterReset(p player) int {
 	q := p
 	q.Skills = nil
 	for _, c := range p.spells() {
-		if c != nil && (!c.Horizontal || c.Statuses[game.StatusFreeze] == 0) {
+		if c != nil && c.Number != dreamMind && (!c.Horizontal || c.Statuses[game.StatusFreeze] == 0) {
 			copy := *c
 			copy.Horizontal = false
 			q.Skills = append(q.Skills, &copy)
@@ -149,8 +189,8 @@ func dawnPublicDefenseAfterReset(p player) int {
 	return dawnPublicDefense(q, plus(map[string]int{"水": nextWaterSupply(p)}, p.Elements))
 }
 
-func dreamPublicDefense(enemy player, available map[string]int, singleMain bool) int {
-	if singleMain {
+func dreamPublicDefense(enemy player, available map[string]int, singleMain, nullifyStrongest bool) int {
+	if singleMain && !nullifyStrongest {
 		return dawnPublicDefense(enemy, available)
 	}
 	var ready []*card
@@ -161,35 +201,43 @@ func dreamPublicDefense(enemy player, available map[string]int, singleMain bool)
 	}
 	ready = ready[:min(10, len(ready))]
 	best := 0
-	var visit func(int, bool, int, map[string]int)
-	visit = func(i int, hasMain bool, power int, cost map[string]int) {
+	var visit func(int, bool, int, int, map[string]int)
+	visit = func(i int, hasMain bool, power, strongest int, cost map[string]int) {
 		if _, ok := game.DecisionPayment(available, cost, enemy.Strict, enemy.Light, enemy.LightCost); !ok {
 			return
 		}
 		if hasMain {
-			best = max(best, power)
+			remaining := power
+			if nullifyStrongest {
+				remaining -= strongest
+			}
+			best = max(best, remaining)
 		}
 		if i == len(ready) {
 			return
 		}
 		c := ready[i]
-		visit(i+1, hasMain, power, cost)
-		if c.CanDefend {
-			visit(i+1, true, power+c.DefensePower, plus(cost, c.DefenseCost))
+		visit(i+1, hasMain, power, strongest, cost)
+		if c.CanDefend && (!singleMain || !hasMain) {
+			visit(i+1, true, power+c.DefensePower, max(strongest, c.DefensePower), plus(cost, c.DefenseCost))
 		}
-		if c.CanDefenseBoost && (!c.CanDefend || c.DefenseBoostPower > c.DefensePower) {
-			visit(i+1, hasMain, power+c.DefenseBoostPower, plus(cost, c.DefenseBoostCost))
+		if c.CanDefenseBoost && (singleMain || !c.CanDefend || c.DefenseBoostPower > c.DefensePower || sum(c.DefenseBoostCost) < sum(c.DefenseCost)) {
+			visit(i+1, hasMain, power+c.DefenseBoostPower, max(strongest, c.DefenseBoostPower), plus(cost, c.DefenseBoostCost))
 		}
 	}
-	visit(0, false, 0, nil)
+	visit(0, false, 0, 0, nil)
 	return best
 }
 
 func (p *Policy) dreamMain(s state, opts map[string]game.DecisionCard) Decision {
 	d := newDreamPosition(s, opts)
-	var moves []intent
-	add := func(move game.ActionMessage, cost map[string]int, score int, reason string) {
-		moves = append(moves, intent{move, cost, score, reason})
+	var moves dawnMoves
+	add := func(move game.ActionMessage, cost map[string]int, score int, reason string, reserve ...map[string]int) {
+		plan := dawnIntent{intent: intent{move, cost, score, reason}}
+		if len(reserve) > 0 {
+			plan.preload = reserve[0]
+		}
+		moves = append(moves, plan)
 	}
 	d.develop(p.cycled, add)
 	d.attackMoves(add)
@@ -198,7 +246,13 @@ func (p *Policy) dreamMain(s state, opts map[string]game.DecisionCard) Decision 
 	if p.steps < 100 {
 		for _, m := range moves {
 			if m.score > 0 {
-				if move, ok := p.dreamFund(d, m); ok {
+				if _, ready := payment(s, s.You.Elements, m.preload); !ready {
+					if move, ok := p.dreamFund(d, intent{m.move, m.preload, m.score, m.reason}); ok && move.Action != m.move.Action {
+						return Decision{move, m.reason + "，先备好后续费用"}
+					}
+					continue
+				}
+				if move, ok := p.dreamFund(d, m.intent); ok {
 					return Decision{move, m.reason}
 				}
 			}
@@ -231,6 +285,9 @@ func (p *Policy) dreamFund(d dreamPosition, m intent) (game.ActionMessage, bool)
 		}
 		if m.cost["水"] > d.You.Elements["水"] {
 			score += min(m.cost["水"]-d.You.Elements["水"], source.gain["水"]) * 8
+			if source.source.Number == dreamPrince && source.source.Statuses[game.StatusMastery] < 2 && d.shouldAdvancePrince() {
+				score += 25
+			}
 		}
 		if score > best {
 			best, candidate = score, source

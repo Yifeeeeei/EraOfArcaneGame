@@ -7,16 +7,15 @@ type Card2121105FlameArrayScroll struct{ AlwaysActive }
 func (Card2121105FlameArrayScroll) ID() string                               { return "2121105" }
 func (Card2121105FlameArrayScroll) Name() string                             { return "魔焰阵卷轴" }
 func (Card2121105FlameArrayScroll) HasActiveSpellTapCost(*CardInstance) bool { return true }
+func (Card2121105FlameArrayScroll) OptionalSpellTapCost() bool               { return false }
 
-func (Card2121105FlameArrayScroll) SpellTapCostBonus(ctx *EffectContext, target *CardInstance) int {
+func (Card2121105FlameArrayScroll) SpellTapCostBonus(ctx *EffectContext, target *CardInstance) (int, bool) {
 	if target == nil || target.Card == nil || target.OwnerID != ctx.PlayerID ||
 		!target.Card.IsCompanion() || target.Card.Category != model.ElementFire || !ctx.Engine.canConsumeCard(target) {
-		return 0
+		return 0, false
 	}
-	if cost := totalElementCost(target.Card.ElementsCost); cost > 4 {
-		return cost
-	}
-	return 0
+	cost := totalElementCost(target.Card.ElementsCost)
+	return cost, cost > 4
 }
 
 func (Card2121105FlameArrayScroll) ModifySkillContribution(ctx *EffectContext, stats *SpellStats) {

@@ -80,15 +80,28 @@ test("hidden cards never expose focal data; fallback and unmount release observa
     assert.equal(attrs["data-art-focus-y"], null);
     assert.equal(attrs.src, "/assets/card-back.png");
   }
-  const attrs = ui.artAttrs({ number: "1021001" });
+  const card = {
+    number: "1021001",
+    output_path: "output\\基础包\\伙伴\\无\\1021001.jpg",
+  };
+  const base = "https://raw.githubusercontent.com/Yifeeeeei/ArcaneImages/main/";
+  const attrs = ui.artAttrs(card);
+  assert.equal(attrs.src, base + "drawings/基础包/基础包-伙伴/1021001.webp");
+  assert.equal(attrs["data-card-src"], base + "output/基础包/伙伴/无/1021001.jpg");
   const properties = {};
   const img = {
-    src: "https://example.test/drawings/1021001.webp",
-    dataset: { artwork: "true", artFocusX: "48", artFocusY: "36" },
+    src: attrs.src,
+    dataset: {
+      artwork: "true",
+      artFocusX: "48",
+      artFocusY: "36",
+      cardSrc: attrs["data-card-src"],
+    },
     naturalWidth: 1254,
     naturalHeight: 1254,
     clientWidth: 220,
     clientHeight: 60,
+    classList: { add() {} },
     style: {
       setProperty(k, v) {
         properties[k] = v;
@@ -114,6 +127,9 @@ test("hidden cards never expose focal data; fallback and unmount release observa
   assert.ok(!observed.has(img));
   assert.equal(properties["--art-position"], undefined);
   assert.equal(img["data-art-fallback"], "true");
+  assert.equal(img.src, attrs["data-card-src"]);
+  ui.imageError({ target: img });
+  assert.equal(img.src, "/images/card-back.svg");
   const effectAttrs = ui.artAttrs({ number: "1021001" }, false);
   assert.ok(!("onVnodeUnmounted" in effectAttrs));
   effectAttrs.onLoad({ target: img });

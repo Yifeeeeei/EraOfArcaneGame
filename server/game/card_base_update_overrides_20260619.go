@@ -30,61 +30,6 @@ func (Card1011002WizardTowerV20260619) OnEnter(ctx *EffectContext) error {
 	return nil
 }
 
-type Card2011003KingRobeV20260619 struct{ AlwaysActive }
-
-func (Card2011003KingRobeV20260619) ID() string   { return "2011003" }
-func (Card2011003KingRobeV20260619) Name() string { return "君王法袍 至贤" }
-func (Card2011003KingRobeV20260619) CanReactToSpell(ctx *EffectContext, spell *SpellCast) bool {
-	if ctx == nil || spell == nil || spell.AttackerID == ctx.PlayerID {
-		return false
-	}
-	ps := ctx.Engine.State.Players[ctx.PlayerID]
-	return len(ps.SkillPool) > 0
-}
-func (Card2011003KingRobeV20260619) OnSpellReaction(ctx *EffectContext, spell *SpellCast) error {
-	robe := Card2011003KingRobeV20260619{}
-	if ctx == nil || spell == nil || !robe.CanReactToSpell(ctx, spell) {
-		return nil
-	}
-	ps := ctx.Engine.State.Players[ctx.PlayerID]
-	candidates := make([]map[string]any, 0, len(ps.SkillPool))
-	for _, skill := range ps.SkillPool {
-		if skill != nil {
-			candidates = append(candidates, candidateInfo(skill, "skill_pool", "own"))
-		}
-	}
-	if len(candidates) == 0 {
-		return nil
-	}
-	ctx.Engine.SetPendingAction(ctx.PlayerID, "king_robe_remove_skill",
-		"君王法袍 至贤:可以将技能池1张技能移出游戏，使本次敌方法术伤害-2", candidates, 0, 1,
-		func(selected []string) {
-			if len(selected) == 0 {
-				return
-			}
-			for i, skill := range ps.SkillPool {
-				if skill == nil || skill.InstanceID != selected[0] {
-					continue
-				}
-				ps.SkillPool = append(ps.SkillPool[:i], ps.SkillPool[i+1:]...)
-				ctx.Engine.addTemporaryModifier(ctx.PlayerID, TemporaryModifier{
-					Type:             TempModFriendlySpellDamageMinus,
-					TargetInstanceID: spell.Skill.InstanceID,
-					Amount:           2,
-					RemainingUses:    1,
-					ExpiresTurn:      ctx.Engine.State.TurnNumber + 1,
-				})
-				ctx.Engine.emit(GameEvent{Type: "effect_trigger", Player: ctx.PlayerID, Data: map[string]any{
-					"source": cardToInfo(ctx.Source),
-					"effect": "enemy_spell_damage_modifier",
-					"amount": -2,
-				}})
-				return
-			}
-		})
-	return nil
-}
-
 type Card2111001FireDragonHeartV20260619 struct{ AlwaysActive }
 
 func (Card2111001FireDragonHeartV20260619) ID() string   { return "2111001" }

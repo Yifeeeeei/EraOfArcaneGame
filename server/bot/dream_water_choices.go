@@ -144,27 +144,28 @@ func (p *Policy) dreamChoice(d dreamPosition) (Decision, bool) {
 			if pa.Type == "dragon_prince_search" {
 				c.Cost = plus(c.Cost, map[string]int{"水": -1})
 			}
-			return dreamHandValue(d.state, &c) + d.summonValue(&c)/3
+			return d.searchValue(&c) + d.summonValue(&c)/5
 		}, 0)
 	case "lost_silverleaf_discard", "discard", "discard_hand":
 		if pa.Min == 1 {
 			return best(func(raw map[string]any) int { return -byCardValue(raw) }, 0)
 		}
 	case "water_divination_search":
-		sort.SliceStable(candidates, func(i, j int) bool { return byCardValue(candidates[i]) > byCardValue(candidates[j]) })
+		searchValue := func(raw map[string]any) int { c := dreamCandidate(raw); return d.searchValue(&c) }
+		sort.SliceStable(candidates, func(i, j int) bool { return searchValue(candidates[i]) > searchValue(candidates[j]) })
 		selected := []string{}
 		if len(candidates) > 0 && pa.Min > 0 {
 			selected = append(selected, text(candidates[0]["instance_id"]))
 		}
 		all := append([]map[string]any(nil), pa.Candidates...)
-		sort.SliceStable(all, func(i, j int) bool { return byCardValue(all[i]) > byCardValue(all[j]) })
+		sort.SliceStable(all, func(i, j int) bool { return searchValue(all[i]) > searchValue(all[j]) })
 		top, bottom := []string{}, []string{}
 		for _, raw := range all {
 			id := text(raw["instance_id"])
 			if id == "" || len(selected) > 0 && id == selected[0] {
 				continue
 			}
-			if byCardValue(raw) >= 47 {
+			if searchValue(raw) >= 47 {
 				top = append(top, id)
 			} else {
 				bottom = append(bottom, id)
@@ -181,8 +182,13 @@ func (p *Policy) dreamChoice(d dreamPosition) (Decision, bool) {
 			c := dreamCandidate(raw)
 			return d.reviveValue(&c)
 		}, 0)
+	case "graveyard_to_deck_top":
+		return best(func(raw map[string]any) int {
+			c := dreamCandidate(raw)
+			return d.recoveryValue(&c)
+		}, 0)
 	case "mermaid_tear_position":
-		bestPos, ok := dreamPlacement(d.You, &card{Number: dreamMage})
+		bestPos, ok := d.placement(&card{Number: dreamMage})
 		if ok {
 			return best(func(raw map[string]any) int {
 				pos := asMap(raw["position"])
@@ -251,6 +257,15 @@ func (p *Policy) dreamChoice(d dreamPosition) (Decision, bool) {
 		}
 	}
 	return Decision{}, false
+}
+
+func (d dreamPosition) recoveryValue(c *card) int {
+	if c.Number == dreamRipple {
+		if score := d.rippleTargetScore(); score > 0 {
+			return 90 + (score-430)/2
+		}
+	}
+	return d.searchValue(c)
 }
 
 func (d dreamPosition) rippleTargetScore() int {

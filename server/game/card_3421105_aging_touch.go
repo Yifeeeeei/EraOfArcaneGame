@@ -10,7 +10,7 @@ func (Card3421105AgingTouch) OnSpellHit(ctx *EffectContext) error {
 	if !isOwnSpellHit(ctx) {
 		return nil
 	}
-	if ctx.Target == nil || ctx.Target.Card == nil || !ctx.Target.Card.IsCompanion() {
+	if ctx.Target == nil || ctx.Target.Card == nil {
 		return nil
 	}
 	for elem, amount := range dragonBloodTreantReducibleLoad(ctx.Target) {

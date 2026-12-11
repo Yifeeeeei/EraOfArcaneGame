@@ -121,7 +121,7 @@ var baseSetBehaviorFactories = map[string]func() CardBehavior{
 	"1621016": func() CardBehavior { return Card1621016VengefulDead{} },
 	"2011001": func() CardBehavior { return Card2011001ArchmageStaff{} },
 	"2011002": func() CardBehavior { return Card2011002OverlordCrown{} },
-	"2011003": func() CardBehavior { return Card2011003KingRobeV20260619{} },
+	"2011003": func() CardBehavior { return Card2011003KingRobe{} },
 	"2021002": func() CardBehavior { return Card2021002MemoryNecklace{} },
 	"2021003": func() CardBehavior { return Card2021003WhimWand{} },
 	"2021004": func() CardBehavior { return Card2021004WizardScepter{} },
@@ -294,6 +294,7 @@ var baseSetBehaviorFactories = map[string]func() CardBehavior{
 	"3521013": func() CardBehavior { return Card3521013Moonlight{} },
 	"3521014": func() CardBehavior { return Card3521014BlessingOfLight{} },
 	"3521110": func() CardBehavior { return Card3521110LightSpiritDrain{} },
+	"3321111": func() CardBehavior { return Card3321111CloudFeast{} },
 	"3521111": func() CardBehavior { return Card3521111JiuxiaoEdict{} },
 	"3621002": func() CardBehavior { return Card3621002Bloodsuck{} },
 	"3621006": func() CardBehavior { return Card3621006DeadSoulBite{} },
@@ -329,8 +330,7 @@ var baseSetBehaviorFactories = map[string]func() CardBehavior{
 	"4611002": func() CardBehavior { return Card4611002Fuye{} },
 	"4611003": func() CardBehavior { return Card4611003Jieying{} },
 
-	"1011103": func() CardBehavior { return Card1011103Gambler{} },
-	"1001101": func() CardBehavior { return Card1001101AbandonedPawn{} },
+	"1011103": func() CardBehavior { return Card1011103SeveredFinger{} },
 	"1021101": func() CardBehavior { return Card1021101PrivateTeacher{} },
 	"1021102": func() CardBehavior { return Card1021102SwordsmanshipTeacher{} },
 	"1021104": func() CardBehavior { return Card1021104DimensionalRiftBeast{} },
@@ -455,7 +455,7 @@ var baseSetBehaviorFactories = map[string]func() CardBehavior{
 	"1621113":         func() CardBehavior { return Card1621113WhisperElfPriest{} },
 	"1621114":         func() CardBehavior { return Card1621114SoulSymbiote{} },
 	"1621115":         func() CardBehavior { return Card1621115SoulDevourer{} },
-	jiuxiaoMarkNumber: func() CardBehavior { return Card2001101JiuxiaoMark{} },
+	jiuxiaoMarkNumber: func() CardBehavior { return Card2001102JiuxiaoMark{} },
 	"2011101":         func() CardBehavior { return Card2011101ArcaneArmorSky{} },
 	"2011102":         func() CardBehavior { return Card2011102ForesightOrb{} },
 	"2021101":         func() CardBehavior { return Card2021101LostSilverleaf{} },
@@ -471,30 +471,30 @@ var baseSetBehaviorFactories = map[string]func() CardBehavior{
 	"2021112": func() CardBehavior {
 		return royalInfusionRune{id: "2021112", name: "注能符文B型", attackBonus: 1}
 	},
-	"2021113": func() CardBehavior { return Card2021113ArcaneBarrierScroll{} },
-	"2021114": func() CardBehavior { return Card2021114GuardianRune{} },
-	"2021115": func() CardBehavior { return Card2021115InfusionRuneE{} },
-	"2021116": func() CardBehavior { return Card2021116ArcaneBomb{} },
-	"2021117": func() CardBehavior { return Card2021117FinaleViolin{} },
-	"2021109": func() CardBehavior { return vanillaCardBehavior{id: "2021109", name: "氏族战锤"} },
-	"2111101": func() CardBehavior { return Card2111101DivineFireStaffCrimsonSky{} },
-	"2111102": func() CardBehavior { return Card2111102LavaArmorYeYan{} },
-	"2121101": func() CardBehavior { return Card2121101LavafortAshes{} },
-	"2121102": func() CardBehavior { return Card2121102FireCloudFan{} },
-	"2121103": func() CardBehavior { return vanillaCardBehavior{id: "2121103", name: "浴火之翼"} },
-	"2121104": func() CardBehavior { return Card2121104FireRebirthScroll{} },
-	"2121105": func() CardBehavior { return Card2121105FlameArrayScroll{} },
-	"2121106": func() CardBehavior { return Card2121106BeastTamingCollar{} },
-	"2121107": func() CardBehavior { return Card2121107SacredFireRally{} },
-	"2121108": func() CardBehavior { return Card2121108BurnoutScroll{} },
-	"2121109": func() CardBehavior { return Card2121109SummonBlazingHoundScroll{} },
-	"2121110": func() CardBehavior { return Card2121110OfferingTorch{} },
-	"2121111": func() CardBehavior { return vanillaCardBehavior{id: "2121111", name: "洛普修斯之怒"} },
-	"2121112": func() CardBehavior { return vanillaCardBehavior{id: "2121112", name: "炎流卷轴"} },
-	"2201101": func() CardBehavior { return Card2201101DreamBloom{} },
-	"2201102": func() CardBehavior { return Card2201102DreamMana{} },
-	"2201103": func() CardBehavior { return Card2201103DreamRipple{} },
-	"2221102": func() CardBehavior { return Card2221102OceanShieldScroll{} },
+	"2021113":          func() CardBehavior { return Card2021113ArcaneBarrierScroll{} },
+	"2021114":          func() CardBehavior { return Card2021114GuardianRune{} },
+	"2021115":          func() CardBehavior { return Card2021115InfusionRuneE{} },
+	"2021116":          func() CardBehavior { return Card2021116ArcaneBomb{} },
+	finaleViolinNumber: func() CardBehavior { return Card2001101FinaleViolin{} },
+	"2021109":          func() CardBehavior { return vanillaCardBehavior{id: "2021109", name: "氏族战锤"} },
+	"2111101":          func() CardBehavior { return Card2111101DivineFireStaffCrimsonSky{} },
+	"2111102":          func() CardBehavior { return Card2111102LavaArmorYeYan{} },
+	"2121101":          func() CardBehavior { return Card2121101LavafortAshes{} },
+	"2121102":          func() CardBehavior { return Card2121102FireCloudFan{} },
+	"2121103":          func() CardBehavior { return vanillaCardBehavior{id: "2121103", name: "浴火之翼"} },
+	"2121104":          func() CardBehavior { return Card2121104FireRebirthScroll{} },
+	"2121105":          func() CardBehavior { return Card2121105FlameArrayScroll{} },
+	"2121106":          func() CardBehavior { return Card2121106BeastTamingCollar{} },
+	"2121107":          func() CardBehavior { return Card2121107SacredFireRally{} },
+	"2121108":          func() CardBehavior { return Card2121108BurnoutScroll{} },
+	"2121109":          func() CardBehavior { return Card2121109SummonBlazingHoundScroll{} },
+	"2121110":          func() CardBehavior { return Card2121110OfferingTorch{} },
+	"2121111":          func() CardBehavior { return vanillaCardBehavior{id: "2121111", name: "洛普修斯之怒"} },
+	"2121112":          func() CardBehavior { return vanillaCardBehavior{id: "2121112", name: "炎流卷轴"} },
+	"2201101":          func() CardBehavior { return Card2201101DreamBloom{} },
+	"2201102":          func() CardBehavior { return Card2201102DreamMana{} },
+	"2201103":          func() CardBehavior { return Card2201103DreamRipple{} },
+	"2221102":          func() CardBehavior { return Card2221102OceanShieldScroll{} },
 	"2221101": func() CardBehavior {
 		return Card2221101MirrorseaSpring{royalWaterUseCostReduction{id: "2221101", name: "镜花海的天泉"}}
 	},
@@ -572,14 +572,13 @@ var baseSetBehaviorFactories = map[string]func() CardBehavior{
 	"4011102": func() CardBehavior { return vanillaCardBehavior{id: "4011102", name: "大法师 罗慕路斯"} },
 	"4111101": func() CardBehavior { return Card4111101ChiefAdvisorFelin{} },
 	"4111102": func() CardBehavior { return Card4111102GeneralKelan{} },
-	"3001101": func() CardBehavior { return Card3001101EnterGame{} },
 	"3021102": func() CardBehavior { return vanillaCardBehavior{id: "3021102", name: "奥术屏障"} },
 	"3111101": func() CardBehavior { return Card3111101FlameInferno{} },
 	"3111102": func() CardBehavior { return Card3111102PrimalDivineFlameLopsius{} },
 	"3121111": func() CardBehavior { return Card3121111FireWall{} },
 	"3121105": func() CardBehavior { return Card3121105Embers{} },
 	"3121103": func() CardBehavior { return Card3121103PrayerFlame{} },
-	"3121104": func() CardBehavior { return vanillaCardBehavior{id: "3121104", name: "炎狱怒吼"} },
+	"3121104": func() CardBehavior { return Card3121104HellRoar{} },
 	"3121106": func() CardBehavior { return vanillaCardBehavior{id: "3121106", name: "爆炎气焰"} },
 	"3121107": func() CardBehavior { return Card3121107WarTrample{} },
 	"3121108": func() CardBehavior { return vanillaCardBehavior{id: "3121108", name: "熔岩障壁"} },
@@ -670,10 +669,5 @@ func RegisterAllCardEffects() {
 }
 
 func hasSpellReactionNumber(number string) bool {
-	switch number {
-	case "2221001", "3221008", "3321008", "3621015":
-		return true
-	default:
-		return false
-	}
+	return number == "3221008"
 }

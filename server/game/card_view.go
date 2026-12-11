@@ -25,6 +25,8 @@ func cardToInfo(ci *CardInstance) map[string]any {
 		"category":                  ci.Card.Category,
 		"tag":                       ci.Card.Tag,
 		"description":               ci.Card.Description,
+		"base_attack":               ci.Card.Attack,
+		"base_power":                ci.Card.Power,
 		"attack":                    attack,
 		"life":                      maxLife(ci),
 		"power":                     ci.Card.Power + ci.PowerBonus,
@@ -152,10 +154,7 @@ func (e *Engine) cardToInfo(ci *CardInstance) map[string]any {
 	if isCombatSpellCard(ci.Card) && ci.OwnerID >= 0 && ci.OwnerID < len(e.State.Players) {
 		if owner := e.State.Players[ci.OwnerID]; owner != nil && e.findSkill(owner, ci.InstanceID) == ci {
 			info["power"] = e.currentSpellPower(ci)
-			if damageBonus := e.skillContributionStats(ci.OwnerID, ci, ci, skillPurposeCurrent).DamageBonus; damageBonus != 0 {
-				info["attack"] = max(ci.Card.Attack, 0) + ci.AttackBonus + damageBonus
-				info["current_attack"] = info["attack"]
-			}
+			e.addCurrentSpellAttack(info, ci)
 		}
 	}
 	info["elements_gain"] = e.effectiveElementsGain(ci)
@@ -167,6 +166,17 @@ func (e *Engine) cardToInfo(ci *CardInstance) map[string]any {
 		info["under_cards"] = e.cardsToInfo(ci.UnderCards)
 	}
 	return info
+}
+
+func (e *Engine) addCurrentSpellAttack(info map[string]any, spell *CardInstance) {
+	if isDefenseOnlySkill(spell.Card) && spell.Card.Attack < 0 {
+		return
+	}
+	attack := e.spellAttackWithModifiers(spell.OwnerID, spell, max(spell.Card.Attack+spell.AttackBonus, 0), nil, skillPurposeCurrent, map[string]any{"stat": "damage"})
+	info["current_attack"] = attack
+	if spell.Card.Attack >= 0 || attack > 0 {
+		info["attack"] = attack
+	}
 }
 
 func (e *Engine) cardsToInfo(cards []*CardInstance) []map[string]any {
@@ -453,6 +463,10 @@ func (e *Engine) cardToInfoForPlayer(ps *PlayerState, card *CardInstance) map[st
 		}
 	}
 	if isSpellLikeCard(card.Card) {
+		if isSpellScrollCard(card.Card) {
+			info["power"] = e.currentSpellPower(card)
+			e.addCurrentSpellAttack(info, card)
+		}
 		info["requires_extra_target"] = card.Card.Number == "3321001" || card.Card.Number == "3621107"
 		info["extra_target_can_repeat"] = e.allowsSameSpellExtraTarget(ps, card)
 		if e.validateSkillUsePermissionModifiers(card, skillPurposeDefend) != nil {
@@ -486,9 +500,6 @@ func (e *Engine) cardToInfoForPlayer(ps *PlayerState, card *CardInstance) map[st
 		}
 		info["can_boost"] = info["can_attack_boost"]
 		info["can_be_boosted"] = true
-	} else if info["can_defend"] == true && e.State.Phase == PhaseDefenseWindow && e.State.PendingSpell != nil &&
-		e.validateMainSpellDefense(e.State.PendingSpell.Skill, card) != nil {
-		info["can_defend"] = false
 	}
 	if len(card.BoundSkills) > 0 {
 		boundSkills := make([]map[string]any, len(card.BoundSkills))
@@ -535,6 +546,5 @@ func (e *Engine) refreshPendingSpellPowerForModifiedSkill(playerID int, skill *C
 		}
 	}
 	powerTargets := append([]SpellTarget{spell.Target}, spell.ExtraTargets...)
-	spell.TotalPower = e.effectiveSpellPower(playerID, spell.Skill, spell.BoostSkills, powerTargets...)
-	spell.PowerSources = e.spellPowerSources(playerID, spell.Skill, spell.BoostSkills, spell.TotalPower, powerTargets...)
+	spell.TotalPower, spell.PowerSources = e.attackSpellPower(playerID, spell.Skill, spell.BoostSkills, spell.attackPowerBonuses, powerTargets...)
 }

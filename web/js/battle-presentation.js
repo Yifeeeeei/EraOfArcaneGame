@@ -76,7 +76,35 @@
   function needsTarget(spell) {
     return !!spell?.needs_target;
   }
-  const api = { statuses, slotPages, cardPage, needsTarget };
+  function combatStats(card) {
+    if (!card || card.hidden || card.is_hidden) return [];
+    return [
+      ["attack", "攻击", "攻", card.current_attack ?? card.attack],
+      ["power", "威力", "威", card.power],
+    ].flatMap(([key, label, short, value]) => {
+      const base = card[`base_${key}`] ?? card[key];
+      if (!Number.isFinite(value) || value < 0 || (!(base >= 0) && value === 0 && key === "attack")) return [];
+      const change = Number.isFinite(base) ? value - Math.max(base, 0) : 0;
+      return [{ key, label, short, value, change, title: `${label} ${value}${change ? `（${change > 0 ? "+" : ""}${change}）` : ""}` }];
+    });
+  }
+  function consumeActionLabel(card) {
+    const hasTapAbility =
+      (card?.has_per_turn && card.per_turn_requires_tap) ||
+      (card?.has_ultimate && card.ultimate_requires_tap);
+    if (!hasTapAbility) return "消耗";
+    return Object.values(card.elements_gain || {}).some((amount) => amount > 0)
+      ? "消耗取元素"
+      : "消耗（无负载）";
+  }
+  function abilityLabel(card, abilityType) {
+    if (abilityType === "ultimate")
+      return card?.ultimate_requires_tap ? "消耗发动绝技" : "绝技";
+    const label = card?.per_turn_label;
+    if (label && label !== "回合技" && label !== "消耗") return label;
+    return card?.per_turn_requires_tap || label === "消耗" ? "消耗发动" : "回合技";
+  }
+  const api = { statuses, slotPages, cardPage, needsTarget, combatStats, consumeActionLabel, abilityLabel };
   if (typeof module !== "undefined") module.exports = api;
   root.ArcaneBattlePresentation = api;
 })(typeof window === "undefined" ? globalThis : window);

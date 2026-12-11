@@ -11,8 +11,14 @@
     无: ["#a7a9d7", "#ece6fa", "#665b99"],
   };
   const tau = Math.PI * 2;
-  const dawnSun = new Image();
-  dawnSun.src = new URL("../assets/vfx/dawn-sun.webp", document.currentScript.src);
+  function texture(name) {
+    const image = new Image();
+    image.src = new URL("../assets/vfx/" + name + ".webp", document.currentScript.src);
+    return image;
+  }
+  const dawnSun = texture("dawn-sun");
+  const seaLotus = texture("mind-sea-lotus");
+  const sacredFlame = texture("primal-flame");
   const jobs = new Map();
   let frame = 0;
 
@@ -474,5 +480,214 @@
     });
   }
 
-  root.ArcaneSpellVFX = { cast, hit, dawnCast, dawnHit, clear };
+  function sprite(ctx, image, x, y, width, height, opacity) {
+    if (!image.naturalWidth || opacity <= 0) return;
+    ctx.save();
+    ctx.globalCompositeOperation = "screen";
+    ctx.globalAlpha = unit(opacity);
+    ctx.drawImage(image, x - width / 2, y - height / 2, width, height);
+    ctx.restore();
+  }
+
+  function mirrorPane(ctx, x, y, width, height, p, opacity, detail) {
+    const bend = height * 0.18;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.beginPath();
+    ctx.moveTo(-width * 0.5, -height);
+    ctx.bezierCurveTo(-width * 0.18, -height + bend, width * 0.23, -height + bend * 1.75, width * 0.5, -height + bend * 0.9);
+    ctx.lineTo(width * 0.42, -bend * 0.48);
+    ctx.quadraticCurveTo(0, bend * 0.85, -width * 0.42, -bend * 0.12);
+    ctx.closePath();
+    const glass = ctx.createLinearGradient(-width / 2, -height, width / 2, 0);
+    glass.addColorStop(0, "#4c84aa28");
+    glass.addColorStop(0.46, "#6fbee767");
+    glass.addColorStop(0.72, "#dbb4d249");
+    glass.addColorStop(1, "#73bddf08");
+    ctx.globalAlpha = opacity;
+    ctx.fillStyle = glass;
+    ctx.fill();
+    ctx.lineWidth = 1.35;
+    ctx.strokeStyle = "#b0e0ff8c";
+    ctx.stroke();
+    ctx.clip();
+    sprite(ctx, seaLotus, 0, -height * 0.22, width * 0.81, height * 0.75, opacity * 0.21);
+    for (let i = 0; i < detail; i++) {
+      const lineX = (fraction(i + 3) - 0.5) * width;
+      const top = -height + height * ((p * 0.56 + fraction(i + 11)) % 1);
+      ctx.beginPath();
+      ctx.moveTo(lineX, top);
+      ctx.bezierCurveTo(lineX + width * 0.07, top + height * 0.10,
+        lineX - width * 0.014, top + height * 0.18, lineX + width * 0.036, top + height * 0.33);
+      ctx.lineWidth = i % 4 === 0 ? 1.7 : 0.65;
+      ctx.strokeStyle = i % 3 === 0 ? "#f6c8e487" : "#c2ebff64";
+      ctx.globalAlpha = opacity * 0.85;
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(-width * 0.53, -height * (0.65 - p * 0.16));
+    ctx.bezierCurveTo(-width * 0.23, -height * 0.44, width * 0.23, -height * 0.57, width * 0.54, -height * 0.41);
+    ctx.globalAlpha = opacity * 0.24;
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = "#b4dafa";
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function mindSeaCast(scene, board) {
+    const size = clamp(Math.min(board.width, board.height) * 0.54, 170, 354);
+    const x = board.left + board.width * 0.5;
+    const y = board.top + board.height * 0.5;
+    const baseline = clamp(y + size * 0.14, board.top + size * 0.62, board.top + board.height - 14);
+    play(scene, "vfx-mind-sea-cast", around([{ x, y: baseline - size * 0.28 }], size * 0.68), 1130, (ctx, p) => {
+      const fade = 1 - smooth(0.59, 1, p);
+      const calm = smooth(0.04, 0.36, p) * fade;
+      horizonHaze(ctx, x, baseline, size * 0.61, size * 0.19, "#65b5df", calm * 0.55);
+      const layers = scene.low ? 2 : 3;
+      for (let i = 0; i < layers; i++) {
+        const open = smooth(0.03 + i * 0.09, 0.49 + i * 0.04, p);
+        mirrorPane(ctx, x + (i - 1) * size * 0.052,
+          baseline - (layers - 1 - i) * size * 0.135,
+          size * (0.70 + i * 0.11) * (0.74 + open * 0.26),
+          size * (0.47 - i * 0.057) * (0.24 + open * 0.76),
+          p + i * 0.11, open * fade * (0.72 + i * 0.06), scene.low ? 5 : 17);
+      }
+      sprite(ctx, seaLotus, x, baseline - size * 0.041 - smooth(0.1, 0.5, p) * size * 0.053,
+        size * 0.55, size * 0.37, calm * 0.92);
+    });
+  }
+
+  function mindSeaHit(scene, targets) {
+    if (!targets.length) return;
+    play(scene, "vfx-spell-hit vfx-mind-sea-hit", around(targets, 82), 790, (ctx, p) => {
+      targets.forEach((target, index) => {
+        const spread = clamp(Math.min(target.width || 75, target.height || 75) * 0.51, 23, 58);
+        const q = unit((p - Math.min(index * 0.028, 0.14)) / 0.86);
+        const alpha = smooth(0, 0.17, q) * (1 - smooth(0.46, 1, q));
+        horizonHaze(ctx, target.x, target.y, spread * 1.1, spread * 0.78, "#83cce9", alpha * 0.71);
+        for (let i = 0; i < (scene.low ? 2 : 4); i++) {
+          const ripple = unit(q * 1.24 - i * 0.12);
+          if (ripple <= 0) continue;
+          const radius = spread * (0.21 + 0.84 * ease(ripple));
+          ellipse(ctx, target.x, target.y + spread * 0.15, radius, radius * (0.5 + i * 0.05), 0.25 + i * 0.3, tau - 0.4, -0.14);
+          stroke(ctx, ["#549cc0", i === 1 ? "#f4c3df" : "#cdeafa"], 1.5, alpha * (1 - ripple * 0.75));
+        }
+        const petalGlow = alpha * (1 - smooth(0.43, 0.77, q));
+        sprite(ctx, seaLotus, target.x, target.y - spread * (0.10 + q * 0.46),
+          spread * 1.82, spread * 1.23, petalGlow * 0.76);
+      });
+    });
+  }
+
+  const seaForm = {
+    front_row: [[-1, 0], [0, 0], [1, 0]],
+    column: [[0, -1], [0, 0], [0, 1]],
+    square: [[-0.5, -0.5], [-0.5, 0.5], [0.5, -0.5], [0.5, 0.5]],
+    splash_cross: [[0, -1], [-1, 0], [0, 0], [1, 0], [0, 1]],
+  };
+
+  function mindSeaReform(scene, source, area) {
+    const cells = seaForm[area];
+    if (!source || !cells) return;
+    const spacing = clamp((source.width || 60) * 0.27, 19, 32);
+    play(scene, "vfx-mind-sea-reform", around([source], spacing * 3.1), 910, (ctx, p) => {
+      const opening = smooth(0.1, 0.52, p);
+      const visible = smooth(0, 0.2, p) * (1 - smooth(0.64, 1, p));
+      const y = source.y - spacing * 0.62;
+      glow(ctx, source.x, y, spacing * 2.05, "#71b1d9", visible * 0.47);
+      for (const [col, row] of cells) {
+        const x = source.x + col * spacing * opening;
+        const cy = y + row * spacing * opening;
+        const edge = spacing * 0.41;
+        ctx.beginPath();
+        ctx.rect(x - edge, cy - edge, edge * 2, edge * 2);
+        ctx.globalAlpha = visible * 0.87;
+        ctx.fillStyle = "#74b8d16b";
+        ctx.fill();
+        ctx.lineWidth = 1.25;
+        ctx.strokeStyle = "#e1edfd";
+        ctx.stroke();
+      }
+      sprite(ctx, seaLotus, source.x, source.y + spacing * 0.74,
+        spacing * 2, spacing * 1.33, visible * 0.69);
+    });
+  }
+
+  function flameCrown(ctx, x, ground, size, opacity, heat, count, p) {
+    horizonHaze(ctx, x, ground, size * 0.67, size * 0.18, "#bc5426", opacity * 0.73);
+    for (let i = 0; i < 2; i++) {
+      ellipse(ctx, x, ground, size * (0.37 + i * 0.12), size * (0.075 + i * 0.042), 0.1 + i * 0.6, tau - 0.13);
+      stroke(ctx, ["#a34c28", "#f3c185"], 1.05, opacity * (0.56 - i * 0.18));
+    }
+    glow(ctx, x, ground - size * 0.54, size * 0.67, "#e89141", opacity * (0.31 + heat));
+    sprite(ctx, sacredFlame, x, ground - size * 0.58, size * 0.85, size * 1.28, opacity);
+    for (let i = 0; i < count; i++) {
+      const rise = (fraction(i + 4) + p * 0.73) % 1;
+      const px = x + (fraction(i + 13) - 0.5) * size * (0.38 + rise * 0.72);
+      const py = ground - size * rise * 1.07;
+      ctx.globalAlpha = opacity * Math.sin(rise * Math.PI) * 0.69;
+      ctx.fillStyle = i % 4 === 0 ? "#fff0bd" : "#e39a54";
+      ctx.fillRect(px, py, i % 4 === 0 ? 2 : 1.2, 2.8 + fraction(i) * 2);
+    }
+  }
+
+  function primalCast(scene, board, source, attack) {
+    const size = clamp(Math.min(board.width, board.height) * 0.40, 100, 209);
+    const midX = board.left + board.width * 0.5;
+    const x = source ? midX + clamp(source.x - midX, -size, size) * 0.42 : midX;
+    const ground = board.top + board.height * 0.65;
+    const heat = clamp((Number(attack) - 2 || 0) * 0.04, 0, 0.26);
+    play(scene, "vfx-primal-cast", around([{ x, y: ground - size * 0.57 }], size * 0.78), 1030, (ctx, p) => {
+      const rise = smooth(0.02, 0.46, p);
+      const opacity = smooth(0.03, 0.21, p) * (1 - smooth(0.6, 1, p));
+      flameCrown(ctx, x, ground, size * (0.62 + rise * 0.38), opacity, heat, scene.low ? 9 : 26, p);
+    });
+  }
+
+  function primalHit(scene, targets, attack) {
+    if (!targets.length) return;
+    const colors = palette.火;
+    const heat = clamp((Number(attack) - 2 || 0) * 0.042, 0, 0.30);
+    play(scene, "vfx-spell-hit vfx-primal-hit", around(targets, 188), 820, (ctx, p) => {
+      const alpha = smooth(0, 0.12, p) * (1 - smooth(0.44, 1, p));
+      const flash = smooth(0.03, 0.20, p) * (1 - smooth(0.38, 0.76, p));
+      for (const target of targets) {
+        const span = Math.min(target.width || 90, target.height || 90);
+        const size = clamp(span * (0.94 + heat), 54, 102);
+        const radius = size * (0.37 + ease(p) * 0.70);
+        ctx.save();
+        ctx.translate(target.x, target.y);
+        glow(ctx, 0, 0, radius * 1.78, "#e56b2e", alpha * 0.67);
+        impactShape(ctx, "火", colors, radius * 0.94, p, alpha);
+        const core = ctx.createRadialGradient(-radius * 0.16, -radius * 0.14, 0, 0, 0, radius);
+        core.addColorStop(0, "#fff6cf");
+        core.addColorStop(0.28, "#ffd082");
+        core.addColorStop(0.61, "#fd8239dc");
+        core.addColorStop(0.84, "#db4e2280");
+        core.addColorStop(1, "#af302600");
+        ellipse(ctx, 0, 0, radius, radius * 0.87);
+        ctx.globalAlpha = flash * 0.97;
+        ctx.fillStyle = core;
+        ctx.fill();
+        if (!scene.reduced) particles(ctx, "火", colors, size * 1.62, p, scene.low ? 10 : 30);
+        ctx.restore();
+      }
+    });
+  }
+
+  function primalGrowth(scene, source, exiled) {
+    if (!source) return;
+    cast(scene, exiled, source, "火", "fire");
+    const size = clamp((source.width || 70) * 0.68, 60, 127);
+    play(scene, "vfx-primal-growth", around([source], size + 60), 1150, (ctx, progress) => {
+      const p = scene.reduced ? 0.68 : progress;
+      const gather = exiled ? 0.45 : 0.12;
+      const flare = smooth(gather - 0.05, gather + 0.18, p) * (1 - smooth(0.77, 1, p));
+      flameCrown(ctx, source.x, source.y + size * 0.32, size, flare, 0.18, scene.low ? 8 : 20, p);
+    });
+  }
+
+  root.ArcaneSpellVFX = {
+    cast, hit, dawnCast, dawnHit, mindSeaCast, mindSeaHit, mindSeaReform, primalCast, primalHit, primalGrowth, clear,
+  };
 })(window);

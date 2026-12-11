@@ -25,6 +25,7 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 	s.NextSpellAreas = observation.NextSpellAreas
 	s.EnemyDefenseLoad = observation.EnemyDefenseLoad
 	s.EnemyDefenseStrict = observation.EnemyDefenseStrict
+	s.EnemyDefensePower = observation.EnemyDefensePower
 	if s.Spell != nil && observation.RequiredDefensePower > 0 {
 		s.Spell.Required = observation.RequiredDefensePower
 	}
