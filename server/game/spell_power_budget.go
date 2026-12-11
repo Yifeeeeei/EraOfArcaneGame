@@ -55,6 +55,19 @@ func nextPowerBonusApplies(modifier TemporaryModifier, skill *CardInstance, purp
 	return false
 }
 
+func hasScopedNextAttackPowerBonus(ps *PlayerState, skill *CardInstance) bool {
+	if cardImmuneToOtherEffects(skill) {
+		return false
+	}
+	for _, modifier := range ps.TempModifiers {
+		if modifier.Type == TempModNextAttackSpellPowerBonus && modifier.TargetInstanceID != "" &&
+			modifier.RemainingUses > 0 && nextPowerBonusApplies(modifier, skill, skillPurposeAttack) {
+			return true
+		}
+	}
+	return false
+}
+
 func (e *Engine) commitAttackSpellPower(playerID int, skill *CardInstance, boosts []*CardInstance, targets ...SpellTarget) (int, []SpellPowerSource, spellPowerBonuses) {
 	bonuses := e.allocateSpellPowerBonuses(playerID, []*CardInstance{skill}, boosts, skillPurposeAttack, skillPurposeAttackBoost, true)
 	power, sources := e.attackSpellPower(playerID, skill, boosts, bonuses, targets...)

@@ -66,6 +66,13 @@ test("combat stats show the current value, including zero and decreases", () => 
   assert.deepEqual(P.combatStats({ ...card, is_hidden: true }), []);
 });
 
+test("a card's next main attack preview yields to a declared spell contribution", () => {
+  const card = { base_attack: 1, current_attack: 2, base_power: 2, power: 2, next_attack_power: 4 };
+  assert.deepEqual(P.combatStats(card).map(stat => stat.title), ["攻击 2（+1）", "下次主攻威力 4（+2）"]);
+  assert.equal(P.combatStats(card, 2)[1].title, "威力 2");
+  assert.equal(P.combatStats(card, 0)[1].title, "威力 0（-2）");
+});
+
 test("normal consumption and tap abilities use distinct action labels", () => {
   const pickaxe = { has_per_turn: true, per_turn_requires_tap: true, per_turn_label: "消耗翻取" };
   assert.equal(P.consumeActionLabel(pickaxe), "消耗（无负载）");

@@ -2943,7 +2943,7 @@
                 if (candidate.number) {
                     const current = findVisibleCard(candidate.instance_id);
                     const card = current?.number === candidate.number ? current : candidate;
-                    const stats = ArcaneBattlePresentation.combatStats({ ...card, power: typeof candidate.is_main === 'boolean' ? candidate.power : card.power });
+                    const stats = ArcaneBattlePresentation.combatStats(card, typeof candidate.is_main === 'boolean' ? candidate.power : undefined);
                     if (typeof candidate.is_main === 'boolean') parts.push(candidate.is_main ? '主法术' : '强化法术');
                     parts.push(...stats.map(stat => stat.title));
                 }

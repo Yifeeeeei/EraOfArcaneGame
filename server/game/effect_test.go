@@ -1888,7 +1888,7 @@ func TestRoyalConflictLightweightSpellAndItemEffects(t *testing.T) {
 			t.Fatalf("3611102 should gain power for enemy weakened spell layers, got=%d base=%d", got, claw.Card.Power)
 		}
 
-		engine.triggerEffects(TriggerOnSpellCast, claw, nil, map[string]any{"cast_player": 0})
+		engine.finishSkillUses(claw)
 		if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "claw_of_erebos_weaken" {
 			t.Fatalf("3611102 should prompt to weaken enemy spells after use, pending=%+v", engine.State.PendingAction)
 		}
@@ -8366,6 +8366,7 @@ func TestRoyalConflictSimpleSkillEffects(t *testing.T) {
 		friend := placeUnit(baseCard(t, "1021001"), 0, 0, 0, engine)
 		enemy := placeUnit(baseCard(t, "1021001"), 1, 0, 0, engine)
 		skill := readySkill(baseCard(t, "3621101"), 0)
+		p0.Skills[0] = skill
 		behavior := Card3621101BloodPledge{}
 
 		if err := behavior.OnSpellHit(&EffectContext{
@@ -8401,7 +8402,16 @@ func TestRoyalConflictSimpleSkillEffects(t *testing.T) {
 		if p0.TempModifiers[0].Type != TempModNextAttackSpellPowerBonus || p0.TempModifiers[0].Amount != 2 || p0.TempModifiers[1].Type != TempModNextSkillUseAttackBonus || p0.TempModifiers[1].Amount != 1 {
 			t.Fatalf("3621101 should gain +2 power and +1 attack on its next cast, modifiers=%+v", p0.TempModifiers)
 		}
+		info := engine.cardToInfoForPlayer(p0, skill)
+		if info["power"] != 2 || info["next_attack_power"] != 4 || info["current_attack"] != 2 ||
+			info["effective_attack_boost_power"] != 2 || info["effective_defense_power"] != 2 {
+			t.Fatalf("the field view should preview the charged main attack while retaining the base contribution: %v", info)
+		}
 		for _, other := range []*CardInstance{readySkill(baseCard(t, "3621105"), 0), readySkill(skill.Card, 0)} {
+			p0.Skills[1] = other
+			if info := engine.cardToInfo(other); info["next_attack_power"] != nil {
+				t.Fatalf("a different instance must not show the source's bonus: %v", info)
+			}
 			if power := engine.effectiveSpellPower(0, other, nil); power != other.Card.Power {
 				t.Fatalf("3621101 should not increase %s's power, power=%d", other.Card.Name, power)
 			}
@@ -8424,6 +8434,9 @@ func TestRoyalConflictSimpleSkillEffects(t *testing.T) {
 		engine.consumeNextSpellAttackBonuses(p0, skill)
 		if len(p0.TempModifiers) != 0 {
 			t.Fatalf("3621101 should consume both its modifiers, modifiers=%+v", p0.TempModifiers)
+		}
+		if info := engine.cardToInfo(skill); info["next_attack_power"] != nil || info["power"] != 2 || info["current_attack"] != 1 {
+			t.Fatalf("the field view should clear both bonuses after use: %v", info)
 		}
 
 		defendedEngine := setupEffectTest(t)

@@ -432,71 +432,6 @@ func friendlySpellInstancesIncludingBound(e *Engine, playerID int) []*CardInstan
 	return result
 }
 
-type Card3611102ClawOfErebos struct{ AlwaysActive }
-
-func (Card3611102ClawOfErebos) ID() string   { return "3611102" }
-func (Card3611102ClawOfErebos) Name() string { return "厄瑞波斯之爪" }
-func (Card3611102ClawOfErebos) ValidateSkillLearn(ctx *EffectContext, skill *CardInstance) error {
-	if ctx == nil || ctx.Engine == nil || enemyWeakenedSpellCount(ctx.Engine, ctx.PlayerID) >= 3 {
-		return nil
-	}
-	return fmt.Errorf("敌方需要有三个及以上虚弱法术才能学习厄瑞波斯之爪")
-}
-func (Card3611102ClawOfErebos) ModifyIntrinsicSpellStats(ctx *EffectContext, stats *SpellStats) {
-	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Source.Card == nil || ctx.Source.Card.Number != "3611102" {
-		return
-	}
-	stats.PowerBonus += enemySkillSlotWeakenedSpellLayers(ctx.Engine, ctx.PlayerID)
-}
-func (Card3611102ClawOfErebos) OnSpellCast(ctx *EffectContext) error {
-	if !isSpellBeingCast(ctx) {
-		return nil
-	}
-	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Source.Card == nil || ctx.Source.Card.Number != "3611102" || !isFriendlySpellCast(ctx) {
-		return nil
-	}
-	candidates := ctx.Engine.enemySkills(ctx.PlayerID, canInstanceBeWeakened)
-	if len(candidates) == 0 {
-		return nil
-	}
-	maxSelect := min(3, len(candidates))
-	ctx.Engine.SetPendingAction(ctx.PlayerID, "claw_of_erebos_weaken",
-		"厄瑞波斯之爪:使最多3个不同的敌方法术虚弱1", candidates, 0, maxSelect,
-		func(selected []string) {
-			seen := map[string]bool{}
-			for _, id := range selected {
-				if seen[id] {
-					continue
-				}
-				seen[id] = true
-				for _, skill := range ctx.Engine.ruleSources(ctx.Engine.State.Players[ctx.OpponentID]) {
-					if skill != nil && skill.InstanceID == id && canInstanceBeWeakened(skill) {
-						ctx.Engine.addStatus(skill, StatusWeaken, 1)
-						break
-					}
-				}
-			}
-		})
-	return nil
-}
-
-func enemySkillSlotWeakenedSpellLayers(e *Engine, playerID int) int {
-	if e == nil || playerID < 0 || playerID >= len(e.State.Players) {
-		return 0
-	}
-	total := 0
-	opponent := e.State.Players[e.opponentID(playerID)]
-	if opponent == nil {
-		return 0
-	}
-	for _, skill := range e.ruleSources(opponent) {
-		if skill != nil && skill.Card != nil && isCombatSpellCard(skill.Card) && skill.Statuses[StatusWeaken] > 0 && e.hasEffectiveStatus(skill, StatusWeaken) {
-			total += skill.Statuses[StatusWeaken]
-		}
-	}
-	return total
-}
-
 type Card3621102Retribution struct{ AlwaysActive }
 
 func (Card3621102Retribution) ID() string   { return "3621102" }
@@ -758,9 +693,6 @@ var _ SkillUsePermissionModifier = Card3511102LastStandLight{}
 var _ IntrinsicSpellStatModifier = Card3511102LastStandLight{}
 var _ OnUnitEnterBehavior = Card1521111CouncilConsul{}
 var _ OnCardEnterBehavior = Card4011101PureSpiritOshis{}
-var _ SkillLearnPermissionModifier = Card3611102ClawOfErebos{}
-var _ IntrinsicSpellStatModifier = Card3611102ClawOfErebos{}
-var _ OnSpellCastBehavior = Card3611102ClawOfErebos{}
 var _ SkillContributionModifier = Card3621102Retribution{}
 var _ OnUseItemBehavior = Card2521107PanaceaP{}
 var _ OnUseItemBehavior = Card2121110OfferingTorch{}
@@ -770,15 +702,6 @@ func (Card3321107HeldBreath) HasActiveSpellStatModifier(card *CardInstance) bool
 	return abilityDurationActive(card)
 }
 
-func enemyWeakenedSpellCount(e *Engine, playerID int) int {
-	count := 0
-	for _, skill := range e.ruleSources(e.State.Players[e.opponentID(playerID)]) {
-		if skill.Card != nil && isCombatSpellCard(skill.Card) && e.hasEffectiveStatus(skill, StatusWeaken) {
-			count++
-		}
-	}
-	return count
-}
 func combatSpellCount(e *Engine, playerID int) int {
 	count := 0
 	for _, skill := range e.ruleSources(e.State.Players[playerID]) {
