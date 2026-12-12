@@ -92,5 +92,5 @@ func (c *Card) TotalCost() int {
 // IsTerrain checks if this item card is a terrain card (地形)
 // Terrain cards are placed on the battlefield grid instead of being consumed
 func (c *Card) IsTerrain() bool {
-	return false
+	return c != nil && c.IsItem() && c.HasTag("地形")
 }

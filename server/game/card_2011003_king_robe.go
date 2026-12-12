@@ -6,6 +6,12 @@ func (Card2011003KingRobe) ID() string { return "2011003" }
 
 func (Card2011003KingRobe) Name() string { return "君王法袍 至贤" }
 
+func (Card2011003KingRobe) MatchesIncomingHit(ctx *EffectContext) bool {
+	hit := ctx.SpellEvent()
+	damage, _ := ctx.ExtraData["damage_ptr"].(*int)
+	return isEnemySpellCast(ctx) && hit.Spell != nil && damage != nil && !cardImmuneToOtherEffects(hit.Spell)
+}
+
 func (Card2011003KingRobe) OnSpellHitBeforeDamage(ctx *EffectContext) error {
 	e := ctx.Engine
 	hit := ctx.SpellEvent()

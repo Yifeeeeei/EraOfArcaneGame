@@ -1,9 +1,6 @@
 package game
 
-import (
-	"eraofarcane/model"
-	"fmt"
-)
+import "fmt"
 
 // handleDefend handles the defender's response to a spell
 func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
@@ -15,27 +12,34 @@ func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
 	defenseScrollIDsRaw, _ := action.Data["scroll_ids"].([]any)
 	boostIDsRaw, _ := action.Data["boost_ids"].([]any)
 	overexertIDsRaw, _ := action.Data["overexert_ids"].([]any)
-	if e.isTeamGame() && len(defenseIDsRaw)+len(defenseScrollIDsRaw) > 1 {
-		return fmt.Errorf("2v2 防御只能选择一个主防法术")
+	// Reject multiple mains before selecting copied spells or committing costs.
+	if len(defenseIDsRaw)+len(defenseScrollIDsRaw) > 1 {
+		return fmt.Errorf("只能选择一个主防法术或卷轴，其他法术请用于强化")
 	}
 
 	ps := e.State.Players[playerID]
-	uses := []spellCopyUse{}
-	for _, id := range append(stringsFromAnySlice(defenseIDsRaw), stringsFromAnySlice(defenseScrollIDsRaw)...) {
-		uses = append(uses, spellCopyUse{id, skillPurposeDefend})
-	}
-	for _, id := range stringsFromAnySlice(boostIDsRaw) {
-		uses = append(uses, spellCopyUse{id, skillPurposeDefenseBoost})
-	}
-	forms, handled, err := e.prepareSpellCopies(playerID, action, uses, func(a ActionMessage) error { return e.handleDefend(playerID, a) })
-	if handled || err != nil {
-		return err
-	}
-
 	defenseIDs := stringsFromAnySlice(defenseIDsRaw)
 	defenseScrollIDs := stringsFromAnySlice(defenseScrollIDsRaw)
 	boostIDs := stringsFromAnySlice(boostIDsRaw)
 	overexertIDs := stringsFromAnySlice(overexertIDsRaw)
+	if len(defenseIDs)+len(defenseScrollIDs) == 0 {
+		if len(boostIDs)+len(overexertIDs) > 0 {
+			return fmt.Errorf("defense requires a main spell before boosts or overexertion")
+		}
+		return e.handleNoDefend(playerID, action)
+	}
+	uses := []spellCopyUse{}
+	for _, id := range append(defenseIDs, defenseScrollIDs...) {
+		uses = append(uses, spellCopyUse{id, skillPurposeDefend})
+	}
+	for _, id := range boostIDs {
+		uses = append(uses, spellCopyUse{id, skillPurposeDefenseBoost})
+	}
+	forms, handled, err := e.prepareSpellCopies(playerID, action, uses, nil, func(a ActionMessage) error { return e.handleDefend(playerID, a) })
+	if handled || err != nil {
+		return err
+	}
+
 	defenseSkills, _, err := e.collectSkillUses(ps, defenseIDs, skillPurposeDefend, nil, forms)
 	if err != nil {
 		return err
@@ -60,12 +64,6 @@ func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
 	overexertUnits, err := e.collectOverexertUnits(ps, overexertIDs)
 	if err != nil {
 		return err
-	}
-	if len(defenseSkills)+len(defenseScrolls) == 0 {
-		if len(boostSkills)+len(boostScrolls)+len(overexertUnits) > 0 {
-			return fmt.Errorf("defense requires a main spell before boosts or overexertion")
-		}
-		return e.handleNoDefend(playerID, action)
 	}
 	costPlan := newActionCostPlan(ps)
 	totalCost := make(map[string]int)
@@ -113,8 +111,7 @@ func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
 			for _, part := range paymentParts {
 				if part.card.copySource != nil {
 					available := e.availableElementsWithOverexert(ps, overexertUnits)
-					available[model.ElementArcane] += e.availableStrictArcaneWithOverexert(ps, overexertUnits)
-					e.retryCopiedSpellPayment(playerID, action, totalCost, available, func(a ActionMessage) error { return e.handleDefend(playerID, a) })
+					e.retryCopiedSpellPayment(playerID, action, totalCost, available, e.availableStrictArcaneWithOverexert(ps, overexertUnits), func(a ActionMessage) error { return e.handleDefend(playerID, a) })
 					return nil
 				}
 			}
@@ -131,8 +128,7 @@ func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
 					}
 					if copied {
 						available := e.availableElementsWithOverexert(ps, overexertUnits)
-						available[model.ElementArcane] += e.availableStrictArcaneWithOverexert(ps, overexertUnits)
-						e.retryCopiedSpellPayment(playerID, action, totalCost, available, func(a ActionMessage) error { return e.handleDefend(playerID, a) })
+						e.retryCopiedSpellPayment(playerID, action, totalCost, available, e.availableStrictArcaneWithOverexert(ps, overexertUnits), func(a ActionMessage) error { return e.handleDefend(playerID, a) })
 						return nil
 					}
 				}
@@ -156,7 +152,8 @@ func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
 		for _, used := range usedSkills {
 			e.notifySkillUseCommitted(playerID, used)
 		}
-		e.State.PendingSpell.usedDefenseSpells = append(append(append([]*CardInstance{}, usedSkills...), defenseScrolls...), boostScrolls...)
+		e.applySkillUseCooldownModifiers(ps, usedSkills...)
+		e.State.PendingSpell.usedDefenseSpells = append(mains, boosts...)
 		for _, defenseSkill := range defenseSkills {
 			e.consumeNextSkillUseModifiersForPurpose(ps, defenseSkill, skillPurposeDefend)
 		}
@@ -220,7 +217,7 @@ func (e *Engine) promptDefenseSpellCastCounters(attackerID int, defenderID int, 
 				continue
 			}
 			cancelled := false
-			power := e.effectiveSkillPowerForPurpose(defenderID, source.card, source.purpose)
+			power := e.defenseSourcePower(defenderID, source.card, defenseSources)
 			data := map[string]any{
 				"cast_player":     defenderID,
 				"attacker":        defenderID,
@@ -408,6 +405,11 @@ func (e *Engine) finishDefenseResolution(playerID int, defenseSkills []*CardInst
 		powerSources = append(powerSources, spellPowerSourceForCard(source, power, cardInstanceInSlice(defenseSkills, source)))
 	}
 
+	// Determine power from earlier uses, then count all committed sources,
+	// including a paid spell later nullified or removed by a counter.
+	for i, source := range spell.usedDefenseSpells {
+		e.recordSpellUse(playerID, source, i == 0)
+	}
 	attackPower := e.State.PendingSpell.TotalPower
 	e.State.PendingSpell.defensePower = totalDefPower
 	targetSeat := e.spellDefenderID(e.State.PendingSpell.AttackerID, e.State.PendingSpell.Skill, e.State.PendingSpell.Target)
@@ -441,15 +443,43 @@ func (e *Engine) finishDefenseResolution(playerID int, defenseSkills []*CardInst
 		"defense_skills":  defenseSkills,
 		"defense_boosts":  boostSkills,
 	}
-	for _, defenseSkill := range defenseSkills {
-		e.triggerEffects(TriggerOnDefend, defenseSkill, nil, defendData)
+	suppressed := spellSuppressesOpponentResponses(spell.Skill)
+	if e.manualTriggerOrder() {
+		var entries []orderedTrigger
+		if !suppressed {
+			for _, def := range defenseSkills {
+				entries = append(entries, e.cardTriggers(TriggerOnDefend, def, nil, defendData)...)
+			}
+		}
+		entries = append(entries, e.cardTriggers(TriggerOnDefend, spell.Skill, nil, defendData)...)
+		if !suppressed {
+			entries = append(entries, e.fieldTriggers(TriggerOnDefend, playerID, spell.Skill, defendData)...)
+		}
+		entries = append(entries, e.fieldTriggers(TriggerOnDefend, spell.AttackerID, spell.Skill, defendData)...)
+		e.runResolution("defense reactions", func() { e.runTriggerGroup("防御", entries) }, func() {
+			if e.State.PendingSpell == spell {
+				e.finishDefenseResult(playerID, defenseSuccess)
+			}
+		})
+		return
+	}
+	if !suppressed {
+		for _, defenseSkill := range defenseSkills {
+			e.triggerEffects(TriggerOnDefend, defenseSkill, nil, defendData)
+		}
 	}
 	if e.State.PendingSpell != nil && e.State.PendingSpell.Skill != nil {
 		e.triggerEffects(TriggerOnDefend, e.State.PendingSpell.Skill, nil, defendData)
 	}
-	e.triggerFieldEffectsWithData(TriggerOnDefend, playerID, e.State.PendingSpell.Skill, defendData)
+	if !suppressed {
+		e.triggerFieldEffectsWithData(TriggerOnDefend, playerID, e.State.PendingSpell.Skill, defendData)
+	}
 	e.triggerFieldEffectsWithData(TriggerOnDefend, e.State.PendingSpell.AttackerID, e.State.PendingSpell.Skill, defendData)
 
+	e.finishDefenseResult(playerID, defenseSuccess)
+}
+
+func (e *Engine) finishDefenseResult(playerID int, defenseSuccess bool) {
 	if defenseSuccess {
 		// Defense successful
 		e.emit(GameEvent{
@@ -457,7 +487,6 @@ func (e *Engine) finishDefenseResolution(playerID int, defenseSkills []*CardInst
 			Player: -1,
 			Data:   map[string]any{"defender": playerID},
 		})
-		e.consumeNextSpellAttackBonuses(e.State.Players[e.State.PendingSpell.AttackerID], e.State.PendingSpell.Skill)
 		spell := e.State.PendingSpell
 		if e.promptSpellMissOrCancelledCounters(spell.AttackerID, spell.Skill, spell.BoostSkills, spell.ExtraTargets, "defended") {
 			return
@@ -521,7 +550,11 @@ func (e *Engine) defenseSourcePower(playerID int, source *CardInstance, mains []
 	if cardInstanceInSlice(mains, source) {
 		purpose = skillPurposeDefend
 	}
-	return e.effectiveSkillPowerForPurposeWithData(playerID, source, nil, purpose, map[string]any{"stat": "power"}, e.State.PendingSpell.defensePowerBonuses)
+	var main *CardInstance
+	if len(mains) == 1 {
+		main = mains[0]
+	}
+	return e.effectiveSkillPowerForPurposeWithData(playerID, source, main, purpose, map[string]any{"stat": "power"}, e.State.PendingSpell.defensePowerBonuses)
 }
 
 func (e *Engine) promptDispelDefenseSpellIfEligible(attackerID, defenderID int, defenseSkills, boostSkills []*CardInstance, overexerted int) bool {

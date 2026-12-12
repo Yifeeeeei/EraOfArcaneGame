@@ -78,6 +78,18 @@ func cardToInfo(ci *CardInstance) map[string]any {
 	info["has_ultimate"] = hasUltimate
 	info["per_turn_requires_tap"] = abilityRequiresTap(ci, TriggerPerTurn)
 	info["ultimate_requires_tap"] = abilityRequiresTap(ci, TriggerUltimate)
+	if b, ok := cardBehavior(ci).(AbilityElementCostBehavior); ok {
+		costs := make(map[string]map[string]int)
+		if cost := b.AbilityElementCost(TriggerPerTurn); hasPerTurn && len(cost) != 0 {
+			costs["per_turn"] = cost
+		}
+		if cost := b.AbilityElementCost(TriggerUltimate); hasUltimate && len(cost) != 0 {
+			costs["ultimate"] = cost
+		}
+		if len(costs) > 0 {
+			info["ability_costs"] = costs
+		}
+	}
 	if cardHasActiveSpellReaction(ci) {
 		info["can_react"] = true
 	}
@@ -161,6 +173,9 @@ func (e *Engine) cardToInfo(ci *CardInstance) map[string]any {
 		}
 	}
 	info["elements_gain"] = e.effectiveElementsGain(ci)
+	if providesStrictArcaneOnly(ci) {
+		info["strict_arcane_only"] = true
+	}
 	info["can_attack_from_non_front"] = !e.hasEffectiveStatus(ci, StatusPetrify) && cardCanAttackFromNonFront(ci)
 	if len(ci.BoundSkills) > 0 {
 		info["bound_skills"] = e.cardsToInfo(ci.BoundSkills)
@@ -273,7 +288,7 @@ func (e *Engine) playerStateToInfo(ps *PlayerState, isOwner bool) map[string]any
 		"light_wildcard":                 e.playerHasLightWildcard(ps),
 		"light_cost_wildcard":            e.playerHasLightCostWildcard(ps),
 		"player_name":                    ps.PlayerName,
-		"hero":                           e.cardToInfoForPlayer(ps, ps.Hero),
+		"hero":                           e.projectCardForPlayer(ps, ps.Hero, isOwner),
 		"elements":                       displayElementPool(ps.Elements),
 		"strict_arcane":                  ps.StrictArcane,
 		"duplicate_equipment_subtypes":   playerCanEquipDuplicateSubtypes(ps),
@@ -299,7 +314,7 @@ func (e *Engine) playerStateToInfo(ps *PlayerState, isOwner bool) map[string]any
 	units := [3][3]any{}
 	for col := 0; col < 3; col++ {
 		for row := 0; row < 3; row++ {
-			units[col][row] = e.cardToInfoForPlayer(ps, ps.Units[col][row])
+			units[col][row] = e.projectCardForPlayer(ps, ps.Units[col][row], isOwner)
 		}
 	}
 	info["units"] = units
@@ -308,7 +323,7 @@ func (e *Engine) playerStateToInfo(ps *PlayerState, isOwner bool) map[string]any
 	terrain := [3][3]any{}
 	for col := 0; col < 3; col++ {
 		for row := 0; row < 3; row++ {
-			terrain[col][row] = e.cardToInfoForPlayer(ps, ps.Terrain[col][row])
+			terrain[col][row] = e.projectCardForPlayer(ps, ps.Terrain[col][row], isOwner)
 		}
 	}
 	info["terrain"] = terrain
@@ -316,7 +331,7 @@ func (e *Engine) playerStateToInfo(ps *PlayerState, isOwner bool) map[string]any
 	// Skills
 	skills := make([]any, skillSlotCapacity(ps))
 	for i := range skills {
-		skills[i] = e.cardToInfoForPlayer(ps, ps.Skills[i])
+		skills[i] = e.projectCardForPlayer(ps, ps.Skills[i], isOwner)
 	}
 	info["skills"] = skills
 	info["skill_slot_capacity"] = len(skills)
@@ -327,13 +342,16 @@ func (e *Engine) playerStateToInfo(ps *PlayerState, isOwner bool) map[string]any
 		if !isOwner && ps.Equipment[i] != nil && ps.Equipment[i].IsSetCounter {
 			equipment[i] = hiddenCounterInfo(ps.Equipment[i])
 		} else {
-			equipment[i] = e.cardToInfoForPlayer(ps, ps.Equipment[i])
+			equipment[i] = e.projectCardForPlayer(ps, ps.Equipment[i], isOwner)
 		}
 	}
 	info["equipment"] = equipment
 	info["equipment_slot_capacity"] = len(equipment)
 
 	if isOwner {
+		if !e.isTeamGame() && e.tutorial == nil {
+			info["manual_trigger_order"] = e.manualOrder[ps.PlayerID]
+		}
 		if e.State.Phase == PhaseMain && e.mayPlay(ps.PlayerID) {
 			if costs := e.attackTargetCostOverrides(ps); len(costs) > 0 {
 				info["attack_target_costs"] = costs
@@ -425,7 +443,7 @@ func (e *Engine) attackTargetCostOverrides(ps *PlayerState) map[string]map[strin
 func (e *Engine) cardsToInfoWithEffectiveCosts(ps *PlayerState, cards []*CardInstance, learn bool) []map[string]any {
 	result := make([]map[string]any, len(cards))
 	for i, c := range cards {
-		info := e.cardToInfoForPlayer(ps, c)
+		info := e.projectCardForPlayer(ps, c, !learn)
 		if c != nil && c.Card != nil {
 			if learn {
 				info["effective_learn_cost"] = e.effectiveSkillLearnCost(ps, c)
@@ -440,12 +458,27 @@ func (e *Engine) cardsToInfoWithEffectiveCosts(ps *PlayerState, cards []*CardIns
 }
 
 func (e *Engine) cardToInfoForPlayer(ps *PlayerState, card *CardInstance) map[string]any {
+	return e.projectCardForPlayer(ps, card, false)
+}
+
+func (e *Engine) projectCardForPlayer(ps *PlayerState, card *CardInstance, isOwner bool) map[string]any {
 	info := e.cardToInfo(card)
 	if ps == nil || card == nil || card.Card == nil {
 		return info
 	}
 	info["allows_stealth_target"] = e.spellAllowsStealthTarget(card)
 	info["has_stealth"] = e.hasActiveStealth(card)
+	// Keep raw stacks visible: an aura can suspend a status without removing
+	// it. Presentation and action hints need to know which stacks apply now.
+	var suppressed []string
+	for _, status := range negativeStatuses {
+		if card.Statuses[status] > 0 && !e.hasEffectiveStatus(card, status) {
+			suppressed = append(suppressed, status)
+		}
+	}
+	if len(suppressed) > 0 {
+		info["suppressed_statuses"] = suppressed
+	}
 	if isEquipmentCard(card.Card) || isCounterTrapCard(card.Card.Number) {
 		replacements := []string{}
 		for _, old := range ps.Equipment {
@@ -486,6 +519,9 @@ func (e *Engine) cardToInfoForPlayer(ps *PlayerState, card *CardInstance) map[st
 		info["effective_defense_boost_power"] = e.effectiveSkillPowerForPurpose(ps.PlayerID, card, skillPurposeDefenseBoost)
 		info["effective_attack_power"] = e.effectiveSkillPowerForPurpose(ps.PlayerID, card, skillPurposeAttack)
 		info["effective_attack_boost_power"] = e.effectiveSkillPowerForPurpose(ps.PlayerID, card, skillPurposeAttackBoost)
+		if isOwner {
+			e.addBoostPowerOverrides(info, ps, card)
+		}
 		info["action_base_attack_cost"] = e.actionBaseSkillUseCost(ps, card, skillPurposeAttack)
 		info["action_base_attack_boost_cost"] = e.actionBaseSkillUseCost(ps, card, skillPurposeAttackBoost)
 		info["action_base_defense_cost"] = e.actionBaseSkillUseCost(ps, card, skillPurposeDefend)
@@ -507,7 +543,7 @@ func (e *Engine) cardToInfoForPlayer(ps *PlayerState, card *CardInstance) map[st
 	if len(card.BoundSkills) > 0 {
 		boundSkills := make([]map[string]any, len(card.BoundSkills))
 		for i, bound := range card.BoundSkills {
-			boundSkills[i] = e.cardToInfoForPlayer(ps, bound)
+			boundSkills[i] = e.projectCardForPlayer(ps, bound, isOwner)
 		}
 		info["bound_skills"] = boundSkills
 	}
@@ -519,6 +555,54 @@ func (e *Engine) cardToInfoForPlayer(ps *PlayerState, card *CardInstance) map[st
 		info["under_cards"] = underCards
 	}
 	return info
+}
+
+// Only the owner may receive these keys: main spells include private hand scrolls.
+func (e *Engine) addBoostPowerOverrides(info map[string]any, ps *PlayerState, boost *CardInstance) {
+	modifier, ok := cardBehavior(boost).(SkillContributionModifier)
+	if !ok || !modifier.HasActiveSkillContributionModifier(boost) {
+		return
+	}
+	var mainUse, boostUse skillPurpose
+	var key string
+	switch {
+	case e.State.Phase == PhaseMain && e.mayPlay(ps.PlayerID) && info["can_attack_boost"] == true:
+		mainUse, boostUse, key = skillPurposeAttack, skillPurposeAttackBoost, "effective_attack_boost_power"
+	case e.State.Phase == PhaseDefenseWindow && e.State.PendingSpell != nil &&
+		e.defenseSeat(e.State.PendingSpell) == ps.PlayerID && info["can_defense_boost"] == true:
+		mainUse, boostUse, key = skillPurposeDefend, skillPurposeDefenseBoost, "effective_defense_boost_power"
+	default:
+		return
+	}
+	var overrides map[string]int
+	consider := func(main *CardInstance) {
+		if main == boost || !canBoostMainSpells(boost.Card, boostUse, []*CardInstance{main}) {
+			return
+		}
+		power := e.effectiveSkillPowerForPurposeWithData(ps.PlayerID, boost, main, boostUse, map[string]any{"stat": "power"})
+		if power != info[key] {
+			if overrides == nil {
+				overrides = make(map[string]int)
+			}
+			overrides[main.InstanceID] = power
+		}
+	}
+	for _, main := range e.ruleSources(ps) {
+		if main.Card.IsSkill() && e.validateSkillForPurpose(main, mainUse) == nil {
+			consider(main)
+		}
+	}
+	for _, main := range ps.Hand {
+		if mainUse == skillPurposeAttack && !spellScrollUsesGenericCast(main.Card) {
+			continue
+		}
+		if e.validateHandSpellScrollForPurpose(main, mainUse) == nil {
+			consider(main)
+		}
+	}
+	if len(overrides) > 0 {
+		info[key+"_by_main"] = overrides
+	}
 }
 
 func (e *Engine) effectiveSkillPowerForPurpose(playerID int, skill *CardInstance, purpose skillPurpose) int {

@@ -10,11 +10,15 @@ type Card1011101CollectorCoralFenlo struct{ AlwaysActive }
 func (Card1011101CollectorCoralFenlo) ID() string   { return "1011101" }
 func (Card1011101CollectorCoralFenlo) Name() string { return "收藏家 珊瑚 芬洛" }
 
-func (c Card1011101CollectorCoralFenlo) OnCardEnter(ctx *EffectContext) error {
+func (Card1011101CollectorCoralFenlo) MatchesCardEntry(ctx *EffectContext) bool {
 	equipped, _ := ctx.ExtraData["equipped"].(bool)
 	player, ok := ctx.ExtraData["entered_player"].(int)
-	if equipped && ok {
-		c.onOwnItem(ctx, player)
+	return equipped && ok && player == ctx.PlayerID && ctx.Target != nil && ctx.Target.Card.IsItem() && triggeredTurnAvailable(ctx.Source)
+}
+
+func (c Card1011101CollectorCoralFenlo) OnCardEnter(ctx *EffectContext) error {
+	if c.MatchesCardEntry(ctx) {
+		c.onOwnItem(ctx, ctx.PlayerID)
 	}
 	return nil
 }

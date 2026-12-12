@@ -18,17 +18,19 @@ func (Card3111101FlameInferno) OnSpellHit(ctx *EffectContext) error {
 	if burn <= 0 {
 		return nil
 	}
-	for _, unit := range spellHitAffectedUnitsFromData(ctx) {
-		if unit == nil || unit.CurrentLife <= 0 {
-			continue
-		}
-		ctx.Engine.addStatus(unit, StatusBurn, burn)
-	}
+	applyFlameInfernoBurn(ctx, spellHitAffectedUnitsFromData(ctx), burn, false)
 	return nil
 }
 
-func (Card3111101FlameInferno) OnDefend(ctx *EffectContext) error {
+func (Card3111101FlameInferno) MatchesSpellBattle(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Engine == nil || ctx.ExtraData["attack_skill"] != ctx.Source || !boolFromData(ctx.ExtraData, "defense_success") {
+		return false
+	}
+	return true
+}
+
+func (b Card3111101FlameInferno) OnDefend(ctx *EffectContext) error {
+	if !b.MatchesSpellBattle(ctx) {
 		return nil
 	}
 	power := intFromData(ctx.ExtraData, "attack_power", 0)
@@ -38,10 +40,22 @@ func (Card3111101FlameInferno) OnDefend(ctx *EffectContext) error {
 	if burn == 0 || spell == nil {
 		return nil
 	}
-	for _, unit := range ctx.Engine.spellAffectedUnits(ctx.OpponentID, ctx.Source, spell.Target) {
-		ctx.Engine.addStatus(unit, StatusBurn, burn)
-	}
+	applyFlameInfernoBurn(ctx, ctx.Engine.spellAffectedUnits(ctx.OpponentID, ctx.Source, spell.Target), burn, true)
 	return nil
+}
+
+func applyFlameInfernoBurn(ctx *EffectContext, units []*CardInstance, amount int, defended bool) {
+	var targets []string
+	for _, unit := range units {
+		if unit != nil && (defended || unit.CurrentLife > 0) && ctx.Engine.addStatus(unit, StatusBurn, amount) {
+			targets = append(targets, unit.InstanceID)
+		}
+	}
+	if len(targets) > 0 {
+		ctx.Engine.emitLegendaryVFX("inferno_burn", map[string]any{
+			"target_ids": targets, "amount": amount, "defended": defended,
+		})
+	}
 }
 
 func flameInfernoBurn(power, defense int) int {

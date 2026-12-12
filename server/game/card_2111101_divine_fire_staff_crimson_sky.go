@@ -11,12 +11,19 @@ func (Card2111101DivineFireStaffCrimsonSky) ID() string { return "2111101" }
 
 func (Card2111101DivineFireStaffCrimsonSky) Name() string { return "神火杖 赤空" }
 
-func (Card2111101DivineFireStaffCrimsonSky) OnSpellHit(ctx *EffectContext) error {
+func (Card2111101DivineFireStaffCrimsonSky) MatchesSpellHit(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Target == nil || ctx.Target.Card == nil {
-		return nil
+		return false
 	}
 	attacker, _ := ctx.ExtraData["attacker"].(int)
 	if attacker != ctx.PlayerID || ctx.Target.Card.Category != model.ElementFire || !isCombatSpellCard(ctx.Target.Card) || !ctx.Engine.acceptsCardEffect(ctx.Source, ctx.Target) || !triggeredTurnAvailable(ctx.Source) {
+		return false
+	}
+	return true
+}
+
+func (b Card2111101DivineFireStaffCrimsonSky) OnSpellHit(ctx *EffectContext) error {
+	if !b.MatchesSpellHit(ctx) {
 		return nil
 	}
 	staff := ctx.Source

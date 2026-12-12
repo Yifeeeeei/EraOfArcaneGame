@@ -42,8 +42,14 @@ func (Card1511001WhiteRobeSage) OnUltimate(ctx *EffectContext) error {
 			if len(positions) == 0 {
 				return
 			}
-			ctx.Engine.SetPendingAction(ctx.PlayerID, "white_robe_sage_position", "白袍大贤者:选择获得控制权后的入场位置", positions, 1, 1,
-				func(posSelected []string) {
+			ownerID := target.OwnerID
+			available := func() bool {
+				return ctx.Engine.liveSeat(ownerID) && ctx.Engine.unitInOwnerGrid(target, ownerID)
+			}
+			ctx.Engine.queuePendingAction(&PendingAction{
+				PlayerID: ctx.PlayerID, Type: "white_robe_sage_position", Prompt: "白袍大贤者:选择获得控制权后的入场位置",
+				Candidates: positions, MinSelect: 1, MaxSelect: 1, Available: available,
+				Callback: func(posSelected []string) {
 					if len(posSelected) == 0 {
 						return
 					}
@@ -52,15 +58,18 @@ func (Card1511001WhiteRobeSage) OnUltimate(ctx *EffectContext) error {
 						return
 					}
 					candidate := candidateInfo(target, "unit", "enemy")
-					ctx.Engine.SetPendingActionWithError(ctx.PlayerID, "white_robe_sage_payment",
-						"白袍大贤者:支付目标入场费用以获得控制权", []map[string]any{candidate}, 1, 1, cost, false,
-						func(selected []string, data map[string]any) error {
+					ctx.Engine.queuePendingAction(&PendingAction{
+						PlayerID: ctx.PlayerID, Type: "white_robe_sage_payment", Prompt: "白袍大贤者:支付目标入场费用以获得控制权",
+						Candidates: []map[string]any{candidate}, MinSelect: 1, MaxSelect: 1, Cost: cost, Available: available,
+						CallbackErr: func(selected []string, data map[string]any) error {
 							if len(selected) == 0 || selected[0] != target.InstanceID {
 								return fmt.Errorf("invalid control target")
 							}
 							return resolveWhiteRobeSageControl(ctx, target, pos, cost, data)
-						})
-				})
+						},
+					})
+				},
+			})
 		})
 	return nil
 }

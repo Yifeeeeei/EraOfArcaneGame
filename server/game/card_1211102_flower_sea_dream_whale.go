@@ -31,12 +31,19 @@ func (Card1211102FlowerSeaDreamWhale) OnEnter(ctx *EffectContext) error {
 	return nil
 }
 
-func (Card1211102FlowerSeaDreamWhale) OnSpellCast(ctx *EffectContext) error {
+func (Card1211102FlowerSeaDreamWhale) MatchesSpellCast(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Target == nil || ctx.ExtraData == nil {
-		return nil
+		return false
 	}
 	castPlayer, _ := ctx.ExtraData["cast_player"].(int)
 	if castPlayer != ctx.PlayerID || ctx.Target.OwnerID != ctx.PlayerID || ctx.Target.Card == nil || !hasCardTag(ctx.Target.Card, "创造") {
+		return false
+	}
+	return true
+}
+
+func (b Card1211102FlowerSeaDreamWhale) OnSpellCast(ctx *EffectContext) error {
+	if !b.MatchesSpellCast(ctx) {
 		return nil
 	}
 	ctx.Source.Statuses[flowerSeaDreamWhaleCreationCountStatus]++

@@ -265,6 +265,10 @@ func TestEverySupportedCardHasRunnablePrimaryAction(t *testing.T) {
 						)
 					}
 					targetID := engine.State.Players[1].Hero.InstanceID
+					if card.Number == "4311003" && trigger.typ == TriggerUltimate {
+						placeUnit(cards.PlayableCardDB["1021001"], 0, 0, 0, engine)
+						placeUnit(cards.PlayableCardDB["1021001"], 1, 0, 0, engine)
+					}
 					if card.Number == "4611002" && trigger.typ == TriggerUltimate {
 						target := NewCardInstance(cards.PlayableCardDB["1011002"], 0, engine.State.TurnNumber)
 						target.IsHorizontal = false
@@ -470,6 +474,9 @@ func TestEverySupportedCardHasRunnablePrimaryAction(t *testing.T) {
 					if card.Number == "2121110" {
 						ps.Skills[0] = readySkill(cards.PlayableCardDB["3121001"], 0)
 						ps.Skills[1] = readySkill(cards.PlayableCardDB["3121002"], 0)
+					}
+					if card.Number == "2521005" {
+						engine.addToGraveyard(0, NewCardInstance(cards.PlayableCardDB["1521005"], 0, engine.State.TurnNumber))
 					}
 					if card.Number == "2521102" {
 						counter := NewCardInstance(cards.PlayableCardDB["2021113"], 1, engine.State.TurnNumber)

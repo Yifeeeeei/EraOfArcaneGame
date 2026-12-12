@@ -50,6 +50,7 @@ const (
 	TempModGameSkillAttackBonus         ModifierKind = "game_skill_attack_bonus"
 	TempModGameSkillPowerBonus          ModifierKind = "game_skill_power_bonus"
 	TempModFutureLearnedSpellPower      ModifierKind = "future_learned_spell_power"
+	TempModFutureCompanionLoadZero      ModifierKind = "future_companion_load_zero"
 	TempModLavaArmorYeYanShieldBreak    ModifierKind = "lava_armor_yeyan_shield_break"
 )
 
@@ -75,11 +76,21 @@ type TemporaryModifier struct {
 	SkillTags              []string     `json:"skill_tags,omitempty"`
 	MinimumLearnCost       int          `json:"minimum_learn_cost,omitempty"`
 	targetVisit            *fieldLifetime
+	mainAttackOnly         bool
 }
 
 func (m TemporaryModifier) matchesSpellInstance(skill *CardInstance) bool {
 	return (m.TargetInstanceID == "" || m.TargetInstanceID == skill.InstanceID) &&
 		(m.targetVisit == nil || m.targetVisit == skill.fieldLife && m.targetVisit.departed == nil)
+}
+
+func (ps *PlayerState) hasTemporaryModifier(kind ModifierKind) bool {
+	for _, modifier := range ps.TempModifiers {
+		if modifier.Type == kind {
+			return true
+		}
+	}
+	return false
 }
 
 func (e *Engine) addTemporaryModifier(playerID int, modifier TemporaryModifier) {
@@ -136,20 +147,19 @@ func (e *Engine) clearTemporaryModifiersAtTurnEnd(endedPlayerID int) {
 	}
 }
 
-func (e *Engine) nextSkillCostZeroModifier(ps *PlayerState, skill *CardInstance) *TemporaryModifier {
-	for i := range ps.TempModifiers {
-		modifier := &ps.TempModifiers[i]
-		if modifier.Type != TempModNextSkillCostZero && modifier.Type != TempModCurrentTurnSkillCostZero {
+func skillUseCostWaived(ps *PlayerState, skill *CardInstance, purpose skillPurpose) bool {
+	for _, modifier := range ps.TempModifiers {
+		// A one-shot waiver is reserved for a main skill. A turn-long
+		// waiver covers each use of the affected skill, including boosts.
+		if modifier.Type != TempModCurrentTurnSkillCostZero &&
+			(modifier.Type != TempModNextSkillCostZero || isBoostPurpose(purpose)) {
 			continue
 		}
-		if modifier.RemainingUses == 0 {
-			continue
-		}
-		if modifier.matchesSpellInstance(skill) {
-			return modifier
+		if modifier.RemainingUses != 0 && modifier.matchesSpellInstance(skill) {
+			return true
 		}
 	}
-	return nil
+	return false
 }
 
 func (e *Engine) temporaryNextSkillUseCostMinus(ps *PlayerState, skill *CardInstance, elem string) int {
@@ -318,6 +328,7 @@ func isConsumableOrSkillCardInstance(card *CardInstance) bool {
 
 func (e *Engine) applySkillUseCooldownModifiers(ps *PlayerState, skills ...*CardInstance) {
 	for _, skill := range skills {
+		skill = physicalSpellSource(skill)
 		if skill == nil || skill.Card == nil || !skill.Card.IsSkill() || cardImmuneToOtherEffects(skill) {
 			continue
 		}

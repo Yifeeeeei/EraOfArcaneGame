@@ -10,6 +10,10 @@ func (Card2311002ThunderDrum) ID() string { return "2311002" }
 
 func (Card2311002ThunderDrum) Name() string { return "唤雷震鼓" }
 
+func (Card2311002ThunderDrum) MatchesDraw(ctx *EffectContext) bool {
+	return ctx.ExtraData["drawn_player"] == ctx.PlayerID
+}
+
 func (Card2311002ThunderDrum) OnDraw(ctx *EffectContext) error {
 	if ctx.ExtraData == nil {
 		return nil

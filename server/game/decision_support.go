@@ -3,6 +3,8 @@ package game
 import (
 	"encoding/json"
 	"fmt"
+
+	"eraofarcane/cards"
 )
 
 // DecisionObservation is a detached, player-permitted snapshot. Controllers
@@ -25,6 +27,7 @@ type DecisionCard struct {
 	CanReplace           bool             `json:"can_replace"`
 	CanSummon            bool             `json:"can_summon"`
 	CanUseItem           bool             `json:"can_use_item"`
+	TerrainPositions     []Position       `json:"terrain_positions,omitempty"`
 	DrawnThisTurn        bool             `json:"drawn_this_turn"`
 	DiscardAtEnd         bool             `json:"discard_at_end"`
 	HasAura              bool             `json:"has_aura"`
@@ -143,12 +146,20 @@ func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 		opt.CanReplace = onField && card.Card.IsSkill() && cardCanBeReplaced(card)
 		if hand, _ := ps.FindHandCard(card.InstanceID); hand != nil {
 			opt.CanSummon = card.Card.IsCompanion() && !e.actionRestricted(RuleSummon, nil)
-			opt.CanUseItem = card.Card.IsItem() && !e.actionRestricted(RuleUseItem, nil) && e.validateConsumableItemUse(player, card) == nil
+			if card.Card.IsItem() {
+				// Plain use_item decisions supply no coordinates.
+				if cards.IsTerrain(card.Card.Number) {
+					opt.TerrainPositions = e.terrainPlacementPositions(ps)
+				} else {
+					opt.CanUseItem = !e.actionRestricted(RuleUseItem, nil) && e.validateConsumableItemUse(player, card) == nil
+				}
+			}
 			opt.DrawnThisTurn = ps.DrawnTurn[card.InstanceID] == e.State.TurnNumber
 			opt.DiscardAtEnd = ps.DiscardAtTurnEnd[card.InstanceID]
-			if len(summonDevourRequirement(card)) > 0 {
+			requirement, cards := summonDevourRequirement(card), summonDevourCardRequirement(card)
+			if len(requirement) > 0 || cards.Count > 0 {
 				for _, candidate := range field {
-					if isValidSummonDevourTarget(candidate, card) {
+					if _, valid := e.devourContribution(candidate, card, requirement, cards); valid {
 						opt.DevourCandidates = append(opt.DevourCandidates, candidate.InstanceID)
 					}
 				}
@@ -215,9 +226,11 @@ func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 			}
 			if isSpellScrollCard(card.Card) {
 				opt.CanCast = true
-				opt.CanDefend = canUseSkillForPurpose(card.Card, skillPurposeDefend) && e.validateSkillUsePermissionModifiers(card, skillPurposeDefend) == nil
+				opt.CanDefend = e.validateHandSpellScrollForPurpose(card, skillPurposeDefend) == nil
+				opt.CanDefenseBoost = e.validateHandSpellScrollForPurpose(card, skillPurposeDefenseBoost) == nil
 				opt.UseCost = e.effectiveCardPlayCost(ps, card)
 				opt.DefenseCost = opt.UseCost
+				opt.DefenseBoostCost = opt.UseCost
 			}
 			if !skillNeedsTargetInstance(card) {
 				opt.Targets = append(opt.Targets, DecisionTarget{Type: "none", Cost: opt.UseCost})

@@ -18,10 +18,19 @@ func (e *Engine) allocateSpellPowerBonuses(playerID int, mains, boosts []*CardIn
 				continue
 			}
 			for i, modifier := range ps.TempModifiers {
-				if modifier.RemainingUses <= uses[i] || !nextPowerBonusApplies(modifier, card, purpose) {
+				if modifier.RemainingUses <= uses[i] {
 					continue
 				}
-				allocated[card.InstanceID] += modifier.Amount
+				switch {
+				case nextPowerBonusApplies(modifier, card, purpose):
+					allocated[card.InstanceID] += modifier.Amount
+				case modifier.Type == TempModNextSkillUseAttackBonus && !modifier.mainAttackOnly &&
+					purpose != skillPurposeAttack && modifier.matchesSpellInstance(card):
+					// Only a main attack carries its attack bonus to damage
+					// resolution. A boost or defense still consumes this use.
+				default:
+					continue
+				}
 				uses[i]++
 			}
 		}

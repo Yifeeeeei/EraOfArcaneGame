@@ -6,10 +6,14 @@ func (Card1611002BlackRobeExecutor) ID() string { return "1611002" }
 
 func (Card1611002BlackRobeExecutor) Name() string { return "黑袍执行官 无心" }
 
-func (Card1611002BlackRobeExecutor) OnFriendlyDeath(ctx *EffectContext) error {
+func (Card1611002BlackRobeExecutor) MatchesFriendlyDeath(ctx *EffectContext) bool {
 	cause, _ := ctx.ExtraData["death_cause"].(string)
-	if ctx.Target != nil && ctx.Target.Card.IsCompanion() && (cause == DeathCauseSacrifice || cause == DeathCauseDevour) {
-		ctx.Source.Statuses["暗影标记"] += max(ctx.Target.Card.Life, 1)
+	return ctx.Target != nil && ctx.Target.Card.IsCompanion() && (cause == DeathCauseSacrifice || cause == DeathCauseDevour)
+}
+
+func (b Card1611002BlackRobeExecutor) OnFriendlyDeath(ctx *EffectContext) error {
+	if b.MatchesFriendlyDeath(ctx) {
+		ctx.Source.Statuses["暗影标记"] += max(ctx.Target.CurrentLife, 0)
 	}
 	return nil
 }

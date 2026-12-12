@@ -6,6 +6,10 @@ func (Card4511101ProtectorSival) ID() string { return "4511101" }
 
 func (Card4511101ProtectorSival) Name() string { return "庇护者 西瓦尔" }
 
+func (Card4511101ProtectorSival) MatchesDamage(ctx *EffectContext, event DamageEvent) bool {
+	return !ctx.Source.UltimateUsed && friendlyDamageTakenThisTurn(ctx.Engine, ctx.PlayerID) >= 3 && ctx.Engine.cardStillOnField(ctx.Source)
+}
+
 func (Card4511101ProtectorSival) DamageScope() DamageScope { return DamageFriendly }
 
 func (Card4511101ProtectorSival) OnDamaged(ctx *EffectContext, event DamageEvent) error {

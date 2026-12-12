@@ -102,6 +102,22 @@ func (l *RoomLogger) Close() error {
 }
 
 func (l *RoomLogger) Write(kind string, entry roomLogEntry) {
+	l.write(kind, entry, nil)
+}
+
+func (l *RoomLogger) encodePublicState(public map[string]any) json.RawMessage {
+	if l == nil {
+		return nil
+	}
+	data, err := json.Marshal(public)
+	if err != nil {
+		log.Printf("[RoomLog %s] marshal public snapshot failed: %v", l.roomID, err)
+		return nil
+	}
+	return data
+}
+
+func (l *RoomLogger) write(kind string, entry roomLogEntry, snapshot json.RawMessage) {
 	if l == nil {
 		return
 	}
@@ -110,7 +126,16 @@ func (l *RoomLogger) Write(kind string, entry roomLogEntry) {
 	entry.TestMode = l.testMode
 	entry.Kind = kind
 
-	data, err := json.Marshal(entry)
+	// Preserve the full, independently readable JSONL row per recipient. Only
+	// the public snapshot bytes may be reused between deliveries.
+	var payload any = &entry
+	if snapshot != nil {
+		payload = struct {
+			*roomLogEntry
+			Snapshot json.RawMessage `json:"snapshot"`
+		}{&entry, snapshot}
+	}
+	data, err := json.Marshal(payload)
 	if err != nil {
 		log.Printf("[RoomLog %s] marshal %s failed: %v", l.roomID, kind, err)
 		return

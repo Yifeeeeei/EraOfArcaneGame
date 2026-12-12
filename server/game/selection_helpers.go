@@ -437,6 +437,7 @@ func resetCardForPublicSpecialZone(card *CardInstance) {
 	}
 	card.fieldLife = nil
 	card.copySource = nil
+	card.publicCopyDonorID = ""
 	card.learnPayment = nil
 	card.usePayment = nil
 	card.arcaneOnenessReveal = nil

@@ -10,6 +10,18 @@ func (Card2321001WindbreathCompass) ID() string { return "2321001" }
 
 func (Card2321001WindbreathCompass) Name() string { return "风息罗盘" }
 
+func (Card2321001WindbreathCompass) MatchesDraw(ctx *EffectContext) bool {
+	if ctx.ExtraData["drawn_player"] != ctx.PlayerID || !triggeredTurnAvailable(ctx.Source) {
+		return false
+	}
+	// The turn player must not learn the element of an opponent's hidden draw.
+	if ctx.Engine.State.CurrentTurn != ctx.PlayerID {
+		return true
+	}
+	card, _ := ctx.ExtraData["drawn_card"].(*CardInstance)
+	return card != nil && card.Card != nil && card.Card.Category == model.ElementAir
+}
+
 func (Card2321001WindbreathCompass) OnDraw(ctx *EffectContext) error {
 	if ctx.ExtraData == nil {
 		return nil
@@ -37,6 +49,10 @@ func (Card2321001WindbreathCompass) OnDraw(ctx *EffectContext) error {
 			ctx.Source.Statuses[windbreathCompassTemporaryAirStatus]++
 		})
 	return nil
+}
+
+func (Card2321001WindbreathCompass) MatchesTurnEnd(ctx *EffectContext) bool {
+	return ctx.Source.Statuses[windbreathCompassTemporaryAirStatus] > 0
 }
 
 func (Card2321001WindbreathCompass) OnTurnEnd(ctx *EffectContext) error {

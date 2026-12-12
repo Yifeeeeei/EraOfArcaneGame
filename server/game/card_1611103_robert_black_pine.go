@@ -11,16 +11,17 @@ func (Card1611103RobertBlackPine) ID() string { return "1611103" }
 
 func (Card1611103RobertBlackPine) Name() string { return "鲜血贵公子 罗伯特 黑松" }
 
+func (Card1611103RobertBlackPine) MatchesDamage(ctx *EffectContext, event DamageEvent) bool {
+	return event.Amount > 0 && ctx.Engine.sameTeam(event.SourcePlayer, ctx.PlayerID)
+}
+
 func (Card1611103RobertBlackPine) DamageScope() DamageScope { return DamageFriendly }
 
 func (Card1611103RobertBlackPine) OnDamaged(ctx *EffectContext, event DamageEvent) error {
-	if ctx == nil || ctx.Source == nil || event.Target == nil {
+	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || event.Target == nil {
 		return nil
 	}
-	if event.Target.OwnerID != ctx.PlayerID {
-		return nil
-	}
-	if attacker, ok := event.SourcePlayer, event.SourcePlayer >= 0; !ok || attacker != ctx.PlayerID {
+	if !ctx.Engine.sameTeam(event.Target.OwnerID, ctx.PlayerID) || !ctx.Engine.sameTeam(event.SourcePlayer, ctx.PlayerID) {
 		return nil
 	}
 	if damage := event.Amount; damage <= 0 {
@@ -30,8 +31,12 @@ func (Card1611103RobertBlackPine) OnDamaged(ctx *EffectContext, event DamageEven
 	return nil
 }
 
-func (Card1611103RobertBlackPine) OnFriendlyDeath(ctx *EffectContext) error {
-	if ctx == nil || ctx.Source == nil || ctx.Target == nil || !bloodThornKilledByFriendlyCard(ctx) {
+func (Card1611103RobertBlackPine) MatchesFriendlyDeath(ctx *EffectContext) bool {
+	return ctx != nil && ctx.Source != nil && ctx.Target != nil && deathCausedByFriendlyCard(ctx)
+}
+
+func (b Card1611103RobertBlackPine) OnFriendlyDeath(ctx *EffectContext) error {
+	if !b.MatchesFriendlyDeath(ctx) {
 		return nil
 	}
 	ctx.Source.Statuses[robertBlackPineMarkerStatus] += 2

@@ -12,16 +12,17 @@ func (Card2511002ShiningShield) ModifySpellStats(ctx *EffectContext, stats *Spel
 	}
 }
 
+func (Card2511002ShiningShield) MatchesSpellBattle(ctx *EffectContext) bool {
+	return boolFromData(ctx.ExtraData, "defense_success") && ctx.ExtraData["defender"] == ctx.PlayerID && triggeredTurnAvailable(ctx.Source)
+}
+
 func (Card2511002ShiningShield) OnDefend(ctx *EffectContext) error {
 	success, _ := ctx.ExtraData["defense_success"].(bool)
 	defender, _ := ctx.ExtraData["defender"].(int)
 	if !success || defender != ctx.PlayerID || !useTriggeredTurn(ctx.Source) {
 		return nil
 	}
-	for _, target := range ctx.Engine.getAllFieldCards(ctx.Engine.State.Players[ctx.OpponentID]) {
-		if target == nil || target.Position == nil || !ctx.Engine.isInSpellRangeOn(ctx.PlayerID, target.OwnerID, target.Position.Col, target.Position.Row, false) {
-			continue
-		}
+	for _, target := range ctx.Engine.enemyUnitsInSpellRange(ctx.PlayerID) {
 		ctx.Engine.addStatus(target, StatusStun, 1)
 	}
 	return nil

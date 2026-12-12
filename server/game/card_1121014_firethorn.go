@@ -19,7 +19,7 @@ func (Card1121014Firethorn) OnDeath(ctx *EffectContext) error {
 			if len(selected) == 0 {
 				return
 			}
-			target := ctx.Engine.findCardOnField(ctx.Engine.State.Players[ctx.OpponentID], selected[0])
+			target := findEnemyCardCandidate(ctx.Engine, ctx.PlayerID, selected[0], candidates)
 			if target != nil {
 				ctx.Engine.addStatus(target, StatusBurn, 1)
 			}

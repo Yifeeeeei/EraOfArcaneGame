@@ -58,12 +58,19 @@ type Card3521101Gospel struct{ AlwaysActive }
 
 func (Card3521101Gospel) ID() string   { return "3521101" }
 func (Card3521101Gospel) Name() string { return "福音" }
-func (Card3521101Gospel) OnConsume(ctx *EffectContext) error {
+func (Card3521101Gospel) MatchesConsumption(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Target == nil || ctx.Target.Card == nil {
-		return nil
+		return false
 	}
 	consumedPlayer, _ := ctx.ExtraData["consumed_player"].(int)
 	if consumedPlayer != ctx.PlayerID || !ctx.Target.Card.IsCompanion() || ctx.Target.Card.Category != model.ElementLight {
+		return false
+	}
+	return true
+}
+
+func (b Card3521101Gospel) OnConsume(ctx *EffectContext) error {
+	if !b.MatchesConsumption(ctx) {
 		return nil
 	}
 	ctx.Engine.addTemporaryModifier(ctx.PlayerID, TemporaryModifier{
@@ -127,14 +134,16 @@ func enemySpellInstancesIncludingBound(e *Engine, playerID int) []*CardInstance 
 	if e == nil || playerID < 0 || playerID >= len(e.State.Players) {
 		return nil
 	}
-	opponent := e.State.Players[e.opponentID(playerID)]
-	if opponent == nil {
-		return nil
-	}
+	return e.combatSpellsForSeats(e.enemySeats(playerID))
+}
+
+func (e *Engine) combatSpellsForSeats(seats []int) []*CardInstance {
 	result := make([]*CardInstance, 0)
-	for _, skill := range e.ruleSources(opponent) {
-		if skill != nil && skill.Card != nil && skill.Card.IsSkill() && isCombatSpellCard(skill.Card) {
-			result = append(result, skill)
+	for _, seat := range seats {
+		for _, skill := range e.ruleSources(e.State.Players[seat]) {
+			if skill != nil && skill.Card != nil && skill.Card.IsSkill() && isCombatSpellCard(skill.Card) {
+				result = append(result, skill)
+			}
 		}
 	}
 	return result
@@ -162,6 +171,10 @@ type Card2621104DevotionContract struct{ AlwaysActive }
 
 func (Card2621104DevotionContract) ID() string   { return "2621104" }
 func (Card2621104DevotionContract) Name() string { return "献身契约" }
+func (Card2621104DevotionContract) MatchesSpellCast(ctx *EffectContext) bool {
+	return ctx.Target != nil && ctx.Target.Card != nil && isFriendlySpellCast(ctx) && hasCardTag(ctx.Target.Card, "代赎") && triggeredTurnAvailable(ctx.Source)
+}
+
 func (Card2621104DevotionContract) OnSpellCast(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Target == nil || ctx.Target.Card == nil {
 		return nil
@@ -222,8 +235,12 @@ const bloodGuMarkerStatus = "血蛊标记物"
 
 type Card2621103BloodGu struct{ AlwaysActive }
 
-func (Card2621103BloodGu) ID() string               { return "2621103" }
-func (Card2621103BloodGu) Name() string             { return "血蛊" }
+func (Card2621103BloodGu) ID() string   { return "2621103" }
+func (Card2621103BloodGu) Name() string { return "血蛊" }
+func (Card2621103BloodGu) MatchesDamage(ctx *EffectContext, event DamageEvent) bool {
+	return event.Target == ctx.Engine.playerHeroCard(ctx.PlayerID)
+}
+
 func (Card2621103BloodGu) DamageScope() DamageScope { return DamageFriendly }
 
 func (Card2621103BloodGu) OnDamaged(ctx *EffectContext, event DamageEvent) error {
@@ -269,6 +286,10 @@ type Card2521108CouncilJudgmentHammer struct{ AlwaysActive }
 
 func (Card2521108CouncilJudgmentHammer) ID() string   { return "2521108" }
 func (Card2521108CouncilJudgmentHammer) Name() string { return "议庭审判锤" }
+func (Card2521108CouncilJudgmentHammer) MatchesSpellCast(ctx *EffectContext) bool {
+	return ctx.Target != nil && isEnemySpellCast(ctx) && spellUsePurpose(ctx) == skillPurposeAttack && isCombatSpellCard(ctx.Target.Card) && triggeredTurnAvailable(ctx.Source)
+}
+
 func (Card2521108CouncilJudgmentHammer) OnSpellCast(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Target == nil || ctx.Target.Card == nil {
 		return nil
@@ -373,12 +394,16 @@ type Card1521111CouncilConsul struct{ AlwaysActive }
 
 func (Card1521111CouncilConsul) ID() string   { return "1521111" }
 func (Card1521111CouncilConsul) Name() string { return "议庭执政官" }
-func (Card1521111CouncilConsul) OnUnitEnter(ctx *EffectContext) error {
+func (Card1521111CouncilConsul) MatchesUnitEntry(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Engine == nil || ctx.Target == nil || ctx.Target.Card == nil || ctx.ExtraData == nil {
-		return nil
+		return false
 	}
 	enteredPlayer, _ := ctx.ExtraData["entered_player"].(int)
-	if enteredPlayer != ctx.OpponentID || !ctx.Target.Card.IsCompanion() {
+	return enteredPlayer == ctx.OpponentID && ctx.Target.Card.IsCompanion()
+}
+
+func (b Card1521111CouncilConsul) OnUnitEnter(ctx *EffectContext) error {
+	if !b.MatchesUnitEntry(ctx) {
 		return nil
 	}
 	addGeneratedCardsToPlayerDeck(ctx, ctx.OpponentID, jiuxiaoMarkNumber, 3)
@@ -389,12 +414,16 @@ type Card4011101PureSpiritOshis struct{ AlwaysActive }
 
 func (Card4011101PureSpiritOshis) ID() string   { return "4011101" }
 func (Card4011101PureSpiritOshis) Name() string { return "纯净灵体 奥希斯" }
-func (Card4011101PureSpiritOshis) OnCardEnter(ctx *EffectContext) error {
+func (Card4011101PureSpiritOshis) MatchesCardEntry(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Engine == nil || ctx.Target == nil || ctx.Target.Card == nil || ctx.ExtraData == nil {
-		return nil
+		return false
 	}
 	enteredPlayer, _ := ctx.ExtraData["entered_player"].(int)
-	if enteredPlayer != ctx.PlayerID || ctx.Target.Card.Category == model.ElementArcane {
+	return enteredPlayer == ctx.PlayerID && ctx.Target.Card.Category != model.ElementArcane
+}
+
+func (b Card4011101PureSpiritOshis) OnCardEnter(ctx *EffectContext) error {
+	if !b.MatchesCardEntry(ctx) {
 		return nil
 	}
 	for _, skill := range friendlySpellInstancesIncludingBound(ctx.Engine, ctx.PlayerID) {
@@ -700,14 +729,4 @@ var _ OnUseItemBehavior = Card2121101LavafortAshes{}
 
 func (Card3321107HeldBreath) HasActiveSpellStatModifier(card *CardInstance) bool {
 	return abilityDurationActive(card)
-}
-
-func combatSpellCount(e *Engine, playerID int) int {
-	count := 0
-	for _, skill := range e.ruleSources(e.State.Players[playerID]) {
-		if skill.Card != nil && isCombatSpellCard(skill.Card) {
-			count++
-		}
-	}
-	return count
 }

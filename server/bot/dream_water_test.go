@@ -131,7 +131,7 @@ func TestDreamSeeksWallKeeperOnlyUnderSpellPressure(t *testing.T) {
 	}
 }
 
-func TestDreamCanCombineTwoDedicatedDefensesInDuel(t *testing.T) {
+func TestDreamUsesOneDedicatedDefenseToBoostAnotherInDuel(t *testing.T) {
 	e := scenario(t)
 	e.State.CurrentTurn = 1
 	defender := e.State.Players[0]
@@ -149,8 +149,10 @@ func TestDreamCanCombineTwoDedicatedDefensesInDuel(t *testing.T) {
 	}
 	p, _ := NewForProfile(DreamWaterProfileID)
 	d := next(t, e, p, 0)
-	if mains, ok := d.Action.Data["skill_ids"].([]any); d.Action.Action != "defend" || !ok || len(mains) != 2 {
-		t.Fatalf("the only adequate defense uses both main spells: %+v", d)
+	mains, _ := d.Action.Data["skill_ids"].([]any)
+	boosts, _ := d.Action.Data["boost_ids"].([]any)
+	if d.Action.Action != "defend" || len(mains) != 1 || len(boosts) != 1 || mains[0] == boosts[0] {
+		t.Fatalf("the only adequate defense uses one main and one boost: %+v", d)
 	}
 	if err := e.HandleAction(0, d.Action); err != nil {
 		t.Fatal(err)
@@ -191,7 +193,7 @@ func TestDreamRetainsPaymentForDefenseAfterIceDissolve(t *testing.T) {
 		}
 	}
 	if defender.Hero.CurrentLife != 1 || defender.Hero.Statuses[game.StatusStun] != 0 {
-		t.Fatal("the reaction and both main defenses should prevent the hit")
+		t.Fatal("the reaction, one main defense and its boost should prevent the hit")
 	}
 }
 

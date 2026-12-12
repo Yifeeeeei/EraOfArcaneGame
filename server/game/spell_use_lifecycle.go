@@ -29,6 +29,7 @@ func (e *Engine) finishSkillUses(skills ...*CardInstance) {
 			continue
 		}
 		seen[skill] = true
+		skill.printedCooldownApplied = 0
 		if b, ok := cardBehavior(skill).(SkillUseCleanupBehavior); ok {
 			b.ClearSkillUseState(skill)
 		}

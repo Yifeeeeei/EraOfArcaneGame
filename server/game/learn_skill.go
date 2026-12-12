@@ -107,10 +107,11 @@ func (e *Engine) handleLearnSkill(playerID int, action ActionMessage) error {
 			"elements": ps.Elements,
 		},
 	})
-	e.triggerEffects(TriggerOnEnter, skill, nil, nil)
 	learnData := map[string]any{"entered_player": playerID, "learned_skill": true}
-	e.notifyCardEntered(playerID, skill, learnData)
-	e.promptOpponentCounterTrap(playerID, TriggerOnCardEnter, skill, learnData, nil)
+	e.notifyCardEntered(playerID, skill, learnData, TriggerOnEnter)
+	if !e.manualTriggerOrder() {
+		e.promptOpponentCounterTrap(playerID, TriggerOnCardEnter, skill, learnData, nil)
+	}
 
 	return nil
 }
@@ -185,10 +186,11 @@ func (e *Engine) learnSkillFromPoolWithoutCost(playerID int, instanceID string, 
 			"elements": ps.Elements,
 		},
 	})
-	e.triggerEffects(TriggerOnEnter, skill, nil, nil)
 	learnData := map[string]any{"entered_player": playerID, "learned_skill": true}
-	e.notifyCardEntered(playerID, skill, learnData)
-	e.promptOpponentCounterTrap(playerID, TriggerOnCardEnter, skill, learnData, nil)
+	e.notifyCardEntered(playerID, skill, learnData, TriggerOnEnter)
+	if !e.manualTriggerOrder() {
+		e.promptOpponentCounterTrap(playerID, TriggerOnCardEnter, skill, learnData, nil)
+	}
 	return true
 }
 

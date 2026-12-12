@@ -1,9 +1,6 @@
 package game
 
-import (
-	"eraofarcane/model"
-	"fmt"
-)
+import "fmt"
 
 // handleCastSpell handles casting a spell
 func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
@@ -71,7 +68,7 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 	for _, id := range stringsFromAnySlice(boostIDsRaw) {
 		uses = append(uses, spellCopyUse{id, skillPurposeAttackBoost})
 	}
-	forms, handled, err := e.prepareSpellCopies(playerID, action, uses, retry)
+	forms, handled, err := e.prepareSpellCopies(playerID, action, uses, &copyAttackCosts{target, scrollCost}, retry)
 	if handled || err != nil {
 		return err
 	}
@@ -220,16 +217,14 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 	actualPayment, _, _ := e.cardPaymentPlanForAction(ps, skill, cost, totalCost, paymentPurposeUse, action)
 	if actualPayment == nil && hasCopiedSpellUse(skill, boostSources) {
 		available := copyElements(ps.Elements)
-		available[model.ElementArcane] += ps.StrictArcane
-		e.retryCopiedSpellPayment(playerID, action, totalCost, available, retry)
+		e.retryCopiedSpellPayment(playerID, action, totalCost, available, ps.StrictArcane, retry)
 		return nil
 	}
 	if actualPayment != nil {
 		if handled, err := e.prepareUsePaymentAttributions(ps, paymentParts, actualPayment, action, retry); handled || err != nil {
 			if err != nil && hasCopiedSpellUse(skill, boostSources) {
 				available := copyElements(ps.Elements)
-				available[model.ElementArcane] += ps.StrictArcane
-				e.retryCopiedSpellPayment(playerID, action, totalCost, available, retry)
+				e.retryCopiedSpellPayment(playerID, action, totalCost, available, ps.StrictArcane, retry)
 				return nil
 			}
 			return err
@@ -260,14 +255,17 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 	}
 	tapSkills(boostSkills)
 
-	if tracksMainSkillUse && !e.shouldSkipCooldown(ps, skill) {
-		e.ApplyKeywordOnSkillUse(physicalSpellSource(skill))
+	if tracksMainSkillUse {
+		e.applyMainSpellKeywords(ps, skill)
+		// Main spell effects such as Red Moon reduce the combined cooldown.
+		e.applySkillUseCooldownModifiers(ps, skill)
 	}
-	e.applySkillUseCooldownModifiers(ps, usedSkills...)
 	e.notifySkillUseCommitted(playerID, skill)
 	for _, boost := range boostSources {
 		e.notifySkillUseCommitted(playerID, boost)
 	}
+	// A boost's own use effect can establish its cooldown before penalties.
+	e.applySkillUseCooldownModifiers(ps, boostSkills...)
 	if tracksMainSkillUse {
 		e.consumeNextSkillUseModifiers(ps, skill)
 	}
@@ -331,15 +329,20 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 			if handSource != nil {
 				spellCastData["spell_scroll"] = true
 			}
+			spell := &SpellCast{AttackerID: playerID, Skill: skill, Target: target,
+				TotalPower: totalPower, PowerSources: powerSources, BoostSkills: boostSources, ExtraTargets: extraTargets,
+				attackPowerBonuses: powerBonuses}
+			if !isSorcery {
+				spellCastData["affected_positions"] = e.pendingSpellAffectedPositions(spell)
+				spellCastData["power_sources"] = powerSources
+			}
 			e.emit(GameEvent{
 				Type:   "spell_cast",
 				Player: -1,
 				Data:   spellCastData,
 			})
 			e.triggerEffects(TriggerOnSpellCast, skill, nil, spellCastData)
-			e.dispatchPreparedSpell(&SpellCast{AttackerID: playerID, Skill: skill, Target: target,
-				TotalPower: totalPower, PowerSources: powerSources, BoostSkills: boostSources, ExtraTargets: extraTargets,
-				attackPowerBonuses: powerBonuses}, spellCastData, false)
+			e.dispatchPreparedSpell(spell, spellCastData, false)
 		})
 	}
 	continueCast := func() {
@@ -357,7 +360,7 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 					resolveCastAfterTap()
 				}
 			}
-			if e.promptOpponentCounterTrap(playerID, TriggerOnUseItem, handSource, useData, resolveItem) {
+			if !spellSuppressesOpponentResponses(skill) && e.promptOpponentCounterTrap(playerID, TriggerOnUseItem, handSource, useData, resolveItem) {
 				return
 			}
 			resolveItem()
@@ -367,6 +370,18 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 	}
 	e.resolveSpellTapCosts(playerID, tapCosts, continueCast)
 	return nil
+}
+
+// A missed attack can waive the cooldown it actually incurred, without
+// erasing separate cooldown penalties or refunding a waived cost twice.
+func (e *Engine) applyMainSpellKeywords(ps *PlayerState, skill *CardInstance) {
+	skill.printedCooldownApplied = 0
+	if !e.shouldSkipCooldown(ps, skill) {
+		source := physicalSpellSource(skill)
+		before := source.Statuses[StatusCooldown]
+		e.ApplyKeywordOnSkillUse(source)
+		skill.printedCooldownApplied = max(0, source.Statuses[StatusCooldown]-before)
+	}
 }
 
 func (e *Engine) startFreeSpellCastNoBoost(playerID int, skill *CardInstance, target SpellTarget, extraData map[string]any) error {
@@ -391,9 +406,7 @@ func (e *Engine) startFreeSpellCastNoBoost(playerID int, skill *CardInstance, ta
 
 	skill.usePayment = map[string]int{}
 	skill.IsHorizontal = true
-	if !e.shouldSkipCooldown(ps, skill) {
-		e.ApplyKeywordOnSkillUse(skill)
-	}
+	e.applyMainSpellKeywords(ps, skill)
 	e.applySkillUseCooldownModifiers(ps, skill)
 	e.notifySkillUseCommitted(playerID, skill)
 	e.advanceMasteryForUsedSkills(playerID, skill)
@@ -418,31 +431,52 @@ func (e *Engine) startFreeSpellCastNoBoost(playerID int, skill *CardInstance, ta
 	for key, value := range extraData {
 		spellCastData[key] = value
 	}
+	spell := &SpellCast{AttackerID: playerID, Skill: skill, Target: target,
+		TotalPower: totalPower, PowerSources: powerSources, attackPowerBonuses: powerBonuses}
+	if !isSorcery {
+		spellCastData["affected_positions"] = e.pendingSpellAffectedPositions(spell)
+	}
 	e.emit(GameEvent{Type: "spell_cast", Player: -1, Data: spellCastData})
 	e.triggerEffects(TriggerOnSpellCast, skill, nil, spellCastData)
-	e.dispatchPreparedSpell(&SpellCast{AttackerID: playerID, Skill: skill, Target: target,
-		TotalPower: totalPower, PowerSources: powerSources, attackPowerBonuses: powerBonuses}, spellCastData, false)
+	e.dispatchPreparedSpell(spell, spellCastData, false)
 	return nil
 }
 
 func (e *Engine) promptAttackBoostSpellCastCounters(attackerID int, boostSkills []*CardInstance, afterDone func()) bool {
-	if len(boostSkills) == 0 || e.State.PendingSpell == nil {
+	spell := e.State.PendingSpell
+	if len(boostSkills) == 0 || spell == nil {
 		return false
+	}
+	boostCounters := func(boost *CardInstance, data map[string]any) []*CardInstance {
+		if spellSuppressesOpponentResponses(spell.Skill) {
+			return nil
+		}
+		return e.enemyCounterTraps(attackerID, TriggerOnSpellCast, boost, data)
 	}
 	var promptNext func(int, bool)
 	promptNext = func(index int, continuing bool) {
 		for index < len(boostSkills) {
+			if e.State.PendingSpell != spell {
+				return
+			}
 			boost := boostSkills[index]
 			index++
 			if boost == nil || boost.Card == nil || boost.Statuses[iceSoulSealCancelledBoostStatus] > 0 {
 				continue
 			}
 			cancelled := false
+			power := 0
+			for _, source := range spell.PowerSources {
+				if source.InstanceID == boost.InstanceID {
+					power = source.Power
+					break
+				}
+			}
 			data := map[string]any{
 				"cast_player":  attackerID,
 				"attacker":     attackerID,
 				"skill":        cardToInfo(boost),
-				"power":        e.effectiveSkillPowerForPurpose(attackerID, boost, skillPurposeAttackBoost),
+				"power":        power,
 				"purpose":      string(skillPurposeAttackBoost),
 				"is_sorcery":   isSorcerySkill(boost.Card),
 				"boost_use":    true,
@@ -450,7 +484,7 @@ func (e *Engine) promptAttackBoostSpellCastCounters(attackerID int, boostSkills 
 				"cancel_boost": &cancelled,
 			}
 			continueAfterFieldEffects := func() {
-				counters := e.enemyCounterTraps(attackerID, TriggerOnSpellCast, boost, data)
+				counters := boostCounters(boost, data)
 				if e.promptCounterTrapQueue(counters, TriggerOnSpellCast, boost, data, func() {
 					promptNext(index, true)
 				}) {
@@ -461,7 +495,7 @@ func (e *Engine) promptAttackBoostSpellCastCounters(attackerID int, boostSkills 
 			if e.triggerSpellUseFieldEffectsWithContinuation(attackerID, boost, data, continueAfterFieldEffects) {
 				return
 			}
-			counters := e.enemyCounterTraps(attackerID, TriggerOnSpellCast, boost, data)
+			counters := boostCounters(boost, data)
 			if e.promptCounterTrapQueue(counters, TriggerOnSpellCast, boost, data, func() {
 				promptNext(index, true)
 			}) {

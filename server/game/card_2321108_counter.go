@@ -21,6 +21,10 @@ func (Card2321108ScatterAway) ID() string { return "2321108" }
 
 func (Card2321108ScatterAway) Name() string { return "散去" }
 
+func (Card2321108ScatterAway) MatchesDamage(ctx *EffectContext, event DamageEvent) bool {
+	return event.Target.Card != nil && (event.Target.Card.IsCompanion() || event.Target.Card.IsHero()) && event.Target.Card.Category == model.ElementAir && event.Amount > 0
+}
+
 func (Card2321108ScatterAway) DamageScope() DamageScope { return DamageFriendly }
 
 func (Card2321108ScatterAway) OnDamaged(ctx *EffectContext, event DamageEvent) error {

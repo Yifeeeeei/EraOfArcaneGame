@@ -150,7 +150,7 @@ func (e *Engine) effectiveSkillUseCostForPurposeWithData(ps *PlayerState, skill 
 			reduceCost(cost, elem, reduction)
 		}
 	}
-	if !isBoostPurpose(purpose) && e.nextSkillCostZeroModifier(ps, skill) != nil {
+	if skillUseCostWaived(ps, skill, purpose) {
 		for elem := range cost {
 			delete(cost, elem)
 		}
@@ -617,7 +617,7 @@ func (e *Engine) spellAttackWithModifiers(playerID int, skill *CardInstance, bas
 	damage := baseAttack + e.genericSpellBonus(playerID, skill, "攻")
 	damage += e.skillContributionStatsWithData(playerID, skill, skill, purpose, extra).DamageBonus
 	for _, boostSkill := range boosts {
-		damage += e.skillContributionStatsWithData(playerID, boostSkill, skill, skillPurposeAttackBoost, extra).DamageBonus
+		damage += e.skillContributionStatsWithData(playerID, boostSkill, skill, skillPurposeAttackBoost, extra).BoostDamageBonus
 	}
 	damage += e.spellStatBonusesWithData(playerID, skill, purpose, extra).DamageBonus
 	damage += e.temporarySpellDamageBonus(playerID, skill)
@@ -649,6 +649,7 @@ func spellPowerSourceForCard(card *CardInstance, power int, isMain bool) SpellPo
 	if card != nil {
 		source.InstanceID = card.InstanceID
 		if card.Card != nil {
+			source.CardNumber = card.Card.Number
 			source.CardName = card.Card.Name
 		}
 	}

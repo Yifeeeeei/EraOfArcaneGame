@@ -64,6 +64,12 @@ func (e *Engine) validateOwnCost(playerID int, skill *CardInstance, cost map[str
 }
 
 func (e *Engine) notifySkillUseCommitted(playerID int, skill *CardInstance) {
+	if skill != nil && skill.publicCopyDonorID != "" {
+		e.emitLegendaryVFX("learned_spell_copy", map[string]any{
+			"source_id": skill.InstanceID,
+			"donor_id":  skill.publicCopyDonorID,
+		})
+	}
 	if b, ok := cardBehavior(skill).(SkillUseCommittedBehavior); ok && b.HasActiveSkillUseCommitted(skill) {
 		b.OnSkillUseCommitted(e.skillContext(playerID, skill))
 	}

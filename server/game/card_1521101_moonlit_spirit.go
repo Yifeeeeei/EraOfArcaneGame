@@ -13,18 +13,26 @@ func (Card1521101MoonlitSpirit) HasActiveSpellStatModifier(card *CardInstance) b
 }
 
 func (Card1521101MoonlitSpirit) ModifySpellStats(ctx *EffectContext, stats *SpellStats) {
-	if ctx == nil || ctx.Target == nil || ctx.Target.Card == nil || !hasCardTag(ctx.Target.Card, "法术") {
+	if ctx == nil || ctx.Target == nil || !isCombatSpellCard(ctx.Target.Card) {
 		return
 	}
 	stats.PowerBonus += 2
 }
 
-func (Card1521101MoonlitSpirit) OnSpellCast(ctx *EffectContext) error {
-	if ctx == nil || ctx.Source == nil || !isFriendlySpellCast(ctx) {
-		return nil
+func (Card1521101MoonlitSpirit) MatchesSpellCast(ctx *EffectContext) bool {
+	if ctx == nil || ctx.Source == nil || ctx.Source.Statuses[moonlitSpiritAuraSpentStatus] > 0 {
+		return false
 	}
-	attacker, _ := ctx.ExtraData["attacker"].(int)
-	if attacker != ctx.PlayerID {
+	event := ctx.SpellEvent()
+	if !event.CasterKnown || event.Caster != ctx.PlayerID || event.Purpose != skillPurposeAttack ||
+		event.Spell == nil || !isCombatSpellCard(event.Spell.Card) {
+		return false
+	}
+	return true
+}
+
+func (b Card1521101MoonlitSpirit) OnSpellCast(ctx *EffectContext) error {
+	if !b.MatchesSpellCast(ctx) {
 		return nil
 	}
 	ctx.Source.Statuses[moonlitSpiritAuraSpentStatus] = 1

@@ -10,6 +10,10 @@ func (Card1621101PainSoul) ID() string { return "1621101" }
 
 func (Card1621101PainSoul) Name() string { return "苦痛之魂" }
 
+func (Card1621101PainSoul) MatchesDamage(ctx *EffectContext, event DamageEvent) bool {
+	return triggeredTurnAvailable(ctx.Source)
+}
+
 func (Card1621101PainSoul) DamageScope() DamageScope { return DamageSelf }
 
 func (Card1621101PainSoul) OnDamaged(ctx *EffectContext, event DamageEvent) error {

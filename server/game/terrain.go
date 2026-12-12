@@ -5,8 +5,7 @@ import (
 	"fmt"
 )
 
-// handlePlaceTerrain handles placing a terrain card (地形牌) on the battlefield
-func (e *Engine) handlePlaceTerrain(playerID int, action ActionMessage) error {
+func (e *Engine) validateTerrainAction(playerID int) error {
 	if e.State.Phase != PhaseMain {
 		return fmt.Errorf("not in main phase")
 	}
@@ -16,7 +15,29 @@ func (e *Engine) handlePlaceTerrain(playerID int, action ActionMessage) error {
 	if e.actionRestricted(RulePlaceTerrain, nil) {
 		return fmt.Errorf("a field rule prevents playing cards")
 	}
+	return nil
+}
 
+func (e *Engine) terrainPlacementPositions(ps *PlayerState) []Position {
+	if e.validateTerrainAction(ps.PlayerID) != nil {
+		return nil
+	}
+	var positions []Position
+	for col := range ps.Terrain {
+		for row, existing := range ps.Terrain[col] {
+			if existing == nil {
+				positions = append(positions, Position{Col: col, Row: row})
+			}
+		}
+	}
+	return positions
+}
+
+// handlePlaceTerrain handles placing a terrain card (地形牌) on the battlefield
+func (e *Engine) handlePlaceTerrain(playerID int, action ActionMessage) error {
+	if err := e.validateTerrainAction(playerID); err != nil {
+		return err
+	}
 	instanceID, _ := action.Data["instance_id"].(string)
 	pos, err := requiredBoardPosition(action.Data, "col", "row")
 	if err != nil {
@@ -73,8 +94,7 @@ func (e *Engine) handlePlaceTerrain(playerID int, action ActionMessage) error {
 	})
 
 	// Trigger 入场 (on enter) effects for the terrain
-	e.triggerEffects(TriggerOnEnter, card, nil, nil)
-	e.notifyCardEntered(playerID, card, map[string]any{"entered_player": playerID, "terrain": true})
+	e.notifyCardEntered(playerID, card, map[string]any{"entered_player": playerID, "terrain": true}, TriggerOnEnter)
 
 	e.checkWinCondition()
 	return nil

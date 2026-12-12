@@ -11,6 +11,13 @@ func (Card3121105Embers) ID() string { return "3121105" }
 
 func (Card3121105Embers) Name() string { return "余火" }
 
+func (Card3121105Embers) MatchesTurnEndDeclaration(ctx *EffectContext) bool {
+	ps := ctx.Engine.State.Players[ctx.PlayerID]
+	return ctx.Engine.State.CurrentTurn == ctx.PlayerID && ps.Elements[model.ElementFire] == 0 &&
+		ctx.Engine.findSkill(ps, ctx.Source.InstanceID) == ctx.Source && ctx.Engine.validateSkillForPurpose(ctx.Source, skillPurposeAttack) == nil &&
+		len(ctx.Engine.spellTargetCandidates(ctx.PlayerID, ctx.Source)) > 0
+}
+
 func (Card3121105Embers) OnTurnEndDeclaration(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.PlayerID < 0 || ctx.PlayerID >= len(ctx.Engine.State.Players) {
 		return nil

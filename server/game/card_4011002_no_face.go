@@ -8,11 +8,12 @@ func (Card4011002NoFace) ID() string { return "4011002" }
 
 func (Card4011002NoFace) Name() string { return "\"无面\"" }
 
-func (Card4011002NoFace) OnUnitEnter(ctx *EffectContext) error {
-	if ctx.Target == nil || ctx.Source == nil {
-		return nil
-	}
-	if ctx.Target.OwnerID != ctx.PlayerID {
+func (Card4011002NoFace) MatchesUnitEntry(ctx *EffectContext) bool {
+	return ctx.Target != nil && ctx.Source != nil && ctx.Target.OwnerID == ctx.PlayerID
+}
+
+func (b Card4011002NoFace) OnUnitEnter(ctx *EffectContext) error {
+	if !b.MatchesUnitEntry(ctx) {
 		return nil
 	}
 	ps := ctx.Engine.State.Players[ctx.PlayerID]

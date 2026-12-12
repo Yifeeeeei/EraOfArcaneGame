@@ -14,7 +14,7 @@ func (Card2611002DemonContract) Name() string { return "与恶魔的契约书" }
 func (Card2611002DemonContract) OnUseItem(ctx *EffectContext) error {
 	ps := ctx.Engine.State.Players[ctx.PlayerID]
 	sacrifices := ctx.Engine.friendlyUnits(ctx.PlayerID, true, func(card *CardInstance) bool {
-		return len(demonContractPayableTargets(ctx, ps, card)) > 0
+		return len(ctx.Engine.demonContractTargets(ps, card)) > 0
 	})
 	if len(sacrifices) == 0 {
 		return nil
@@ -28,7 +28,7 @@ func (Card2611002DemonContract) OnUseItem(ctx *EffectContext) error {
 			if sacrifice == nil {
 				return
 			}
-			targets := demonContractPayableTargets(ctx, ps, sacrifice)
+			targets := ctx.Engine.demonContractTargets(ps, sacrifice)
 			if len(targets) == 0 {
 				return
 			}
@@ -37,7 +37,7 @@ func (Card2611002DemonContract) OnUseItem(ctx *EffectContext) error {
 					if len(selected) == 0 {
 						return
 					}
-					target := ctx.Engine.findFieldCardByInstance(ctx.Engine.State.Players[ctx.OpponentID], selected[0])
+					target := findEnemyCardCandidate(ctx.Engine, ctx.PlayerID, selected[0], targets)
 					if target == nil {
 						return
 					}
@@ -50,77 +50,49 @@ func (Card2611002DemonContract) OnUseItem(ctx *EffectContext) error {
 						return
 					}
 					candidate := candidateInfo(target, "unit", "enemy")
-					ctx.Engine.SetPendingActionWithError(ctx.PlayerID, "demon_contract_payment",
-						"与恶魔的契约书:支付生命差额费用", []map[string]any{candidate}, 1, 1, cost, false,
-						func(selected []string, data map[string]any) error {
+					ownerID := target.OwnerID
+					ctx.Engine.queuePendingAction(&PendingAction{
+						PlayerID: ctx.PlayerID, Type: "demon_contract_payment", Prompt: "与恶魔的契约书:支付生命差额费用",
+						Candidates: []map[string]any{candidate}, MinSelect: 1, MaxSelect: 1, Cost: cost,
+						Available: func() bool {
+							return ctx.Engine.liveSeat(ownerID) && ctx.Engine.unitInOwnerGrid(target, ownerID) &&
+								ctx.Engine.unitInOwnerGrid(sacrifice, ctx.PlayerID) && sacrifice.CurrentLife > 0 && target.CurrentLife > 0
+						},
+						CallbackErr: func(selected []string, data map[string]any) error {
 							if len(selected) == 0 || selected[0] != target.InstanceID {
 								return fmt.Errorf("invalid demon contract target")
-							}
-							if sacrifice == nil || target == nil || sacrifice.CurrentLife <= 0 || target.CurrentLife <= 0 {
-								return fmt.Errorf("demon contract target no longer valid")
 							}
 							if !ctx.Engine.payCostForAction(ps, cost, ActionMessage{Data: data}) {
 								return fmt.Errorf("invalid demon contract payment")
 							}
 							resolveDemonContract(ctx, sacrifice, target)
 							return nil
-						})
+						},
+					})
 				})
 		})
 	return nil
 }
 
-func demonContractPayableTargets(ctx *EffectContext, ps *PlayerState, sacrifice *CardInstance) []map[string]any {
-	if ctx == nil || ctx.Engine == nil || ps == nil || sacrifice == nil {
-		return nil
-	}
-	return ctx.Engine.enemyUnits(ctx.PlayerID, false, func(card *CardInstance) bool {
+func (e *Engine) demonContractTargets(ps *PlayerState, sacrifice *CardInstance) []map[string]any {
+	return e.enemyUnits(ps.PlayerID, false, func(card *CardInstance) bool {
 		return card.Card.IsCompanion() &&
 			card.Position != nil &&
-			ctx.Engine.isInSpellRangeOn(ctx.PlayerID, card.OwnerID, card.Position.Col, card.Position.Row, false) &&
-			ctx.Engine.canPayCost(ps, demonContractExtraCost(sacrifice, card))
+			e.isInSpellRangeOn(ps.PlayerID, card.OwnerID, card.Position.Col, card.Position.Row, false) &&
+			e.canPayCost(ps, demonContractExtraCost(sacrifice, card))
 	})
-}
-
-func (e *Engine) demonContractHasPayablePathAfterEntryCost(playerID int, contract *CardInstance) bool {
-	if contract == nil || contract.Card == nil {
-		return false
-	}
-	ps := e.State.Players[playerID]
-	entryCost := e.effectiveCardPlayCost(ps, contract)
-	opponent := e.State.Players[e.opponentID(playerID)]
-	for col := 0; col < 3; col++ {
-		for row := 0; row < 3; row++ {
-			sacrifice := ps.Units[col][row]
-			if sacrifice == nil {
-				continue
-			}
-			for targetCol := 0; targetCol < 3; targetCol++ {
-				for targetRow := 0; targetRow < 3; targetRow++ {
-					target := opponent.Units[targetCol][targetRow]
-					if target == nil || target.Card == nil || !target.Card.IsCompanion() || target.Position == nil {
-						continue
-					}
-					if !e.isInSpellRangeOn(playerID, target.OwnerID, target.Position.Col, target.Position.Row, false) {
-						continue
-					}
-					totalCost := mergeElementCosts(entryCost, demonContractExtraCost(sacrifice, target))
-					if _, ok := calculateElementPaymentWithOptions(ps.Elements, totalCost, e.playerHasLightWildcard(ps)); ok {
-						return true
-					}
-				}
-			}
-		}
-	}
-	return false
 }
 
 func resolveDemonContract(ctx *EffectContext, sacrifice *CardInstance, target *CardInstance) {
 	if ctx == nil || ctx.Engine == nil || sacrifice == nil || target == nil {
 		return
 	}
+	ctx.Engine.beginResolution()
+	defer ctx.Engine.endResolution()
 	ctx.Engine.destroyUnitWithCause(sacrifice, ctx.PlayerID, DeathCauseSacrifice)
-	ctx.Engine.destroyUnit(target, ctx.OpponentID)
+	ctx.Engine.destroyUnitWithData(target, target.OwnerID, map[string]any{
+		"attacker": ctx.PlayerID, "source_card": ctx.Source,
+	})
 	shuffleDemonContractIntoDeck(ctx)
 }
 
@@ -147,11 +119,13 @@ func shuffleDemonContractIntoDeck(ctx *EffectContext) {
 	}
 }
 
-func (Card2611002DemonContract) ValidateItemUse(ctx *EffectContext) error {
-	e, playerID := ctx.Engine, ctx.PlayerID
-	card := ctx.Source
-	if !e.demonContractHasPayablePathAfterEntryCost(playerID, card) {
-		return fmt.Errorf("Demon Contract requires a payable sacrifice and target")
+func (Card2611002DemonContract) ValidateItemPayment(e *Engine, ps *PlayerState) error {
+	for _, column := range ps.Units {
+		for _, sacrifice := range column {
+			if sacrifice != nil && len(e.demonContractTargets(ps, sacrifice)) > 0 {
+				return nil
+			}
+		}
 	}
-	return nil
+	return fmt.Errorf("Demon Contract requires a payable sacrifice and target")
 }

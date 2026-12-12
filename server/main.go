@@ -5,12 +5,17 @@ import (
 	"eraofarcane/cards"
 	"eraofarcane/game"
 	"eraofarcane/match"
-	"fmt"
+	"flag"
 	"log"
 	"net/http"
+	"time"
 )
 
 func main() {
+	addr := flag.String("addr", ":9090", "HTTP listen address, e.g. 127.0.0.1:9090 for local play")
+	testRooms := flag.Bool("test-rooms", true, "enable the playtest room and its state editing API")
+	flag.Parse()
+
 	// Load compiled supported card definitions.
 	if err := cards.LoadCards(); err != nil {
 		log.Fatalf("Failed to load cards: %v", err)
@@ -27,12 +32,17 @@ func main() {
 
 	// Setup routes
 	mux := http.NewServeMux()
-	api.SetupRoutes(mux, rm)
+	api.SetupRoutesWithOptions(mux, rm, api.RouteOptions{TestRooms: *testRooms})
 
-	port := 9090
-	addr := fmt.Sprintf(":%d", port)
-	fmt.Printf("Server starting on http://localhost%s\n", addr)
-	if err := http.ListenAndServe(addr, mux); err != nil {
+	server := &http.Server{
+		Addr:              *addr,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       90 * time.Second,
+	}
+	log.Printf("Server listening on %s", *addr)
+	if err := server.ListenAndServe(); err != nil {
 		log.Fatalf("Server failed: %v", err)
 	}
 }

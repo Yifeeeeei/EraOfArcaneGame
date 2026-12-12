@@ -10,12 +10,13 @@ func (Card1521113RadiantWatchdog) ID() string { return "1521113" }
 
 func (Card1521113RadiantWatchdog) Name() string { return "辉之都戒卫犬" }
 
-func (Card1521113RadiantWatchdog) OnDeath(ctx *EffectContext) error {
-	if ctx.ExtraData == nil {
-		return nil
-	}
+func (Card1521113RadiantWatchdog) MatchesOwnDeath(ctx *EffectContext) bool {
 	attacker, ok := ctx.ExtraData["attacker"].(int)
-	if !ok || attacker == ctx.PlayerID {
+	return ok && attacker != ctx.PlayerID
+}
+
+func (b Card1521113RadiantWatchdog) OnDeath(ctx *EffectContext) error {
+	if !b.MatchesOwnDeath(ctx) {
 		return nil
 	}
 	ctx.Engine.flipDeckMatchesToHandThen(ctx.PlayerID, 1, 0, func(card *CardInstance) bool {

@@ -10,6 +10,10 @@ func (Card1121111LoneStarFireSeed) ID() string { return "1121111" }
 
 func (Card1121111LoneStarFireSeed) Name() string { return "孤星火种" }
 
+func (Card1121111LoneStarFireSeed) MatchesDamage(ctx *EffectContext, event DamageEvent) bool {
+	return !ctx.Source.UltimateUsed && event.Target != nil && event.Target != ctx.Source && event.Target.Card != nil && event.Target.Card.IsCompanion() && event.IsFire()
+}
+
 func (Card1121111LoneStarFireSeed) DamageScope() DamageScope { return DamageAny }
 
 func (Card1121111LoneStarFireSeed) OnDamaged(ctx *EffectContext, event DamageEvent) error {

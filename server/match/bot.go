@@ -22,10 +22,10 @@ func (rm *RoomManager) CreateSoloRoomWithProfile(id string) (*Room, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := rm.CreateRoom()
-	r.mu.Lock()
-	r.Players[1] = player
-	r.mu.Unlock()
+	r := rm.createConfiguredRoom(game.ModeDuel, false, "", player)
+	if r == nil {
+		return nil, ErrRoomCapacity
+	}
 	r.LogRoomEvent("solo_room_created", map[string]any{"profile": profile.ID, "deck_revision": profile.DeckRevision})
 	return r, nil
 }
@@ -86,7 +86,7 @@ func (r *Room) startBot() {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.isFinished || r.botCancel != nil || r.Engine == nil {
+	if r.closed || r.isFinished || r.botCancel != nil || r.Engine == nil {
 		return
 	}
 	var bots []roomBot
@@ -179,12 +179,15 @@ func (r *Room) playBotAction(engine *game.Engine, ai roomBot) bool {
 	}
 	r.LogRoomEvent("bot_decision", map[string]any{"seat": ai.slot, "profile": ai.profile, "reason": decision.Reason})
 	r.LogClientAction(ai.slot, ai.id, decision.Action)
-	if _, _, err = engine.HandleActionWithRevision(ai.slot, decision.Action); err != nil {
+	_, executed, err := engine.HandleActionWithRevision(ai.slot, decision.Action)
+	if err != nil {
 		ai.policy.Reject(decision)
 		r.LogActionError(ai.slot, ai.id, decision.Action, err)
 	} else {
 		ai.policy.Accept()
 	}
-	r.BroadcastState()
+	if executed {
+		r.BroadcastState()
+	}
 	return true
 }

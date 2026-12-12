@@ -38,6 +38,10 @@ func (Card3011101AbsolutePurityArcaneOneness) OnSpellCast(ctx *EffectContext) er
 		"effect":       "arcane_oneness_reveal",
 		"arcane_count": count,
 	}})
+	ctx.Engine.emitLegendaryVFX("oneness_count", map[string]any{
+		"source_id": ctx.Source.InstanceID,
+		"count":     count,
+	})
 	return nil
 }
 

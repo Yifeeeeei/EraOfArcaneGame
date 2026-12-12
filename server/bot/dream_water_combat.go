@@ -422,55 +422,34 @@ func (p *Policy) dreamDefenseForPower(s state, opts map[string]game.DecisionCard
 	if s.Mode == game.ModeTeams {
 		return p.singleMainDefense(s, opts, risk, decline)
 	}
-	var known []*card
-	for _, c := range s.You.spells() {
-		if c != nil && (opts[c.ID].CanDefend || opts[c.ID].CanDefenseBoost) {
-			known = append(known, c)
-		}
-	}
-	known = known[:min(10, len(known))]
+	sources := availableDefenseSources(s, opts)
 	chosen, best := decline, 10000
-	var visit func(int, []string, []string, map[string]int, int, int)
-	visit = func(i int, mains, boosts []string, cost map[string]int, power, opportunity int) {
-		penalty := sum(cost)*4 + opportunity
+	eachDefense(sources[:min(10, len(sources))], func(main *card, boosts []string, cost map[string]int, power int) {
+		if power < s.defensePower() {
+			return
+		}
+		penalty := sum(cost)*4 + 4 + 7*len(boosts)
+		if main.Number == dreamMind {
+			penalty += 31
+		}
 		if penalty >= best {
 			return
 		}
-		if len(mains) > 0 && power >= s.defensePower() {
-			pay, overexert, ok := defensivePayment(s, opts, cost, risk >= 35)
-			if !ok {
-				return
-			}
-			penalty += 7 * len(overexert)
-			for _, id := range overexert {
-				if source := s.You.find(id); source != nil {
-					penalty += 3 * sum(source.Gain)
-				}
-			}
-			move := action("defend", map[string]any{"skill_ids": mains, "boost_ids": boosts, "overexert_ids": overexert, "payment": pay})
-			if penalty < best && (risk >= 70 || penalty < risk) && !p.blocked[Fingerprint(move)] {
-				chosen, best = Decision{move, "用够威的最低成本防御保住人物和主要水源"}, penalty
-			}
+		pay, overexert, ok := defensivePayment(s, opts, cost, risk >= 35)
+		if !ok {
 			return
 		}
-		if i == len(known) {
-			return
-		}
-		c := known[i]
-		o := opts[c.ID]
-		visit(i+1, mains, boosts, cost, power, opportunity)
-		if o.CanDefend {
-			keep := 4
-			if c.Number == dreamMind {
-				keep = 35
+		penalty += 7 * len(overexert)
+		for _, id := range overexert {
+			if source := s.You.find(id); source != nil {
+				penalty += 3 * sum(source.Gain)
 			}
-			visit(i+1, append(mains, c.ID), boosts, plus(cost, o.DefenseCost), power+c.DefensePower, opportunity+keep)
 		}
-		if o.CanDefenseBoost && (!o.CanDefend || c.DefenseBoostPower > c.DefensePower || sum(o.DefenseBoostCost) < sum(o.DefenseCost)) {
-			visit(i+1, mains, append(boosts, c.ID), plus(cost, o.DefenseBoostCost), power+c.DefenseBoostPower, opportunity+7)
+		move := defenseAction(main, boosts, overexert, pay)
+		if penalty < best && (risk >= 70 || penalty < risk) && !p.blocked[Fingerprint(move)] {
+			chosen, best = Decision{move, "用够威的最低成本防御保住人物和主要水源"}, penalty
 		}
-	}
-	visit(0, nil, nil, nil, 0, 0)
+	})
 	return chosen
 }
 

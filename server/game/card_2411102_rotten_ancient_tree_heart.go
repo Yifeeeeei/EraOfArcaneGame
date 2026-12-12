@@ -13,6 +13,11 @@ func (Card2411102RottenAncientTreeHeart) ID() string { return "2411102" }
 
 func (Card2411102RottenAncientTreeHeart) Name() string { return "腐朽的古树之心" }
 
+func (Card2411102RottenAncientTreeHeart) MatchesSpellCast(ctx *EffectContext) bool {
+	player, ok := ctx.ExtraData["cast_player"].(int)
+	return ok && ctx.Engine.validSeat(player) && !boolFromData(ctx.ExtraData, "is_sorcery")
+}
+
 func (Card2411102RottenAncientTreeHeart) OnSpellCast(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.ExtraData == nil {
 		return nil
@@ -77,6 +82,10 @@ func (Card2411102RottenAncientTreeHeart) OnSpellCast(ctx *EffectContext) error {
 var _ OnSpellCastBehavior = Card2411102RottenAncientTreeHeart{}
 
 const rottenAncientTreeHeartSpellCountPrefix = "rotten_ancient_tree_heart_spell_count_p"
+
+func (Card2411102RottenAncientTreeHeart) MatchesLoadLoss(ctx *EffectContext) bool {
+	return ctx.ExtraData["load_loss_target"] == ctx.Source && ctx.Engine.totalLoad(ctx.Source) == 0
+}
 
 func (Card2411102RottenAncientTreeHeart) OnLoadLoss(ctx *EffectContext) error {
 	if target, _ := ctx.ExtraData["load_loss_target"].(*CardInstance); target == ctx.Source && ctx.Engine.totalLoad(target) == 0 {

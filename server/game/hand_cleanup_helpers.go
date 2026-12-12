@@ -81,6 +81,14 @@ func (e *Engine) triggerDiscardEffects(playerID int, card *CardInstance) {
 		"discarded_player": playerID,
 		"discarded_card":   card,
 	}
+	if e.manualTriggerOrder() {
+		var entries []orderedTrigger
+		if b, ok := cardBehavior(card).(SelfDiscardBehavior); ok {
+			entries = append(entries, orderedTrigger{source: card, label: "被弃置", run: func() { b.OnSelfDiscard(e.skillContext(playerID, card)) }})
+		}
+		e.runTriggerGroup("弃牌", append(entries, e.allFieldTriggers(TriggerOnDiscard, playerID, card, data)...))
+		return
+	}
 	if b, ok := cardBehavior(card).(SelfDiscardBehavior); ok {
 		b.OnSelfDiscard(e.skillContext(playerID, card))
 	}

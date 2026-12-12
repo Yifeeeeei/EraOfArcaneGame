@@ -16,13 +16,35 @@ func dawnPublicBudget(p player) map[string]int {
 	return available
 }
 
-type dawnDefenseSource struct {
+type defenseSource struct {
 	c               *card
 	main, boost     bool
 	cost, boostCost map[string]int
 }
 
-func eachDawnDefense(sources []dawnDefenseSource, visit func(*card, []string, map[string]int, int)) {
+func availableDefenseSources(s state, opts map[string]game.DecisionCard) []defenseSource {
+	var sources []defenseSource
+	for _, c := range append(s.You.spells(), s.You.Hand...) {
+		if c == nil || c.Sorcery {
+			continue
+		}
+		opt := opts[c.ID]
+		if opt.CanDefend || opt.CanDefenseBoost {
+			sources = append(sources, defenseSource{c, opt.CanDefend, opt.CanDefenseBoost, opt.DefenseCost, opt.DefenseBoostCost})
+		}
+	}
+	return sources
+}
+
+func defenseAction(main *card, boosts, overexert []string, payment map[string]int) game.ActionMessage {
+	mainKey := "skill_ids"
+	if main.Scroll {
+		mainKey = "scroll_ids"
+	}
+	return action("defend", map[string]any{mainKey: []string{main.ID}, "boost_ids": boosts, "overexert_ids": overexert, "payment": payment})
+}
+
+func eachDefense(sources []defenseSource, visit func(*card, []string, map[string]int, int)) {
 	// Published starter decks have ten skills. Very large public skill areas
 	// can still be estimated using the first twelve active sources.
 	sources = sources[:min(12, len(sources))]
@@ -30,8 +52,11 @@ func eachDawnDefense(sources []dawnDefenseSource, visit func(*card, []string, ma
 		if !main.main {
 			continue
 		}
-		boosts := make([]dawnDefenseSource, 0, len(sources))
+		boosts := make([]defenseSource, 0, len(sources))
 		for j, c := range sources {
+			if elem := main.c.OnlyBoostElement; elem != "" && (!c.c.DefenseOnly || c.c.Category != elem) {
+				continue
+			}
 			if i != j && c.boost {
 				boosts = append(boosts, c)
 			}
@@ -52,14 +77,27 @@ func eachDawnDefense(sources []dawnDefenseSource, visit func(*card, []string, ma
 }
 
 func dawnPublicDefense(p player, available map[string]int) int {
-	var sources []dawnDefenseSource
+	return estimatePublicDefense(p, available, false)
+}
+
+func estimatePublicDefense(p player, available map[string]int, nullifyStrongest bool) int {
+	var sources []defenseSource
+	boostPower := map[string]int{}
 	for _, c := range p.spells() {
 		if dawnReady(c) && (c.CanDefend || c.CanDefenseBoost) {
-			sources = append(sources, dawnDefenseSource{c, c.CanDefend, c.CanDefenseBoost, c.DefenseCost, c.DefenseBoostCost})
+			sources = append(sources, defenseSource{c, c.CanDefend, c.CanDefenseBoost, c.DefenseCost, c.DefenseBoostCost})
+			boostPower[c.ID] = c.DefenseBoostPower
 		}
 	}
 	best := 0
-	eachDawnDefense(sources, func(_ *card, _ []string, cost map[string]int, power int) {
+	eachDefense(sources, func(main *card, boosts []string, cost map[string]int, power int) {
+		if nullifyStrongest {
+			strongest := main.DefensePower
+			for _, id := range boosts {
+				strongest = max(strongest, boostPower[id])
+			}
+			power -= strongest
+		}
 		if power > best {
 			if _, ok := game.DecisionPayment(available, cost, p.Strict, p.Light, p.LightCost); ok {
 				best = power
@@ -553,15 +591,8 @@ func (p *Policy) dawnDefend(s state, opts map[string]game.DecisionCard) Decision
 }
 
 func (p *Policy) singleMainDefense(s state, opts map[string]game.DecisionCard, risk int, decline Decision) Decision {
-	var sources []dawnDefenseSource
-	for _, c := range s.You.spells() {
-		if c != nil && (opts[c.ID].CanDefend || opts[c.ID].CanDefenseBoost) {
-			opt := opts[c.ID]
-			sources = append(sources, dawnDefenseSource{c, opt.CanDefend, opt.CanDefenseBoost, opt.DefenseCost, opt.DefenseBoostCost})
-		}
-	}
 	best, chosen := 10000, decline
-	eachDawnDefense(sources, func(main *card, boosts []string, cost map[string]int, power int) {
+	eachDefense(availableDefenseSources(s, opts), func(main *card, boosts []string, cost map[string]int, power int) {
 		if power < s.defensePower() {
 			return
 		}
@@ -581,7 +612,7 @@ func (p *Policy) singleMainDefense(s state, opts map[string]game.DecisionCard, r
 				penalty += 13
 			}
 		}
-		move := action("defend", map[string]any{"skill_ids": []string{main.ID}, "boost_ids": boosts, "overexert_ids": sources, "payment": pay})
+		move := defenseAction(main, boosts, sources, pay)
 		if penalty < best && (risk >= 70 || penalty < risk) && !p.blocked[Fingerprint(move)] {
 			best, chosen = penalty, Decision{move, "防守：用同一席的主防和强化覆盖来袭威力"}
 		}

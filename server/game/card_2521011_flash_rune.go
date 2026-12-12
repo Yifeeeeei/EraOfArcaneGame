@@ -18,12 +18,7 @@ func (Card2521011FlashRune) OnSpellCast(ctx *EffectContext) error {
 	if !isEnemySpellCast(ctx) || ctx.Target == nil || !ctx.Target.Card.IsSkill() {
 		return nil
 	}
-	opponent := ctx.Engine.State.Players[ctx.OpponentID]
-	for col := 0; col < 3; col++ {
-		unit := opponent.Units[col][0]
-		if unit == nil {
-			continue
-		}
+	for _, unit := range ctx.Engine.enemyFrontRowUnits(ctx.PlayerID) {
 		if !ctx.Engine.addStatus(unit, StatusStun, 1) {
 			continue
 		}

@@ -18,7 +18,10 @@ func (Card3321012SkySense) ModifySpellStats(ctx *EffectContext, stats *SpellStat
 	if !ok || target.Type != "unit" {
 		return
 	}
-	defenderID := ctx.OpponentID
+	defenderID := ctx.Engine.spellDefenderID(ctx.PlayerID, ctx.Target, target)
+	if !ctx.Engine.liveSeat(defenderID) {
+		return
+	}
 	frontRow := ctx.Engine.State.Players[defenderID].GetFrontRow()
 	if frontRow < 0 {
 		return
@@ -27,7 +30,7 @@ func (Card3321012SkySense) ModifySpellStats(ctx *EffectContext, stats *SpellStat
 	if targets, ok := ctx.ExtraData["spell_targets"].([]SpellTarget); ok && len(targets) > 1 {
 		extraTargets = targets[1:]
 	}
-	for _, unit := range ctx.Engine.spellAffectedUnitsWithExtraTargets(defenderID, ctx.Target, target, extraTargets) {
+	for _, unit := range ctx.Engine.spellHitUnits(ctx.PlayerID, defenderID, ctx.Target, target, extraTargets) {
 		if unit.Position != nil && unit.Position.Row > frontRow {
 			stats.PowerBonus += 2
 			return

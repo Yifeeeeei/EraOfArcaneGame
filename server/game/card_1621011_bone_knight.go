@@ -41,13 +41,7 @@ func (e *Engine) promptBoneKnightRebornPosition(playerID int, instanceID string)
 				return
 			}
 			ps := e.State.Players[playerID]
-			var source *CardInstance
-			for _, card := range ps.Graveyard {
-				if card != nil && card.InstanceID == instanceID {
-					source = card
-					break
-				}
-			}
+			source := ps.graveyardCard(instanceID)
 			if source == nil || !pos.Valid() || ps.Units[pos.Col][pos.Row] != nil {
 				return
 			}
@@ -58,12 +52,6 @@ func (e *Engine) promptBoneKnightRebornPosition(playerID int, instanceID string)
 			source.Statuses[boneKnightRebornStatus] = 1
 			if !e.placeExistingCompanionAtPosition(playerID, source, pos, false) {
 				e.addToGraveyard(playerID, source)
-				return
 			}
-			e.emit(GameEvent{Type: "summon", Player: playerID, Data: map[string]any{
-				"player":   playerID,
-				"card":     cardToInfo(source),
-				"position": pos,
-			}})
 		})
 }

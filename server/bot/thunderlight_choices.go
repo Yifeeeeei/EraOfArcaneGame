@@ -119,33 +119,7 @@ func publicDefensePower(s state) int {
 			available = plus(available, c.Gain)
 		}
 	}
-	var spells []*card
-	for _, c := range s.Opponent.spells() {
-		if c != nil && c.CanDefend && !c.Horizontal && c.Statuses["冷却"] == 0 && c.Statuses["眩晕"] == 0 {
-			spells = append(spells, c)
-		}
-	}
-	if len(spells) > 10 {
-		spells = spells[:10]
-	}
-	best := 0
-	for mask := 1; mask < 1<<len(spells); mask++ {
-		power := 0
-		cost := map[string]int{}
-		for i, c := range spells {
-			if mask&(1<<i) != 0 {
-				power += c.DefensePower
-				cost = plus(cost, c.DefenseCost)
-			}
-		}
-		if power <= best {
-			continue
-		}
-		if _, ok := game.DecisionPayment(available, cost, s.Opponent.Strict, s.Opponent.Light, s.Opponent.LightCost); ok {
-			best = power
-		}
-	}
-	return best
+	return dawnPublicDefense(s.Opponent, available)
 }
 
 func thunderBoostMoves(s state, opts map[string]game.DecisionCard, main *card, target game.DecisionTarget, data map[string]any, score, defense int, lethal bool) []thunderIntent {

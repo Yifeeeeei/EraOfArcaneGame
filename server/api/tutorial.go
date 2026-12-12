@@ -16,7 +16,7 @@ func handleCreateTutorialRoom(rm *match.RoomManager) http.HandlerFunc {
 		}
 		room, owner, err := rm.CreateTutorialRoom()
 		if err != nil {
-			jsonError(w, err.Error(), http.StatusInternalServerError)
+			roomCreationError(w, err)
 			return
 		}
 		deck, _ := game.TutorialDecks()

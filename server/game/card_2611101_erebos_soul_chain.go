@@ -47,6 +47,10 @@ func (Card2611101ErebosSoulChain) ClearFieldExitState(e *Engine, source *CardIns
 	}
 }
 
+func (Card2611101ErebosSoulChain) MatchesConsumption(ctx *EffectContext) bool {
+	return ctx.Target != nil && ctx.Engine.isEnemy(ctx.PlayerID, ctx.Target.OwnerID) && ctx.Target.Statuses[soulChainUnitKey(ctx.Source)] > 0
+}
+
 func (b Card2611101ErebosSoulChain) OnConsume(ctx *EffectContext) error {
 	b.weakenAfterMarkedUnit(ctx, ctx.Target)
 	return nil

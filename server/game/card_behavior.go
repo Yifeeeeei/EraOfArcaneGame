@@ -517,7 +517,9 @@ type SkillUsePermissionModifier interface {
 type SpellStats struct {
 	PowerBonus  int
 	DamageBonus int
-	Pierce      bool
+	// Only an explicit grant to the boosted spell may increase its attack.
+	BoostDamageBonus int
+	Pierce           bool
 }
 
 type SpellStatModifier interface {
@@ -592,227 +594,94 @@ type SkillContributionModifier interface {
 func registerBehavior(r *EffectRegistry, behavior CardBehavior) {
 	id := behavior.ID()
 	if h, ok := behavior.(OnEnterBehavior); ok {
-		r.Register(id, TriggerOnEnter, func(ctx *EffectContext) error {
-			if !h.HasActiveOnEnter(ctx.Source) {
-				return nil
-			}
-			return h.OnEnter(ctx)
-		})
+		r.registerPassive(id, TriggerOnEnter, h.HasActiveOnEnter, h.OnEnter)
 	}
 	if h, ok := behavior.(OnGameStartBehavior); ok {
-		r.Register(id, TriggerOnGameStart, func(ctx *EffectContext) error {
-			if !h.HasActiveGameStart(ctx.Source) {
-				return nil
-			}
-			return h.OnGameStart(ctx)
-		})
+		r.registerPassive(id, TriggerOnGameStart, h.HasActiveGameStart, h.OnGameStart)
 	}
 	if h, ok := behavior.(OnDeathBehavior); ok {
-		r.Register(id, TriggerOnDeath, func(ctx *EffectContext) error {
-			if !h.HasActiveDeathrattle(ctx.Source) {
-				return nil
-			}
-			return h.OnDeath(ctx)
-		})
+		r.registerPassive(id, TriggerOnDeath, h.HasActiveDeathrattle, h.OnDeath)
 	}
 	if h, ok := behavior.(BeforeDrawBehavior); ok {
-		r.Register(id, TriggerBeforeDraw, func(ctx *EffectContext) error {
-			if !h.HasActiveBeforeDraw(ctx.Source) {
-				return nil
-			}
-			return h.OnBeforeDraw(ctx)
-		})
+		r.registerPassive(id, TriggerBeforeDraw, h.HasActiveBeforeDraw, h.OnBeforeDraw)
 	}
 	if h, ok := behavior.(OnTurnStartBehavior); ok {
-		r.Register(id, TriggerOnTurnStart, func(ctx *EffectContext) error {
-			if !h.HasActiveTurnStart(ctx.Source) {
-				return nil
-			}
-			return h.OnTurnStart(ctx)
-		})
+		r.registerPassive(id, TriggerOnTurnStart, h.HasActiveTurnStart, h.OnTurnStart)
 	}
 	if h, ok := behavior.(OnTurnEndDeclarationBehavior); ok {
-		r.Register(id, TriggerOnTurnEndDeclaration, func(ctx *EffectContext) error {
-			if !h.HasActiveTurnEndDeclaration(ctx.Source) {
-				return nil
-			}
-			return h.OnTurnEndDeclaration(ctx)
-		})
+		r.registerPassive(id, TriggerOnTurnEndDeclaration, h.HasActiveTurnEndDeclaration, h.OnTurnEndDeclaration)
 	}
 	if h, ok := behavior.(OnTurnEndBehavior); ok {
-		r.Register(id, TriggerOnTurnEnd, func(ctx *EffectContext) error {
-			if !h.HasActiveTurnEnd(ctx.Source) {
-				return nil
-			}
-			return h.OnTurnEnd(ctx)
-		})
+		r.registerPassive(id, TriggerOnTurnEnd, h.HasActiveTurnEnd, h.OnTurnEnd)
 	}
 	if h, ok := behavior.(OnUnitEnterBehavior); ok {
-		r.Register(id, TriggerOnUnitEnter, func(ctx *EffectContext) error {
-			if !h.HasActiveUnitEnter(ctx.Source) {
-				return nil
-			}
-			return h.OnUnitEnter(ctx)
-		})
+		r.registerPassive(id, TriggerOnUnitEnter, h.HasActiveUnitEnter, h.OnUnitEnter)
 	}
 	if h, ok := behavior.(OnCardEnterBehavior); ok {
-		r.Register(id, TriggerOnCardEnter, func(ctx *EffectContext) error {
-			if !h.HasActiveCardEnter(ctx.Source) {
-				return nil
-			}
-			return h.OnCardEnter(ctx)
-		})
+		r.registerPassive(id, TriggerOnCardEnter, h.HasActiveCardEnter, h.OnCardEnter)
 	}
 	if h, ok := behavior.(OnFriendlyDeathBehavior); ok {
-		r.Register(id, TriggerOnFriendlyDeath, func(ctx *EffectContext) error {
-			if !h.HasActiveFriendlyDeath(ctx.Source) {
-				return nil
-			}
-			return h.OnFriendlyDeath(ctx)
-		})
+		r.registerPassive(id, TriggerOnFriendlyDeath, h.HasActiveFriendlyDeath, h.OnFriendlyDeath)
 	}
 	if h, ok := behavior.(OnEnemyDeathBehavior); ok {
-		r.Register(id, TriggerOnEnemyDeath, func(ctx *EffectContext) error {
-			if !h.HasActiveEnemyDeath(ctx.Source) {
-				return nil
-			}
-			return h.OnEnemyDeath(ctx)
-		})
+		r.registerPassive(id, TriggerOnEnemyDeath, h.HasActiveEnemyDeath, h.OnEnemyDeath)
 	}
 	if h, ok := behavior.(OnDamagedBehavior); ok {
-		r.Register(id, TriggerOnDamaged, func(ctx *EffectContext) error {
+		r.registerPassive(id, TriggerOnDamaged, h.HasActiveDamaged, func(ctx *EffectContext) error {
 			event := damageEventFromContext(ctx)
-			if !h.HasActiveDamaged(ctx.Source) || !event.Matches(ctx.Source, h.DamageScope()) {
+			if !event.Matches(ctx.Source, h.DamageScope()) {
 				return nil
 			}
 			return h.OnDamaged(ctx, event)
 		})
 	}
 	if h, ok := behavior.(OnAttackBehavior); ok {
-		r.Register(id, TriggerOnAttack, func(ctx *EffectContext) error {
-			if !h.HasActiveAttack(ctx.Source) {
-				return nil
-			}
-			return h.OnAttack(ctx)
-		})
+		r.registerPassive(id, TriggerOnAttack, h.HasActiveAttack, h.OnAttack)
 	}
 	if h, ok := behavior.(OnSpellCastBehavior); ok {
-		r.Register(id, TriggerOnSpellCast, func(ctx *EffectContext) error {
-			if !h.HasActiveSpellCast(ctx.Source) {
-				return nil
-			}
-			return h.OnSpellCast(ctx)
-		})
+		r.registerPassive(id, TriggerOnSpellCast, h.HasActiveSpellCast, h.OnSpellCast)
 	}
 	if h, ok := behavior.(OnSpellHitCancellationBehavior); ok {
-		r.Register(id, TriggerOnSpellHitCancellation, func(ctx *EffectContext) error {
-			if !h.HasActiveSpellHitCancellation(ctx.Source) {
-				return nil
-			}
-			return h.OnSpellHitCancellation(ctx)
-		})
+		r.registerPassive(id, TriggerOnSpellHitCancellation, h.HasActiveSpellHitCancellation, h.OnSpellHitCancellation)
 	}
 	if h, ok := behavior.(OnSpellHitBeforeDamageBehavior); ok {
-		r.Register(id, TriggerOnSpellHitBeforeDamage, func(ctx *EffectContext) error {
-			if !h.HasActiveSpellHitBeforeDamage(ctx.Source) {
-				return nil
-			}
-			return h.OnSpellHitBeforeDamage(ctx)
-		})
+		r.registerPassive(id, TriggerOnSpellHitBeforeDamage, h.HasActiveSpellHitBeforeDamage, h.OnSpellHitBeforeDamage)
 	}
 	if h, ok := behavior.(OnSpellHitBehavior); ok {
-		r.Register(id, TriggerOnSpellHit, func(ctx *EffectContext) error {
-			if !h.HasActiveSpellHit(ctx.Source) {
-				return nil
-			}
-			return h.OnSpellHit(ctx)
-		})
+		r.registerPassive(id, TriggerOnSpellHit, h.HasActiveSpellHit, h.OnSpellHit)
 	}
 	if h, ok := behavior.(OnDefendBehavior); ok {
-		r.Register(id, TriggerOnDefend, func(ctx *EffectContext) error {
-			if !h.HasActiveDefend(ctx.Source) {
-				return nil
-			}
-			return h.OnDefend(ctx)
-		})
+		r.registerPassive(id, TriggerOnDefend, h.HasActiveDefend, h.OnDefend)
 	}
 	if h, ok := behavior.(OnEquipBehavior); ok {
-		r.Register(id, TriggerOnEquip, func(ctx *EffectContext) error {
-			if !h.HasActiveEquip(ctx.Source) {
-				return nil
-			}
-			return h.OnEquip(ctx)
-		})
+		r.registerPassive(id, TriggerOnEquip, h.HasActiveEquip, h.OnEquip)
 	}
 	if h, ok := behavior.(OnUseItemBehavior); ok {
-		r.Register(id, TriggerOnUseItem, func(ctx *EffectContext) error {
-			if !h.HasActiveUseItem(ctx.Source) {
-				return nil
-			}
-			return h.OnUseItem(ctx)
-		})
+		r.registerPassive(id, TriggerOnUseItem, h.HasActiveUseItem, h.OnUseItem)
 	}
 	if h, ok := behavior.(OnConsumeBehavior); ok {
-		r.Register(id, TriggerOnConsume, func(ctx *EffectContext) error {
-			if !h.HasActiveConsume(ctx.Source) {
-				return nil
-			}
-			return h.OnConsume(ctx)
-		})
+		r.registerPassive(id, TriggerOnConsume, h.HasActiveConsume, h.OnConsume)
 	}
 	if h, ok := behavior.(OnDrawBehavior); ok {
-		r.Register(id, TriggerOnDraw, func(ctx *EffectContext) error {
-			if !h.HasActiveDraw(ctx.Source) {
-				return nil
-			}
-			return h.OnDraw(ctx)
-		})
+		r.registerPassive(id, TriggerOnDraw, h.HasActiveDraw, h.OnDraw)
 	}
 	if h, ok := behavior.(OnDiscardBehavior); ok {
-		r.Register(id, TriggerOnDiscard, func(ctx *EffectContext) error {
-			if !h.HasActiveDiscard(ctx.Source) {
-				return nil
-			}
-			return h.OnDiscard(ctx)
-		})
+		r.registerPassive(id, TriggerOnDiscard, h.HasActiveDiscard, h.OnDiscard)
 	}
 	if h, ok := behavior.(OnLoadGainBehavior); ok {
-		r.Register(id, TriggerOnLoadGain, func(ctx *EffectContext) error {
-			if !h.HasActiveLoadGain(ctx.Source) {
-				return nil
-			}
-			return h.OnLoadGain(ctx)
-		})
+		r.registerPassive(id, TriggerOnLoadGain, h.HasActiveLoadGain, h.OnLoadGain)
 	}
 	if h, ok := behavior.(OnLoadLossBehavior); ok {
-		r.Register(id, TriggerOnLoadLoss, func(ctx *EffectContext) error {
-			if !h.HasActiveLoadLoss(ctx.Source) {
-				return nil
-			}
-			return h.OnLoadLoss(ctx)
-		})
+		r.registerPassive(id, TriggerOnLoadLoss, h.HasActiveLoadLoss, h.OnLoadLoss)
 	}
 	if h, ok := behavior.(OnLifeGainBehavior); ok {
-		r.Register(id, TriggerOnLifeGain, func(ctx *EffectContext) error {
-			if !h.HasActiveLifeGain(ctx.Source) {
-				return nil
-			}
-			return h.OnLifeGain(ctx)
-		})
+		r.registerPassive(id, TriggerOnLifeGain, h.HasActiveLifeGain, h.OnLifeGain)
 	}
 	if h, ok := behavior.(OnStatusGainBehavior); ok {
-		r.Register(id, TriggerOnStatusGain, func(ctx *EffectContext) error {
-			if !h.HasActiveStatusGain(ctx.Source) {
-				return nil
-			}
-			return h.OnStatusGain(ctx)
-		})
+		r.registerPassive(id, TriggerOnStatusGain, h.HasActiveStatusGain, h.OnStatusGain)
 	}
 	if h, ok := behavior.(OnMasteryAchievedBehavior); ok {
-		r.Register(id, TriggerOnMastery, func(ctx *EffectContext) error {
-			if !h.HasActiveMasteryAchieved(ctx.Source) {
-				return nil
-			}
+		r.registerPassive(id, TriggerOnMastery, h.HasActiveMasteryAchieved, func(ctx *EffectContext) error {
 			level, _ := ctx.ExtraData["mastery"].(int)
 			return h.OnMasteryAchieved(ctx, level)
 		})

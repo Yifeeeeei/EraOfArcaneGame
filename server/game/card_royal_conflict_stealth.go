@@ -156,6 +156,9 @@ func (Card3221106Undercurrent) Name() string { return "暗流涌动" }
 func (Card3221106Undercurrent) AllowsStealthSpellTarget() bool { return true }
 
 func (Card3221106Undercurrent) ModifySkillContribution(ctx *EffectContext, stats *SpellStats) {
+	if ctx.ExtraData["purpose"] != string(skillPurposeAttack) {
+		return
+	}
 	target, _ := ctx.ExtraData["spell_target_unit"].(*CardInstance)
 	if target != nil && ctx.Engine.hasActiveStealth(target) {
 		stats.PowerBonus += 2

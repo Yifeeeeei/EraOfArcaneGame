@@ -64,8 +64,25 @@ func (e *Engine) cancelPendingSpell(playerID int, source *CardInstance, reason s
 	}
 }
 
+// A miss belongs to the main attack. A hit whose damage was prevented can
+// open a counter window but still counts as a hit for the spell itself.
+type MainSpellMissBehavior interface {
+	OnMainSpellMiss(*CardInstance)
+}
+
 func (e *Engine) promptSpellMissOrCancelledCounters(attackerID int, skill *CardInstance, boostSkills []*CardInstance, extraTargets []SpellTarget, reason string) bool {
-	if e == nil || e.State == nil || skill == nil || attackerID < 0 || attackerID >= len(e.State.Players) || spellSuppressesOpponentResponses(skill) {
+	if e == nil || e.State == nil || skill == nil || attackerID < 0 || attackerID >= len(e.State.Players) {
+		return false
+	}
+	if reason != "no_damage" && isCombatSpellCard(skill.Card) {
+		// Misses never reach the normal hit's attack-bonus payment.
+		// A hit for zero damage has already spent that use.
+		e.consumeNextSpellAttackBonuses(e.State.Players[attackerID], skill)
+		if b, ok := cardBehavior(skill).(MainSpellMissBehavior); ok && !e.hasEffectiveStatus(skill, StatusPetrify) {
+			b.OnMainSpellMiss(skill)
+		}
+	}
+	if spellSuppressesOpponentResponses(skill) {
 		return false
 	}
 	data := map[string]any{
@@ -204,10 +221,7 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 			}
 			hitData["skip_counter_traps"] = true
 			hitData["timing"] = "before_damage"
-			e.triggerEffects(TriggerOnSpellHitBeforeDamage, skill, targetUnit, hitData)
-			if combatHit {
-				e.triggerSpellObservers(TriggerOnSpellHitBeforeDamage, attackerID, skill, hitData)
-			}
+			e.triggerSpellHitEffects(TriggerOnSpellHitBeforeDamage, attackerID, skill, targetUnit, hitData, combatHit)
 			actualSpellDamageByInstance := map[string]int{}
 			actualFriendlySpellDamageByInstance := map[string]int{}
 			e.runResolution("spell hit",
@@ -241,6 +255,9 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 								}
 							}
 							request.SkipPlayerShield = true
+							// All targets share this block, including protection that
+							// was active before the hit consumed the last shield.
+							request.shieldBlockedThisHit = spellDamage < dmg
 						}
 						for _, unit := range affectedUnits {
 							request.Target, request.Amount = unit, spellDamage
@@ -271,11 +288,10 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 					e.applyTemporarySpellHitStatus(attackerID, skill, resolvedUnits)
 
 					hitData["timing"] = "after_damage"
-					e.triggerEffects(TriggerOnSpellHit, skill, resolvedTargetUnit, hitData)
+					e.triggerSpellHitEffects(TriggerOnSpellHit, attackerID, skill, resolvedTargetUnit, hitData, combatHit)
 					// A targeted sorcery may use its own hit handler to resolve
 					// its effect. Field observers see only combat spells hit.
 					if combatHit {
-						e.triggerSpellObservers(TriggerOnSpellHit, attackerID, skill, hitData)
 						e.triggerSparkMothAfterSpellHit(skill)
 					}
 					if skill.Statuses[StatusNextFrontRowRange] > 0 {

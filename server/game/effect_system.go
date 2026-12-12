@@ -65,6 +65,7 @@ type EffectHandler func(ctx *EffectContext) error
 
 // CardEffect represents a registered effect for a specific card
 type CardEffect struct {
+	enabled    func(*CardInstance) bool
 	CardNumber string
 	Trigger    EffectTrigger
 	Handler    EffectHandler
@@ -161,9 +162,25 @@ func (r *EffectRegistry) GetBehavior(cardNumber string) CardBehavior {
 
 // Register adds an effect for a card
 func (r *EffectRegistry) Register(cardNumber string, trigger EffectTrigger, handler EffectHandler) {
+	r.registerPassive(cardNumber, trigger, nil, handler)
+}
+
+// Expose the same activation predicate at collection and resolution. An
+// inactive ability must never be offered as a simultaneous trigger.
+func (r *EffectRegistry) registerPassive(cardNumber string, trigger EffectTrigger, enabled func(*CardInstance) bool, handler EffectHandler) {
+	if enabled != nil {
+		run := handler
+		handler = func(ctx *EffectContext) error {
+			if !enabled(ctx.Source) {
+				return nil
+			}
+			return run(ctx)
+		}
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.effects[cardNumber] = append(r.effects[cardNumber], &CardEffect{
+		enabled:    enabled,
 		CardNumber: cardNumber,
 		Trigger:    trigger,
 		Handler:    handler,
@@ -340,6 +357,10 @@ func (e *Engine) triggerFieldEffects(trigger EffectTrigger, playerID int, eventS
 }
 
 func (e *Engine) triggerFieldEffectsWithData(trigger EffectTrigger, playerID int, eventSource *CardInstance, extraData map[string]any) bool {
+	if e.manualTriggerOrder() {
+		e.runTriggerGroup(triggerLabel(trigger), e.fieldTriggers(trigger, playerID, eventSource, extraData))
+		return e.State.PendingAction != nil
+	}
 	ps := e.State.Players[playerID]
 	allCards := e.ruleSources(ps)
 	counterCandidates := []*CardInstance{}
@@ -368,9 +389,14 @@ func (e *Engine) triggerFieldEffectsWithData(trigger EffectTrigger, playerID int
 	return e.promptCounterTrapQueue(counterCandidates, trigger, eventSource, extraData, nil)
 }
 
-func (e *Engine) notifyCardEntered(playerID int, card *CardInstance, extraData map[string]any) {
+func (e *Engine) notifyCardEntered(playerID int, card *CardInstance, extraData map[string]any, own ...EffectTrigger) {
 	if card == nil || playerID < 0 || playerID >= len(e.State.Players) {
 		return
+	}
+	if !e.manualTriggerOrder() {
+		for _, t := range own {
+			e.triggerEffects(t, card, nil, nil)
+		}
 	}
 	if boolFromData(extraData, "learned_skill") && card != nil && isCombatSpellCard(card.Card) {
 		for _, modifier := range append([]TemporaryModifier(nil), e.State.Players[playerID].TempModifiers...) {
@@ -383,6 +409,15 @@ func (e *Engine) notifyCardEntered(playerID int, card *CardInstance, extraData m
 	data := cloneExtraData(extraData)
 	data["entered_player"] = playerID
 	data["entered_card"] = card
+	if e.manualTriggerOrder() {
+		var group []orderedTrigger
+		for _, t := range own {
+			group = append(group, e.cardTriggers(t, card, nil, nil)...)
+		}
+		group = append(group, e.allFieldTriggers(TriggerOnCardEnter, playerID, card, data)...)
+		e.runTriggerGroup("卡牌入场", group)
+		return
+	}
 	e.triggerAllFields(TriggerOnCardEnter, playerID, card, data)
 }
 

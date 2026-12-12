@@ -138,10 +138,7 @@ func (e *Engine) handleConsume(playerID int, action ActionMessage) error {
 	})
 
 	// Trigger 消耗 effects
-	e.triggerEffects(TriggerOnConsume, card, nil, map[string]any{
-		"gained": gains,
-	})
-	e.triggerAllFields(TriggerOnConsume, playerID, card, map[string]any{
+	e.triggerWithFields(TriggerOnConsume, playerID, card, nil, map[string]any{"gained": gains}, map[string]any{
 		"consumed_player": playerID,
 		"gained":          gains,
 	})

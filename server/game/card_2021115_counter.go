@@ -16,6 +16,10 @@ func (b Card2021115InfusionRuneE) CanTriggerCounter(ctx *CounterContext) bool {
 		len(b.resettableMainSpells(ctx.Engine, ctx.Source, ctx.Event.DefenseSkills)) > 0
 }
 
+func (b Card2021115InfusionRuneE) MatchesSpellBattle(ctx *EffectContext) bool {
+	return len(b.resettableMainSpells(ctx.Engine, ctx.Source, spellInstancesFromData(ctx.ExtraData, "defense_skills"))) > 0
+}
+
 func (b Card2021115InfusionRuneE) OnDefend(ctx *EffectContext) error {
 	e := ctx.Engine
 	targets := b.resettableMainSpells(e, ctx.Source, spellInstancesFromData(ctx.ExtraData, "defense_skills"))

@@ -64,13 +64,7 @@ func resolveOkoruObserve(e *Engine, playerID int, looked []*CardInstance, select
 	ps.Deck = append(append(top, rest...), bottom...)
 	e.appendCardsToHand(playerID, drawn)
 	for _, card := range drawn {
-		ps.DrawCountThisTurn++
-		e.emit(GameEvent{Type: "draw_card", Player: playerID, Data: map[string]any{"card": cardToInfo(card)}})
-		e.triggerFieldEffectsWithData(TriggerOnDraw, playerID, card, map[string]any{
-			"drawn_card":           card,
-			"drawn_player":         playerID,
-			"draw_count_this_turn": ps.DrawCountThisTurn,
-		})
+		e.notifyCardDrawn(playerID, card)
 	}
 	e.enforceImmediateHandLimitAfterHandGain(playerID)
 	if len(drawn) > 0 && ps.Hero != nil {

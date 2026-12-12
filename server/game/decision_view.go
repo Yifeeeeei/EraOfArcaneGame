@@ -31,6 +31,8 @@ func pendingActionUI(p *PendingAction) map[string]any {
 		return map[string]any{"kind": "allocation", "total": p.AllocationTotal}
 	}
 	switch p.Type {
+	case "trigger_order":
+		ui["kind"] = "trigger_order"
 	case "water_divination_search", "okoru_observe", "foresight_orb_reorder", "council_guard_reorder", "rose_prophet_reorder":
 		ui["kind"] = "reorder"
 		if p.Type == "council_guard_reorder" {
@@ -65,8 +67,8 @@ func cardPreparationUI(card *CardInstance) string {
 // Allocation keeps distinct candidate selection separate from integer amounts.
 // Older clients may omit amounts and retain the original first-target remainder.
 func (e *Engine) SetAllocatedPendingAction(player int, kind, prompt string, candidates []map[string]any, minSelect, maxSelect, total int, callback func([]string)) {
-	action := e.setPendingActionWithOptions(player, kind, prompt, candidates, minSelect, maxSelect, nil, false, callback, nil, nil, nil, nil)
-	if action != nil {
-		action.AllocationTotal = total
-	}
+	e.queuePendingAction(&PendingAction{
+		PlayerID: player, Type: kind, Prompt: prompt, Candidates: candidates,
+		MinSelect: minSelect, MaxSelect: maxSelect, AllocationTotal: total, Callback: callback,
+	})
 }

@@ -1,10 +1,12 @@
 package match
 
 import (
+	"encoding/json"
 	"eraofarcane/bot"
 	"eraofarcane/cards"
 	"eraofarcane/game"
 	"eraofarcane/model"
+	"errors"
 	"fmt"
 	"log"
 	"math/rand"
@@ -25,6 +27,8 @@ type Room struct {
 	manager          *RoomManager
 	isStarting       bool
 	isFinished       bool
+	closed           bool
+	idleTimer        *time.Timer
 	botCancel        func()
 	botDone          chan struct{}
 	botError         string
@@ -34,19 +38,26 @@ type Room struct {
 	defenseRevision  uint64
 	reconnectTimers  [4]*time.Timer
 	lobbyMu          sync.Mutex
-	mu               sync.Mutex
+	lastPresence     [4]bool // guarded by lobbyMu
+	// Seat replacement and disconnect forfeits must not interleave with an
+	// action accepted from the prior connection. Engine callbacks take mu,
+	// so mu itself cannot be held across an engine call.
+	seatMu sync.Mutex
+	mu     sync.Mutex
 }
 
 // PlayerSeat identifies a particular connection to a player slot.
 type PlayerSeat struct {
-	Slot        int
-	Reconnected bool
-	Disconnect  func()
-	IsCurrent   func() bool
-	SetReady    func(bool) error
-	Move        func(int) error
-	AddBot      func(int, string) error
-	RemoveBot   func(int) error
+	Slot         int
+	Reconnected  bool
+	Done         <-chan ConnectionEnd
+	Disconnect   func()
+	IsCurrent    func() bool
+	HandleAction func(game.ActionMessage) (uint64, bool, error)
+	SetReady     func(bool) error
+	Move         func(int) error
+	AddBot       func(int, string) error
+	RemoveBot    func(int) error
 }
 
 // RoomPlayer represents a player in a room
@@ -59,6 +70,7 @@ type RoomPlayer struct {
 	IsConnected bool                       `json:"is_connected"`
 	IsBot       bool                       `json:"is_bot"`
 	botProfile  string
+	done        chan ConnectionEnd
 }
 
 // RoomSpectator represents a read-only observer connection in a room.
@@ -67,6 +79,12 @@ type RoomSpectator struct {
 	Name        string                     `json:"name"`
 	SendFn      func(event game.GameEvent) `json:"-"`
 	IsConnected bool                       `json:"is_connected"`
+	done        chan ConnectionEnd
+}
+
+type SpectatorSeat struct {
+	Done       <-chan ConnectionEnd
+	Disconnect func()
 }
 
 // RoomManager manages all game rooms
@@ -82,7 +100,9 @@ func NewRoomManager() *RoomManager {
 	}
 }
 
-// CreateRoom creates a new room
+var ErrRoomCapacity = errors.New("暂无可用房间号，请稍后重试")
+
+// CreateRoom returns nil when all four-digit room numbers are in use.
 func (rm *RoomManager) CreateRoom() *Room {
 	return rm.createRoom(false)
 }
@@ -93,27 +113,27 @@ func (rm *RoomManager) CreateTestRoom() *Room {
 }
 
 func (rm *RoomManager) createRoom(testMode bool) *Room {
-	return rm.createRoomWithTutorialOwner(testMode, "")
-}
-
-func (rm *RoomManager) createRoomWithTutorialOwner(testMode bool, owner string) *Room {
-	return rm.createConfiguredRoom(game.ModeDuel, testMode, owner)
+	return rm.createConfiguredRoom(game.ModeDuel, testMode, "", nil)
 }
 
 func (rm *RoomManager) CreateTeamRoom(testMode bool) *Room {
-	return rm.createConfiguredRoom(game.ModeTeams, testMode, "")
+	return rm.createConfiguredRoom(game.ModeTeams, testMode, "", nil)
 }
 
 func (r *Room) Capacity() int { return r.Mode.Seats() }
 
-func (rm *RoomManager) createConfiguredRoom(mode game.MatchMode, testMode bool, owner string) *Room {
+func (rm *RoomManager) createConfiguredRoom(mode game.MatchMode, testMode bool, owner string, opponent *RoomPlayer) *Room {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
 
-	id := fmt.Sprintf("%04d", rand.Intn(10000))
-	// Ensure unique
-	for _, exists := rm.rooms[id]; exists; _, exists = rm.rooms[id] {
-		id = fmt.Sprintf("%04d", rand.Intn(10000))
+	const roomNumbers = 10000
+	if len(rm.rooms) >= roomNumbers {
+		return nil
+	}
+	start := rand.Intn(roomNumbers)
+	id := fmt.Sprintf("%04d", start)
+	for i := 1; rm.rooms[id] != nil; i++ {
+		id = fmt.Sprintf("%04d", (start+i)%roomNumbers)
 	}
 
 	room := &Room{
@@ -124,6 +144,8 @@ func (rm *RoomManager) createConfiguredRoom(mode game.MatchMode, testMode bool, 
 		manager:          rm,
 		tutorialPlayerID: owner,
 	}
+	// Reserve AI seats before any caller can discover the room.
+	room.Players[1] = opponent
 	logger, err := newRoomLogger(id, testMode)
 	if err != nil {
 		log.Printf("[RoomLog %s] disabled: %v", id, err)
@@ -132,39 +154,53 @@ func (rm *RoomManager) createConfiguredRoom(mode game.MatchMode, testMode bool, 
 		room.LogRoomEvent("room_created", map[string]any{"test_mode": testMode})
 	}
 	rm.rooms[id] = room
+	room.mu.Lock()
+	room.updateIdleTimerLocked()
+	room.mu.Unlock()
 	return room
 }
 
 // JoinSpectator adds or reconnects a read-only observer without occupying a
 // player slot or requiring a deck.
 func (r *Room) JoinSpectator(spectatorID, name string, sendFn func(game.GameEvent)) error {
+	_, err := r.ConnectSpectator(spectatorID, name, sendFn)
+	return err
+}
+
+// ConnectSpectator gives a socket its own disconnect handle. A late close
+// from a previous socket must never unregister a replacement.
+func (r *Room) ConnectSpectator(spectatorID, name string, sendFn func(game.GameEvent)) (SpectatorSeat, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.finishedAndEmptyLocked() {
-		return fmt.Errorf("room has closed")
+	if r.closed || r.finishedAndEmptyLocked() {
+		return SpectatorSeat{}, fmt.Errorf("room has closed")
 	}
 	if r.tutorialPlayerID != "" {
-		return fmt.Errorf("教学房间不开放观战")
+		return SpectatorSeat{}, fmt.Errorf("教学房间不开放观战")
 	}
 
 	if r.Spectators == nil {
 		r.Spectators = make(map[string]*RoomSpectator)
 	}
-	if existing := r.Spectators[spectatorID]; existing != nil {
-		existing.Name = name
-		existing.SendFn = sendFn
-		existing.IsConnected = true
-		r.LogPlayerEvent("spectator_reconnected", -1, spectatorID, map[string]any{"name": name})
-		return nil
+	event := "spectator_joined"
+	if prior := r.Spectators[spectatorID]; prior != nil {
+		replaceConnection(&prior.done)
+		event = "spectator_reconnected"
 	}
-	r.Spectators[spectatorID] = &RoomSpectator{
+	connection := &RoomSpectator{
 		ID:          spectatorID,
 		Name:        name,
 		SendFn:      sendFn,
 		IsConnected: true,
+		done:        make(chan ConnectionEnd, 1),
 	}
-	r.LogPlayerEvent("spectator_joined", -1, spectatorID, map[string]any{"name": name})
-	return nil
+	r.Spectators[spectatorID] = connection
+	r.updateIdleTimerLocked()
+	r.LogPlayerEvent(event, -1, spectatorID, map[string]any{"name": name})
+	return SpectatorSeat{
+		Done:       connection.done,
+		Disconnect: func() { r.disconnectSpectator(spectatorID, connection) },
+	}, nil
 }
 
 // GetRoom returns a room by ID
@@ -187,12 +223,33 @@ func (rm *RoomManager) removeRoom(room *Room) {
 		rm.mu.Unlock()
 		return
 	}
+	room.mu.Lock()
+	room.closed = true
+	room.updateIdleTimerLocked()
+	for _, player := range room.Players {
+		if player != nil {
+			endConnection(&player.done)
+		}
+	}
+	// A disconnected team can lose to a timer. In that case removal runs
+	// inside game_over, before the caller broadcasts the final spectator
+	// snapshot. Keep existing viewers attached through the result screen.
+	if !room.isFinished {
+		for _, spectator := range room.Spectators {
+			if spectator != nil {
+				endConnection(&spectator.done)
+			}
+		}
+	}
+	room.mu.Unlock()
 	delete(rm.rooms, room.ID)
 	rm.mu.Unlock()
 
 	room.stopBot()
 	room.stopTeamTimers()
-	room.LogRoomEvent("room_removed", nil)
+	// An engine game_over callback can be removing the last disconnected
+	// player. Taking a state snapshot here would re-enter the engine lock.
+	room.Logger.Write("room_removed", roomLogEntry{})
 	if err := room.Logger.Close(); err != nil {
 		log.Printf("[RoomLog %s] close failed: %v", room.ID, err)
 	}
@@ -215,9 +272,11 @@ func (r *Room) JoinRoom(playerID, name string, deck *model.Deck, sendFn func(gam
 }
 
 func (r *Room) JoinRoomAt(playerID, name string, deck *model.Deck, requested int, sendFn func(game.GameEvent)) (PlayerSeat, error) {
+	r.seatMu.Lock()
+	defer r.seatMu.Unlock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.finishedAndEmptyLocked() {
+	if r.closed || r.finishedAndEmptyLocked() {
 		return PlayerSeat{}, fmt.Errorf("room has closed")
 	}
 	if r.tutorialPlayerID != "" {
@@ -237,6 +296,7 @@ func (r *Room) JoinRoomAt(playerID, name string, deck *model.Deck, requested int
 			return PlayerSeat{}, fmt.Errorf("AI seat is reserved")
 		}
 		// The prior socket can close after the new one takes the same seat.
+		replaceConnection(&player.done)
 		connected := *player
 		connected.SendFn = sendFn
 		connected.IsConnected = true
@@ -284,19 +344,31 @@ func (r *Room) JoinRoomAt(playerID, name string, deck *model.Deck, requested int
 
 func (r *Room) playerSeatLocked(slot int, reconnected bool) PlayerSeat {
 	player := r.Players[slot]
+	player.done = make(chan ConnectionEnd, 1)
+	r.updateIdleTimerLocked()
 	return PlayerSeat{
 		Slot:        slot,
 		Reconnected: reconnected,
+		Done:        player.done,
 		Disconnect:  func() { r.disconnectPlayer(player.ID, player) },
 		IsCurrent: func() bool {
 			r.mu.Lock()
 			defer r.mu.Unlock()
-			for _, p := range r.Players[:r.Capacity()] {
-				if p == player && player.IsConnected {
-					return true
-				}
+			return r.currentSlotLocked(player) >= 0
+		},
+		HandleAction: func(action game.ActionMessage) (uint64, bool, error) {
+			r.seatMu.Lock()
+			defer r.seatMu.Unlock()
+			r.mu.Lock()
+			slot, engine := r.currentSlotLocked(player), r.Engine
+			r.mu.Unlock()
+			if slot < 0 {
+				return 0, false, fmt.Errorf("此席位已在另一连接打开")
 			}
-			return false
+			if engine == nil {
+				return 0, false, fmt.Errorf("game not started")
+			}
+			return engine.HandleActionWithRevision(slot, action)
 		},
 		SetReady: func(ready bool) error { return r.setReady(player, ready) },
 		Move:     func(destination int) error { return r.moveTeamSeat(player, destination) },
@@ -305,6 +377,17 @@ func (r *Room) playerSeatLocked(slot int, reconnected bool) PlayerSeat {
 			return r.setTeamBot(player, slot, nil)
 		},
 	}
+}
+
+func (r *Room) currentSlotLocked(player *RoomPlayer) int {
+	if !r.closed && player.IsConnected {
+		for i, p := range r.Players[:r.Capacity()] {
+			if p == player {
+				return i
+			}
+		}
+	}
+	return -1
 }
 
 // DisconnectPlayer marks a player as disconnected but keeps them in the room
@@ -319,12 +402,13 @@ func (r *Room) disconnectPlayer(playerID string, connection *RoomPlayer) {
 
 	for i, player := range r.Players {
 		if player != nil && player.ID == playerID && (connection == nil || connection == player) && player.IsConnected {
+			endConnection(&player.done)
 			if r.IsStarted || r.isStarting {
 				// Game in progress: keep player data, just disconnect
 				player.SendFn = nil
 				player.IsConnected = false
 				r.LogPlayerEvent("player_disconnected", i, playerID, nil)
-				if r.Mode == game.ModeTeams && !r.isFinished {
+				if r.Mode == game.ModeTeams && !r.isFinished && !r.closed {
 					r.scheduleTeamDisconnect(i, player)
 				}
 			} else {
@@ -332,6 +416,7 @@ func (r *Room) disconnectPlayer(playerID string, connection *RoomPlayer) {
 				r.LogPlayerEvent("player_left", i, playerID, nil)
 				r.Players[i] = nil
 			}
+			r.updateIdleTimerLocked()
 			break
 		}
 	}
@@ -363,12 +448,19 @@ func (r *Room) removeIfFinishedAndEmpty() {
 // DisconnectSpectator marks a read-only observer as disconnected without
 // touching player slots that may share the same browser-generated ID.
 func (r *Room) DisconnectSpectator(spectatorID string) {
+	r.disconnectSpectator(spectatorID, nil)
+}
+
+func (r *Room) disconnectSpectator(spectatorID string, connection *RoomSpectator) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if spectator := r.Spectators[spectatorID]; spectator != nil {
+	if spectator := r.Spectators[spectatorID]; spectator != nil && (connection == nil || connection == spectator) {
+		endConnection(&spectator.done)
 		spectator.SendFn = nil
 		spectator.IsConnected = false
+		delete(r.Spectators, spectatorID)
+		r.updateIdleTimerLocked()
 		r.LogPlayerEvent("spectator_disconnected", -1, spectatorID, nil)
 	}
 }
@@ -407,7 +499,7 @@ func (r *Room) isFullLocked() bool {
 }
 
 func (r *Room) readyToStartLocked() bool {
-	if !r.isFullLocked() || r.IsStarted || r.isStarting {
+	if r.closed || !r.isFullLocked() || r.IsStarted || r.isStarting {
 		return false
 	}
 	requireReady := r.requiresReadyLocked()
@@ -503,12 +595,23 @@ func (r *Room) StartGame() error {
 	}
 
 	r.mu.Lock()
+	if r.closed {
+		r.isStarting = false
+		r.mu.Unlock()
+		return fmt.Errorf("room has closed")
+	}
 	r.Engine = engine
 	r.IsStarted = true
 	r.isStarting = false
 	r.mu.Unlock()
 
-	r.LogRoomEvent("game_started", r.stateSnapshot())
+	if r.Logger != nil {
+		public := engine.GetStateForSpectator()
+		r.Logger.Write("game_started", roomLogEntry{Data: public, Snapshot: public})
+	}
+	if r.Mode == game.ModeTeams {
+		r.BroadcastLobby()
+	}
 	r.startBot()
 	return nil
 }
@@ -562,6 +665,45 @@ func (r *Room) sendGameEvent(event game.GameEvent, targetPlayer int) {
 	}
 }
 
+// A batch lives only for a single broadcast. Keep the public view separate
+// from each private hand, and never cache mutable engine data across turns.
+type stateBatch struct {
+	room    *Room
+	engine  *game.Engine
+	public  map[string]any
+	encoded json.RawMessage
+}
+
+func (b *stateBatch) send(slot int, send func(game.GameEvent)) {
+	var view map[string]any
+	if slot >= 0 {
+		view = b.room.PlayerStateView(slot)
+	}
+	if slot < 0 || b.room.Logger != nil {
+		// Another action can complete between two recipients. Refresh the
+		// shared public snapshot if the next private view already advanced.
+		if b.public == nil || slot >= 0 && b.public["revision"] != view["revision"] {
+			b.public = b.engine.GetStateForSpectator()
+			b.encoded = b.room.Logger.encodePublicState(b.public)
+		}
+		if slot < 0 {
+			view = b.public
+		}
+		b.room.Logger.write("state_sync", roomLogEntry{Player: intPtr(slot)}, b.encoded)
+	}
+	send(game.GameEvent{Type: "state_sync", Player: slot, Data: view})
+}
+
+// SendState refreshes only one connection on join or a rejected preflight.
+func (r *Room) SendState(slot int, send func(game.GameEvent)) {
+	engine := r.EngineSnapshot()
+	if engine == nil || send == nil || slot < -1 || slot >= r.Capacity() {
+		return
+	}
+	batch := stateBatch{room: r, engine: engine}
+	batch.send(slot, send)
+}
+
 // BroadcastState sends each connected player their own serialized view.
 func (r *Room) BroadcastState() {
 	r.mu.Lock()
@@ -585,15 +727,13 @@ func (r *Room) BroadcastState() {
 	r.mu.Unlock()
 
 	r.syncTeamDefenseTimer(engine)
+	batch := stateBatch{room: r, engine: engine}
 	for _, recipient := range players {
-		r.LogStateSync(recipient.player)
-		recipient.sendFn(game.GameEvent{
-			Type:   "state_sync",
-			Player: recipient.player,
-			Data:   r.PlayerStateView(recipient.player),
-		})
+		batch.send(recipient.player, recipient.sendFn)
 	}
-	r.sendSpectatorState(engine, spectators)
+	for _, send := range spectators {
+		batch.send(-1, send)
+	}
 }
 
 // BroadcastSpectatorState sends the public serialized view to connected spectators.
@@ -607,7 +747,10 @@ func (r *Room) BroadcastSpectatorState() {
 	spectators := r.spectatorSendFnsLocked()
 	r.mu.Unlock()
 
-	r.sendSpectatorState(engine, spectators)
+	batch := stateBatch{room: r, engine: engine}
+	for _, send := range spectators {
+		batch.send(-1, send)
+	}
 }
 
 func (r *Room) spectatorSendFnsLocked() []func(game.GameEvent) {
@@ -619,17 +762,6 @@ func (r *Room) spectatorSendFnsLocked() []func(game.GameEvent) {
 		sendFns = append(sendFns, spectator.SendFn)
 	}
 	return sendFns
-}
-
-func (r *Room) sendSpectatorState(engine *game.Engine, sendFns []func(game.GameEvent)) {
-	for _, sendFn := range sendFns {
-		r.LogStateSync(-1)
-		sendFn(game.GameEvent{
-			Type:   "state_sync",
-			Player: -1,
-			Data:   engine.GetStateForSpectator(),
-		})
-	}
 }
 
 // RoomInfo returns a serializable room info
@@ -655,9 +787,11 @@ func (r *Room) RoomInfo() map[string]any {
 			if r.Players[i].IsConnected {
 				playerCount++
 			}
-			id := r.Players[i].ID
-			if r.tutorialPlayerID != "" || r.Mode == game.ModeTeams {
-				id = ""
+			// Human IDs resume seats. Never include them in lobby broadcasts,
+			// room-list responses or another player's joined message.
+			id := ""
+			if r.Players[i].IsBot && r.tutorialPlayerID == "" && r.Mode != game.ModeTeams {
+				id = r.Players[i].ID
 			}
 			seat := map[string]any{
 				"id":           id,
@@ -684,7 +818,7 @@ func (r *Room) RoomInfo() map[string]any {
 	for _, spectator := range r.Spectators {
 		if spectator != nil && spectator.IsConnected {
 			spectators = append(spectators, map[string]any{
-				"id":           spectator.ID,
+				"id":           "",
 				"name":         spectator.Name,
 				"is_connected": spectator.IsConnected,
 			})
@@ -692,35 +826,39 @@ func (r *Room) RoomInfo() map[string]any {
 	}
 	info["spectators"] = spectators
 	info["spectator_count"] = len(spectators)
-	if r.Logger != nil {
-		info["log_path"] = r.Logger.Path()
-	}
-
 	return info
 }
 
 func spectatorGameEvent(event game.GameEvent) (game.GameEvent, bool) {
 	switch event.Type {
-	case "room_update", "game_setup", "game_start", "phase_change", "turn_start", "spell_cast", "spell_reaction",
+	case "room_update", "seat_presence", "game_setup", "game_start", "phase_change", "turn_start", "spell_cast", "spell_reaction",
 		"defense_success", "defense_delegated", "player_defeated", "spell_hit", "unit_attack", "unit_moved", "unit_destroyed",
 		"unit_returned", "game_over", "ability_used", "defense_attempt", "discard", "deck_reveal",
 		"use_item", "place_terrain", "consume", "counter_revealed", "item_cancelled",
-		"spell_hit_cancelled", "card_removed_from_game", "summon":
+		"spell_hit_cancelled", "card_removed_from_game", "summon", "legendary_vfx":
 		return event, true
 	case "learn_skill", "equip":
 		card, _ := event.Data["card"].(map[string]any)
-		if len(card) == 0 || card["is_set_counter"] == true {
+		if len(card) == 0 || card["is_set_counter"] == true || card["hidden"] == true || card["is_hidden"] == true {
 			return game.GameEvent{}, false
+		}
+		publicCard := map[string]any{
+			"instance_id": card["instance_id"],
+			"name":        card["name"],
+			"category":    card["category"],
+			"owner":       card["owner"],
+		}
+		if event.Type == "equip" {
+			for _, key := range []string{"number", "type", "tag", "output_path"} {
+				if value, ok := card[key]; ok {
+					publicCard[key] = value
+				}
+			}
 		}
 		event.Data = map[string]any{
 			"player": event.Data["player"],
 			"slot":   event.Data["slot"],
-			"card": map[string]any{
-				"instance_id": card["instance_id"],
-				"name":        card["name"],
-				"category":    card["category"],
-				"owner":       card["owner"],
-			},
+			"card":   publicCard,
 		}
 		return event, true
 	case "damage_prevented":
@@ -815,15 +953,8 @@ func (r *Room) LogGameEvent(event game.GameEvent, targetPlayer int) {
 	})
 }
 
-func (r *Room) LogStateSync(player int) {
-	r.Logger.Write("state_sync", roomLogEntry{
-		Player:   intPtr(player),
-		Snapshot: r.stateSnapshot(),
-	})
-}
-
 func (r *Room) stateSnapshot() map[string]any {
-	if r == nil {
+	if r == nil || r.Logger == nil {
 		return nil
 	}
 	engine := r.EngineSnapshot()

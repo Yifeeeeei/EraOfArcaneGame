@@ -6,9 +6,18 @@ func (Card3321015StaticBarrier) ID() string { return "3321015" }
 
 func (Card3321015StaticBarrier) Name() string { return "静电屏障" }
 
-func (Card3321015StaticBarrier) OnDefend(ctx *EffectContext) error {
-	success, _ := ctx.ExtraData["defense_success"].(bool)
-	if success {
+func (Card3321015StaticBarrier) MatchesSpellBattle(ctx *EffectContext) bool {
+	if !isMainDefense(ctx) {
+		return false
+	}
+	if success, known := ctx.ExtraData["defense_success"].(bool); !known || success {
+		return false
+	}
+	return true
+}
+
+func (b Card3321015StaticBarrier) OnDefend(ctx *EffectContext) error {
+	if !b.MatchesSpellBattle(ctx) {
 		return nil
 	}
 	attackerID, _ := ctx.ExtraData["attacker"].(int)

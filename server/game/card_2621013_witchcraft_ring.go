@@ -6,6 +6,11 @@ func (Card2621013WitchcraftRing) ID() string { return "2621013" }
 
 func (Card2621013WitchcraftRing) Name() string { return "巫术指环" }
 
+func (Card2621013WitchcraftRing) MatchesStatusGain(ctx *EffectContext) bool {
+	return ctx.Target != nil && ctx.Target.Card != nil && ctx.ExtraData["status"] == StatusWeaken && ctx.Target.OwnerID != ctx.PlayerID &&
+		canInstanceBeWeakened(ctx.Target) && triggeredTurnAvailable(ctx.Source)
+}
+
 func (Card2621013WitchcraftRing) OnStatusGain(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Target == nil || ctx.Target.Card == nil || ctx.ExtraData == nil {
 		return nil

@@ -2,8 +2,32 @@ package game
 
 import (
 	"eraofarcane/model"
+	"fmt"
 	"strings"
 )
+
+func (e *Engine) promptWeakenDistribution(ctx *EffectContext, actionType string, layers int) {
+	candidates := e.enemySkills(ctx.PlayerID, canInstanceBeWeakened)
+	prompt := fmt.Sprintf("%s：向敌方法术分配%d层虚弱", ctx.Source.Card.Name, layers)
+	e.SetAllocatedPendingAction(ctx.PlayerID, actionType, prompt, candidates, 1, layers, layers, func(selected []string) {
+		if len(selected) == 0 {
+			return
+		}
+		// A legacy selection with no amounts assigns its remainder to the
+		// first selected target. Trigger each target once, in selection order.
+		amounts := make(map[string]int)
+		for _, id := range selected {
+			amounts[id]++
+		}
+		amounts[selected[0]] += layers - len(selected)
+		for _, id := range selected {
+			if amount := amounts[id]; amount > 0 {
+				e.addStatus(e.findEnemySkill(ctx.PlayerID, id), StatusWeaken, amount)
+				delete(amounts, id)
+			}
+		}
+	})
+}
 
 func (e *Engine) resolveLavaArmorYeYanShieldBreak(playerID int) {
 	if e == nil || playerID < 0 || playerID >= len(e.State.Players) {

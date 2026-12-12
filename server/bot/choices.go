@@ -12,6 +12,9 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 	if pa == nil {
 		return Decision{}
 	}
+	if pa.Type == "entry_devour" {
+		return p.chooseEntryDevour(pa)
+	}
 	if p.profile == DreamWaterProfileID {
 		if decision, ok := p.dreamChoice(newDreamPosition(s, opts)); ok {
 			return decision
@@ -273,15 +276,6 @@ func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 	if s.Mode == game.ModeTeams {
 		return p.singleMainDefense(s, opts, max(70, risk), decline)
 	}
-	var spells []*card
-	for _, c := range append(s.You.spells(), s.You.Hand...) {
-		if c != nil && opts[c.ID].CanDefend && !c.Sorcery {
-			spells = append(spells, c)
-		}
-	}
-	if len(spells) > 12 {
-		spells = spells[:12]
-	}
 	best := 100000
 	var result Decision
 	preferredPayment := opts
@@ -296,31 +290,23 @@ func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 			}
 		}
 	}
-	for mask := 1; mask < (1 << len(spells)); mask++ {
-		power := 0
-		cost := map[string]int{}
-		ids := []string{}
-		scrolls := []string{}
-		penalty := 0
-		for i, c := range spells {
-			if mask&(1<<i) == 0 {
-				continue
-			}
-			power += c.DefensePower
-			cost = plus(cost, opts[c.ID].DefenseCost)
-			penalty += 5
-			if c.Number == "3121109" {
-				penalty += 8
-			}
-			if c.Scroll {
-				scrolls = append(scrolls, c.ID)
-				penalty += 8
-			} else {
-				ids = append(ids, c.ID)
-			}
+	penalties := map[string]int{}
+	sources := availableDefenseSources(s, opts)
+	for _, source := range sources {
+		if source.c.Number == "3121109" || source.c.Scroll {
+			penalties[source.c.ID] = 8
 		}
+	}
+	eachDefense(sources, func(main *card, boosts []string, cost map[string]int, power int) {
 		if power < s.defensePower() {
-			continue
+			return
+		}
+		penalty := 5*(1+len(boosts)) + penalties[main.ID] + sum(cost)*2
+		for _, id := range boosts {
+			penalty += penalties[id]
+		}
+		if penalty >= best {
+			return
 		}
 		allowHero := remaining <= 0 || critical || posture
 		pay, overexert, ok := defensivePayment(s, preferredPayment, cost, allowHero)
@@ -328,9 +314,9 @@ func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 			pay, overexert, ok = defensivePayment(s, opts, cost, allowHero)
 		}
 		if !ok {
-			continue
+			return
 		}
-		penalty += sum(cost)*2 + len(overexert)*8
+		penalty += len(overexert) * 8
 		for _, id := range overexert {
 			if id == s.You.Hero.ID {
 				penalty += 30
@@ -344,14 +330,14 @@ func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 			budget = 55
 		}
 		if remaining > 0 && penalty > budget {
-			continue
+			return
 		}
-		move := action("defend", map[string]any{"skill_ids": ids, "scroll_ids": scrolls, "boost_ids": []string{}, "overexert_ids": overexert, "payment": pay})
+		move := defenseAction(main, boosts, overexert, pay)
 		if penalty < best && !p.blocked[Fingerprint(move)] {
 			best = penalty
 			result = Decision{move, "比较伤害、负面状态和可用负载后，选择低成本防御"}
 		}
-	}
+	})
 	if result.Action.Action != "" {
 		return result
 	}

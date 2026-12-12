@@ -10,10 +10,16 @@ type Card4311103DancerTraki struct{ AlwaysActive }
 func (Card4311103DancerTraki) ID() string   { return "4311103" }
 func (Card4311103DancerTraki) Name() string { return "舞女 特拉奇" }
 
+func (Card4311103DancerTraki) AbilityElementCost(trigger EffectTrigger) map[string]int {
+	if trigger == TriggerUltimate {
+		return map[string]int{model.ElementAir: 2}
+	}
+	return nil
+}
+
 func (b Card4311103DancerTraki) OnUltimate(ctx *EffectContext) error {
 	e := ctx.Engine
-	cost := map[string]int{model.ElementAir: 2}
-	if !e.payCostForAction(e.State.Players[ctx.PlayerID], cost, ActionMessage{}) {
+	if !e.payCostForAction(e.State.Players[ctx.PlayerID], b.AbilityElementCost(TriggerUltimate), ActionMessage{Data: ctx.ExtraData}) {
 		return fmt.Errorf("舞女 特拉奇需要支付2气")
 	}
 	choices := []map[string]any{

@@ -10,6 +10,11 @@ func (Card3211102DragonSnowfield) ID() string { return "3211102" }
 
 func (Card3211102DragonSnowfield) Name() string { return "龙吟雪域" }
 
+func (Card3211102DragonSnowfield) MatchesSpellHit(ctx *EffectContext) bool {
+	player, ok := spellCasterFromData(ctx)
+	return ok && ctx.Engine.validSeat(player) && len(ctx.Engine.dragonSnowfieldFreezeCandidates(player)) > 0
+}
+
 func (Card3211102DragonSnowfield) OnSpellHit(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil {
 		return nil
@@ -31,7 +36,9 @@ func (Card3211102DragonSnowfield) OnSpellHit(ctx *EffectContext) error {
 			if target == nil || target.Position == nil || (target.OwnerID != casterID && !ctx.Engine.isInSpellRangeOn(casterID, target.OwnerID, target.Position.Col, target.Position.Row, false)) {
 				return fmt.Errorf("invalid dragon snowfield freeze target")
 			}
-			ctx.Engine.addStatus(target, StatusFreeze, 1)
+			if ctx.Engine.addStatus(target, StatusFreeze, 1) {
+				ctx.Engine.emitLegendaryVFX("snowfield_freeze", map[string]any{"target_id": target.InstanceID})
+			}
 			source := ctx.Engine.findSkill(ctx.Engine.State.Players[ownerID], sourceID)
 			if source == nil {
 				return nil
@@ -49,24 +56,15 @@ func (e *Engine) dragonSnowfieldFreezeCandidates(casterID int) []map[string]any 
 	if e == nil || casterID < 0 || casterID >= len(e.State.Players) {
 		return nil
 	}
-	candidates := []map[string]any{}
-	ownerID := e.opponentID(casterID)
-	ps := e.State.Players[ownerID]
-	for col := 0; col < 3; col++ {
-		for row := 0; row < 3; row++ {
-			unit := ps.Units[col][row]
-			if unit == nil || unit.CurrentLife <= 0 || !e.IsInSpellRange(casterID, col, row, false) {
-				continue
-			}
-			info := cardToInfo(unit)
-			info["side"] = "enemy"
-			info["zone"] = "unit"
-			info["position"] = Position{Col: col, Row: row}
-			candidates = append(candidates, info)
+	var candidates []map[string]any
+	for _, unit := range e.enemyUnitsInSpellRange(casterID) {
+		if unit.CurrentLife > 0 {
+			candidates = append(candidates, candidateInfo(unit, "unit", "enemy"))
 		}
 	}
-	candidates = append(candidates, e.friendlyUnits(casterID, true, nil)...)
-	return candidates
+	return append(candidates, e.alliedUnits(casterID, true, func(unit *CardInstance) bool {
+		return unit.CurrentLife > 0
+	})...)
 }
 
 func (e *Engine) promptDragonSnowfieldSummon(ownerID int, source *CardInstance) {
@@ -95,6 +93,7 @@ func (e *Engine) promptDragonSnowfieldSummon(ownerID int, source *CardInstance) 
 			if e.summonFreshCardAtPosition(ownerID, "1201101", pos, true) == nil {
 				return fmt.Errorf("failed to summon frost dragon")
 			}
+			e.emitLegendaryVFX("snowfield_dragon", map[string]any{"player": ownerID, "position": pos})
 			return nil
 		})
 }

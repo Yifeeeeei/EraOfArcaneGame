@@ -138,10 +138,10 @@ separate persistent `agent-player connect` process with a distinct stable
 newline-delimited JSON written to each client's stdin. `sample-deck` is available
 for a first smoke match.
 
-Do not commit match transcripts, reviews, evolving strategy, deck experiments,
-or the match workbook. They belong under the ignored `agent-data/` directory,
-not under `docs/`. Repository documentation should contain only the reusable
-instructions required for another agent to operate the workflow.
+Keep agent match transcripts, internal reviews, strategy experiments and
+agent match workbooks in the ignored `agent-data/` directory. Put material
+for the game author to review or maintain in the ignored `docs/project/`
+directory. Only reusable workflow instructions belong in versioned docs.
 
 Shared cross-machine match knowledge lives in the separate repository:
 
@@ -176,7 +176,7 @@ The game should be understandable from Go code alone. JSON snapshots are referen
 
 - A horizontal card may still use `回合技` / `绝技` unless that specific card text or implementation says otherwise.
 - A `消耗:` effect is different from a normal `回合技`: it pays by turning a vertical card horizontal, so it cannot be used when the source is already horizontal. Most `消耗:` cards should be implemented through `TriggerOnConsume` so `handleConsume` enforces this. Cards such as `渡鸦信使` that use an active button for `消耗:` must explicitly reject horizontal sources and set themselves horizontal without granting their printed load.
-- Defensive payment uses `透支`, not `消耗`. During a defense window the player selects defense skills, optional boost skills, and units to overexert, then confirms together. Overexerting a unit turns it horizontal only for paying that defense cost; it does not trigger consume effects, does not grant elements to the pool, and any excess load is lost.
+- Defensive payment uses `透支`, not `消耗`. During a defense window the player selects one main defense spell, any number of legal boosts, and units to overexert, then confirms together. Overexerting a unit turns it horizontal only for paying that defense cost; it does not trigger consume effects, does not grant elements to the pool, and any excess load is lost.
 - End-of-turn cleanup follows the actual phase order: discard down to hand limit, reset cards, then settle marks. This matters for `冷却`: a horizontal skill with `冷却1` must fail to reset while the mark is still present, then the mark is removed, leaving the skill unavailable for the next turn as intended.
 - Reactive sorceries such as `冰封消解` are not normal main-phase attack spells. Model them with explicit reaction behavior and a frontend action during the defense/spell window.
 - If a card implements `SpellReactionBehavior`, make sure it is exposed to the frontend as `can_react`. Forgetting this makes the backend effect technically present but impossible for a human to use. Current reaction examples include `冰封消解`, `风洞`, and `虹吸`.
@@ -369,6 +369,7 @@ Do not hardcode frontend API calls to `localhost`; in the browser, localhost mea
 
 - This project is changing quickly. Before investigating a bug or starting new implementation work, sync with the latest `main` when possible; the issue may already be fixed. If the worktree is dirty, inspect the changes first and do not overwrite user work.
 - Keep commits small and descriptive.
+- Keep open rulings, review sheets, and other files the author works with in Git-ignored `docs/project/`. Link current items from `docs/project/README.md` and keep past reviews in `docs/project/历史记录/`. Leave scripts, test outputs, and agent working files in `agent-data/`. Publish only confirmed rules.
 - Do not commit generated binaries.
 - Do not commit stale progress notes unless they are updated to current facts.
 - If adding a new playable card behavior, add or update tests.
@@ -439,5 +440,16 @@ The rule author's rulings in issues #166–#174 supersede older conflicting note
 - No defense main spell means no successful defense even at zero attacking power. Existing element pools remain usable during defense/counters; ordinary consume is forbidden there. Stun blocks tap payments, not every active ability.
 - Auras stack unless explicitly stated otherwise. Implementation slot capacity is 99, not a game-rule limit of 8.
 - Stealth does not form a front row. It prevents opposing single-target selection even with pierce; area centers are regions and may contain stealth units.
-- Devour eligibility comes from the printed requirement and can include equipment or learned skills. Player-selected trigger ordering is deferred in #174: keep deterministic order and preserve every legal trigger for now.
+- Devour eligibility comes from the printed requirement and can include equipment or learned skills. Preserve deterministic automatic ordering by default. For manual 1v1 ordering, group simultaneous public triggers for the current turn player. Keep optional choices and private responses with their owners.
 - A departed source does not erase otherwise legal results; skip results requiring the departed battlefield instance. Petrification/effect invalidation can cancel queued source effects and deathrattles. Control transfer also transfers attached bound skills and subsequent zone ownership to the new player.
+
+## Confirmed 1v1 rulings (2026-12-12)
+
+See sections 7, 13 and 23 of the [core rules](docs/rules/core-rules.md).
+
+- Resolve the entire simultaneous death batch before checking for a draw. A hero death ends the duel before any companion deathrattle from that batch.
+- Each attack and each declared defense has exactly one main spell across learned spells, bound spells and scrolls. Each side may add any number of legal boosts. Declining defense uses no spells.
+- “使用此卡攻击时” and “使用此卡防御时” apply only to the matching main spell unless the text explicitly includes boosts. Boosts still count as spell uses.
+- Prayer names a fixed timing point on the owner's turn, between the draw step and main phase. It occurs even when draws are skipped or the deck is empty. Drawing cards never triggers prayer.
+- Devour applies to every entry, including free summons, revival and copies, unless the card explicitly waives devour. Validate materials and projected placement before spending them.
+- Black Robe Executor counts the sacrificed or devoured companion's current life immediately before leaving play.

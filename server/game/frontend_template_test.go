@@ -80,14 +80,16 @@ func TestGameHTMLDefenseWindowIncludesBoundSkills(t *testing.T) {
 	for _, want := range []string{
 		"return allMySkills.value.filter(canUseSkillAsDefense);",
 		"...allMySkills.value,",
-		"...allMySkills.value.filter(s => s && defenseSelected.value.includes(s.instance_id)),",
+		"const choices = main.kind === 'skill' ? availableDefenseSkills.value : availableDefenseScrolls.value;",
 		"const learnedBoosts = allMySkills.value.filter(s =>",
 		"const scrollBoosts = myHand.value.filter(s =>",
 		"canUseScrollAsDefenseBoost(s)",
 		"function canUseScrollAsDefenseBoost(scroll)",
 		"const availableDefenseBoostCandidates = computed(() =>",
 		"function isDefenseBoostDisabled(skill)",
-		"const skills = allMySkills.value;",
+		"return allMySkills.value.find(s => s && s.instance_id === id)",
+		"let power = defensePower(currentDefenseSource.value);",
+		"power += defenseBoostPower(sk);",
 	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("defense window should include bound skills, missing %q", want)
@@ -185,7 +187,7 @@ func TestGameHTMLIssue156SpellRangeAndScrollBoostControls(t *testing.T) {
 		"myBoardOwnerID, opponentBoardOwnerID, isPendingSpellCenter, isPendingSpellAffected,",
 		"selectedMainSpell && fanPreviewCard && canBoostWith(fanPreviewCard)",
 		"toggleBoostSkill(fanPreviewCard)",
-		"isSpellScrollItem(skill) || skill.statuses?.['石化'] > 0 || !skill.can_attack_boost",
+		"isSpellScrollItem(skill) || activeStatus(skill, '石化') || !skill.can_attack_boost",
 	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("issue #156 frontend behavior missing %q", want)
@@ -219,7 +221,8 @@ func TestGameHTMLCompositeCostsUseSequentialPlannerAndActionAcknowledgement(t *t
 		"missingCostText(attackActionCost(entry.card, []))",
 		"!canPayAttackAction(skill, [])",
 		"function reactionActionCost(skill)",
-		"skillUseCost, attackActionCost, reactionActionCost, canLearnSkill",
+		"defensePaymentCost(entry.card, entry.kind)",
+		"attackActionCost, reactionActionCost, canLearnSkill",
 		"const session = new ArcaneDecisions.DecisionSession();",
 		"expected_revision:draft.revision",
 		"else if (msg.type === 'action_result')",

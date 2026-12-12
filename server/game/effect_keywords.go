@@ -24,6 +24,10 @@ func (e *Engine) ApplySummonModifiersOnEnter(card *CardInstance) {
 		return
 	}
 	ps := e.State.Players[card.OwnerID]
+	if ps.hasTemporaryModifier(TempModFutureCompanionLoadZero) {
+		setElementsGain(card, nil)
+		card.ElementsGainBonus = nil
+	}
 	if ps.NextCompanionStealth <= 0 {
 		return
 	}

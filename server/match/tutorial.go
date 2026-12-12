@@ -14,11 +14,13 @@ func (rm *RoomManager) CreateTutorialRoom() (*Room, string, error) {
 		return nil, "", err
 	}
 	owner := "learner_" + hex.EncodeToString(token[:])
-	r := rm.createRoomWithTutorialOwner(false, owner)
 	_, deck := game.TutorialDecks()
-	r.mu.Lock()
-	r.Players[1] = &RoomPlayer{ID: "lesson_opponent_" + r.ID, Name: "教学对手 · 巴特尔", Deck: deck, IsConnected: true, IsBot: true}
-	r.mu.Unlock()
+	r := rm.createConfiguredRoom(game.ModeDuel, false, owner, &RoomPlayer{
+		ID: "lesson_opponent", Name: "教学对手 · 巴特尔", Deck: deck, IsConnected: true, IsBot: true,
+	})
+	if r == nil {
+		return nil, "", ErrRoomCapacity
+	}
 	r.LogRoomEvent("tutorial_room_created", map[string]any{"lesson_id": game.TutorialLessonID})
 	return r, owner, nil
 }
@@ -31,7 +33,7 @@ func (r *Room) IsTutorial() bool {
 
 func (r *Room) startTutorial() {
 	r.mu.Lock()
-	if r.isFinished || r.botCancel != nil || r.Engine == nil {
+	if r.closed || r.isFinished || r.botCancel != nil || r.Engine == nil {
 		r.mu.Unlock()
 		return
 	}

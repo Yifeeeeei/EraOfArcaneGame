@@ -23,12 +23,12 @@ func (Card3621104BloodRoseSeal) OnEnter(ctx *EffectContext) error {
 		"血蔷薇咒印:选择1个敌方单位标记", candidates, 1, 1,
 		nil, false, func(selected []string, _ map[string]any) error {
 			target := selectedUnitFromCandidates(ctx.Engine, selected, candidates)
-			if target == nil || target.OwnerID != ctx.OpponentID {
+			if target == nil || !ctx.Engine.isEnemy(ctx.PlayerID, target.OwnerID) {
 				return fmt.Errorf("invalid blood rose seal target")
 			}
 			target.Statuses[bloodRoseSealMarkerStatus(ctx.Source)] = 1
 			until := ctx.Engine.turnOrdinal() + 1
-			if ctx.Engine.State.CurrentTurn == ctx.PlayerID {
+			if ctx.Engine.isOwnTurn(ctx.PlayerID) {
 				until++
 			}
 			ctx.Source.Statuses[bloodRoseSealExpireTurnStatus] = until
@@ -46,14 +46,18 @@ func (Card3621104BloodRoseSeal) OnEnter(ctx *EffectContext) error {
 	return nil
 }
 
-func (Card3621104BloodRoseSeal) OnEnemyDeath(ctx *EffectContext) error {
+func (Card3621104BloodRoseSeal) MatchesEnemyDeath(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Target == nil || ctx.Source.Card == nil {
-		return nil
+		return false
 	}
 	if ctx.Source.Statuses[bloodRoseSealExpireTurnStatus] > 0 && ctx.Engine.turnOrdinal() > ctx.Source.Statuses[bloodRoseSealExpireTurnStatus] {
-		return nil
+		return false
 	}
-	if ctx.Target.Statuses[bloodRoseSealMarkerStatus(ctx.Source)] <= 0 {
+	return ctx.Target.Statuses[bloodRoseSealMarkerStatus(ctx.Source)] > 0
+}
+
+func (b Card3621104BloodRoseSeal) OnEnemyDeath(ctx *EffectContext) error {
+	if !b.MatchesEnemyDeath(ctx) {
 		return nil
 	}
 	if ctx.Engine.findSkill(ctx.Engine.State.Players[ctx.PlayerID], ctx.Source.InstanceID) != ctx.Source {
@@ -75,6 +79,11 @@ func (Card3621104BloodRoseSeal) OnEnemyDeath(ctx *EffectContext) error {
 		},
 	})
 	return nil
+}
+
+func (Card3621104BloodRoseSeal) MatchesTurnEnd(ctx *EffectContext) bool {
+	expires := ctx.Source.Statuses[bloodRoseSealExpireTurnStatus]
+	return intFromData(ctx.ExtraData, "ended_player", ctx.PlayerID) == ctx.PlayerID && expires > 0 && ctx.Engine.turnOrdinal() >= expires
 }
 
 func (Card3621104BloodRoseSeal) OnTurnEnd(ctx *EffectContext) error {

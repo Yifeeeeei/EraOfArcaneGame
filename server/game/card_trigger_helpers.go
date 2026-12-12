@@ -37,14 +37,13 @@ func healUnit(card *CardInstance, amount int) {
 	if card == nil || amount <= 0 {
 		return
 	}
-	wasFull := maxLife(card) > 0 && card.CurrentLife >= maxLife(card)
 	if room := maxLife(card) - card.CurrentLife; room > 0 {
 		card.CurrentLife += min(amount, room)
 	}
-	if wasFull && card.Card != nil && card.Card.Number == "1521016" {
-		card.Statuses["max_life_bonus"]++
-		card.CurrentLife++
-	}
+}
+
+type fullHealthHealBehavior interface {
+	LifeGainOnFullHeal(*CardInstance) int
 }
 
 func (e *Engine) healUnit(card *CardInstance, amount int, source *CardInstance) int {
@@ -52,13 +51,15 @@ func (e *Engine) healUnit(card *CardInstance, amount int, source *CardInstance) 
 		return 0
 	}
 	before := card.CurrentLife
-	convertsToLifeGain := maxLife(card) > 0 && card.CurrentLife >= maxLife(card) && card.Card != nil && card.Card.Number == "1521016"
-	healUnit(card, amount)
-	recovered := card.CurrentLife - before
-	if convertsToLifeGain && recovered > 0 {
-		e.notifyLifeGain(card, source, before)
+	// Check the state before the heal. Healing up to full does not qualify.
+	if limit := maxLife(card); limit > 0 && before >= limit {
+		if b, ok := cardBehavior(card).(fullHealthHealBehavior); ok && !e.hasEffectiveStatus(card, StatusPetrify) {
+			return e.gainLife(card, b.LifeGainOnFullHeal(card), source)
+		}
+		return 0
 	}
-	return recovered
+	healUnit(card, amount)
+	return card.CurrentLife - before
 }
 
 func (e *Engine) gainLife(card *CardInstance, amount int, source *CardInstance) int {
@@ -85,8 +86,7 @@ func (e *Engine) notifyLifeGain(card *CardInstance, source *CardInstance, before
 		"life_gain_target": card,
 		"amount":           gained,
 	}
-	e.triggerEffects(TriggerOnLifeGain, card, card, data)
-	e.triggerAllFields(TriggerOnLifeGain, card.OwnerID, card, data)
+	e.triggerWithFields(TriggerOnLifeGain, card.OwnerID, card, card, data, data)
 	return gained
 }
 
@@ -149,19 +149,11 @@ func summonHandCompanionFree(ctx *EffectContext, predicate func(*CardInstance) b
 	if pos == nil {
 		return nil
 	}
-	for i, card := range ps.Hand {
-		if card == nil || !card.Card.IsCompanion() || (predicate != nil && !predicate(card)) {
+	for _, card := range ps.Hand {
+		if card == nil || !card.Card.IsCompanion() || (predicate != nil && !predicate(card)) || !ctx.Engine.canEffectEntry(ctx.PlayerID, card, nil, nil) {
 			continue
 		}
-		ps.Hand = append(ps.Hand[:i], ps.Hand[i+1:]...)
-		card.Position = pos
-		card.IsHorizontal = true
-		card.EnterTurn = ctx.Engine.State.TurnNumber
-		ps.Units[pos.Col][pos.Row] = card
-		ctx.Engine.ApplySummonModifiersOnEnter(card)
-		ctx.Engine.triggerEffects(TriggerOnEnter, card, nil, nil)
-		ctx.Engine.triggerFieldEffectsWithData(TriggerOnUnitEnter, ctx.PlayerID, card, map[string]any{"entered_player": ctx.PlayerID})
-		return card
+		return summonCardFreeFromHandOrDeckAtPosition(ctx, card.InstanceID, *pos)
 	}
 	return nil
 }
@@ -215,9 +207,6 @@ func summonGreatDruidLifeSeedAtPosition(ctx *EffectContext, pos Position) {
 		return
 	}
 	seed := ctx.Engine.newCardInstance(seedCard, ctx.PlayerID, ctx.Engine.State.TurnNumber)
-	seed.Position = &Position{Col: pos.Col, Row: pos.Row}
-	seed.EnterTurn = ctx.Engine.State.TurnNumber
-	seed.IsHorizontal = true
 	if bonusLife := ctx.Target.CurrentLife - ctx.Target.Card.Life; bonusLife > 0 {
 		seed.Statuses["max_life_bonus"] += bonusLife
 		seed.CurrentLife += bonusLife
@@ -228,18 +217,18 @@ func summonGreatDruidLifeSeedAtPosition(ctx *EffectContext, pos Position) {
 	if len(ctx.Target.ElementsGainSet) > 0 {
 		seed.ElementsGainSet = copyElementCost(ctx.Target.ElementsGainSet)
 	}
-	ps.Units[pos.Col][pos.Row] = seed
-	ctx.Engine.ApplySummonModifiersOnEnter(seed)
-	ctx.Engine.triggerEffects(TriggerOnEnter, seed, nil, nil)
-	ctx.Engine.notifyCardEntered(ctx.PlayerID, seed, map[string]any{"entered_player": ctx.PlayerID})
-	ctx.Engine.triggerFieldEffectsWithData(TriggerOnUnitEnter, ctx.PlayerID, seed, map[string]any{"entered_player": ctx.PlayerID})
-	ctx.Engine.triggerFieldEffectsWithData(TriggerOnUnitEnter, ctx.OpponentID, seed, map[string]any{"entered_player": ctx.PlayerID})
+	ctx.Engine.commitCompanionEntry(ctx.PlayerID, seed, pos, true, nil)
 }
 
 func resolveWhiteRobeSageControl(ctx *EffectContext, target *CardInstance, pos Position, cost map[string]int, data map[string]any) error {
 	ps := ctx.Engine.State.Players[ctx.PlayerID]
-	if target == nil || target.Position == nil || !target.Card.IsCompanion() || !ctx.Engine.isEnemy(ctx.PlayerID, target.OwnerID) {
+	if target == nil || target.Position == nil || !target.Position.Valid() || !target.Card.IsCompanion() ||
+		!ctx.Engine.isEnemy(ctx.PlayerID, target.OwnerID) || !ctx.Engine.liveSeat(target.OwnerID) {
 		return fmt.Errorf("invalid control target")
+	}
+	op := ctx.Engine.State.Players[target.OwnerID]
+	if op.Units[target.Position.Col][target.Position.Row] != target {
+		return fmt.Errorf("control target is no longer on the battlefield")
 	}
 	if !ctx.Engine.isInSpellRangeOn(ctx.PlayerID, target.OwnerID, target.Position.Col, target.Position.Row, cardHasPierce(ctx.Source)) {
 		return fmt.Errorf("target out of range")
@@ -250,9 +239,8 @@ func resolveWhiteRobeSageControl(ctx *EffectContext, target *CardInstance, pos P
 	if !ctx.Engine.payCostForAction(ps, cost, ActionMessage{Data: data}) {
 		return fmt.Errorf("invalid payment")
 	}
-	op := ctx.Engine.State.Players[ctx.OpponentID]
 	op.Units[target.Position.Col][target.Position.Row] = nil
-	transferCardControl(target, ctx.PlayerID)
+	ctx.Engine.transferCardControl(target, ctx.PlayerID)
 	target.Position = &Position{Col: pos.Col, Row: pos.Row}
 	ps.Units[pos.Col][pos.Row] = target
 	return nil

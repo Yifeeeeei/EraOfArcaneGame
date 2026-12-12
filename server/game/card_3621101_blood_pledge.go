@@ -44,6 +44,7 @@ func (Card3621101BloodPledge) OnSpellHit(ctx *EffectContext) error {
 	}
 	ctx.Engine.addTemporaryModifier(ctx.PlayerID, bonus)
 	bonus.Type, bonus.Amount = TempModNextSkillUseAttackBonus, 1
+	bonus.mainAttackOnly = true
 	ctx.Engine.addTemporaryModifier(ctx.PlayerID, bonus)
 	return nil
 }

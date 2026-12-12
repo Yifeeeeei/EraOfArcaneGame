@@ -16,12 +16,27 @@ func (Card1111101SupremeQueenDailinCeltic) OnEnter(ctx *EffectContext) error {
 		return nil
 	}
 	markTemporaryDamageAndNegativeImmunity(ctx.Engine, ctx.Source)
-	maxSummons := len(ctx.Engine.adjacentEmptyUnitPositions(ctx.PlayerID, *ctx.Source.Position))
-	if maxSummons == 0 {
-		return nil
-	}
+	center := ctx.Source.Position
+	zone := effectEntry{player: ctx.PlayerID, center: center}
+	free := len(zone.positions(ctx.Engine, nil))
+	maxSummons := free
 	candidates := ctx.Engine.friendlyHandCards(ctx.PlayerID, func(card *CardInstance) bool {
-		return card != nil && card.Card != nil && card.Card.IsCompanion() && card.Card.Category == model.ElementFire
+		if card == nil || card.Card == nil || !card.Card.IsCompanion() || card.Card.Category != model.ElementFire {
+			return false
+		}
+		entry := effectEntry{player: ctx.PlayerID, card: card, center: center}
+		choices, _, ok := entry.options(ctx.Engine)
+		if ok && len(choices) > 0 {
+			// A devour payment may free one or more adjacent spaces.
+			possible := free
+			for _, choice := range choices {
+				if choice["entry_opens_position"] == true {
+					possible++
+				}
+			}
+			maxSummons = max(maxSummons, possible)
+		}
+		return ok
 	})
 	if len(candidates) == 0 {
 		return nil
@@ -45,28 +60,6 @@ func markTemporaryDamageAndNegativeImmunity(e *Engine, card *CardInstance) {
 	card.Statuses[temporaryDamageAndNegativeImmunityUntilStatus] = e.turnOrdinal() + 1
 }
 
-func (e *Engine) adjacentEmptyUnitPositions(playerID int, center Position) []map[string]any {
-	if e == nil || playerID < 0 || playerID >= len(e.State.Players) || !center.Valid() {
-		return nil
-	}
-	ps := e.State.Players[playerID]
-	candidates := make([]map[string]any, 0, 4)
-	for _, delta := range []struct{ col, row int }{{0, -1}, {-1, 0}, {1, 0}, {0, 1}} {
-		pos := Position{Col: center.Col + delta.col, Row: center.Row + delta.row}
-		if !pos.Valid() || ps.Units[pos.Col][pos.Row] != nil {
-			continue
-		}
-		candidates = append(candidates, map[string]any{
-			"instance_id": positionSelectionID(pos),
-			"name":        fmt.Sprintf("位置 (%d,%d)", pos.Col, pos.Row),
-			"zone":        "unit_position",
-			"side":        "own",
-			"position":    pos,
-		})
-	}
-	return candidates
-}
-
 func (e *Engine) continueSupremeQueenSummons(ctx *EffectContext, selected []string, index int) {
 	if e == nil || ctx == nil || ctx.Source == nil || index >= len(selected) {
 		return
@@ -79,37 +72,23 @@ func (e *Engine) continueSupremeQueenSummons(ctx *EffectContext, selected []stri
 	if ctx.Source.Position == nil {
 		return
 	}
-	positions := e.adjacentEmptyUnitPositions(ctx.PlayerID, *ctx.Source.Position)
-	if len(positions) == 0 {
-		return
-	}
-	e.SetPendingActionWithError(ctx.PlayerID, "supreme_queen_summon_position",
-		fmt.Sprintf("无上女王 黛琳 凯尔特:选择%s的召唤位置", card.Card.Name), positions, 1, 1,
-		nil, false, func(posSelected []string, _ map[string]any) error {
-			pos, ok := positionFromSelectionID(firstSelected(posSelected))
-			if !ok || ctx.Source.Position == nil || abs(pos.Col-ctx.Source.Position.Col)+abs(pos.Row-ctx.Source.Position.Row) != 1 {
-				return fmt.Errorf("invalid queen summon position")
-			}
-			if e.State.Players[ctx.PlayerID].Units[pos.Col][pos.Row] != nil {
-				return fmt.Errorf("queen summon position occupied")
-			}
-			card := e.removeFriendlyHandCard(ctx.PlayerID, selected[index])
-			if card == nil || card.Card == nil || !card.Card.IsCompanion() || card.Card.Category != model.ElementFire {
+	if !e.chooseEffectEntry(ctx.PlayerID, card, nil, ctx.Source.Position, "supreme_queen_summon_position",
+		fmt.Sprintf("无上女王 黛琳 凯尔特:选择%s的召唤位置", card.Card.Name), func(pos Position, materials []*CardInstance) error {
+			if e.findFriendlyHandCard(ctx.PlayerID, card.InstanceID) != card {
 				return fmt.Errorf("invalid queen summon card")
 			}
+			e.removeFriendlyHandCard(ctx.PlayerID, card.InstanceID)
+			deaths := e.spendEntryDevour(ctx.PlayerID, materials)
 			markTemporaryDamageAndNegativeImmunity(e, card)
-			if !e.placeExistingCompanionAtPosition(ctx.PlayerID, card, pos, true) {
-				return fmt.Errorf("queen summon failed")
-			}
-			if e.State.PendingAction != nil {
-				e.continueAfterPendingAction(func() {
-					e.continueSupremeQueenSummons(ctx, selected, index+1)
-				})
-				return nil
-			}
-			e.continueSupremeQueenSummons(ctx, selected, index+1)
+			e.commitCompanionEntry(ctx.PlayerID, card, pos, true, nil, deaths...)
+			e.runResolution("continue queen summons", func() {
+				e.continueSupremeQueenSummons(ctx, selected, index+1)
+			})
 			return nil
-		})
+		}) {
+		// An earlier summon may already have spent this card's materials.
+		e.continueSupremeQueenSummons(ctx, selected, index+1)
+	}
 }
 
 func (e *Engine) removeFriendlyHandCard(playerID int, instanceID string) *CardInstance {

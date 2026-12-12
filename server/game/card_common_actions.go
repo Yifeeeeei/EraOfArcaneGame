@@ -1,6 +1,11 @@
 package game
 
-import "eraofarcane/model"
+import (
+	"fmt"
+	"slices"
+
+	"eraofarcane/model"
+)
 
 const DevourLife = "血"
 
@@ -174,42 +179,39 @@ func summonCardFreeFromHandOrDeckAtPosition(ctx *EffectContext, instanceID strin
 	if !pos.Valid() || instanceID == "" {
 		return nil
 	}
-	ps := ctx.Engine.State.Players[ctx.PlayerID]
-	if ps.Units[pos.Col][pos.Row] != nil {
-		return nil
-	}
-	var card *CardInstance
-	for i, candidate := range ps.Hand {
-		if candidate != nil && candidate.InstanceID == instanceID {
-			card = candidate
-			ps.Hand = append(ps.Hand[:i], ps.Hand[i+1:]...)
-			break
-		}
-	}
-	if card == nil {
-		for i, candidate := range ps.Deck {
+	e := ctx.Engine
+	ps := e.State.Players[ctx.PlayerID]
+	card, _ := ps.FindHandCard(instanceID)
+	fromDeck := card == nil
+	if fromDeck {
+		for _, candidate := range ps.Deck {
 			if candidate != nil && candidate.InstanceID == instanceID {
 				card = candidate
-				ps.Deck = append(ps.Deck[:i], ps.Deck[i+1:]...)
-				ctx.Engine.shuffleDeck(ctx.PlayerID)
 				break
 			}
 		}
 	}
-	if card == nil {
+	if card == nil || !card.Card.IsCompanion() {
 		return nil
 	}
-	card.OwnerID = ctx.PlayerID
-	card.Position = &Position{Col: pos.Col, Row: pos.Row}
-	card.IsHorizontal = true
-	card.EnterTurn = ctx.Engine.State.TurnNumber
-	ps.Units[pos.Col][pos.Row] = card
-	ctx.Engine.ApplySummonModifiersOnEnter(card)
-	ctx.Engine.triggerEffects(TriggerOnEnter, card, nil, nil)
-	ctx.Engine.notifyCardEntered(ctx.PlayerID, card, map[string]any{"entered_player": ctx.PlayerID})
-	ctx.Engine.triggerFieldEffectsWithData(TriggerOnUnitEnter, ctx.PlayerID, card, map[string]any{"entered_player": ctx.PlayerID})
-	ctx.Engine.triggerFieldEffectsWithData(TriggerOnUnitEnter, ctx.OpponentID, card, map[string]any{"entered_player": ctx.PlayerID})
-	return card
+	var summoned *CardInstance
+	e.chooseDevourForPosition(ctx.PlayerID, card, pos, func(materials []*CardInstance) error {
+		if fromDeck {
+			i := slices.Index(ps.Deck, card)
+			if i < 0 {
+				return fmt.Errorf("所选伙伴已离开卡组")
+			}
+			ps.Deck = slices.Delete(ps.Deck, i, i+1)
+			e.shuffleDeck(ctx.PlayerID)
+		} else if e.removeFriendlyHandCard(ctx.PlayerID, instanceID) == nil {
+			return fmt.Errorf("所选伙伴已离开手牌")
+		}
+		deaths := e.spendEntryDevour(ctx.PlayerID, materials)
+		e.commitCompanionEntry(ctx.PlayerID, card, pos, true, nil, deaths...)
+		summoned = card
+		return nil
+	})
+	return summoned
 }
 
 func isWaterCompanion(card *CardInstance) bool {

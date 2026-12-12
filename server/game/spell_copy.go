@@ -20,6 +20,11 @@ type spellCopyUse struct {
 	purpose skillPurpose
 }
 
+type copyAttackCosts struct {
+	target     SpellTarget
+	scrollCost map[string]int
+}
+
 func (e *Engine) validateCopiedOrLearnedSpell(spell, handSource *CardInstance, purpose skillPurpose) error {
 	if handSource != nil {
 		return e.validateHandSpellScrollForPurpose(spell, purpose)
@@ -41,7 +46,7 @@ func spellForm(card *CardInstance, forms map[string]*CardInstance) *CardInstance
 	return card
 }
 
-func (e *Engine) spellCopies(source *CardInstance, purpose skillPurpose) []*CardInstance {
+func (e *Engine) spellCopies(source *CardInstance, purpose skillPurpose, mains ...*CardInstance) []*CardInstance {
 	if source == nil || e.hasEffectiveStatus(source, StatusPetrify) {
 		return nil
 	}
@@ -51,7 +56,7 @@ func (e *Engine) spellCopies(source *CardInstance, purpose skillPurpose) []*Card
 	}
 	var result []*CardInstance
 	for _, card := range b.SpellCopies(e.skillContext(source.OwnerID, source)) {
-		if card != nil && card.Card != nil && canUseSkillForPurpose(card.Card, purpose) {
+		if card != nil && card.Card != nil && canBoostMainSpells(card.Card, purpose, mains) {
 			result = append(result, card)
 		}
 	}
@@ -62,6 +67,10 @@ func (e *Engine) copiedSpellForm(source, base *CardInstance) *CardInstance {
 	form := snapshotFieldCard(base)
 	form.InstanceID, form.OwnerID = source.InstanceID, source.OwnerID
 	form.copySource, form.fieldLife = source, nil
+	form.publicCopyDonorID = ""
+	if cardInstanceInSlice(e.State.Players[source.OwnerID].Skills[:], base) {
+		form.publicCopyDonorID = base.InstanceID
+	}
 	form.IsHorizontal = source.IsHorizontal
 	form.usePayment, form.arcaneOnenessReveal = nil, nil
 	return form
@@ -75,57 +84,43 @@ func copyActionData(action ActionMessage) map[string]any {
 	return data
 }
 
-func (e *Engine) prepareSpellCopies(playerID int, action ActionMessage, uses []spellCopyUse, retry func(ActionMessage) error) (map[string]*CardInstance, bool, error) {
+func (e *Engine) prepareSpellCopies(playerID int, action ActionMessage, uses []spellCopyUse, attack *copyAttackCosts, retry func(ActionMessage) error) (map[string]*CardInstance, bool, error) {
 	forms := map[string]*CardInstance{}
 	selected, _ := action.Data["spell_copies"].(map[string]any)
 	ps := e.State.Players[playerID]
 	// Copy choices cannot change the physical cards' printed use costs.
 	copyPresent := false
-	plan := newActionCostPlan(ps)
-	totalCost := map[string]int{}
-	var paymentParts []spellPaymentPart
-	for _, use := range uses {
-		source := e.findSkill(ps, use.id)
-		var cost map[string]int
-		if source != nil {
-			paymentParts = append(paymentParts, spellPaymentPart{source, cost})
-			cost = plan.skillUseCost(e, source, use.purpose, nil)
-		} else {
-			source, _ = ps.FindHandCard(use.id)
-			if source != nil {
-				cost = plan.cardPlayCost(e, source)
-			}
+	sources := make([]*CardInstance, len(uses))
+	// Choose a physical card only once. Validate this before a copy choice
+	// can suspend the action and leave every answer to that choice invalid.
+	seen := make(map[string]bool, len(uses))
+	for index, use := range uses {
+		if seen[use.id] {
+			return nil, false, fmt.Errorf("spell source %s selected more than once", use.id)
 		}
-		if source != nil {
-			if _, ok := cardBehavior(source).(SpellCopyBehavior); ok {
-				copyPresent = true
-			}
-		}
-		totalCost = mergeElementCosts(totalCost, cost)
-	}
-	if copyPresent {
-		overexertIDs, _ := action.Data["overexert_ids"].([]any)
-		units, err := e.collectOverexertUnits(ps, stringsFromAnySlice(overexertIDs))
-		if err != nil {
-			return nil, false, err
-		}
-		if !e.canPayCostWithOverexertOptions(ps, totalCost, units, e.playerHasLightWildcard(ps)) {
-			return nil, false, fmt.Errorf("not enough elements for copied spell")
-		}
-		available := e.availableElementsWithOverexert(ps, units)
-		available[model.ElementArcane] += e.availableStrictArcaneWithOverexert(ps, units)
-		if _, ok := e.constrainedSpellPayments(ps, paymentParts, available, nil, true); !ok {
-			return nil, false, fmt.Errorf("not enough eligible elements for copied spell costs")
-		}
-	}
-	for _, use := range uses {
+		seen[use.id] = true
 		source := e.findSkill(ps, use.id)
 		if source == nil {
 			source, _ = ps.FindHandCard(use.id)
 		}
 		if source == nil {
-			continue
-		} // The ordinary collector reports bad IDs.
+			return nil, false, fmt.Errorf("spell source %s not found", use.id)
+		}
+		sources[index] = source
+		if _, ok := cardBehavior(source).(SpellCopyBehavior); ok {
+			copyPresent = true
+		} else if index == 0 && len(uses) > 1 && !canSkillBeBoosted(source) {
+			return nil, false, fmt.Errorf("skill cannot be boosted")
+		}
+	}
+	if !copyPresent {
+		return forms, false, nil
+	}
+	if err := e.preflightCopyCosts(ps, action, uses, sources, attack); err != nil {
+		return nil, false, err
+	}
+	for index, use := range uses {
+		source := sources[index]
 		b, ok := cardBehavior(source).(SpellCopyBehavior)
 		if !ok {
 			continue
@@ -135,12 +130,15 @@ func (e *Engine) prepareSpellCopies(playerID int, action ActionMessage, uses []s
 				return nil, false, err
 			}
 		}
-		options := e.spellCopies(source, use.purpose)
-		boosts, _ := action.Data["boost_ids"].([]any)
-		if len(boosts) > 0 && (use.purpose == skillPurposeAttack || use.purpose == skillPurposeDefend) {
+		var mains []*CardInstance
+		if index > 0 {
+			mains = []*CardInstance{spellForm(sources[0], forms)}
+		}
+		options := e.spellCopies(source, use.purpose, mains...)
+		if index == 0 && len(uses) > 1 {
 			compatible := options[:0]
 			for _, option := range options {
-				if canSkillBeBoosted(option) {
+				if e.copySupportsBoosts(option, sources[1:], uses[1].purpose) {
 					compatible = append(compatible, option)
 				}
 			}
@@ -185,6 +183,74 @@ func (e *Engine) prepareSpellCopies(playerID int, action ActionMessage, uses []s
 	return forms, false, nil
 }
 
+func (e *Engine) copySupportsBoosts(main *CardInstance, boosts []*CardInstance, purpose skillPurpose) bool {
+	for _, boost := range boosts {
+		if _, copies := cardBehavior(boost).(SpellCopyBehavior); copies {
+			if len(e.spellCopies(boost, purpose, main)) == 0 {
+				return false
+			}
+		} else if !canBoostMainSpells(boost.Card, purpose, []*CardInstance{main}) {
+			return false
+		}
+	}
+	return true
+}
+
+// Mirror the committed payment order. A copied form does not replace the
+// physical source's cost, strict payment requirement or scroll discount.
+func (e *Engine) preflightCopyCosts(ps *PlayerState, action ActionMessage, uses []spellCopyUse, sources []*CardInstance, attack *copyAttackCosts) error {
+	plan := newActionCostPlan(ps)
+	var parts []spellPaymentPart
+	var total map[string]int
+	var units []*CardInstance
+	var extra map[string]any
+	if attack != nil {
+		extra = map[string]any{"spell_target": attack.target, "spell_target_unit": e.spellTargetUnitForCaster(ps.PlayerID, attack.target)}
+	} else {
+		overexertIDs, _ := action.Data["overexert_ids"].([]any)
+		var err error
+		units, err = e.collectOverexertUnits(ps, stringsFromAnySlice(overexertIDs))
+		if err != nil {
+			return err
+		}
+	}
+	add := func(index int) {
+		source := sources[index]
+		var cost map[string]int
+		switch {
+		case index == 0 && attack != nil && attack.scrollCost != nil:
+			cost = copyElementCost(attack.scrollCost)
+		case source.Card.IsSkill():
+			var data map[string]any
+			if index == 0 {
+				data = extra
+			}
+			cost = plan.skillUseCost(e, source, uses[index].purpose, data)
+		default:
+			cost = plan.cardPlayCost(e, source)
+		}
+		parts = append(parts, spellPaymentPart{source, cost})
+		total = mergeElementCosts(total, cost)
+	}
+	add(0)
+	for _, skills := range []bool{true, false} {
+		for i := 1; i < len(sources); i++ {
+			if sources[i].Card.IsSkill() == skills {
+				add(i)
+			}
+		}
+	}
+	if !e.canPayCostWithOverexertOptions(ps, total, units, e.playerHasLightWildcard(ps)) {
+		return fmt.Errorf("not enough elements for copied spell")
+	}
+	available := e.availableElementsWithOverexert(ps, units)
+	available[model.ElementArcane] += e.availableStrictArcaneWithOverexert(ps, units)
+	if _, ok := e.constrainedSpellPayments(ps, parts, available, nil, true); !ok {
+		return fmt.Errorf("not enough eligible elements for copied spell costs")
+	}
+	return nil
+}
+
 func (e *Engine) chooseCopiedAttackTarget(playerID int, spell *CardInstance, action ActionMessage, retry func(ActionMessage) error) (bool, error) {
 	if spell.copySource == nil || !skillNeedsTargetInstance(spell) || action.Data["target_type"] == "unit" {
 		return false, nil
@@ -218,7 +284,7 @@ func (e *Engine) chooseCopiedItemBoosts(playerID int, spell *CardInstance, actio
 		if card == nil || card.InstanceID == spell.InstanceID || !card.Card.IsSkill() {
 			continue
 		}
-		if e.validateSkillForPurpose(card, skillPurposeAttackBoost) == nil || len(e.spellCopies(card, skillPurposeAttackBoost)) > 0 {
+		if e.validateSkillForPurpose(card, skillPurposeAttackBoost, spell) == nil || len(e.spellCopies(card, skillPurposeAttackBoost, spell)) > 0 {
 			candidates = append(candidates, candidateInfo(card, "skill", "own"))
 		}
 	}
@@ -226,7 +292,7 @@ func (e *Engine) chooseCopiedItemBoosts(playerID int, spell *CardInstance, actio
 		if card.InstanceID == spell.InstanceID || !isSpellScrollCard(card.Card) {
 			continue
 		}
-		if e.validateHandSpellScrollForPurpose(card, skillPurposeAttackBoost) == nil || len(e.spellCopies(card, skillPurposeAttackBoost)) > 0 {
+		if e.validateHandSpellScrollForPurpose(card, skillPurposeAttackBoost, spell) == nil || len(e.spellCopies(card, skillPurposeAttackBoost, spell)) > 0 {
 			candidates = append(candidates, candidateInfo(card, "hand", "own"))
 		}
 	}
@@ -258,8 +324,9 @@ func hasCopiedSpellUse(skill *CardInstance, boosts []*CardInstance) bool {
 	return false
 }
 
-func (e *Engine) retryCopiedSpellPayment(playerID int, action ActionMessage, cost, available map[string]int, retry func(ActionMessage) error) {
-	e.SetPendingActionWithErrorAndContext(playerID, "copied_spell_payment", "实际支付不满足卡牌约束，请重新选择元素", []map[string]any{{"instance_id": "pay", "name": "重新支付", "zone": "choice"}}, 1, 1, cost, false, map[string]any{"payment_available": available}, func(_ []string, choice map[string]any) error {
+func (e *Engine) retryCopiedSpellPayment(playerID int, action ActionMessage, cost, available map[string]int, strictArcane int, retry func(ActionMessage) error) {
+	available[model.ElementArcane] += strictArcane
+	e.SetPendingActionWithErrorAndContext(playerID, "copied_spell_payment", "实际支付不满足卡牌约束，请重新选择元素", []map[string]any{{"instance_id": "pay", "name": "重新支付", "zone": "choice"}}, 1, 1, cost, false, map[string]any{"payment_available": available, "payment_strict_arcane": strictArcane}, func(_ []string, choice map[string]any) error {
 		data := copyActionData(action)
 		data["payment"] = choice["payment"]
 		data["copy_payment_done"] = true

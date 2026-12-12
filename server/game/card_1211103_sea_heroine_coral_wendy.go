@@ -13,12 +13,19 @@ func (Card1211103SeaHeroineCoralWendy) Name() string { return "海上巾帼 珊�
 
 func (Card1211103SeaHeroineCoralWendy) PerTurnLimit() int { return 2 }
 
-func (Card1211103SeaHeroineCoralWendy) OnSpellCast(ctx *EffectContext) error {
+func (Card1211103SeaHeroineCoralWendy) MatchesSpellCast(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Target == nil || ctx.Target.Card == nil {
-		return nil
+		return false
 	}
 	if ctx.Source.UsedThisTurn >= perTurnLimit(ctx.Source) || !isFriendlySpellCast(ctx) || !isCombatSpellCard(ctx.Target.Card) ||
 		spellUsePaymentTotal(ctx.Target) >= 3 || !ctx.Target.IsHorizontal || !ctx.Engine.canResetCard(ctx.Target) {
+		return false
+	}
+	return true
+}
+
+func (b Card1211103SeaHeroineCoralWendy) OnSpellCast(ctx *EffectContext) error {
+	if !b.MatchesSpellCast(ctx) {
 		return nil
 	}
 	ps := ctx.Engine.State.Players[ctx.PlayerID]

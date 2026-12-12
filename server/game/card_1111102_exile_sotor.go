@@ -38,8 +38,7 @@ func (Card1111102ExileSotor) OnEnter(ctx *EffectContext) error {
 				e.emit(GameEvent{Type: "effect_trigger", Player: ctx.PlayerID, Data: map[string]any{
 					"source": cardToInfo(ctx.Source), "effect": "bind_skill", "card": cardToInfo(skill),
 				}})
-				e.triggerEffects(TriggerOnEnter, skill, nil, nil)
-				e.notifyCardEntered(ctx.PlayerID, skill, map[string]any{"entered_player": ctx.PlayerID, "learned_skill": true})
+				e.notifyCardEntered(ctx.PlayerID, skill, map[string]any{"entered_player": ctx.PlayerID, "learned_skill": true}, TriggerOnEnter)
 				break
 			}
 		})

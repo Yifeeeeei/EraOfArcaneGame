@@ -154,7 +154,7 @@ var baseSetBehaviorFactories = map[string]func() CardBehavior{
 	"2121012": func() CardBehavior { return Card2121012HellfireRune{} },
 	"2121014": func() CardBehavior { return newFireBox() },
 	"2211001": func() CardBehavior { return Card2211001MermaidTear{} },
-	"2211002": func() CardBehavior { return Card2211002WinterBowV20260619{} },
+	"2211002": func() CardBehavior { return Card2211002WinterBow{} },
 	"2211101": func() CardBehavior { return Card2211101DeepSword{} },
 	"2211102": func() CardBehavior { return Card2211102ManesArbitration{} },
 	"2221001": func() CardBehavior { return Card2221001FrostHeart{} },

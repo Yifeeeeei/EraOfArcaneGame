@@ -15,11 +15,7 @@ func (Card2621001WeakeningPotion) OnUseItem(ctx *EffectContext) error {
 		"选择最多2个敌方法术虚弱2", candidates, 1, 2,
 		func(selected []string) {
 			for _, id := range selected {
-				for _, skill := range ctx.Engine.State.Players[ctx.OpponentID].Skills {
-					if skill != nil && skill.InstanceID == id {
-						ctx.Engine.addStatus(skill, StatusWeaken, 2)
-					}
-				}
+				ctx.Engine.addStatus(ctx.Engine.findEnemySkill(ctx.PlayerID, id), StatusWeaken, 2)
 			}
 		})
 	return nil

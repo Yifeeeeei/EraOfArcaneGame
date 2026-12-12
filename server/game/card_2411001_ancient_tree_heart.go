@@ -10,6 +10,14 @@ func (Card2411001AncientTreeHeart) ID() string { return "2411001" }
 
 func (Card2411001AncientTreeHeart) Name() string { return "古树之心" }
 
+func (Card2411001AncientTreeHeart) MatchesLifeOrLoadGain(ctx *EffectContext) bool {
+	target, _ := ctx.ExtraData["load_gain_target"].(*CardInstance)
+	if target == nil {
+		target, _ = ctx.ExtraData["life_gain_target"].(*CardInstance)
+	}
+	return target != nil && target.OwnerID == ctx.PlayerID && target.Position != nil && triggeredTurnAvailable(ctx.Source)
+}
+
 func (Card2411001AncientTreeHeart) OnLoadGain(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.ExtraData == nil {
 		return nil

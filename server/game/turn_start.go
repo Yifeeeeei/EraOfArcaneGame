@@ -83,6 +83,7 @@ func (e *Engine) startTurn() {
 		e.startTeamTurn()
 		return
 	}
+	e.State.Phase = PhaseTurnStart
 	ps := e.State.Players[e.State.CurrentTurn]
 	clearSpellCastTracking(ps)
 	e.clearGraveyardTurnTracking()
@@ -98,6 +99,12 @@ func (e *Engine) startTurn() {
 		func() {
 			e.continuePreDrawTurnStartEffects(ps, e.ruleSources(ps), 0, e.continueStartTurnAfterPreDraw)
 		},
+		// End the draw step even if no card was drawn. Complete its choices
+		// and deaths before collecting the surviving player's prayers.
+		e.settleTurnDeaths,
+		func() { e.continueStartTurnAfterDraw(ps) },
+		func() { e.triggerPrayerAbilities(ps.PlayerID) },
+		func() { e.State.Phase = PhaseMain },
 	)
 }
 
@@ -107,16 +114,28 @@ type turnStartObserver interface {
 
 func (e *Engine) resolveTurnStartObservers(playerID int) {
 	var steps []func()
+	var group []orderedTrigger
 	for _, seat := range e.livingSeats() {
 		for _, card := range e.ruleSources(e.State.Players[seat]) {
 			if observer, ok := cardBehavior(card).(turnStartObserver); ok {
-				steps = append(steps, func() {
+				resolve := func() {
 					if e.liveSeat(playerID) && e.cardStillOnField(card) && !e.hasEffectiveStatus(card, StatusPetrify) {
 						observer.OnTurnStartFor(e.skillContext(seat, card), playerID)
 					}
-				})
+				}
+				if e.manualTriggerOrder() {
+					if !card.IsSetCounter && !e.hasEffectiveStatus(card, StatusPetrify) && turnStartForEligible(e.skillContext(seat, card), playerID) {
+						group = append(group, orderedTrigger{source: card, label: "回合开始", run: resolve})
+					}
+				} else {
+					steps = append(steps, resolve)
+				}
 			}
 		}
+	}
+	if len(group) > 0 {
+		e.runTriggerGroup("回合开始", group)
+		return
 	}
 	e.runResolution("turn start observers", steps...)
 }
@@ -146,26 +165,14 @@ func (e *Engine) continueStartTurnAfterPreDraw(ps *PlayerState) {
 					},
 				})
 			}
-			if e.State.PendingAction != nil {
-				e.continueAfterPendingAction(func() {
-					e.continueStartTurnAfterDraw(ps)
-				})
-				return
-			}
-			e.continueStartTurnAfterDraw(ps)
 		})
-		return
 	}
-
-	e.continueStartTurnAfterDraw(ps)
 }
 
 func (e *Engine) continueStartTurnAfterDraw(ps *PlayerState) {
 	if ps == nil {
 		return
 	}
-	e.State.Phase = PhaseMain
-
 	e.emit(GameEvent{
 		Type:   "turn_start",
 		Player: -1,
@@ -176,17 +183,24 @@ func (e *Engine) continueStartTurnAfterDraw(ps *PlayerState) {
 		},
 	})
 
+	if e.manualTriggerOrder() {
+		e.triggerFieldEffectsWithData(TriggerOnTurnStart, ps.PlayerID, nil, nil)
+		return
+	}
 	// Trigger 回合开始 effects for all cards on the current player's field
 	for _, card := range e.ruleSources(ps) {
 		e.triggerEffects(TriggerOnTurnStart, card, nil, nil)
-	}
-	if e.State.PendingAction == nil {
-		e.triggerPrayerAbilities(ps.PlayerID)
 	}
 }
 
 func (e *Engine) continuePreDrawTurnStartEffects(ps *PlayerState, cards []*CardInstance, start int, after func(*PlayerState)) {
 	if ps == nil {
+		return
+	}
+	if start == 0 && e.manualTriggerOrder() {
+		e.runResolution("pre-draw triggers", func() {
+			e.triggerFieldEffectsWithData(TriggerBeforeDraw, ps.PlayerID, nil, map[string]any{"timing": "pre_draw"})
+		}, func() { after(ps) })
 		return
 	}
 	for i := start; i < len(cards); i++ {
@@ -225,6 +239,24 @@ func (e *Engine) triggerPrayerAbilities(playerID int) {
 	if ps == nil {
 		return
 	}
+	if e.manualTriggerOrder() {
+		var prayers []orderedTrigger
+		available := func(card *CardInstance) bool {
+			return cardHasActivePrayer(card) && !card.IsSetCounter && e.cardStillOnField(card) && !e.hasEffectiveStatus(card, StatusPetrify)
+		}
+		for _, card := range e.ruleSources(ps) {
+			if !available(card) {
+				continue
+			}
+			prayers = append(prayers, orderedTrigger{source: card, label: "祈咒", run: func() {
+				if available(card) {
+					e.runResolution("duel prayer", func() { e.executePrayerAbility(playerID, card) }, e.settleTurnDeaths)
+				}
+			}})
+		}
+		e.orderTriggerSteps("祈咒", prayers, true)
+		return
+	}
 	e.continuePrayerAbilities(playerID, e.ruleSources(ps), 0)
 }
 
@@ -234,8 +266,18 @@ func (e *Engine) continuePrayerAbilities(playerID int, cards []*CardInstance, st
 		if !cardHasActivePrayer(card) || !e.cardStillOnField(card) || e.hasEffectiveStatus(card, StatusPetrify) {
 			continue
 		}
+		next := i + 1
+		if !e.isTeamGame() {
+			// An earlier prayer can cause damage, including via additional
+			// draws. Settle the whole effect before the next prayer can heal.
+			e.runResolution("duel prayer",
+				func() { e.executePrayerAbility(playerID, card) },
+				e.settleTurnDeaths,
+				func() { e.continuePrayerAbilities(playerID, cards, next) },
+			)
+			return
+		}
 		if e.executePrayerAbility(playerID, card); e.State.PendingAction != nil {
-			next := i + 1
 			e.continueAfterPendingAction(func() {
 				e.continuePrayerAbilities(playerID, cards, next)
 			})

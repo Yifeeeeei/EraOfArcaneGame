@@ -2131,8 +2131,8 @@ func TestRoyalConflictArcaneImpactGainsStatsForArcaneCosts(t *testing.T) {
 	if got := engine.effectiveSpellPower(0, main, []*CardInstance{boost}); got != main.Card.Power+boost.Card.Power+2 {
 		t.Fatalf("3021101 should gain +1 power for both main and boost contributions, got %d", got)
 	}
-	if got := engine.effectiveSpellDamage(0, main, main.Card.Attack, []*CardInstance{boost}); got != main.Card.Attack+2 {
-		t.Fatalf("3021101 should gain +1 damage for both main and boost contributions, got %d", got)
+	if got := engine.effectiveSpellDamage(0, main, main.Card.Attack, []*CardInstance{boost}); got != main.Card.Attack+1 {
+		t.Fatalf("only the main Arcane Impact grants itself +1 attack, got %d", got)
 	}
 }
 
@@ -10039,6 +10039,20 @@ func TestRoyalConflictBloodThornGardenResummonsAfterFriendlyKill(t *testing.T) {
 	if p0.Elements[model.ElementShadow] != 0 || containsCardInstance(p0.Graveyard, thorn) {
 		t.Fatalf("blood thorn should spend one shadow and leave graveyard, elements=%v grave=%v", p0.Elements, cardsToInfo(p0.Graveyard))
 	}
+	var summons int
+	for _, event := range engine.log {
+		if event.Type != "summon" {
+			continue
+		}
+		summons++
+		card, _ := event.Data["card"].(map[string]any)
+		if event.Player != -1 || event.Data["position"] != (Position{Col: 0, Row: 0}) || card["instance_id"] != thorn.InstanceID {
+			t.Fatalf("resummon should announce the unit and position to all viewers, got %#v", event)
+		}
+	}
+	if summons != 1 {
+		t.Fatalf("expected one summon event for resummon, got %d", summons)
+	}
 }
 
 func TestRoyalConflictBloodThornGardenIgnoresNonFriendlyKill(t *testing.T) {
@@ -10249,6 +10263,19 @@ func TestRoyalConflictSupremeQueenSummonsFireCompanionsWithTemporaryImmunity(t *
 	if p0.Units[firstPos.Col][firstPos.Row] != fireA || p0.Units[secondPos.Col][secondPos.Row] != fireB ||
 		containsCardInstance(p0.Hand, fireA) || containsCardInstance(p0.Hand, fireB) || !containsCardInstance(p0.Hand, water) {
 		t.Fatalf("queen should summon selected fire companions from hand, units=%v/%v hand=%v", p0.Units[firstPos.Col][firstPos.Row], p0.Units[secondPos.Col][secondPos.Row], cardsToInfo(p0.Hand))
+	}
+	var summons []Position
+	for _, event := range engine.log {
+		if event.Type == "summon" {
+			pos, ok := event.Data["position"].(Position)
+			if !ok || event.Player != -1 {
+				t.Fatalf("effect summon needs a public position, got %#v", event)
+			}
+			summons = append(summons, pos)
+		}
+	}
+	if len(summons) != 2 || summons[0] != firstPos || summons[1] != secondPos {
+		t.Fatalf("expected public summons in placement order, got %v", summons)
 	}
 
 	queenLife := queen.CurrentLife

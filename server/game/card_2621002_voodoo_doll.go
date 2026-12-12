@@ -21,6 +21,10 @@ func (Card2621002VoodooDoll) OnEquip(ctx *EffectContext) error {
 	return nil
 }
 
+func (Card2621002VoodooDoll) MatchesDamage(ctx *EffectContext, event DamageEvent) bool {
+	return event.Kind != "voodoo_doll" && event.Amount > 0 && ctx.Source.Statuses["暗影标记"] >= event.Amount && voodooDollIsLinked(ctx.Source, event.Target) && voodooDollOtherLinkedUnit(ctx.Engine, ctx.Source, event.Target) != nil
+}
+
 func (Card2621002VoodooDoll) DamageScope() DamageScope { return DamageAny }
 
 func (Card2621002VoodooDoll) OnDamaged(ctx *EffectContext, event DamageEvent) error {

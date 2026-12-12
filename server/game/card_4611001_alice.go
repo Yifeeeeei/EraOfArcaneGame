@@ -10,6 +10,10 @@ func (Card4611001Alice) ID() string { return "4611001" }
 
 func (Card4611001Alice) Name() string { return "暗影学者 爱莉斯" }
 
+func (Card4611001Alice) MatchesFriendlyDeath(ctx *EffectContext) bool {
+	return ctx.Target != nil && ctx.Target.Card.IsCompanion() && triggeredTurnAvailable(ctx.Source)
+}
+
 func (Card4611001Alice) OnFriendlyDeath(ctx *EffectContext) error {
 	if ctx == nil || ctx.Source == nil || ctx.Target == nil || ctx.Target.Card == nil {
 		return nil

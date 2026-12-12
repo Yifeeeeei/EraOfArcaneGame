@@ -12,26 +12,39 @@ func (Card3411102BloodSandArray) Name() string { return "蔽天阵 血沙" }
 
 const bloodSandArrayMarkerStatus = "蔽天阵 血沙标记物"
 
-func (Card3411102BloodSandArray) OnTurnStartFor(ctx *EffectContext, playerID int) {
-	e := ctx.Engine
-	type payment struct {
-		card    *CardInstance
-		element string
-	}
-	var candidates []map[string]any
-	payments := make(map[string]payment)
-	add := func(card *CardInstance, zone, element, label string) {
-		id := fmt.Sprintf("%s:%s", card.InstanceID, element)
-		candidate := candidateInfo(card, zone, "own")
-		candidate["instance_id"] = id
-		candidate["name"] = fmt.Sprintf("%s：%s", card.Card.Name, label)
-		candidates = append(candidates, candidate)
-		payments[id] = payment{card, element}
-	}
+type bloodSandPayment struct {
+	card    *CardInstance
+	element string
+}
+
+func bloodSandPayments(e *Engine, playerID int) []bloodSandPayment {
+	var payments []bloodSandPayment
 	for _, card := range e.getAllFieldCards(e.State.Players[playerID]) {
 		if card.IsSetCounter {
 			continue
 		}
+		for _, element := range model.AllElements {
+			if reducibleElementLoad(card, element) > 0 {
+				payments = append(payments, bloodSandPayment{card, element})
+			}
+		}
+		if card.Position != nil && card.CurrentLife > 0 {
+			payments = append(payments, bloodSandPayment{card, ""})
+		}
+	}
+	return payments
+}
+
+func (Card3411102BloodSandArray) MatchesTurnStartFor(ctx *EffectContext, playerID int) bool {
+	return len(bloodSandPayments(ctx.Engine, playerID)) != 0
+}
+
+func (Card3411102BloodSandArray) OnTurnStartFor(ctx *EffectContext, playerID int) {
+	e := ctx.Engine
+	var candidates []map[string]any
+	payments := make(map[string]bloodSandPayment)
+	for _, payment := range bloodSandPayments(e, playerID) {
+		card := payment.card
 		zone := "unit"
 		if card.Position == nil {
 			zone = "equipment"
@@ -39,14 +52,16 @@ func (Card3411102BloodSandArray) OnTurnStartFor(ctx *EffectContext, playerID int
 				zone = "skill"
 			}
 		}
-		for _, element := range model.AllElements {
-			if reducibleElementLoad(card, element) > 0 {
-				add(card, zone, element, "支付1点"+element+"负载")
-			}
+		label := "支付1点生命"
+		if payment.element != "" {
+			label = "支付1点" + payment.element + "负载"
 		}
-		if card.Position != nil && card.CurrentLife > 0 {
-			add(card, zone, "", "支付1点生命")
-		}
+		id := fmt.Sprintf("%s:%s", card.InstanceID, payment.element)
+		candidate := candidateInfo(card, zone, "own")
+		candidate["instance_id"] = id
+		candidate["name"] = fmt.Sprintf("%s：%s", card.Card.Name, label)
+		candidates = append(candidates, candidate)
+		payments[id] = payment
 	}
 	if len(candidates) == 0 {
 		return
@@ -83,6 +98,10 @@ func (Card3411102BloodSandArray) OnLoadLoss(ctx *EffectContext) error {
 		ctx.Source.Statuses[bloodSandArrayMarkerStatus] += intFromData(ctx.ExtraData, "amount", 0)
 	}
 	return nil
+}
+
+func (Card3411102BloodSandArray) MatchesDamage(ctx *EffectContext, event DamageEvent) bool {
+	return event.Kind == "effect"
 }
 
 func (Card3411102BloodSandArray) DamageScope() DamageScope { return DamageAny }

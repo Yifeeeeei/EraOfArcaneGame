@@ -29,12 +29,16 @@ type Card1021110RockWallGuard struct{ AlwaysActive }
 
 func (Card1021110RockWallGuard) ID() string   { return "1021110" }
 func (Card1021110RockWallGuard) Name() string { return "岩壁护卫军" }
-func (Card1021110RockWallGuard) OnSpellHitBeforeDamage(ctx *EffectContext) error {
+func (Card1021110RockWallGuard) MatchesIncomingHit(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Source == nil || ctx.Source.UltimateUsed || !isEnemySpellCast(ctx) {
-		return nil
+		return false
 	}
 	ps := ctx.Engine.State.Players[ctx.PlayerID]
-	if ps == nil || ps.Shield > 0 {
+	return ps != nil && ps.Shield <= 0
+}
+
+func (b Card1021110RockWallGuard) OnSpellHitBeforeDamage(ctx *EffectContext) error {
+	if !b.MatchesIncomingHit(ctx) {
 		return nil
 	}
 	ctx.Engine.gainPlayerShield(ctx.PlayerID, 2)
@@ -87,8 +91,8 @@ type Card2421107EmeraldBarrierScroll struct{ AlwaysActive }
 func (Card2421107EmeraldBarrierScroll) ID() string   { return "2421107" }
 func (Card2421107EmeraldBarrierScroll) Name() string { return "翡翠结界卷轴" }
 func (Card2421107EmeraldBarrierScroll) OnUseItem(ctx *EffectContext) error {
-	own := combatSpellCount(ctx.Engine, ctx.PlayerID)
-	enemy := combatSpellCount(ctx.Engine, ctx.OpponentID)
+	own := len(ctx.Engine.combatSpellsForSeats(ctx.Engine.teamSeats(ctx.PlayerID)))
+	enemy := len(enemySpellInstancesIncludingBound(ctx.Engine, ctx.PlayerID))
 	if diff := enemy - own; diff > 0 {
 		ctx.Engine.gainPlayerShield(ctx.PlayerID, diff)
 	}
@@ -105,8 +109,10 @@ func (Card2411101EmeraldImmortality) OnEnter(ctx *EffectContext) error {
 }
 func (Card2411101EmeraldImmortality) PreventsFieldDamage(ctx *EffectContext) bool {
 	ps := ctx.Engine.State.Players[ctx.PlayerID]
-	return ps != nil && ps.Shield > 0
+	return ps != nil && (ps.Shield > 0 || ctx.ExtraData["shield_blocked_this_hit"] == true)
 }
+
+func (Card2411101EmeraldImmortality) AbsorbsWithPlayerShield() bool { return true }
 
 func learnedSkillCount(ps *PlayerState) int {
 	if ps == nil {

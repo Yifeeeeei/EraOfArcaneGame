@@ -85,8 +85,40 @@ func (r *Room) setTeamBot(player *RoomPlayer, slot int, replacement *RoomPlayer)
 }
 
 func (r *Room) BroadcastLobby() {
+	r.SyncLobby(nil)
+}
+
+// SyncLobby serializes roster changes with the initial presence sent to a
+// joining socket. A replacement keeps its slot online even if the old socket
+// finishes disconnecting later. Spectator churn needs no table-wide refresh.
+func (r *Room) SyncLobby(joining func(game.GameEvent)) {
 	r.lobbyMu.Lock()
 	defer r.lobbyMu.Unlock()
+	r.mu.Lock()
+	if r.closed || r.isFinished {
+		r.mu.Unlock()
+		return
+	}
+	if r.IsStarted {
+		if r.Mode != game.ModeTeams {
+			r.mu.Unlock()
+			return
+		}
+		var connected [4]bool
+		for i, player := range r.Players {
+			connected[i] = player != nil && player.IsConnected
+		}
+		r.mu.Unlock()
+		event := game.GameEvent{Type: "seat_presence", Player: -1, Data: map[string]any{"connected": connected}}
+		if connected != r.lastPresence {
+			r.lastPresence = connected
+			r.sendGameEvent(event, -1)
+		} else if joining != nil {
+			joining(event)
+		}
+		return
+	}
+	r.mu.Unlock()
 	info := r.RoomInfo()
 	if info["is_started"] == false && info["requires_ready"] == true {
 		r.sendGameEvent(game.GameEvent{Type: "room_update", Player: -1, Data: info}, -1)
@@ -99,8 +131,10 @@ func (r *Room) scheduleTeamDisconnect(seat int, connection *RoomPlayer) {
 		old.Stop()
 	}
 	r.reconnectTimers[seat] = time.AfterFunc(teamReconnectGrace, func() {
+		r.seatMu.Lock()
+		defer r.seatMu.Unlock()
 		r.mu.Lock()
-		if r.Players[seat] != connection || connection.IsConnected || r.isFinished {
+		if r.Players[seat] != connection || connection.IsConnected || r.isFinished || r.closed {
 			r.mu.Unlock()
 			return
 		}
@@ -122,7 +156,7 @@ func (r *Room) syncTeamDefenseTimer(engine *game.Engine) {
 	revision, id, responder, duration := engine.DefenseWindowDeadline()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.isFinished || revision < r.defenseRevision {
+	if r.closed || r.isFinished || revision < r.defenseRevision {
 		return
 	}
 	r.defenseRevision = revision

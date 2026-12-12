@@ -17,6 +17,7 @@ type DamageRequest struct {
 	Spell                *model.Card
 	BoostCount           int
 	SkipPlayerShield     bool
+	shieldBlockedThisHit bool
 	ForcedAttack         bool
 	Reason               string
 	ActualDamage         map[string]int
@@ -44,6 +45,9 @@ func (r DamageRequest) triggerData() map[string]any {
 	}
 	if r.SkipPlayerShield {
 		data["skip_player_shield"] = true
+	}
+	if r.shieldBlockedThisHit {
+		data["shield_blocked_this_hit"] = true
 	}
 	if r.ForcedAttack {
 		data["forced_attack"] = true

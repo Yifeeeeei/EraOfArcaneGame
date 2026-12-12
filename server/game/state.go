@@ -22,21 +22,23 @@ func (p Position) String() string {
 
 // CardInstance represents a card in play with runtime state
 type CardInstance struct {
-	printedCard          *model.Card
-	fieldLife            *fieldLifetime
-	copySource           *CardInstance
-	learnPayment         map[string]int
-	usePayment           map[string]int
-	arcaneOnenessReveal  *int
-	mindSeaRange         SpellArea
-	mindSeaRangeTurn     int
-	graveyardFromDeath   bool
-	spellTapPowerBonus   int
-	spellSacrificeAttack int
-	spellSacrificePower  int
-	InstanceID           string      `json:"instance_id"`
-	Card                 *model.Card `json:"card"`
-	OwnerID              int         `json:"owner_id"` // 0 or 1
+	printedCard            *model.Card
+	fieldLife              *fieldLifetime
+	copySource             *CardInstance
+	publicCopyDonorID      string
+	learnPayment           map[string]int
+	usePayment             map[string]int
+	printedCooldownApplied int
+	arcaneOnenessReveal    *int
+	mindSeaRange           SpellArea
+	mindSeaRangeTurn       int
+	graveyardFromDeath     bool
+	spellTapPowerBonus     int
+	spellSacrificeAttack   int
+	spellSacrificePower    int
+	InstanceID             string      `json:"instance_id"`
+	Card                   *model.Card `json:"card"`
+	OwnerID                int         `json:"owner_id"` // 0 or 1
 
 	// Runtime state
 	CurrentLife         int                `json:"current_life"`
@@ -484,6 +486,7 @@ type SpellCast struct {
 
 type SpellPowerSource struct {
 	InstanceID string `json:"instance_id"`
+	CardNumber string `json:"card_number,omitempty"`
 	CardName   string `json:"card_name"`
 	Power      int    `json:"power"`
 	IsMain     bool   `json:"is_main"`

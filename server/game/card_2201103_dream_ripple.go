@@ -7,7 +7,7 @@ func (Card2201103DreamRipple) ID() string { return "2201103" }
 func (Card2201103DreamRipple) Name() string { return "幻创之梦-波纹" }
 
 func (Card2201103DreamRipple) OnUseItem(ctx *EffectContext) error {
-	candidates := frontRowEnemyCandidates(ctx)
+	candidates := ctx.Engine.frontRowEnemyCandidates(ctx.PlayerID)
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -29,38 +29,12 @@ func (Card2201103DreamRipple) OnUseItem(ctx *EffectContext) error {
 				allocations[order[0]]++
 			}
 			for _, id := range order {
-				target := ctx.Engine.findUnitByInstanceID(id)
-				if target == nil || target.OwnerID != ctx.OpponentID || target.Position == nil || !isCurrentFrontRowUnit(ctx.Engine.State.Players[ctx.OpponentID], target) {
+				target := ctx.Engine.selectedFrontRowEnemy(ctx.PlayerID, id, candidates)
+				if target == nil {
 					continue
 				}
 				ctx.Engine.ApplyDamage(DamageRequest{Target: target, Amount: allocations[id], Kind: "effect", SourcePlayer: ctx.PlayerID, SourceKnown: true, Source: ctx.Source})
 			}
 		})
 	return nil
-}
-
-func frontRowEnemyCandidates(ctx *EffectContext) []map[string]any {
-	if ctx == nil || ctx.Engine == nil || ctx.OpponentID < 0 || ctx.OpponentID >= len(ctx.Engine.State.Players) {
-		return nil
-	}
-	opponent := ctx.Engine.State.Players[ctx.OpponentID]
-	frontRow := opponent.GetFrontRow()
-	if frontRow < 0 || frontRow >= 3 {
-		return nil
-	}
-	candidates := make([]map[string]any, 0, 3)
-	for col := 0; col < 3; col++ {
-		if unit := opponent.Units[col][frontRow]; unit != nil {
-			candidates = append(candidates, candidateInfo(unit, "unit", "enemy"))
-		}
-	}
-	return candidates
-}
-
-func isCurrentFrontRowUnit(ps *PlayerState, card *CardInstance) bool {
-	if ps == nil || card == nil || card.Position == nil {
-		return false
-	}
-	frontRow := ps.GetFrontRow()
-	return frontRow >= 0 && card.Position.Row == frontRow
 }

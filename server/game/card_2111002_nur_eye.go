@@ -12,6 +12,10 @@ func (Card2111002NurEye) Name() string { return "努尔之眼" }
 
 func (Card2111002NurEye) IsPrayerAbility() bool { return true }
 
+func (Card2111002NurEye) MatchesDamage(ctx *EffectContext, event DamageEvent) bool {
+	return event.Amount > 0 && event.IsFire() && !(event.Kind == "effect" && event.Source != nil && event.Source.Card != nil && event.Source.Card.Number == ctx.Source.Card.Number)
+}
+
 func (Card2111002NurEye) DamageScope() DamageScope { return DamageAny }
 
 func (eye Card2111002NurEye) OnDamaged(ctx *EffectContext, event DamageEvent) error {

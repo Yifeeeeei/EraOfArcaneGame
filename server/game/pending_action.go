@@ -29,6 +29,9 @@ func (e *Engine) handleResolveAction(playerID int, action ActionMessage) error {
 	defer func() { e.effectSource = previousSource }()
 
 	selectedRaw, _ := action.Data["selected"].([]any)
+	if pa.Type == "trigger_order" && len(selectedRaw) != len(pa.Candidates) {
+		return fmt.Errorf("需要为所有同时触发的效果排序")
+	}
 	var selected []string
 	for _, s := range selectedRaw {
 		if str, ok := s.(string); ok {
@@ -144,22 +147,7 @@ func (e *Engine) setPendingAction(playerID int, actionType string, prompt string
 }
 
 func (e *Engine) setPendingActionWithOptions(playerID int, actionType string, prompt string, candidates []map[string]any, minSelect, maxSelect int, cost map[string]int, canOverexert bool, callback func([]string), callbackData func([]string, map[string]any), callbackErr func([]string, map[string]any) error, context map[string]any, available func() bool) *PendingAction {
-	candidates = e.filterEffectCandidates(candidates)
-	if maxSelect > len(candidates) {
-		maxSelect = len(candidates)
-	}
-	if minSelect > len(candidates) {
-		return nil
-	}
-	if available != nil && !available() {
-		return nil
-	}
-	resumePhase := e.State.Phase
-	if e.State.PendingAction != nil {
-		resumePhase = e.State.ResumePhase
-	}
-	action := &PendingAction{
-		effectSource: e.effectSource,
+	return e.queuePendingAction(&PendingAction{
 		Type:         actionType,
 		PlayerID:     playerID,
 		Prompt:       prompt,
@@ -173,12 +161,23 @@ func (e *Engine) setPendingActionWithOptions(playerID int, actionType string, pr
 		CallbackData: callbackData,
 		CallbackErr:  callbackErr,
 		Available:    available,
+	})
+}
+
+// All decision metadata must be set before activation, since activation
+// immediately publishes the choice to the acting player.
+func (e *Engine) queuePendingAction(action *PendingAction) *PendingAction {
+	action.effectSource = e.effectSource
+	action.Candidates = e.filterEffectCandidates(action.Candidates)
+	action.MaxSelect = min(action.MaxSelect, len(action.Candidates))
+	if action.MinSelect > len(action.Candidates) || action.Available != nil && !action.Available() {
+		return nil
 	}
 	if e.State.PendingAction != nil {
 		e.State.PendingActionQueue = append(e.State.PendingActionQueue, action)
 		return action
 	}
-	e.activatePendingAction(action, resumePhase)
+	e.activatePendingAction(action, e.State.Phase)
 	return action
 }
 

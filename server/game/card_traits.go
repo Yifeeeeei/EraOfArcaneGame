@@ -242,12 +242,8 @@ func hasPerTurnAbilityNumber(number string) bool {
 		return false
 	}
 	switch number {
-	case "1211001", "1221005", "1221014", "1221015",
-		"1121003", "1321001", "1321013", "1421009", "1421010",
-		"1421012", "1521001", "2111001", "2111002", "2121001",
-		"2311002", "2421011",
-		"4111002",
-		"1221102":
+	case "1121003", "1221014", "1221102", "1321001", "1321013", "1421010",
+		"1421012", "2111001", "2121001", "2311002", "4111002":
 		return true
 	default:
 		return false
@@ -256,7 +252,9 @@ func hasPerTurnAbilityNumber(number string) bool {
 
 func isPrayerAbilityNumber(number string) bool {
 	switch number {
-	case "1211001", "1221005", "1221015", "1411101", "1421009", "1521001", "1521014", "2111002", "2421011":
+	case "1211001", "1221005", "1221015", "1221106", "1221115", "1321101", "1321112",
+		"1411101", "1421009", "1421105", "1421112", "1521001", "1521014", "1611101",
+		"2111002", "2321104", "2421011", "3111102":
 		return true
 	default:
 		return false
@@ -278,11 +276,13 @@ func hasUltimateAbilityNumber(number string) bool {
 func devourRequirementForNumber(number string) map[string]int {
 	switch number {
 	case "1111001":
-		return map[string]int{model.ElementFire: 3}
+		return Card1111001FireDragonBrilliant{}.DevourRequirement()
 	case "1321010":
-		return map[string]int{model.ElementAir: 3}
+		return Card1321010StormChimera{}.DevourRequirement()
+	case "1621003":
+		return Card1621003FearDemon{}.DevourRequirement()
 	case "1621010":
-		return map[string]int{model.ElementShadow: 4}
+		return Card1621010DemonLord{}.DevourRequirement()
 	default:
 		return nil
 	}
@@ -533,6 +533,9 @@ func defenseOnlyBoostElement(card *model.Card) string {
 
 func canBoostMainSpells(boost *model.Card, purpose skillPurpose, mainSpells []*CardInstance) bool {
 	for _, main := range mainSpells {
+		if !canSkillBeBoosted(main) {
+			return false
+		}
 		if element := defenseOnlyBoostElement(main.Card); element != "" {
 			if boost.Category != element || !isDefenseOnlySkill(boost) {
 				return false
@@ -622,6 +625,9 @@ func ruleInfoForCard(card *model.Card) map[string]any {
 	}
 	if requirement := devourRequirementForNumber(card.Number); len(requirement) > 0 {
 		info["devour_requirement"] = requirement
+	}
+	if card.Number == "1621108" {
+		info["devour_card_requirement"] = Card1621108DemonChild{}.DevourCardRequirement()
 	}
 	if isSpellLikeCard(card) {
 		needsTarget := max(card.Attack, 0) > 0 || max(card.Power, 0) > 0

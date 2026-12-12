@@ -17,14 +17,19 @@ func (Card4111103BattleMageYan) OnEnter(ctx *EffectContext) error {
 	return nil
 }
 
-func (Card4111103BattleMageYan) OnSpellHit(ctx *EffectContext) error {
-	e, source := ctx.Engine, ctx.Source
+func (Card4111103BattleMageYan) MatchesSpellHit(ctx *EffectContext) bool {
 	event := ctx.SpellEvent()
-	if !event.CasterKnown || event.Caster != ctx.PlayerID || event.Element != model.ElementFire ||
-		event.Spell == nil || !isCombatSpellCard(event.Spell.Card) ||
-		source.Statuses[battleMageYanCounter] == 0 || !triggeredTurnAvailable(source) {
+	return event.CasterKnown && event.Caster == ctx.PlayerID && event.Element == model.ElementFire &&
+		event.Spell != nil && isCombatSpellCard(event.Spell.Card) &&
+		ctx.Source.Statuses[battleMageYanCounter] != 0 && triggeredTurnAvailable(ctx.Source)
+}
+
+func (b Card4111103BattleMageYan) OnSpellHit(ctx *EffectContext) error {
+	if !b.MatchesSpellHit(ctx) {
 		return nil
 	}
+	e, source := ctx.Engine, ctx.Source
+	event := ctx.SpellEvent()
 	cost := map[string]int{model.ElementFire: 1}
 	player := e.State.Players[ctx.PlayerID]
 	if !e.canPayCost(player, cost) {

@@ -65,10 +65,19 @@ func (e *Engine) handleUseItem(playerID int, action ActionMessage) error {
 		return fmt.Errorf("not enough elements")
 	}
 
-	// Pay and use
-	if !e.payCostForAction(ps, cost, action) {
+	payment, strictArcane, ok := e.paymentPlanForAction(ps, cost, action)
+	if !ok {
 		return fmt.Errorf("invalid payment")
 	}
+	if validator, ok := cardBehavior(card).(ItemPaymentValidationBehavior); ok {
+		preview := *ps
+		preview.Elements = cloneElements(ps.Elements)
+		e.spendPaymentPlan(&preview, payment, strictArcane)
+		if err := validator.ValidateItemPayment(e, &preview); err != nil {
+			return err
+		}
+	}
+	e.spendPaymentPlan(ps, payment, strictArcane)
 	e.notifyCardPlayCostPaid(ps, card)
 	ps.RemoveFromHand(handIdx)
 	e.addToGraveyard(playerID, card)

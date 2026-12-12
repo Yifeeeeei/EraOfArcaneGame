@@ -70,6 +70,11 @@ func (e *Engine) leaveBattlefield(card *CardInstance) *CardInstance {
 	clean := snapshotFieldCard(card)
 	e.releaseUnderCardsToGraveyard(card.OwnerID, card)
 	e.exileTransferredBoundSkills(card.OwnerID, card)
+	e.detachSkillModifiers(card, nil)
+	for _, bound := range card.BoundSkills {
+		// Generated bound skills disappear with their host, without a zone move.
+		e.detachSkillModifiers(bound, nil)
+	}
 	resetCardForPublicSpecialZone(clean)
 	return clean
 }
@@ -78,13 +83,16 @@ func (e *Engine) effectSourceAvailable(visit *fieldLifetime) bool {
 	return visit == nil || !e.hasEffectiveStatus(visit.state(), StatusPetrify)
 }
 
-func transferCardControl(card *CardInstance, playerID int) {
+func (e *Engine) transferCardControl(card *CardInstance, playerID int) {
 	if card == nil {
 		return
 	}
+	if card.OwnerID != playerID {
+		e.detachSkillModifiers(card, e.State.Players[playerID])
+	}
 	card.OwnerID = playerID
 	for _, skill := range card.BoundSkills {
-		transferCardControl(skill, playerID)
+		e.transferCardControl(skill, playerID)
 	}
 }
 

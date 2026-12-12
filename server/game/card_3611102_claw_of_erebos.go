@@ -16,8 +16,8 @@ func (Card3611102ClawOfErebos) ValidateSkillLearn(ctx *EffectContext, _ *CardIns
 
 func (Card3611102ClawOfErebos) ModifyIntrinsicSpellStats(ctx *EffectContext, stats *SpellStats) {
 	e := ctx.Engine
-	for _, skill := range e.ruleSources(e.State.Players[ctx.OpponentID]) {
-		if isCombatSpellCard(skill.Card) && e.hasEffectiveStatus(skill, StatusWeaken) {
+	for _, skill := range enemySpellInstancesIncludingBound(e, ctx.PlayerID) {
+		if e.hasEffectiveStatus(skill, StatusWeaken) {
 			stats.PowerBonus += skill.Statuses[StatusWeaken]
 		}
 	}
@@ -32,18 +32,22 @@ func (Card3611102ClawOfErebos) OnSkillUseFinished(ctx *EffectContext) {
 	e.SetPendingAction(playerID, "claw_of_erebos_weaken",
 		"厄瑞波斯之爪:使最多3个不同的敌方法术虚弱1", candidates, 0, min(3, len(candidates)),
 		func(selected []string) {
+			var targets []string
 			for _, id := range selected {
-				if skill := e.findEnemySkill(playerID, id); canInstanceBeWeakened(skill) {
-					e.addStatus(skill, StatusWeaken, 1)
+				if skill := e.findEnemySkill(playerID, id); canInstanceBeWeakened(skill) && e.addStatus(skill, StatusWeaken, 1) {
+					targets = append(targets, skill.InstanceID)
 				}
+			}
+			if len(targets) > 0 {
+				e.emitLegendaryVFX("erebos_weaken", map[string]any{"target_ids": targets})
 			}
 		})
 }
 
 func enemyWeakenedSpellCount(e *Engine, playerID int) int {
 	count := 0
-	for _, skill := range e.ruleSources(e.State.Players[e.opponentID(playerID)]) {
-		if isCombatSpellCard(skill.Card) && e.hasEffectiveStatus(skill, StatusWeaken) {
+	for _, skill := range enemySpellInstancesIncludingBound(e, playerID) {
+		if e.hasEffectiveStatus(skill, StatusWeaken) {
 			count++
 		}
 	}

@@ -14,9 +14,16 @@ func (Card3121007PassionOfFire) HasActiveSpellHit(card *CardInstance) bool {
 	return abilityDurationActive(card)
 }
 
-func (Card3121007PassionOfFire) OnSpellHit(ctx *EffectContext) error {
+func (Card3121007PassionOfFire) MatchesSpellHit(ctx *EffectContext) bool {
 	event := ctx.SpellEvent()
 	if !isFireCombatSpell(event.Spell) || !isFriendlySpellHit(ctx) {
+		return false
+	}
+	return true
+}
+
+func (b Card3121007PassionOfFire) OnSpellHit(ctx *EffectContext) error {
+	if !b.MatchesSpellHit(ctx) {
 		return nil
 	}
 	return DrawCards(1)(ctx)

@@ -11,11 +11,18 @@ func (Card3521109Regroup) ID() string { return "3521109" }
 
 func (Card3521109Regroup) Name() string { return "重整旗鼓" }
 
-func (Card3521109Regroup) OnSpellHit(ctx *EffectContext) error {
+func (Card3521109Regroup) MatchesSpellHit(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.ExtraData == nil {
-		return nil
+		return false
 	}
 	if !isEnemySpellCast(ctx) || !ctx.Engine.canUseTriggeredRegroup(ctx.Source) {
+		return false
+	}
+	return true
+}
+
+func (b Card3521109Regroup) OnSpellHit(ctx *EffectContext) error {
+	if !b.MatchesSpellHit(ctx) {
 		return nil
 	}
 	candidates := ctx.Engine.friendlyUnits(ctx.PlayerID, false, func(card *CardInstance) bool {

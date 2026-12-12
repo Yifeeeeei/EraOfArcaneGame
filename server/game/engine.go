@@ -9,6 +9,9 @@ import (
 
 // Engine manages a single game instance
 type Engine struct {
+	manualOrder      [2]bool
+	triggerBatch     *triggerBatch
+	triggerSequence  uint64
 	tutorial         *tutorialSession
 	effectSource     *fieldLifetime
 	revision         uint64
@@ -28,8 +31,9 @@ type Engine struct {
 	actionSequence       uint64
 	teamDrawVotes        map[int]bool
 	teamSurrenderVotes   map[int]bool
-	lastTeamMainSeat     int
-	lastTeamMainRevision uint64
+	mulliganBaseRevision uint64
+	lastMulliganRevision uint64
+	lastTeamMain         teamMainRevision
 	frameSequence        uint64
 	activeFrame          *resolutionFrame
 	traceSequence        uint64
@@ -68,6 +72,16 @@ func (e *Engine) HandleActionWithRevision(playerID int, action ActionMessage) (r
 	if e.State == nil || !e.liveSeat(playerID) {
 		return 0, false, fmt.Errorf("invalid player or game not started")
 	}
+	// This changes a preference for the authenticated seat, never the board.
+	// Preserve any draft or simultaneous choice already shown to either player.
+	if action.Action == "set_trigger_order" {
+		manual, ok := action.Data["manual"].(bool)
+		if !ok || e.isTeamGame() || e.tutorial != nil {
+			return 0, false, fmt.Errorf("当前对局无法更改触发顺序设置")
+		}
+		e.manualOrder[playerID] = manual
+		return 0, false, nil
+	}
 	if action.ExpectedRevision != nil && *action.ExpectedRevision != e.revision &&
 		!e.canRebaseTeamAction(playerID, action, *action.ExpectedRevision) {
 		return 0, false, fmt.Errorf("战场已更新，请重新选择 (stale revision)")
@@ -86,11 +100,20 @@ func (e *Engine) HandleActionWithRevision(playerID int, action ActionMessage) (r
 	}
 	executed = true
 	startPhase, startTurn := e.State.Phase, e.State.CurrentTurn
+	consume := e.beforeTeamConsume(playerID, action)
 	defer func() {
+		if e.isTeamGame() && actionErr == nil && startPhase == PhaseMulligan && action.Action == "mulligan" {
+			// Only consecutive, independent opening choices may share a snapshot.
+			// Any intervening change (including a test-room hand edit) breaks the run.
+			if e.lastMulliganRevision != e.revision {
+				e.mulliganBaseRevision = e.revision
+			}
+			e.lastMulliganRevision = e.revision + 1
+		}
 		e.revision++
 		if e.isTeamGame() && actionErr == nil && startPhase == PhaseMain && e.State.Phase == PhaseMain &&
 			startTurn == e.State.CurrentTurn && e.isOwnTurn(playerID) {
-			e.lastTeamMainSeat, e.lastTeamMainRevision = playerID, e.revision
+			e.recordTeamMain(playerID, action.Action, consume)
 		}
 	}()
 	// Runs after resolution/choice defers, while the engine still owns its lock.
