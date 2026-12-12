@@ -22,10 +22,102 @@
   }
   function remove(room, playerID) {
     write(list().filter(r => r.room !== room || r.player_id !== playerID));
+    try {
+      const kept = tabEntries().filter(r => r.room !== room || r.player_id !== playerID);
+      root.sessionStorage.setItem(TAB_KEY, JSON.stringify(kept));
+    } catch { /* No tab storage available. */ }
+    const fallback = root.history?.state?.arcaneSeat;
+    if (fallback?.room === room && fallback.player_id === playerID) {
+      try { root.history.replaceState({...root.history.state, arcaneSeat: null}, ""); }
+      catch { /* The browser can also deny access to history. */ }
+    }
+  }
+  function newPlayerID() {
+    // getRandomValues also works on the HTTP origins used for LAN play.
+    const bytes = root.crypto.getRandomValues(new Uint8Array(16));
+    return "p_" + Array.from(bytes, n => n.toString(16).padStart(2, "0")).join("");
+  }
+  const TAB_KEY = "eraofarcane.tab.v1";
+  function tabEntries() {
+    const entries = JSON.parse(root.sessionStorage.getItem(TAB_KEY) || "[]");
+    return Array.isArray(entries) ? entries.filter(r => r && Date.now() - r.saved_at < TTL) : [];
   }
   function url(seat) {
-    return "/game.html?" + new URLSearchParams({room:seat.room, player_id:seat.player_id,
-      player_name:seat.player_name || "玩家", deck_code:seat.deck_code}).toString();
+    const params = new URLSearchParams({room:seat.room});
+    for (const key of ["role", "seat", "test_mode"]) {
+      if (seat[key] != null) params.set(key, seat[key]);
+    }
+    const privateFields = new URLSearchParams({
+      player_id: seat.player_id,
+      player_name: seat.player_name || "玩家",
+    });
+    if (seat.deck_code) privateFields.set("deck_code", seat.deck_code);
+    try {
+      // Back/forward must distinguish visits to the same room, even in the same role.
+      // This public identifier is independent of the server's player credentials.
+      const entry = newPlayerID().slice(2);
+      const record = {
+        entry, route: params.toString(), room: seat.room, player_id: seat.player_id,
+        fields: privateFields.toString(), saved_at: Date.now(),
+      };
+      root.sessionStorage.setItem(TAB_KEY, JSON.stringify([record, ...tabEntries()].slice(0, 24)));
+      params.set("entry", entry);
+      return "/game.html?" + params;
+    } catch {
+      // Storage-disabled browsers still support refresh. Fragments stay client-side.
+      return "/game.html?" + params + "#" + privateFields;
+    }
   }
-  root.ArcaneMatchSessions = {KEY, list, save, remove, url};
+  function readEntry(location) {
+    const params = new URLSearchParams(location.search);
+    // Explicit links from the command-line client and test fixtures remain valid.
+    if (params.has("player_id") || !params.has("room")) return params;
+    let fields = new URLSearchParams(location.hash?.slice(1));
+    if (fields.has("player_id")) {
+      // Clear the storage-disabled transport fragment before the player can share
+      // the address. History state stays bound to this visit across reloads.
+      const arcaneSeat = {
+        route: params.toString(), fields: fields.toString(), room: params.get("room"),
+        player_id: fields.get("player_id"), saved_at: Date.now(),
+      };
+      try { root.history.replaceState({...root.history.state, arcaneSeat}, "", location.pathname + location.search); }
+      catch { /* Keep the fragment if even history storage is disabled. */ }
+    } else if (!params.has("entry")) {
+      const saved = root.history?.state?.arcaneSeat;
+      if (saved?.route === params.toString() && Date.now() - saved.saved_at < TTL) {
+        fields = new URLSearchParams(saved.fields);
+      }
+    } else {
+      const entry = params.get("entry");
+      params.delete("entry");
+      try {
+        const record = tabEntries().find(r => r.entry === entry && r.route === params.toString());
+        if (record) fields = new URLSearchParams(record.fields);
+      }
+      catch { return params; }
+    }
+    for (const key of ["player_id", "player_name", "deck_code"]) {
+      if (fields.has(key)) params.set(key, fields.get(key));
+    }
+    return params;
+  }
+  function openSocket(params) {
+    const protocol = root.location.protocol === "https:" ? "wss:" : "ws:";
+    const route = new URLSearchParams({room: params.get("room"), join: "frame"});
+    const socket = new root.WebSocket(protocol + "//" + root.location.host + "/ws?" + route);
+    const join = {
+      type: "join",
+      player_id: params.get("player_id"),
+      player_name: params.get("player_name") || "观战者",
+    };
+    if (params.get("role") === "spectator") {
+      join.role = "spectator";
+    } else {
+      join.deck_code = params.get("deck_code");
+      if (params.has("seat")) join.seat = params.get("seat");
+    }
+    socket.addEventListener("open", () => socket.send(JSON.stringify(join)), {once: true});
+    return socket;
+  }
+  root.ArcaneMatchSessions = {KEY, list, save, remove, url, newPlayerID, readEntry, openSocket};
 })(typeof window === "undefined" ? globalThis : window);

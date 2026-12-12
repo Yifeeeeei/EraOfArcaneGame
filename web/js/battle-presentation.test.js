@@ -2,6 +2,48 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const P = require("./battle-presentation.js");
 
+test("an aura can suppress a stack without clearing its duration", () => {
+  const unit = {statuses:{眩晕:2,冷却:1},suppressed_statuses:["眩晕"]};
+  assert.equal(P.activeStatus(unit, "眩晕"), false);
+  assert.equal(P.activeStatus(unit, "冷却"), true);
+  assert.equal(P.statuses(unit, true)[0].label,"眩晕2（暂不生效）");
+  assert.equal(P.statuses(unit)[0].suppressed,true);
+  delete unit.suppressed_statuses;
+  assert.equal(P.activeStatus(unit, "眩晕"), true);
+  assert.equal(P.statuses(unit)[0].label,"眩晕2");
+});
+
+test("public record distinguishes attack value, blocked and actual damage", () => {
+  const render = (type, data, player=-1) => P.publicEvent({type, player, data}, seat => "席" + seat);
+  const target = {owner:2, name:"单位"};
+  assert.equal(render("spell_hit", {attacker:0, damage:4}).text, "席0 · 攻击 4");
+  assert.equal(render("shield_block", {owner:2, broken:true, shield:0, prevented:1}).text, "席2 · −1，剩余 0");
+  assert.equal(render("damage_prevented", {target,amount:3}).text, "席2 · 单位 · 3 点");
+  assert.equal(render("damage", {target,amount:1, remaining:0}).text, "席2 · 单位 · 生命 −1，剩余 0");
+  assert.equal(render("consume", {player:1, gained:{无:1}, strict_arcane_gained:2}).text, "席1 · 奥术 +3");
+  assert.equal(render("counter_set", {player:2,card:{name:"隐藏"}}).text, "席2");
+  assert.equal(render("draw_card", {card:{name:"隐藏"}}, 2), null);
+  assert.equal(render("seat_presence", {}), null);
+});
+
+test("bound skills retain physical identity and their host on every visible field zone", () => {
+  const host = id => ({instance_id:id, bound_skills:[{instance_id:"spell-" + id, number:"3111001"}]});
+  const board = {
+    hero:host("hero"), units:[[host("hero"), host("unit")]], terrain:[[host("terrain")]],
+    equipment:[null, host("item"), {...host("secret"), is_hidden:true}], skills:[host("skill")],
+  };
+  assert.deepEqual(P.boundSkillEntries(board).map(row => row.host.instance_id),
+    ["hero","unit","skill","terrain","item"]);
+  assert.deepEqual(P.boundSkillEntries({...board,defeated:true}), []);
+});
+
+test("life bars use the current maximum and clamp overkill and partial snapshots", () => {
+  assert.equal(P.lifePercent({current_life: 4, max_life: 8, life: 6}), "50%");
+  assert.equal(P.lifePercent({current_life: -2, life: 6}), "0%");
+  assert.equal(P.lifePercent({current_life: 9, life: 6}), "100%");
+  assert.equal(P.lifePercent({current_life: 4}), "0%");
+});
+
 test("five-slot pages preserve actual slot indexes, gaps and bound-skill separation", () => {
   const cards = Array.from({ length: 7 }, (_, i) => ({ instance_id: `s${i}` }));
   cards[2] = null;

@@ -102,7 +102,7 @@
               type="search"
               v-model="query"
               aria-label="搜索卡牌"
-              placeholder="搜索卡名 / 卡号 / 标签"
+              placeholder="搜索卡名、编号、标签或效果"
             />
           </div>
           <div class="catalog-filters">
@@ -110,6 +110,7 @@
               <button
                 v-for="type in ['全部','人物','伙伴','技能','道具']"
                 class="filter-btn"
+                :aria-pressed="typeFilter===type"
                 :class="{active:typeFilter===type}"
                 @click="typeFilter=type;page=0"
               >
@@ -136,7 +137,7 @@
           <div v-else-if="!filtered.length" class="empty-state">
             没有匹配的卡牌
           </div>
-          <div v-else class="catalog-grid">
+          <div v-else class="catalog-grid" ref="catalogGrid">
             <article
               v-for="card in pageCards"
               :key="card.number"
@@ -156,7 +157,8 @@
                   loading="lazy"
                 />
               </button>
-              <div class="catalog-card-name" :title="card.name">
+                <div class="catalog-card-name" :title="card.name">
+                  <img :src="elementIcon(card.category)" alt="">
                 {{ card.name }}
               </div>
               <div class="catalog-card-bottom">
@@ -204,7 +206,8 @@
             placeholder="卡组名称"
           /><button class="draft-hero" @click="typeFilter='人物';page=0">
             <div class="card-art">
-              <img v-bind="artAttrs(draftHero)" @error="imageError" alt="" />
+              <img v-if="draftHero" v-bind="artAttrs(draftHero)" @error="imageError" alt="" />
+              <img v-else class="hero-seal" src="assets/types/hero.png" alt="">
             </div>
             <span>{{ draftHero?.name || '选择人物' }}</span
             ><b>{{ draft.hero?'1/1':'0/1' }}</b>
@@ -225,6 +228,11 @@
               额外 {{ draft.extra.length }}
             </button>
           </div>
+          <div v-if="elementCounts.length" class="deck-elements" aria-label="当前分区属性分布">
+            <span v-for="row in elementCounts" :key="row.key" :title="(row.key==='无'?'奥术':row.key)+' · '+row.count+' 张'">
+              <img :src="elementIcon(row.key)" :alt="row.key==='无'?'奥术':row.key">{{ row.count }}
+            </span>
+          </div>
           <div class="draft-list">
             <article
               v-for="row in draftRows"
@@ -236,9 +244,8 @@
                 @mouseenter="selected=row.card"
                 @click="selected=row.card"
               >
-                <span class="row-element"
-                  >{{ row.card?.category==='无'?'◇':row.card?.category }}</span
-                ><span>{{ row.card?.name||row.number }}</span></button
+                <img v-if="row.card" class="row-element" :src="elementIcon(row.card.category)" :alt="row.card.category">
+                <span>{{ row.card?.name||row.number }}</span></button
               ><button
                 class="mini-btn"
                 @click="removeCard(row.number)"

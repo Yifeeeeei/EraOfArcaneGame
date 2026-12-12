@@ -45,12 +45,25 @@ The large elemental illustrations from the homepage are not used as UI glyphs.
 `card-art-index.js` contains only original-art URLs for the currently supported
 cards. Generate it with `python scripts/sync-card-art-index.py` after running
 ArcaneImages' `upload.py`. The image repository's `drawings/` files
-are unchanged copies of `arcane_go/drawings/`; no new ownership or licence is
-assigned to these project images. Artwork pixels are not duplicated here.
+are unchanged copies of `arcane_go/drawings/`. The three local lobby covers
+in `hall/` use the full paintings for 4111103, 4211003 and 4511103, re-encoded
+as WebP. The four silhouettes in `types/` come from the corresponding
+`*_logo.png` files in `arcane_go/card_maker/resources/general/`.
+No new ownership or licence is assigned to these project images.
 
 Players load artwork from the raw files on the public ArcaneImages `main`
 branch. The game server does not read or serve an adjacent image checkout,
 and players need no local image repository.
+
+## Battle effects
+
+`vfx/element-atlas.webp` was created for Era of Arcane with the built-in
+ImageGen tool. Its nine transparent cells depict the seven elements, a ward
+and a summoning circle. The client composites them with particles, lighting
+and the live target positions. The image contains no third-party game assets.
+
+The legendary spell overlays in `vfx/` were generated with ImageGen for
+Era of Arcane using the project's original card art as visual references.
 
 ## Fonts
 

@@ -94,7 +94,7 @@
             }
         }
 
-        function planActionCost(entries, sourceModifiers) {
+        function planActionCost(entries, sourceModifiers, quoteID) {
             const modifiers = copyModifiers(sourceModifiers);
             const total = {};
             for (const entry of entries || []) {
@@ -102,16 +102,45 @@
                 const cost = entry.kind === 'card'
                     ? planCardPlayCost(entry.card, modifiers)
                     : planSkillCost(entry.card, entry.purpose, modifiers, entry.baseCost);
+                if (quoteID && entry.card.instance_id === quoteID) return cost;
                 mergeCost(total, cost);
             }
-            return total;
+            return quoteID ? {} : total;
         }
 
         function targetCostKey(target) {
             return target?.target_type === 'unit' ? `${target.target_owner}:${target.target_col}:${target.target_row}` : null;
         }
 
-        return { planActionCost, targetCostKey };
+        // The protocol has two lists, but a draft has a single main card.
+        function defenseSelection(main, boostIDs) {
+            if (!main?.id || !['skill', 'scroll'].includes(main.kind)) return null;
+            if (boostIDs.includes(main.id) || new Set(boostIDs).size !== boostIDs.length) return null;
+            return {
+                skill_ids: main.kind === 'skill' ? [main.id] : [],
+                scroll_ids: main.kind === 'scroll' ? [main.id] : [],
+                boost_ids: [...boostIDs],
+            };
+        }
+
+        // Entry effects supply effective contributions, including damage and
+        // temporary modifiers. Do not infer them from printed card values.
+        function entryDevourQuote(action, selected) {
+            if (action?.type !== 'entry_devour') return null;
+            const requirement = action.context?.devour_requirement || {};
+            const ids = new Set(selected);
+            const cards = (action.candidates || []).filter(card => ids.has(card.instance_id) && card.can_select !== false);
+            const total = {};
+            for (const card of cards) mergeCost(total, card.devour_contribution || {});
+            const needsPosition = !!action.context?.entry_needs_position;
+            const missingPosition = needsPosition && !cards.some(card => card.entry_opens_position);
+            const valid = !missingPosition && ids.size === selected.length && cards.length === ids.size &&
+                cards.length >= action.min_select && cards.length <= action.max_select &&
+                Object.entries(requirement).every(([key, amount]) => (total[key] || 0) >= amount);
+            return { requirement, total, needsPosition, missingPosition, valid };
+        }
+
+        return { planActionCost, targetCostKey, defenseSelection, entryDevourQuote };
     }());
     /* ACTION_COST_PLAN_END */
 
@@ -136,7 +165,7 @@
                 try {
                     const room = await ArcaneUI.request('/api/tutorial/create', {method:'POST'});
                     ArcaneMatchSessions.remove(roomID, playerID);
-                    location.href = '/game.html?' + new URLSearchParams({room:room.room_id,player_id:room.player_id,player_name:playerName || '新旅法师',deck_code:room.deck_code});
+                    location.href = ArcaneMatchSessions.url({room:room.room_id,player_id:room.player_id,player_name:playerName || '新旅法师',deck_code:room.deck_code});
                 } catch (error) { decisionError.value = error.message; }
             }
             function continueTutorial() { sendAction('tutorial_continue', {}, null, true); }
@@ -156,6 +185,7 @@
             const roomInfo = ref(null);
             const isTeamMatch = computed(() => gameState.value?.mode === '2v2' || roomInfo.value?.mode === '2v2');
             const teamSelectedSeat = ref(null);
+            const seatPresence = ref([]);
             const teamDefensePreview = ref(false);
             const roomSeats = computed(() => Array.from({length:roomInfo.value?.capacity ?? 2}, (_, slot) =>
                 ({slot, ...(roomInfo.value?.players || []).find(player => player.slot === slot)})));
@@ -169,7 +199,14 @@
                 const own = mySlot.value;
                 return [...boards].sort((a,b) => Number(a.team === ownTeam) - Number(b.team === ownTeam) ||
                     Number(b.player_id === own) - Number(a.player_id === own) || a.player_id - b.player_id)
-                    .map(board => board.player_id === own && !isSpectator ? {...board, ...myState.value} : board);
+                    .map(publicBoard => {
+                        const board = publicBoard.player_id === own && !isSpectator
+                            ? {...publicBoard, ...myState.value} : publicBoard;
+                        const bound = ArcaneBattlePresentation.boundSkillEntries(board);
+                        const online = seatPresence.value[board.player_id] ?? roomSeats.value[board.player_id]?.is_connected;
+                        const offline = online === false && !board.defeated && gameState.value.phase !== 'game_over';
+                        return {...board, offline, bound: bound.map(entry => entry.card), boundHosts: bound.map(entry => entry.host.name)};
+                    });
             });
             function teamPlayer(seat) {
                 return teamBoards.value.find(board => board.player_id === Number(seat));
@@ -253,15 +290,15 @@
             const selectedSpellScrollConsumeId = ref('');
             const selectedSpellScrollSupportId = ref('');
             const selectedSpellPowerConsumeId = ref('');
-            const defenseScrollSelected = ref([]);
             const defensePowerConsumeId = ref('');
             const hoveredOpponentCell = ref(null);
             const skillReplaceRequest = ref(null);
             const equipmentReplaceRequest = ref(null);
             const squareAreaRequest = ref(null);
-            const pileView = ref(null);
+            const pileSelection = ref(null);
             const actionLog = ref([]);
             const publicEventLog = ref([]);
+            const localLogOpen = ref(false);
             const isTestRoom = ref(false);
             const testCardNumber = ref('');
             const testElement = ref('无');
@@ -405,6 +442,14 @@
             }
             function guardInteraction(event) {
                 const inWorkspace = !!event.target.closest('#decision');
+                const material = event.target.closest('[data-devour-card]');
+                if (material && !event.target.closest('[data-inspect]')) {
+                    event.stopImmediatePropagation();
+                    event.preventDefault();
+                    const candidate = pendingCandidateByID(material.dataset.devourCard);
+                    if (candidate && !actionBusy.value && workspaceMode.value === 'pending' && entryDevour.value) togglePendingSelect(candidate);
+                    return;
+                }
                 const defenseCard = event.target.closest('[data-defense-card]');
                 if (defenseCard && workspaceMode.value==='defense' && !event.target.closest('[data-inspect]')) {
                     event.stopImmediatePropagation(); event.preventDefault(); pickDefenseCard(defenseCard.dataset.defenseCard); return;
@@ -417,7 +462,7 @@
                 const draft = actionDraft.value;
                 if (!draft || !ws || ws.readyState !== WebSocket.OPEN) { decisionError.value = '连接未就绪，操作未发送'; return; }
                 const id = `${Date.now()}-${nextRequestID++}`;
-                if (!session.begin(id, draft.revision)) { decisionError.value = '状态已改变或动作结果未知，请同步战场后重新选择'; return; }
+                if (!session.begin(id, draft.revision, isTeamMatch.value)) { decisionError.value = '状态已改变或动作结果未知，请同步战场后重新选择'; return; }
                 actionBusy.value = true;
                 decisionError.value = '';
                 try {
@@ -438,7 +483,7 @@
                     incomingSpell?.battle_id != null && incomingSpell.battle_id === previousSpell?.battle_id &&
                     incomingSpell.defender === mySlot.value && previousSpell.defender !== mySlot.value;
                 const changed = session.snapshot(state.revision);
-                if (changed) {
+                if (changed || !connected.value) {
                     actionDraft.value = null;
                     decisionError.value = session.failureMessage();
                     contextMenu.value.show = false;
@@ -460,14 +505,13 @@
                 if (state.mulligan_done) mulliganSubmitted.value = !!state.mulligan_done[mySlot.value];
             }
 
-            const CLIENT_BUILD = 'arcane-table-20261114';
+            const CLIENT_BUILD = 'arcane-table-20261212.3';
             const ELEMENT_ICON_BASE = '/assets/elements/';
 
             function imageFallback(event) { ArcaneUI.imageError(event); }
             function getCardImage(card) { return ArcaneUI.image(card); }
 
             const ELEM_FULL = { '火':'火焰','水':'水纹','地':'地脉','气':'大气','光':'光辉','暗':'暗影','无':'奥术','血':'生命' };
-            const ELEM_ICON = { '火':'fire','水':'water','地':'earth','气':'air','光':'light','暗':'dark','无':'none' };
             const ELEMENT_ORDER = ['火','水','气','地','光','暗','无'];
             const DESCRIPTION_PLACEHOLDER_ICONS = {
                 '\\光': 'light.png',
@@ -483,7 +527,7 @@
                 '\\威': 'power.png',
             };
             function elemFull(k) { return ELEM_FULL[k] || k; }
-            function getElementIcon(k) { return `${ELEMENT_ICON_BASE}${ELEM_ICON[k] || 'none'}.png`; }
+            const getElementIcon = ArcaneUI.elementIcon;
             function escapeHTML(value) {
                 return String(value ?? '').replace(/[&<>"']/g, ch => ({
                     '&': '&amp;',
@@ -519,6 +563,7 @@
             function hasGain(c) { return c && c.elements_gain && Object.keys(c.elements_gain).length > 0; }
             function playCost(card) { return card?.effective_elements_cost || card?.elements_cost || {}; }
             function learnCost(card) { return card?.effective_learn_cost || card?.elements_cost || {}; }
+            function entryCost(card) { return card?.type === '技能' ? learnCost(card) : playCost(card); }
             function entryCostLabel(card) {
                 if (!card) return '费用';
                 if (card.type === '技能') return '学习费用';
@@ -531,7 +576,7 @@
                 return entries.map(([k, v]) => `${elemFull(k)}${v}`).join(' ');
             }
 
-            const params = new URLSearchParams(window.location.search);
+            const params = ArcaneMatchSessions.readEntry(window.location);
             const roomID = params.get('room');
             const playerID = params.get('player_id');
             const playerName = params.get('player_name');
@@ -544,7 +589,7 @@
             }
             function returnToLobby() {
                 if (isSpectator || !roomID || !playerID || !deckCode || gameState.value?.phase === 'game_over') { location.href = '/'; return; }
-                const message = rememberMatch() ? '对局仍在继续。可在本浏览器的大厅使用原身份返回。' : '当前浏览器无法保存身份，请保留本页或收藏当前对局地址后再暂离。';
+                const message = rememberMatch() ? '对局仍在继续。可在本浏览器的大厅使用原身份返回。' : '当前浏览器无法保存身份。请保留本页，离开后可能无法返回。';
                 ArcaneUI.dialog('暂离对局', '<p>'+message+'</p><div class="dialog-footer"><button class="btn btn-primary" data-stay>继续对局</button><button class="btn" data-leave>暂离到大厅</button></div>', (host, close) => {
                     host.querySelector('[data-stay]').onclick = close;
                     host.querySelector('[data-stay]').focus();
@@ -612,21 +657,16 @@
             const mySkills = computed(() => paddedSlots(myState.value.skills, mySkillSlotCount.value));
             const myEquipment = computed(() => paddedSlots(myState.value.equipment, myEquipmentSlotCount.value));
             const opponentSkills = computed(() => paddedSlots(opponent.value.skills, opponentSkillSlotCount.value));
-            const allMyBoundSkills = computed(() => {
-                const skills = [];
-                for (const unit of allMyFieldCards()) {
-                    for (const bound of unit.bound_skills || []) {
-                        skills.push(bound);
-                    }
-                }
-                return skills;
-            });
+            const ownBindings = computed(() => ArcaneBattlePresentation.boundSkillEntries(myState.value));
+            const allMyBoundSkills = computed(() => ownBindings.value.map(entry => entry.card));
             const allMySkills = computed(() => [...mySkills.value.filter(Boolean), ...allMyBoundSkills.value]);
-            const opponentBoundSkills = computed(() => {
-                const state = opponent.value;
-                const field = [...(state.units || []).flat(), ...(state.terrain || []).flat(), ...(state.skills || []), ...(state.equipment || [])].filter(Boolean);
-                return field.flatMap(card => card.bound_skills || []);
+            const canActWithDetail = computed(() => {
+                const id = detailCard.value?.instance_id;
+                if (!id || !isMyTurn.value || gameState.value?.phase !== 'main' || pileView.value) return false;
+                return [...allMyFieldCards(), ...allMySkills.value, ...(myState.value.terrain || []).flat()]
+                    .some(card => card?.instance_id === id);
             });
+            const opponentBoundSkills = computed(() => ArcaneBattlePresentation.boundSkillEntries(opponent.value).map(entry => entry.card));
             const mySkillPageIndex = ref(0), myEquipmentPageIndex = ref(0), opponentSkillPageIndex = ref(0), opponentEquipmentPageIndex = ref(0);
             const mySkillPages = computed(() => ArcaneBattlePresentation.slotPages(mySkills.value, mySkillSlotCount.value, allMyBoundSkills.value));
             const opponentSkillPages = computed(() => ArcaneBattlePresentation.slotPages(opponentSkills.value, opponentSkillSlotCount.value, opponentBoundSkills.value));
@@ -738,7 +778,8 @@
                 return -1;
             });
 
-            function isStealthed(card) { return card?.has_stealth ?? (!!card?.statuses?.['隐蔽'] && !card?.statuses?.['石化']); }
+            const activeStatus = ArcaneBattlePresentation.activeStatus;
+            function isStealthed(card) { return card?.has_stealth ?? (!!card?.statuses?.['隐蔽'] && !activeStatus(card, '石化')); }
             function getMyUnit(col, row) { return myState.value.units?.[col]?.[row] || null; }
             function getOpponentUnit(col, row) { return opponent.value.units?.[col]?.[row] || null; }
             function myBoardOwnerID() {
@@ -752,6 +793,7 @@
             const boardCoordinate = ArcaneBoardView.coordinate;
             function boardName(owner) {
                 if (isTeamMatch.value) return teamName(owner);
+                if (isSpectator) return '玩家' + (Number(owner) + 1);
                 return Number(owner) === myBoardOwnerID() ? '己方' : '敌方';
             }
             function boardSide(owner) {
@@ -901,77 +943,13 @@
                 }
             }
 
-            function cloneElements(elements) {
-                const result = {};
-                for (const elem of ELEMENT_ORDER) result[elem] = Number(elements?.[elem] || 0);
-                return result;
-            }
-
             function calculatePayment(cost) {
                 const quote = ArcanePayments.context(myState.value.elements || {}, calculatePaymentWithAvailable, Number(myState.value.strict_arcane || 0));
                 return quote.solve(quote.available, cost);
             }
 
             function calculatePaymentWithAvailable(availableSource, cost, lightWildcard = hasLightWildcardPayment(), lightCostWildcard = !!myState.value.light_cost_wildcard) {
-                const remaining = {};
-                for (const [elem, raw] of Object.entries(cost || {})) {
-                    const value = Number(raw) || 0;
-                    if (value > 0) remaining[elem] = (remaining[elem] || 0) + value;
-                }
-                if (!Object.keys(remaining).length) return {};
-
-                const available = cloneElements(availableSource || {});
-                const payment = {};
-                const pay = (elem, amount) => {
-                    if (amount <= 0) return;
-                    payment[elem] = (payment[elem] || 0) + amount;
-                    available[elem] = (available[elem] || 0) - amount;
-                };
-
-                for (const elem of ELEMENT_ORDER) {
-                    if (elem === '无') continue;
-                    const need = remaining[elem] || 0;
-                    const amount = Math.min(available[elem] || 0, need);
-                    pay(elem, amount);
-                    remaining[elem] = need - amount;
-                }
-
-                for (const elem of ELEMENT_ORDER) {
-                    if (elem === '无') continue;
-                    const need = remaining[elem] || 0;
-                    const amount = Math.min(available['无'] || 0, need);
-                    pay('无', amount);
-                    remaining[elem] = need - amount;
-                    if (remaining[elem] > 0 && lightWildcard && elem !== '光') {
-                        const lightAmount = Math.min(available['光'] || 0, remaining[elem]);
-                        pay('光', lightAmount);
-                        remaining[elem] -= lightAmount;
-                    }
-                    if (remaining[elem] > 0 && !(lightCostWildcard && elem === '光')) return null;
-                }
-
-                if (lightCostWildcard && remaining['光'] > 0) {
-                    for (const elem of ELEMENT_ORDER) {
-                        if (elem === '无' || elem === '光') continue;
-                        const amount = Math.min(available[elem] || 0, remaining['光']);
-                        pay(elem, amount);
-                        remaining['光'] -= amount;
-                        if (remaining['光'] <= 0) break;
-                    }
-                    if (remaining['光'] > 0) return null;
-                }
-
-                let arcaneNeed = remaining['无'] || 0;
-                const arcanePay = Math.min(available['无'] || 0, arcaneNeed);
-                pay('无', arcanePay);
-                arcaneNeed -= arcanePay;
-                for (const elem of ELEMENT_ORDER) {
-                    if (elem === '无' || arcaneNeed <= 0) continue;
-                    const amount = Math.min(available[elem] || 0, arcaneNeed);
-                    pay(elem, amount);
-                    arcaneNeed -= amount;
-                }
-                return arcaneNeed > 0 ? null : payment;
+                return ArcanePayments.allocate(availableSource, cost, lightWildcard, lightCostWildcard).payment;
             }
 
             function totalCost(cost) {
@@ -1012,47 +990,10 @@
             }
 
             function missingCostParts(cost) {
-                if (!cost || !Object.keys(cost).length || canPayCost(cost)) return [];
-                const remaining = {};
-                for (const [elem, raw] of Object.entries(cost || {})) {
-                    const value = Number(raw) || 0;
-                    if (value > 0) remaining[elem] = (remaining[elem] || 0) + value;
-                }
-                const available = cloneElements(myState.value.elements || {});
-                const spend = (elem, amount) => {
-                    if (amount <= 0) return;
-                    available[elem] = Math.max(0, Number(available[elem] || 0) - amount);
-                };
-
-                for (const elem of ELEMENT_ORDER) {
-                    if (elem === '无') continue;
-                    const amount = Math.min(Number(available[elem] || 0), Number(remaining[elem] || 0));
-                    spend(elem, amount);
-                    remaining[elem] = Number(remaining[elem] || 0) - amount;
-                }
-                for (const elem of ELEMENT_ORDER) {
-                    if (elem === '无') continue;
-                    const amount = Math.min(Number(available['无'] || 0), Number(remaining[elem] || 0));
-                    spend('无', amount);
-                    remaining[elem] = Number(remaining[elem] || 0) - amount;
-                }
-
-                let arcaneNeed = Number(remaining['无'] || 0);
-                const arcanePay = Math.min(Number(available['无'] || 0), arcaneNeed);
-                spend('无', arcanePay);
-                arcaneNeed -= arcanePay;
-                for (const elem of ELEMENT_ORDER) {
-                    if (elem === '无' || arcaneNeed <= 0) continue;
-                    const amount = Math.min(Number(available[elem] || 0), arcaneNeed);
-                    spend(elem, amount);
-                    arcaneNeed -= amount;
-                }
-                remaining['无'] = arcaneNeed;
-
-                return ELEMENT_ORDER
-                    .map(elem => [elem, Math.max(0, Number(remaining[elem] || 0))])
-                    .filter(([, amount]) => amount > 0)
-                    .map(([elem, amount]) => `${elemFull(elem)}${amount}`);
+                if (!cost) return [];
+                const reduced = {...cost, 无:Math.max(0,(cost.无 || 0) - (myState.value.strict_arcane || 0))};
+                const {missing} = ArcanePayments.allocate(myState.value.elements, reduced, hasLightWildcardPayment(), myState.value.light_cost_wildcard);
+                return ELEMENT_ORDER.filter(elem => missing[elem] > 0).map(elem => elemFull(elem) + missing[elem]);
             }
 
             function missingCostText(cost) {
@@ -1066,19 +1007,6 @@
                 if (!card || !hasCost(card)) return '';
                 const cost = playCost(card);
                 return canPayCost(cost) ? '可用' : missingCostText(cost);
-            }
-
-            function hasNextSkillCostZero() {
-                return (myState.value.temp_modifiers || []).some(m => m.type === 'next_skill_cost_zero' && (m.remaining_uses || 0) > 0);
-            }
-
-            function skillUseCost(skill, applyNextSkillFree = true) {
-                if (!skill) return {};
-                if (skill.type !== '技能') return {};
-                if (applyNextSkillFree && hasNextSkillCostZero()) {
-                    return {};
-                }
-                return { ...(skill.action_base_attack_cost || skill.elements_expense || {}) };
             }
 
             function clearSelection() {
@@ -1124,26 +1052,35 @@
                 return [...groups.values()].sort((a, b) => String(a.number || a.name).localeCompare(String(b.number || b.name)));
             }
 
-            function openPileView(owner, zone) {
-                if (isSpectator && zone === 'deck') return;
-                if (owner !== 'me' && zone === 'deck') return;
-                const player = owner === 'me' ? myState.value : opponent.value;
-                const ownerName = owner === 'me'
-                    ? (myState.value.player_name || (isSpectator ? '玩家1' : '你'))
-                    : (opponent.value.player_name || (isSpectator ? '玩家2' : '对手'));
-                const cards = zone === 'deck'
-                    ? groupedCards(player.deck_summary || [])
-                    : groupedCards(player.graveyard || []);
-                pileView.value = {
-                    zone,
-                    ownerName,
+            // Keep a seat reference instead of a copy of a pile. The other three
+            // players can change its contents while this viewer stays open.
+            function visiblePile(owner, zone) {
+                if (zone !== 'deck' && zone !== 'graveyard') return null;
+                const own = owner === 'me' || (isTeamMatch.value && owner === mySlot.value);
+                if (zone === 'deck' && (isSpectator || !own)) return null;
+                const player = own ? myState.value : isTeamMatch.value ? teamPlayer(owner) : opponent.value;
+                if (!player) return null;
+                return {
+                    zone, ownerName: player.player_name || (own ? '己方' : '对方'),
                     title: zone === 'deck' ? `剩余卡组 (${player.deck_count || 0})` : `弃牌堆 (${player.graveyard?.length || 0})`,
-                    cards,
+                    cards: groupedCards(zone === 'deck' ? player.deck_summary : player.graveyard),
                 };
+            }
+            const pileView = computed(() => {
+                const current = pileSelection.value;
+                return current ? visiblePile(current.owner, current.zone) : null;
+            });
+            let pileAnchor;
+            function openPileView(owner, zone) {
+                pileAnchor = document.activeElement;
+                pileSelection.value = {owner, zone};
+                nextTick(() => document.querySelector('.pile-modal .close-btn')?.focus({preventScroll:true}));
             }
 
             function closePileView() {
-                pileView.value = null;
+                pileSelection.value = null;
+                pileAnchor?.focus?.({preventScroll:true});
+                pileAnchor = null;
             }
 
             const paymentRequest = ref(null);
@@ -1154,12 +1091,13 @@
             const devourSelection = ref([]);
             const pendingSummonDevour = ref({});
 
-            function sendPaidAction(action, data, cost, title, afterSend, available = null) {
-                const quote = ArcanePayments.context(available || myState.value.elements || {}, calculatePaymentWithAvailable, Number(myState.value.strict_arcane || 0));
+            function sendPaidAction(action, data, cost, title, afterSend, prepared = null) {
+                const quote = prepared || ArcanePayments.context(myState.value.elements || {}, calculatePaymentWithAvailable, Number(myState.value.strict_arcane || 0));
                 const choice = ArcanePayments.analyze(quote.available, cost, quote.solve);
                 if (choice.kind === 'unique') {
                     const payload = totalCost(cost) > 0 ? { ...data, payment: choice.payment } : data;
-                    return sendAction(action, payload, { onSuccess: afterSend }, true);
+                    const confirmUltimate = action === 'use_ability' && data.ability_type === 'ultimate';
+                    return sendAction(action, payload, { onSuccess: afterSend }, !confirmUltimate);
                 }
                 paymentSelection.value = {};
                 paymentRequest.value = { action, data, cost: {...cost}, title, afterSend, available: quote.available, solve: quote.solve };
@@ -1353,7 +1291,9 @@
             function previewMetadata(card) {
                 if (!card || card.is_hidden || card.hidden) return [];
                 const labels=statusEntries(card,0).map(s=>s.label);
-                if (card.position && card.position.row === (card.owner === myBoardOwnerID() ? myFrontRow.value : opponentFrontRow.value)) labels.push('前排');
+                const board = isTeamMatch.value && teamPlayer(card.owner);
+                const front = board ? teamFrontRow(board) : card.owner === myBoardOwnerID() ? myFrontRow.value : opponentFrontRow.value;
+                if (card.position && !card.is_terrain && card.position.row === front) labels.push('前排');
                 if (card.is_defense_only) labels.push('仅防御');
                 if (card.is_sorcery) labels.push('咒术');
                 if (card.is_set_counter) labels.push('己方盖放牌');
@@ -1430,6 +1370,16 @@
                 return true;
             }
 
+            // Settings never advance the game revision or replace a pending decision.
+            let orderPreferenceSynced = false;
+            function syncTriggerPreference() {
+                const current = gameState.value?.you?.manual_trigger_order;
+                if (isSpectator || typeof current !== 'boolean' || ws?.readyState !== WebSocket.OPEN) return;
+                const manual = !!window.ArcaneUI?.preferences?.().manualTriggerOrder;
+                orderPreferenceSynced = true;
+                if (manual !== current) ws.send(JSON.stringify({ action: 'set_trigger_order', data: { manual } }));
+            }
+
             function sendClientLog(level, message, data = {}) {
                 if (!ws || ws.readyState !== WebSocket.OPEN) return;
                 ws.send(JSON.stringify({
@@ -1438,7 +1388,7 @@
                         level,
                         message,
                         client_build: CLIENT_BUILD,
-                        url: location.href,
+                        url: location.pathname,
                         user_agent: navigator.userAgent,
                         ...data
                     }
@@ -1454,7 +1404,6 @@
                 if (!canUseMatchActions.value) return;
 
                 sendAction('surrender', {});
-                addLog('你选择投降');
             }
             function voteTeamSurrender() {
                 if (canUseMatchActions.value && !myState.value.defeated) sendAction('surrender_team', {});
@@ -1463,13 +1412,11 @@
             function offerDraw() {
                 if (!canUseMatchActions.value || outgoingDrawOffer.value) return;
                 sendAction('offer_draw', {});
-                addLog('已向对手请求和局');
             }
 
             function respondDrawOffer(accept) {
                 if (!incomingDrawOffer.value) return;
                 sendAction('respond_draw_offer', { accept: !!accept });
-                addLog(accept ? '接受和局' : '拒绝和局');
             }
 
             function isConsumable(card) {
@@ -1551,12 +1498,7 @@
 
             function selectHandCard(card) {
                 if (!isMyTurn.value || gameState.value.phase !== 'main') return;
-                selectedAttacker.value = null;
-                selectedSkill.value = null;
-                selectedItemSpellScroll.value = null;
-                selectedSpellScrollConsumeId.value = '';
-                selectedSpellScrollSupportId.value = '';
-                selectedSpellPowerConsumeId.value = '';
+                if (selectedAttacker.value || selectedMainSpell.value) clearSelection();
                 if (!canPlayHandCard(card)) {
                     addLog(handCardUnavailableText(card));
                     selectedHandCard.value = null;
@@ -1588,7 +1530,7 @@
                         return;
                     }
                     if (card.type === '伙伴') addLog(`选择 ${card.name}，点击空格放置`);
-                    else if (card.type === '道具' && card.is_terrain) addLog(`选择地形 ${card.name}，点击空格放置`);
+                    else if (card.type === '道具' && card.is_terrain) addLog(`选择地形 ${card.name}，点击己方没有地形的格子放置`);
                     else if (card.type === '道具' && isConsumable(card)) addLog(`选择 ${card.name}，再次点击使用`);
                     else if (card.type === '道具') addLog(`选择 ${card.name}，再次点击装备`);
                 }
@@ -1707,8 +1649,8 @@
 
             function teamRackClick(board, kind, card, event) {
                 if (board.player_id !== mySlot.value) showCardDetail(card);
-                else if (kind === 'skills' && canBoostWith(card)) toggleBoostSkill(card);
-                else showCardContextMenu(event, card, kind === 'skills' ? 'skill' : 'field');
+                else if (kind !== 'equipment' && canBoostWith(card)) toggleBoostSkill(card);
+                else showCardContextMenu(event, card, kind === 'equipment' ? 'field' : 'skill');
             }
 
             function handleTerrainClick(owner, col, row, terrain) {
@@ -1717,6 +1659,10 @@
                 } else showCardDetail(terrain);
             }
             function handleUnitImageClick(ownerSlot, col, row, unit, event) {
+                if (ownerSlot === mySlot.value && selectedHandCard.value?.is_terrain && canUseMyCell(col, row)) {
+                    handleCellClick(ownerSlot, col, row);
+                    return;
+                }
                 if (activeTargetSpell() && ((ownerSlot === mySlot.value && isFriendlySpellTarget(col, row)) || ownerSlot !== mySlot.value)) {
                     handleCellClick(ownerSlot, col, row);
                     return;
@@ -1747,24 +1693,16 @@
                 return null;
             }
 
-            function loadSatisfiesRequirement(unit, requirement) {
-                if (!unit || !requirement) return false;
-                const gain = loadContribution(unit, requirement);
-                return Object.entries(requirement).every(([elem, amount]) => Number(gain[elem] || 0) >= Number(amount || 0));
-            }
-
-            function loadContribution(card, requirement = null) {
+            function loadContribution(card, requirement) {
                 const total = {};
-                for (const [elem, amount] of Object.entries(card?.elements_gain || {})) {
-                    total[elem] = Number(total[elem] || 0) + Math.max(0, Number(amount || 0));
-                }
-                if (requirement && Object.prototype.hasOwnProperty.call(requirement, '血')) {
-                    total['血'] = Math.max(0, Number(card?.current_life ?? card?.life ?? 0));
+                for (const key of Object.keys(requirement)) {
+                    const amount = key === '血' ? card.current_life : card.elements_gain?.[key];
+                    if (Number(amount) > 0) total[key] = Number(amount);
                 }
                 return total;
             }
 
-            function addLoadMaps(cards, requirement = null) {
+            function addLoadMaps(cards, requirement) {
                 const total = {};
                 for (const card of cards) {
                     for (const [elem, amount] of Object.entries(loadContribution(card, requirement))) {
@@ -1781,63 +1719,74 @@
             });
 
             const devourSelectionMeetsRequirement = computed(() => {
-                const requirement = devourRequest.value?.requirement || {};
-                const cardRequirement = devourRequest.value?.card?.devour_card_requirement || null;
-                return Object.entries(requirement).every(([elem, amount]) => Number(devourSelectedLoad.value[elem] || 0) >= Number(amount || 0))
-                    && selectedDevourCardCount(cardRequirement) >= Number(cardRequirement?.count || 0);
+                if (!devourRequest.value || !devourSelection.value.length) return false;
+                const {card, requirement} = devourRequest.value;
+                const count = card.devour_card_requirement?.count;
+                if (count && devourSelection.value.length !== count) return false;
+                return Object.entries(requirement).every(([key, amount]) => (devourSelectedLoad.value[key] || 0) >= amount);
             });
 
             function devourCandidates(card) {
                 const requirement = summonDevourRequirement(card);
                 if (!requirement) return [];
                 const cardRequirement = card?.devour_card_requirement || null;
-                const candidates = [];
-                for (let col = 0; col < 3; col++) {
-                    for (let row = 0; row < 3; row++) {
-                        const unit = getMyUnit(col, row);
-                        if (!unit || unit.instance_id === myState.value?.hero?.instance_id) continue;
-                        if (hasDevourLoadContribution(unit, requirement) || satisfiesDevourCardRequirement(unit, cardRequirement)) candidates.push(unit);
-                    }
-                }
-                for (const equipment of (myState.value?.equipment || [])) {
-                    if (equipment && hasDevourLoadContribution(equipment, requirement)) candidates.push(equipment);
-                }
-                for (const skill of (myState.value?.skills || [])) {
-                    if (skill && hasDevourLoadContribution(skill, requirement)) candidates.push(skill);
-                }
-                return candidates;
+                const own = myState.value;
+                const field = [
+                    ...(own.units || []).flat().filter(unit => unit?.type === '伙伴'),
+                    ...(own.equipment || []).filter(item => item?.is_equipment && !item.is_set_counter),
+                    ...(own.skills || []).filter(skill => skill?.type === '技能'),
+                ];
+                return field.filter(candidate => {
+                    if (cardRequirement?.companion_only && candidate.type !== '伙伴') return false;
+                    if (cardRequirement?.category && candidate.category !== cardRequirement.category) return false;
+                    if (!Object.keys(requirement).length) return cardRequirement?.count > 0;
+                    return Object.keys(loadContribution(candidate, requirement)).length > 0;
+                });
             }
 
-            function hasDevourLoadContribution(card, requirement) {
-                const contribution = loadContribution(card, requirement);
-                return Object.keys(requirement || {}).some(elem => Number(contribution[elem] || 0) > 0);
+            function devourValueName(key) {
+                return key === '血' ? '当前生命' : elemFull(key) + '负载';
             }
 
-            function satisfiesDevourCardRequirement(card, requirement) {
-                if (!requirement || Number(requirement.count || 0) <= 0) return false;
-                if (!card) return false;
-                if (requirement.companion_only && card.type !== '伙伴') return false;
-                if (requirement.category && card.category !== requirement.category) return false;
-                return true;
+            function devourLabel(candidate = null) {
+                const {card, requirement} = devourRequest.value;
+                const rule = card.devour_card_requirement;
+                if (rule?.count) {
+                    const kind = (rule.category ? elemFull(rule.category) : '') + (rule.companion_only ? '伙伴' : '卡牌');
+                    return candidate ? kind : `选择 ${rule.count} 个${kind}`;
+                }
+                const contribution = candidate && loadContribution(candidate, requirement);
+                return Object.entries(requirement).map(([key, amount]) => {
+                    const kind = devourValueName(key);
+                    return candidate ? `${kind} ${contribution[key] || 0}` : `${kind}合计至少 ${amount}`;
+                }).join(' · ');
             }
 
-            function selectedDevourCardCount(requirement) {
-                if (!requirement || Number(requirement.count || 0) <= 0 || !devourRequest.value) return 0;
-                const selected = new Set(devourSelection.value);
-                return devourCandidates(devourRequest.value.card)
-                    .filter(card => selected.has(card.instance_id) && satisfiesDevourCardRequirement(card, requirement))
-                    .length;
+            function devourProgressText(requirement, total, selectedCount, count) {
+                if (!Object.keys(requirement).length) return `已选 ${selectedCount} / ${count}`;
+                return Object.entries(requirement).map(([key, amount]) =>
+                    `${devourValueName(key)} ${total[key] || 0} / ${amount}`
+                ).join(' · ');
             }
+
+            const devourProgress = computed(() => {
+                if (!devourRequest.value) return '';
+                const {card, requirement} = devourRequest.value;
+                return devourProgressText(requirement, devourSelectedLoad.value, devourSelection.value.length, card.devour_card_requirement?.count);
+            });
 
             function beginSummonDevour(card, col = null, row = null) {
                 const candidates = devourCandidates(card);
                 const requirement = summonDevourRequirement(card) || {};
                 const cardRequirement = card?.devour_card_requirement || null;
-                const loadSatisfied = Object.entries(requirement).every(([elem, amount]) => Number(addLoadMaps(candidates, requirement)[elem] || 0) >= Number(amount || 0));
-                const cardSatisfied = !cardRequirement || Number(cardRequirement.count || 0) <= 0
-                    || candidates.filter(candidate => satisfiesDevourCardRequirement(candidate, cardRequirement)).length >= Number(cardRequirement.count || 0);
+                const available = addLoadMaps(candidates, requirement);
+                const loadSatisfied = Object.entries(requirement).every(([elem, amount]) => (available[elem] || 0) >= amount);
+                const cardSatisfied = candidates.length >= (cardRequirement?.count || 0);
                 if (!candidates.length || !loadSatisfied || !cardSatisfied) {
-                    addLog(`${card.name} 没有满足吞噬要求的友方卡牌`);
+                    const message = `${card.name} 没有满足吞噬要求的友方卡牌`;
+                    addLog(message);
+                    ArcaneUI.toast(message);
+                    selectedHandCard.value = null;
                     return;
                 }
                 devourSelection.value = [];
@@ -1846,10 +1795,13 @@
 
             function toggleDevourSelection(candidate) {
                 const id = candidate?.instance_id;
-                if (!id) return;
+                if (!id || !devourRequest.value) return;
+                const count = devourRequest.value.card.devour_card_requirement?.count;
                 if (devourSelection.value.includes(id)) {
                     devourSelection.value = devourSelection.value.filter(existing => existing !== id);
-                } else {
+                } else if (count === 1) {
+                    devourSelection.value = [id];
+                } else if (!count || devourSelection.value.length < count) {
                     devourSelection.value = [...devourSelection.value, id];
                 }
             }
@@ -1863,12 +1815,13 @@
                 };
                 devourRequest.value = null;
                 if (col !== null && row !== null) summonCard(card, col, row);
-                else addLog("Devour selected; choose a position to summon " + card.name);
+                else addLog(`已选吞噬对象，请选择${card.name}的入场位置`);
             }
 
             function cancelDevourSelection() {
                 devourRequest.value = null;
                 devourSelection.value = [];
+                selectedHandCard.value = null;
             }
 
             function summonCard(card, col, row) {
@@ -1893,7 +1846,7 @@
             function canConsumeUnit(unit) {
                 if (!tutorialAllows('consume', unit)) return false;
                 if (!unit || unit.is_horizontal) return false;
-                if (unit.statuses?.['眩晕'] > 0 || unit.statuses?.['冷却'] > 0) return false;
+                if (activeStatus(unit, '眩晕') || unit.statuses?.['冷却'] > 0) return false;
                 return isMyTurn.value && gameState.value.phase === 'main';
             }
             function unitActionChips(unit) {
@@ -1986,14 +1939,15 @@
             function canAttackWith(unit) {
                 if (tutorial.value) return false;
                 if (!isMyTurn.value || gameState.value.phase !== 'main') return false;
-                if (!unit || unit.is_horizontal) return false;
+                if (!unit || unit.is_horizontal || activeStatus(unit, '眩晕')) return false;
                 if ((unit.current_attack ?? unit.attack) <= 0) return false;
                 if (unit.position && unit.position.row !== myFrontRow.value && !unit.can_attack_from_non_front) return false;
                 return true;
             }
             function selectAttacker(unit) {
-                selectedHandCard.value = null; selectedSkill.value = null;
-                selectedAttacker.value = selectedAttacker.value === unit ? null : unit;
+                const deselect = selectedAttacker.value === unit;
+                clearSelection();
+                selectedAttacker.value = deselect ? null : unit;
                 if (selectedAttacker.value) addLog(`选择 ${unit.name} 攻击，点击敌方目标`);
             }
             function isAttackTarget(col, row) {
@@ -2095,7 +2049,7 @@
                 return !!unit && (unit.has_taunt || (unit.statuses?.['引魔'] > 0));
             }
             function hasGlobalSpellRange() {
-                return allMyFieldCards().some(card => card && card.has_global_spell_range && !(card.statuses?.['石化'] > 0));
+                return allMyFieldCards().some(card => card && card.has_global_spell_range && !activeStatus(card, '石化'));
             }
             function opponentColumnHasUnit(col) {
                 for (let row = 0; row < 3; row++) {
@@ -2113,7 +2067,7 @@
             function canCastSkill(skill) {
                 if (!tutorialAllows('cast_spell', skill)) return false;
                 if (!isMyTurn.value || gameState.value.phase !== 'main' || !skill || skill.is_horizontal) return false;
-                if (skill.statuses?.['冷却'] > 0 || skill.statuses?.['石化'] > 0) return false;
+                if (skill.statuses?.['冷却'] > 0 || activeStatus(skill, '石化')) return false;
                 if (!skill.can_attack) return false;
                 if (!canPayAttackAction(skill, [])) return false;
                 return true;
@@ -2132,13 +2086,9 @@
             }
             function selectSkillToCast(skill) {
                 if (!tutorialAllows('cast_spell', skill)) return;
-                selectedHandCard.value = null; selectedAttacker.value = null;
-                selectedSkill.value = selectedSkill.value === skill ? null : skill;
-                selectedItemSpellScroll.value = null;
-                selectedSpellScrollConsumeId.value = '';
-                selectedSpellScrollSupportId.value = '';
-                selectedBoostSkills.value = [];
-                selectedSpellPowerConsumeId.value = '';
+                const deselect = selectedSkill.value === skill;
+                clearSelection();
+                selectedSkill.value = deselect ? null : skill;
                 if (!selectedSkill.value) return;
                 if (!skillNeedsTarget(skill)) return;
                 addLog(`选择 ${skill.name}，点击法力范围内${skill.companion_target_only ? '伙伴' : '目标'}`);
@@ -2146,6 +2096,7 @@
 
             // Boost skill selection for attack casting
             const selectedBoostSkills = ref([]);
+            const attackBoostCards = computed(() => selectedBoostSkills.value.map(defensePaymentCardById).filter(Boolean));
             const pendingExtraTargetCast = ref(null);
 
             function canBoostWith(skill) {
@@ -2153,20 +2104,18 @@
                 const main = selectedMainSpell.value;
                 if (!main || !skill || !isMyTurn.value || gameState.value?.phase !== 'main') return false;
                 if (main.can_be_boosted === false || skill.instance_id === main.instance_id) return false;
+                // A target-dependent price may change. Keep the undo control available.
+                if (selectedBoostSkills.value.includes(skill.instance_id)) return true;
                 const requiredElement = main.defense_only_boost_element;
                 if (requiredElement) {
                     if (!isMatchingDefenseOnlyBoost(skill, requiredElement)) return false;
                     if (skill.type === '道具' ? !canUseScrollAsDefenseBoost(skill) : !canUseSkillAsDefenseBoost(skill)) return false;
                 } else if (skill.type === '道具') {
-                    if (!isSpellScrollItem(skill) || skill.statuses?.['石化'] > 0 || !skill.can_attack_boost) return false;
+                    if (!isSpellScrollItem(skill) || activeStatus(skill, '石化') || !skill.can_attack_boost) return false;
                 } else if (!canUseSkillAsAttackBoost(skill)) {
                     return false;
                 }
-                const boostIds = selectedBoostSkills.value.includes(skill.instance_id)
-                    ? [...selectedBoostSkills.value]
-                    : [...selectedBoostSkills.value, skill.instance_id];
-                if (!canPayAttackAction(main, boostIds)) return false;
-                return true;
+                return canPayAttackAction(main, [...selectedBoostSkills.value, skill.instance_id]);
             }
             function selectedSkillHasPierce() {
                 return activeTargetSpellHasPierce();
@@ -2197,7 +2146,8 @@
             function toggleBoostSkill(skill) {
                 const idx = selectedBoostSkills.value.indexOf(skill.instance_id);
                 if (idx >= 0) selectedBoostSkills.value.splice(idx, 1);
-                else selectedBoostSkills.value.push(skill.instance_id);
+                else if (canBoostWith(skill)) selectedBoostSkills.value.push(skill.instance_id);
+                else return;
                 if (!selectedSkillPowerConsumeSource()) {
                     selectedSpellPowerConsumeId.value = '';
                 }
@@ -2394,7 +2344,7 @@
 
             function canConsumeForHellRoar(unit) {
                 return isFireCompanion(unit) && !unit.is_horizontal &&
-                    !(unit.statuses?.['眩晕'] > 0) && !(unit.statuses?.['冷却'] > 0);
+                    !activeStatus(unit, '眩晕') && !(unit.statuses?.['冷却'] > 0);
             }
 
             function canSupportOracleGlory(unit) {
@@ -2412,9 +2362,11 @@
                 if (source && unitID) data.consume_ids = { [source.instance_id]: unitID };
             }
 
-            // Defense skill selection state
-            const defenseSelected = ref([]);
+            const defenseMain = ref(null);
+            const defenseSelected = computed(() => defenseMain.value?.kind === 'skill' ? [defenseMain.value.id] : []);
+            const defenseScrollSelected = computed(() => defenseMain.value?.kind === 'scroll' ? [defenseMain.value.id] : []);
             const defenseBoostSelected = ref([]);
+            const defenseSubmission = computed(() => ArcaneActionCostPlan.defenseSelection(defenseMain.value, defenseBoostSelected.value));
             const defenseOverexertSelected = ref([]);
 
             const defenseReactionCard = ref(null);
@@ -2430,6 +2382,10 @@
             });
             const defensePickMode = ref('normal');
             const locatedDefenseID = ref(''), defenseLocateMessage = ref('');
+            watch(defenseStep, () => {
+                const panel = document.querySelector('.defense-panel .decision-scroll');
+                if (panel) panel.scrollTop = 0;
+            }, { flush: 'post' });
             watch([defenseStep, defensePickMode, showDefenseWindow], () => {locatedDefenseID.value='';defenseLocateMessage.value='';});
             const defenseStepCandidates = computed(() => {
                 if (workspaceMode.value !== 'defense') return [];
@@ -2441,24 +2397,44 @@
                 if (defenseStep.value === 1) return wrap(availableBoostSkills.value,'boost');
                 return [];
             });
-            function defenseIsSelected(id) {
-                return [...defenseSelected.value,...defenseScrollSelected.value,...defenseBoostSelected.value,...defenseOverexertSelected.value,defensePowerConsumeId.value].includes(id);
+            function defenseRole(id) {
+                if (defensePickMode.value === 'reaction') return defenseReactionCard.value?.instance_id === id ? '响应' : '';
+                if (defenseMain.value?.id === id) return '主防';
+                if (defenseStep.value === 0) return '';
+                if (defenseBoostSelected.value.includes(id)) return '强化';
+                if (defenseOverexertSelected.value.includes(id)) return '透支';
+                if (defensePowerConsumeId.value === id) return '消耗';
+                return '';
             }
+            function defenseIsSelected(id) { return !!defenseRole(id); }
             function defenseCardAttrs(card) {
                 if (!card || card.is_hidden || card.hidden) return {};
+                if (workspaceMode.value === 'pending' && entryDevour.value) {
+                    const candidate = pendingCandidateByID(card.instance_id);
+                    if (!candidate || candidate.can_select === false) return {};
+                    const selected = pendingSelected.value.includes(card.instance_id);
+                    return {
+                        'data-devour-card': card.instance_id,
+                        'data-defense-status': selected ? 'selected' : 'eligible',
+                        'aria-pressed': String(selected),
+                        'aria-label': [card.name, selected ? '已选吞噬' : '可吞噬', entryDevourLabel(candidate)].join(' · '),
+                    };
+                }
                 const active = workspaceMode.value === 'defense';
                 const eligible = active && defenseStepCandidates.value.some(e=>e.card.instance_id===card.instance_id);
-                const selected = active && defenseIsSelected(card.instance_id);
+                const role = active && defenseRole(card.instance_id);
+                const selected = !!role;
                 return {'data-defense-card':card.instance_id, 'data-defense-status':selected?'selected':eligible?'eligible':null,
+                    'data-defense-role':role || null,
                     'data-defense-located':active && locatedDefenseID.value===card.instance_id?'true':null,
-                    'aria-label':card.name+(selected?' · 已选':eligible?' · 可选':''), 'aria-pressed': active?String(selected):null};
+                    'aria-label':card.name+(selected?' · 已选'+role:eligible?' · 可选':''), 'aria-pressed': active?String(selected):null};
             }
             const defenseVisibleIDs = computed(()=>new Set([...myUnitCards(),...mySkills.value,...allMyBoundSkills.value,...(myState.value.equipment||[]),...myHand.value].filter(Boolean).map(c=>c.instance_id)));
             const defenseFallback = computed(()=>defenseStepCandidates.value.filter(e=>!defenseVisibleIDs.value.has(e.card.instance_id)));
             const defenseHandPages = computed(()=> [...new Set(defenseStepCandidates.value.map(e=>myHand.value.findIndex(c=>c.instance_id===e.card.instance_id)).filter(i=>i>=0).map(i=>Math.floor(i/7)))].filter(p=>p!==currentFanPage.value));
             function defenseNames(ids) { return ids.map(id=>findVisibleCard(id)?.name||defenseCardById(id)?.name||'卡牌').join('、') || '未选'; }
             function defenseLocation(card) {
-                const host=allMyFieldCards().find(c=>(c.bound_skills||[]).some(s=>s.instance_id===card.instance_id));
+                const host=ownBindings.value.find(entry=>entry.card.instance_id===card.instance_id)?.host;
                 return host ? '绑定于 '+host.name : '附属 / 绑定技能';
             }
             async function locateDefenseCards(page=null) {
@@ -2474,6 +2450,7 @@
                 else if (skillPage>=0) {mySkillPageIndex.value=skillPage;location=mySkillPages.value[skillPage].label;}
                 else if (equipmentPage>=0) {myEquipmentPageIndex.value=equipmentPage;location=myEquipmentPages.value[equipmentPage].label;}
                 locatedDefenseID.value=id; previewCard(card);
+                if (isTeamMatch.value && handIndex < 0) teamSelectedSeat.value=mySlot.value;
                 defenseLocateMessage.value='已定位：'+card.name+' · '+location;
                 await nextTick();
                 const el=[...document.querySelectorAll('[data-defense-card="'+CSS.escape(id)+'"]')].find(node=>node.getClientRects().length);
@@ -2486,6 +2463,7 @@
             }
             function goDefenseStep(step) {
                 if (actionBusy.value || (step>0 && !hasDefenseSource() && !defenseReactionCard.value)) return;
+                if (step === 1 && defenseReactionCard.value) return;
                 if (tutorialDefenseHint.value && step === 3 && !tutorialDefenseHint.value.canReview) return;
                 defensePickMode.value='normal'; defenseStep.value=step; revalidateDefenseDraft();
                 locatedDefenseID.value=''; defenseLocateMessage.value='';
@@ -2494,10 +2472,14 @@
                 if (actionBusy.value || !connected.value || workspaceMode.value!=='defense') return;
                 const entry=defenseStepCandidates.value.find(e=>e.card.instance_id===id); if(!entry)return;
                 const card=entry.card; previewCard(card);
-                if(entry.kind==='reaction') {defenseReactionCard.value=card;defenseSelected.value=[];defenseScrollSelected.value=[];defenseBoostSelected.value=[];defensePickMode.value='normal';defenseStep.value=2;revalidateDefenseDraft();return;}
+                if (entry.kind === 'reaction') {
+                    resetDefenseDraft();
+                    defenseReactionCard.value = card;
+                    defenseStep.value = 2;
+                    return;
+                }
                 if(entry.kind==='overexert') toggleDefenseOverexert(card);
-                if(entry.kind==='skill') {defenseReactionCard.value=null;toggleDefenseSkill(card);defenseStep.value=1;}
-                if(entry.kind==='scroll') {defenseReactionCard.value=null;toggleDefenseScroll(card);defenseStep.value=1;}
+                if (entry.kind === 'skill' || entry.kind === 'scroll') toggleDefenseMain(entry.kind, card);
                 if(entry.kind==='boost') toggleDefenseBoost(card);
                 if(entry.kind==='power_consume') {toggleDefensePowerConsume(card);defensePickMode.value='normal';}
                 revalidateDefenseDraft();
@@ -2514,7 +2496,7 @@
             });
 
             function defensePowerConsumeSource() {
-                return [...defenseSelected.value, ...defenseBoostSelected.value]
+                return [...defenseSelected.value, ...defenseScrollSelected.value, ...defenseBoostSelected.value]
                     .map(defensePaymentCardById)
                     .find(card => card?.preparation === 'optional_fire_consume');
             }
@@ -2567,23 +2549,19 @@
                 return availableDefenseBoostCandidates.value.filter(skill => !isDefenseBoostDisabled(skill));
             });
 
-            function hasDefenseSource() {
-                return defenseSelected.value.length + defenseScrollSelected.value.length > 0;
-            }
+            const currentDefenseSource = computed(() => {
+                const main = defenseMain.value;
+                if (!main) return null;
+                const choices = main.kind === 'skill' ? availableDefenseSkills.value : availableDefenseScrolls.value;
+                return choices.find(card => card.instance_id === main.id) || null;
+            });
 
-            function currentDefenseSources() {
-                return [
-                    ...allMySkills.value.filter(s => s && defenseSelected.value.includes(s.instance_id)),
-                    ...myHand.value.filter(s => s && defenseScrollSelected.value.includes(s.instance_id)),
-                ];
-            }
+            function hasDefenseSource() { return !!currentDefenseSource.value; }
 
             function isDefenseBoostDisabled(skill) {
-                if (!skill || !showDefenseWindow.value || !hasDefenseSource()) return true;
-                if (defenseSelected.value.includes(skill.instance_id)) return true;
-                if (defenseScrollSelected.value.includes(skill.instance_id)) return true;
-                return currentDefenseSources().some(source => source?.can_be_boosted === false ||
-                    (source?.defense_only_boost_element && !isMatchingDefenseOnlyBoost(skill, source.defense_only_boost_element)));
+                const source = currentDefenseSource.value;
+                if (!skill || !source || source.instance_id === skill.instance_id || source.can_be_boosted === false) return true;
+                return !!source.defense_only_boost_element && !isMatchingDefenseOnlyBoost(skill, source.defense_only_boost_element);
             }
 
             function isMatchingDefenseOnlyBoost(skill, element) {
@@ -2593,7 +2571,7 @@
             function canOverexertForDefense(unit) {
                 if (tutorial.value && !tutorial.value.allowed?.data?.overexert_ids?.includes(unit?.instance_id)) return false;
                 return !!unit && !unit.is_horizontal &&
-                    !(unit.statuses?.['眩晕'] > 0) &&
+                    !activeStatus(unit, '眩晕') &&
                     !(unit.statuses?.['冷却'] > 0);
             }
 
@@ -2601,9 +2579,16 @@
                 return allMySkills.value.find(s => s && s.instance_id === id) || myHand.value.find(c => c && c.instance_id === id) || null;
             }
 
-            function defensePaymentCost(card, applyNextSkillFree = true) {
-                if (!card) return {};
-                return card.type === '道具' ? playCost(card) : skillUseCost(card, applyNextSkillFree);
+            function defensePaymentCost(card, kind) {
+                if (kind === 'reaction') return reactionActionCost(card);
+                if (kind === 'skill') return plannedActionCost([{kind: 'skill', purpose: 'defend', card}]);
+                if (kind === 'scroll') return playCost(card);
+                if (kind !== 'boost') return {};
+                // Price this boost after the main and all earlier uses of one-shot discounts.
+                const ids = defenseBoostSelected.value;
+                const id = card.instance_id;
+                return ArcaneActionCostPlan.planActionCost(
+                    defenseCostEntries(ids.includes(id) ? ids : [...ids, id]), myState.value.temp_modifiers, id);
             }
 
             function splitActionCostCards(ids) {
@@ -2648,16 +2633,19 @@
                     .some(targetKey => canPayCost(attackActionCost(skill, boostIDs, targetKey)));
             }
 
-            function defenseActionCost() {
-                const defenseSkills = splitActionCostCards(defenseSelected.value).skills;
-                const defenseScrolls = splitActionCostCards(defenseScrollSelected.value).cards;
-                const boosts = splitActionCostCards(defenseBoostSelected.value);
-                return plannedActionCost([
-                    ...defenseSkills.map(card => ({ kind: 'skill', purpose: 'defend', card })),
-                    ...defenseScrolls.map(card => ({ kind: 'card', card })),
+            function defenseCostEntries(boostIDs) {
+                const card = currentDefenseSource.value;
+                if (!card) return [];
+                const boosts = splitActionCostCards(boostIDs);
+                return [
+                    defenseMain.value.kind === 'skill' ? { kind: 'skill', purpose: 'defend', card } : { kind: 'card', card },
                     ...boosts.skills.map(card => ({ kind: 'skill', purpose: 'defense_boost', card })),
                     ...boosts.cards.map(card => ({ kind: 'card', card })),
-                ]);
+                ];
+            }
+
+            function defenseActionCost() {
+                return plannedActionCost(defenseCostEntries(defenseBoostSelected.value));
             }
 
             function reactionActionCost(skill) {
@@ -2666,23 +2654,17 @@
 
             const totalDefenseCost = computed(() => defenseReactionCard.value ? reactionActionCost(defenseReactionCard.value) : defenseActionCost());
 
-            const defenseAvailableElements = computed(() => {
-                const available = cloneElements(myState.value.elements || {});
-                const units = defenseOverexertUnits.value;
-                for (const id of defenseOverexertSelected.value) {
-                    const unit = units.find(u => u.instance_id === id);
-                    if (!unit) continue;
-                    for (const [elem, amount] of Object.entries(unit.elements_gain || {})) {
-                        available[elem] = Number(available[elem] || 0) + Number(amount || 0);
-                    }
-                }
-                return available;
+            const defenseQuote = computed(() => {
+                const selected = defenseOverexertUnits.value.filter(card => defenseOverexertSelected.value.includes(card.instance_id));
+                return ArcanePayments.withOverexert(myState.value, selected, calculatePaymentWithAvailable);
             });
+            const defenseAvailableElements = computed(() => defenseQuote.value.available);
+            const defaultDefensePayment = computed(() => defenseQuote.value.solve(defenseAvailableElements.value, totalDefenseCost.value));
 
             function isSkillReady(skill) {
                 return !!skill && !skill.is_horizontal &&
                     !(skill.statuses?.['冷却'] > 0) &&
-                    !(skill.statuses?.['石化'] > 0);
+                    !activeStatus(skill, '石化');
             }
 
             function canUseSkillAsDefense(skill) {
@@ -2692,31 +2674,19 @@
                 return !!skill.can_defend;
             }
 
-            function reactionAvailableElements(includeAllOverexert = false) {
-                const available = cloneElements(myState.value.elements || {});
-                const selected = includeAllOverexert
-                    ? defenseOverexertUnits.value.map(unit => unit.instance_id)
-                    : defenseOverexertSelected.value;
-                for (const id of selected) {
-                    const unit = defenseOverexertUnits.value.find(u => u.instance_id === id);
-                    if (!unit) continue;
-                    for (const [elem, amount] of Object.entries(unit.elements_gain || {})) {
-                        available[elem] = Number(available[elem] || 0) + Number(amount || 0);
-                    }
-                }
-                return available;
-            }
+            const fullReactionQuote = computed(() =>
+                ArcanePayments.withOverexert(myState.value, defenseOverexertUnits.value, calculatePaymentWithAvailable));
 
             function canUseSkillAsReaction(skill) {
                 if (!skill) return false;
                 if (!skill.can_react) return false;
                 if (skill.type === '技能' && !isSkillReady(skill)) return false;
-                if (skill.type !== '技能' && skill.statuses?.['石化'] > 0) return false;
-                return calculatePaymentWithAvailable(reactionAvailableElements(true), reactionActionCost(skill)) !== null;
+                if (skill.type !== '技能' && activeStatus(skill, '石化')) return false;
+                return fullReactionQuote.value.solve(fullReactionQuote.value.available, reactionActionCost(skill)) !== null;
             }
 
             function canPaySelectedReaction(skill) {
-                return calculatePaymentWithAvailable(reactionAvailableElements(false), reactionActionCost(skill)) !== null;
+                return defenseQuote.value.solve(defenseAvailableElements.value, reactionActionCost(skill)) !== null;
             }
 
             function canUseSkillAsAttackBoost(skill) {
@@ -2734,23 +2704,14 @@
             function canUseScrollAsDefenseBoost(scroll) {
                 if (!isSpellScrollItem(scroll)) return false;
 
-                if (scroll.statuses?.['石化'] > 0) return false;
+                if (activeStatus(scroll, '石化')) return false;
                 return !!scroll.can_defense_boost;
             }
 
             const totalDefensePower = computed(() => {
-                let power = 0;
-                const skills = allMySkills.value;
-                for (const id of defenseSelected.value) {
-                    const sk = skills.find(s => s && s.instance_id === id);
-                    if (sk) power += defensePower(sk);
-                }
-                for (const id of defenseScrollSelected.value) {
-                    const scroll = myHand.value.find(s => s && s.instance_id === id);
-                    if (scroll) power += defensePower(scroll);
-                }
+                let power = defensePower(currentDefenseSource.value);
                 for (const id of defenseBoostSelected.value) {
-                    const sk = skills.find(s => s && s.instance_id === id) || myHand.value.find(s => s && s.instance_id === id);
+                    const sk = defensePaymentCardById(id);
                     if (sk) power += defenseBoostPower(sk);
                 }
                 if (defensePowerConsumeId.value) {
@@ -2765,13 +2726,29 @@
             }
 
             function defenseBoostPower(card) {
-                return Math.max(Number(card?.effective_defense_boost_power ?? card?.power ?? 0), 0);
+                const mainID = currentDefenseSource.value?.instance_id;
+                const paired = card?.effective_defense_boost_power_by_main?.[mainID];
+                return Math.max(Number(paired ?? card?.effective_defense_boost_power ?? card?.power ?? 0), 0);
+            }
+
+            function skillSlotStats(card) {
+                let power;
+                if (showDefenseWindow.value) {
+                    if (currentDefenseSource.value?.instance_id === card.instance_id) power = defensePower(card);
+                    else if (defenseStep.value !== 0 && availableBoostSkills.value.some(c => c.instance_id === card.instance_id)) power = defenseBoostPower(card);
+                    else if (canUseSkillAsDefense(card)) power = defensePower(card);
+                } else if (selectedBoostSkills.value.includes(card.instance_id)) {
+                    const mainID = selectedMainSpell.value?.instance_id;
+                    power = card.effective_attack_boost_power_by_main?.[mainID] ?? card.effective_attack_boost_power ?? card.power;
+                }
+                return ArcaneBattlePresentation.combatStats(card, power);
             }
 
             const canSubmitDefense = computed(() => {
                 if (defenseReactionCard.value) return canPaySelectedReaction(defenseReactionCard.value);
-                if (!hasDefenseSource()) return false;
-                return calculatePaymentWithAvailable(defenseAvailableElements.value, totalDefenseCost.value) !== null;
+                if (!hasDefenseSource() || !defenseSubmission.value) return false;
+                if (!defenseBoostSelected.value.every(id => availableBoostSkills.value.some(card => card.instance_id === id))) return false;
+                return defaultDefensePayment.value !== null;
             });
 
             function pendingAttackPower() {
@@ -2780,8 +2757,8 @@
 
             function defenseSummaryText() {
                 if (defenseReactionCard.value) return canPaySelectedReaction(defenseReactionCard.value) ? '响应费用就绪' : '响应费用不足';
-                if (!hasDefenseSource()) return '请选择防御法术或卷轴';
-                if (calculatePaymentWithAvailable(defenseAvailableElements.value, totalDefenseCost.value) === null) return '费用不足';
+                if (!hasDefenseSource()) return '请选择 1 张法术或卷轴作为主防';
+                if (defaultDefensePayment.value === null) return '费用不足';
                 if (defenseNeedsTapCost()) return '确认后需选择消耗的伙伴，再计入额外威力';
                 if ([...defenseSelected.value,...defenseScrollSelected.value,...defenseBoostSelected.value].some(id=>findVisibleCard(id)?.copies_spell)) return '选择复制法术后确定最终威力';
                 return totalDefensePower.value >= pendingAttackPower() ? '预计可抵御' : '威力不足';
@@ -2791,7 +2768,7 @@
                 if (defenseNeedsTapCost()) return '';
                 if ([...defenseSelected.value,...defenseScrollSelected.value,...defenseBoostSelected.value].some(id=>findVisibleCard(id)?.copies_spell)) return '';
                 if (defenseReactionCard.value) return canPaySelectedReaction(defenseReactionCard.value) ? 'power-win' : 'power-lose';
-                return hasDefenseSource() && calculatePaymentWithAvailable(defenseAvailableElements.value, totalDefenseCost.value) !== null && totalDefensePower.value >= pendingAttackPower()
+                return hasDefenseSource() && defaultDefensePayment.value !== null && totalDefensePower.value >= pendingAttackPower()
                     ? 'power-win'
                     : 'power-lose';
             }
@@ -2821,23 +2798,14 @@
                 logDefenseSelection('defense_overexert_toggle', unit);
             }
 
-            function toggleDefenseSkill(skill) {
-                if (!defenseSelected.value.includes(skill.instance_id)) {
-                    defenseSelected.value = [skill.instance_id];
-                    defenseScrollSelected.value = [];
-                    defenseBoostSelected.value = [];
-                    defensePowerConsumeId.value = '';
+            function toggleDefenseMain(kind, card) {
+                const deselect = defenseMain.value?.id === card.instance_id;
+                resetDefenseDraft();
+                if (!deselect) {
+                    defenseMain.value = { kind, id: card.instance_id };
+                    defenseStep.value = 1;
                 }
-                logDefenseSelection('defense_skill_toggle', skill);
-            }
-            function toggleDefenseScroll(scroll) {
-                if (!defenseScrollSelected.value.includes(scroll.instance_id)) {
-                    defenseScrollSelected.value = [scroll.instance_id];
-                    defenseSelected.value = [];
-                    defenseBoostSelected.value = [];
-                    defensePowerConsumeId.value = '';
-                }
-                logDefenseSelection('defense_scroll_toggle', scroll);
+                logDefenseSelection('defense_' + kind + '_toggle', card);
             }
 
             function toggleDefensePowerConsume(unit) {
@@ -2884,14 +2852,14 @@
                     addLog('响应费用不足，请先选择透支单位');
                     return;
                 }
-                sendPaidAction('react_spell', { instance_id: skill.instance_id, overexert_ids: [...defenseOverexertSelected.value] }, reactionActionCost(skill), `响应 ${skill.name}`, null, reactionAvailableElements());
+                sendPaidAction('react_spell', { instance_id: skill.instance_id, overexert_ids: [...defenseOverexertSelected.value] }, reactionActionCost(skill), `响应 ${skill.name}`, null, defenseQuote.value);
                 addLog(`响应 ${skill.name}`);
             }
 
             const defensePaymentOverride = ref(null);
             const defensePaymentKey = computed(() => JSON.stringify([gameState.value?.revision, totalDefenseCost.value, defenseAvailableElements.value, defenseSelected.value, defenseScrollSelected.value, defenseBoostSelected.value, defenseOverexertSelected.value]));
-            const defensePaymentPlan = computed(() => defensePaymentOverride.value?.key === defensePaymentKey.value ? defensePaymentOverride.value.payment : calculatePaymentWithAvailable(defenseAvailableElements.value,totalDefenseCost.value) || {});
-            const defensePaymentValid = computed(() => isExactPaymentForCost(defensePaymentPlan.value,totalDefenseCost.value) && ELEMENT_ORDER.every(e=>(defensePaymentPlan.value[e]||0)<=(defenseAvailableElements.value[e]||0)));
+            const defensePaymentPlan = computed(() => defensePaymentOverride.value?.key === defensePaymentKey.value ? defensePaymentOverride.value.payment : defaultDefensePayment.value || {});
+            const defensePaymentValid = computed(() => isExactPaymentForCost(defensePaymentPlan.value,totalDefenseCost.value,defenseQuote.value.solve) && ELEMENT_ORDER.every(e=>(defensePaymentPlan.value[e]||0)<=(defenseAvailableElements.value[e]||0)));
             function adjustDefensePayment(elem,delta) {
                 const p={...defensePaymentPlan.value};
                 p[elem]=Math.max(0,Math.min(defenseAvailableElements.value[elem]||0,(p[elem]||0)+delta));
@@ -2899,13 +2867,12 @@
             }
             function resetDefenseDraft() {
                 defenseStep.value=0; defensePickMode.value='normal'; defenseReactionCard.value=null;
-                defenseSelected.value=[]; defenseScrollSelected.value=[]; defenseBoostSelected.value=[]; defenseOverexertSelected.value=[]; defensePowerConsumeId.value=''; defensePaymentOverride.value=null;
+                defenseMain.value=null; defenseBoostSelected.value=[]; defenseOverexertSelected.value=[]; defensePowerConsumeId.value=''; defensePaymentOverride.value=null;
             }
             function submitDefend() {
                 if (!ownsDefenseWindow.value && !defenseReactionCard.value) return;
                 if (!canSubmitDefense.value || !defensePaymentValid.value) {
-                    const hasDefenseSource = defenseSelected.value.length + defenseScrollSelected.value.length > 0;
-                    addLog(hasDefenseSource ? '防御元素不足' : '请选择防御法术或防御卷轴');
+                    addLog(hasDefenseSource() || defenseReactionCard.value ? '请核对防御组合与付款' : '请选择 1 张主防牌');
                     logDefenseSelection('defense_submit_blocked');
                     return;
                 }
@@ -2914,15 +2881,10 @@
                     return;
                 }
                 const data = {
-                    skill_ids: [...defenseSelected.value],
-                    scroll_ids: [...defenseScrollSelected.value],
-                    boost_ids: [...defenseBoostSelected.value],
+                    ...defenseSubmission.value,
                     overexert_ids: [...defenseOverexertSelected.value],
                 };
                 setOptionalSpellConsume(data, defensePowerConsumeSource(), defensePowerConsumeId.value);
-                const skillCount = defenseSelected.value.length + defenseScrollSelected.value.length;
-                const boostCount = defenseBoostSelected.value.length;
-                const overexertCount = defenseOverexertSelected.value.length;
                 sendAction('defend', {...data,payment:{...defensePaymentPlan.value}},null,true);
             }
 
@@ -2957,6 +2919,29 @@
                 (pendingPlayerID(pendingAction.value) === null || pendingPlayerID(pendingAction.value) === mySlot.value)
             );
             const showPendingAction = computed(() => isOwnPendingAction.value);
+            const entryDevour = computed(() => ArcaneActionCostPlan.entryDevourQuote(pendingAction.value, pendingSelected.value));
+            const pendingSelectionValid = computed(() => {
+                const action = pendingAction.value;
+                if (!action) return false;
+                if (entryDevour.value) return entryDevour.value.valid;
+                return !(pendingSelected.value.length < action.min_select || pendingSelected.value.length > action.max_select);
+            });
+
+            function entryDevourLabel(candidate) {
+                const parts = Object.entries(candidate.devour_contribution || {}).map(([key, amount]) =>
+                    `${devourValueName(key)} ${amount}`
+                );
+                if (entryDevour.value.needsPosition && candidate.entry_opens_position) parts.push('可腾出位置');
+                return parts.join(' · ') || zoneLabel(candidate.zone);
+            }
+
+            const entryDevourProgress = computed(() => {
+                if (!entryDevour.value) return '';
+                const { requirement, total, needsPosition, missingPosition } = entryDevour.value;
+                const progress = devourProgressText(requirement, total, pendingSelected.value.length, pendingAction.value.max_select);
+                if (!needsPosition) return progress;
+                return progress + (missingPosition ? ' · 还需腾出入场位置' : ' · 可腾出入场位置');
+            });
             const isCounterPending = () => pendingAction.value?.type === 'counter_trigger';
             const pendingCanOverexert = () => !!pendingAction.value?.can_overexert;
 
@@ -3009,6 +2994,17 @@
                 return (pendingAction.value?.candidates || []).find(candidate => candidate.instance_id === id);
             }
 
+            const triggerSequence = computed(() => pendingSelected.value.map(pendingCandidateByID).filter(Boolean));
+            function resetTriggerOrder() {
+                pendingSelected.value = pendingAction.value.candidates.map(c => c.instance_id);
+            }
+            function moveTrigger(index, step) {
+                const next = index + step;
+                const order = pendingSelected.value;
+                if (actionBusy.value || index < 0 || index >= order.length || next < 0 || next >= order.length) return;
+                const [id] = order.splice(index, 1);
+                order.splice(next, 0, id);
+            }
             function pendingCandidateDetail(candidate) {
                 if (!candidate) return '';
                 const parts = [];
@@ -3041,6 +3037,7 @@
             }
 
             function pendingConfirmLabel() {
+                if (entryDevour.value) return '确认吞噬';
                 if (pendingAction.value?.max_select === 0 && !isDeckReorderPending()) return '确认';
                 if (!pendingSelected.value.length && pendingAction.value?.min_select === 0 && !isDeckReorderPending()) return '不选择 / 放弃发动';
                 return '确认选择';
@@ -3206,8 +3203,10 @@
                     });
                     return;
                 }
+                if (!pendingSelectionValid.value) return;
                 sendClientLog('info', 'pending_selection_submitted', { type: pendingAction.value.type, count: pendingSelected.value.length });
                 const payload = { selected: [...pendingSelected.value] };
+                if (pendingAction.value.ui?.kind === 'trigger_order') return sendAction('resolve_action', payload);
                 if (pendingAction.value.ui?.kind === 'load_distribution') payload.load_distribution = Object.fromEntries(pendingSelected.value.map(id => [id, loadDistribution.value[id] || {}]));
                 if (pendingAction.value.ui?.kind === 'allocation') payload.allocations = Object.fromEntries(pendingSelected.value.map(id => [id, Number(allocationAmounts.value[id] || 0)]));
                 if (pendingAction.value.ui?.kind === 'resource_distribution') {
@@ -3229,12 +3228,14 @@
                     payload.overexert_ids = [...pendingOverexertSelected.value];
                 }
                 const cost = pendingSelectionCost();
-                const available = cloneElements(pendingAction.value.context?.payment_available || myState.value.elements || {});
-                for (const id of pendingOverexertSelected.value) {
-                    const unit = pendingOverexertUnits.value.find(u => u.instance_id === id);
-                    for (const [elem, value] of Object.entries(unit?.elements_gain || {})) available[elem] = (available[elem] || 0) + value;
-                }
-                sendPaidAction('resolve_action', payload, cost, pendingAction.value.prompt, null, available);
+                const context = pendingAction.value.context || {};
+                const selected = pendingOverexertUnits.value.filter(card => pendingOverexertSelected.value.includes(card.instance_id));
+                // An explicit allocation pool already includes the arcane in that payment.
+                const pool = context.payment_available ? {...context.payment_available} : myState.value.elements;
+                const strict = context.payment_available ? Number(context.payment_strict_arcane || 0) : myState.value.strict_arcane;
+                if (context.payment_available && strict) pool.无 = Math.max(0, (pool.无 || 0) - strict);
+                const quote = ArcanePayments.withOverexert(myState.value, selected, calculatePaymentWithAvailable, pool, strict);
+                sendPaidAction('resolve_action', payload, cost, pendingAction.value.prompt, null, quote);
                 // Keep the draft until an authoritative state transition.
             }
 
@@ -3265,8 +3266,8 @@
             function canUsePerTurn(unit) {
                 if (tutorial.value) return false;
                 if (!unit || !unit.has_per_turn) return false;
-                if (unit.statuses?.['石化'] > 0) return false;
-                if (unit.per_turn_requires_tap && (unit.is_horizontal || unit.statuses?.['眩晕'] > 0 || unit.statuses?.['冷却'] > 0)) return false;
+                if (activeStatus(unit, '石化')) return false;
+                if (unit.per_turn_requires_tap && (unit.is_horizontal || activeStatus(unit, '眩晕') || unit.statuses?.['冷却'] > 0)) return false;
                 const limit = unit.per_turn_limit || 1;
                 return unit.per_turn_unlimited || (unit.used_this_turn || 0) < limit;
             }
@@ -3274,8 +3275,8 @@
             function canUseUltimate(unit) {
                 if (tutorial.value) return false;
                 if (!unit || !unit.has_ultimate) return false;
-                if (unit.statuses?.['石化'] > 0) return false;
-                if (unit.ultimate_requires_tap && (unit.is_horizontal || unit.statuses?.['眩晕'] > 0 || unit.statuses?.['冷却'] > 0)) return false;
+                if (activeStatus(unit, '石化')) return false;
+                if (unit.ultimate_requires_tap && (unit.is_horizontal || activeStatus(unit, '眩晕') || unit.statuses?.['冷却'] > 0)) return false;
                 return !unit.ultimate_used;
             }
 
@@ -3287,11 +3288,15 @@
             }
 
             function useAbility(unit, abilityType) {
-                sendAction('use_ability', {
-                    instance_id: unit.instance_id,
-                    ability_type: abilityType
-                });
-                addLog(`${unit.name} 使用${abilityLabel(unit, abilityType)}`);
+                const data = {instance_id: unit.instance_id, ability_type: abilityType};
+                const cost = unit.ability_costs?.[abilityType];
+                if (!cost) return sendAction('use_ability', data);
+                const title = `${unit.name} · ${abilityLabel(unit, abilityType)}`;
+                if (!canPayCost(cost)) {
+                    ArcaneUI.toast(`${title} · ${missingCostText(cost)}`);
+                    return false;
+                }
+                return sendPaidAction('use_ability', data, cost, title);
             }
 
             function castDetailSkill(skill) {
@@ -3416,10 +3421,10 @@
                 if (isTeamMatch.value && gameState.value.phase === 'defense_window') {
                     return showDefenseWindow.value ? '选择你自己的主防法术、强化和支付。' : waitingNotice.value;
                 }
-                if (showDefenseWindow.value) return '选择防御技能，或直接不防御。强化技能会叠加防御威力。';
+                if (showDefenseWindow.value) return '选择一张主防，可追加任意张合法强化。也可以不防御。';
                 if (gameState.value.phase === 'defense_window' && pendingSpellAttackerID() === mySlot.value) return '等待对手选择防御或不防御。';
                 if (showPendingAction.value) return pendingAction.value?.prompt || '请选择要处理的卡牌。';
-                if (gameState.value.phase === 'waiting_action') return '等待对手完成选择。';
+                if (gameState.value.phase === 'waiting_action') return isTeamMatch.value ? decisionOwnerLabel.value : '等待对手完成选择。';
                 if (gameState.value.phase === 'game_over') return '对局结束，可以返回大厅重新开局。';
                 if (!isMyTurn.value) return isTeamMatch.value ? decisionOwnerLabel.value : '等待对手行动。';
                 if (selectedItemSpellScroll.value) {
@@ -3433,7 +3438,7 @@
                     const name = selectedHandCard.value.name;
                     if (!canPayCost(selectedHandCard.value.elements_cost || {})) return `${name} 元素不足，先消耗竖置卡牌获得元素。`;
                     if (selectedHandCard.value.type === '伙伴') return `选择己方空格召唤 ${name}。`;
-                    if (selectedHandCard.value.is_terrain) return `选择己方空格放置地形 ${name}。`;
+                    if (selectedHandCard.value.is_terrain) return `选择己方没有地形的格子放置 ${name}。`;
                     return `再次点击或右键使用 ${name}。`;
                 }
                 if (selectedAttacker.value) return `选择敌方前排目标，让 ${selectedAttacker.value.name} 攻击。`;
@@ -3442,7 +3447,7 @@
                 if (selectedSkill.value && selectedSkillPowerConsumeSource() && !selectedSpellPowerConsumeId.value) return `可先选择友方火焰伙伴消耗，或直接选择目标施放 ${selectedSkill.value.name}。`;
                 if (selectedSkill.value && !skillNeedsTarget(selectedSkill.value)) return `${selectedSkill.value.name} 无需预选单位；确认强化后点击“准备施放”。`;
                 if (selectedSkill.value) return `选择敌方目标施放 ${selectedSkill.value.name}。`;
-                return '消耗竖置卡牌获得元素，然后召唤、学习技能、施法或攻击。';
+                return '消耗竖置卡牌获得元素，再召唤、学习、施法或攻击。';
             });
 
             function addLog(msg) {
@@ -3501,66 +3506,64 @@
             }
 
             // WebSocket
-            function connect() {
-                const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-                const wsParams = new URLSearchParams({
-                    room: roomID,
-                    player_id: playerID,
-                    player_name: playerName || '观战者',
-                });
-                if (isSpectator) {
-                    wsParams.set('role', 'spectator');
-                } else {
-                    wsParams.set('deck_code', deckCode);
-                    const seat = new URLSearchParams(location.search).get('seat');
-                    if (seat !== null) wsParams.set('seat', seat);
-                }
-                const wsUrl = `${wsProto}//${location.host}/ws?${wsParams.toString()}`;
-                ws = new WebSocket(wsUrl);
-                ws.onopen = () => {
-                    connected.value = true;
-                    connectionStatus.value = '已连接';
-                    addLog(isSpectator ? '已进入观战' : '已连接');
-                    sendClientLog('info', 'websocket_open');
-                };
-                ws.onmessage = (e) => {
+            const transport = ArcaneDecisions.matchTransport({
+                open() {
+                    error.value = '';
+                    orderPreferenceSynced = false;
+                    ws = ArcaneMatchSessions.openSocket(params);
+                    return ws;
+                },
+                canResume: () => !!gameState.value && gameState.value.phase !== 'game_over',
+                retrying(attempt, total) {
+                    connectionStatus.value = `正在自动重连（${attempt}/${total}）`;
+                },
+                receive(msg) {
                     try {
-                        handleMessage(JSON.parse(e.data));
+                        handleMessage(msg);
+                        return connected.value;
                     } catch (err) {
-                        sendClientLog('error', 'message_parse_or_handle_failed', { error: String(err), raw: e.data });
+                        sendClientLog('error', 'message_parse_or_handle_failed', { error: err.name });
                         throw err;
                     }
-                };
-                ws.onclose = () => {
+                },
+                disconnected(code, retry) {
+                    ws = null;
                     window.ArcaneEffects?.clear();
                     revealResult();
+                    if (gameState.value?.phase === 'game_over') return;
                     connected.value = false;
                     stopConsumeAll('连接已断开 · 一键消耗已停止');
-                    connectionStatus.value = '连接断开';
+                    connectionStatus.value = code === 4001 ? '此席位已在其他页面连接' : '连接断开';
+                    if (!retry && !error.value && code !== 4001) error.value = '请检查网络后重试。';
                     session.disconnect();
                     resetDefenseDraft();
                     actionBusy.value = false;
+                    actionDraft.value = null;
+                    contextMenu.value.show = false;
                     decisionError.value = '连接已断开。结果未知的动作不会自动重发；重新连接后请核对战场。';
-                };
-                ws.onerror = () => {
-                    error.value = '连接错误';
-                    sendClientLog('error', 'websocket_error');
-                };
-            }
+                },
+            });
 
             function handleMessage(msg) {
+                if (!connected.value && msg.type === 'error') {
+                    error.value = msg.message;
+                    return;
+                }
                 if (msg.type === 'joined') {
+                    // A reconnect can receive a lobby message before the current
+                    // board. Keep the old board inert until state_sync arrives.
+                    connected.value = !gameState.value;
+                    connectionStatus.value = connected.value ? '已连接' : '正在同步战场';
+                    sendClientLog('info', 'websocket_open');
                     rememberMatch();
                     mySlot.value = msg.data.slot;
                     roomInfo.value = msg.data.room;
+                    seatPresence.value = [];
                     isTestRoom.value = !!msg.data.room?.test_mode;
                     if (isSpectator || msg.data.role === 'spectator') {
                         mySlot.value = -1;
                         addLog(`观战房间 #${msg.data.room_id}`);
-                    } else if (msg.data.reconnected) {
-                        mulliganSubmitted.value = true;
-                        addLog('重新连接成功');
-                    } else {
+                    } else if (!msg.data.reconnected) {
                         addLog(`加入房间 #${msg.data.room_id}`);
                     }
                 }
@@ -3595,22 +3598,24 @@
                     roomInfo.value = d;
                     return;
                 }
+                if (evt.type === 'seat_presence') {
+                    if (Array.isArray(d.connected)) seatPresence.value = d.connected;
+                    return;
+                }
                 try { window.ArcaneEffects?.event(evt, gameState.value, mySlot.value, isSpectator); }
                 catch (error) { sendClientLog('warn', 'presentation_event_failed', {error:String(error)}); }
-                if (evt.player === -1 && evt.type !== 'state_sync') {
-                    const labels = {game_setup:'对局准备', game_start:'对局开始', turn_start:'回合开始', turn_end:'回合结束', summon:'召唤', equip:'装备', learn_skill:'学习技能', counter_set:'盖放反制', counter_revealed:'揭示反制', spell_cast:'声明法术', spell_reaction:'法术响应', defense_success:'防御成功', defense_attempt:'尝试防御', spell_hit:'法术命中', damage_prevented:'阻止伤害', unit_attack:'单位攻击', unit_destroyed:'单位死亡', unit_returned:'返回手牌', unit_moved:'单位移动', ability_used:'发动能力', place_terrain:'放置地形', discard:'弃置', use_item:'使用道具', consume:'消耗', game_over:'对局结束', draw_offer:'请求和局', draw_offer_declined:'拒绝和局', effect_trigger:'规则效果'};
-                    const prevented = evt.type === 'damage_prevented';
-                    const name = prevented ? d.target?.name : d.card?.name || d.skill?.name || d.source?.name;
-                    const detail = prevented && typeof d.amount === 'number' ? ` · ${d.amount} 点` :
-                        typeof d.damage === 'number' ? ` · 伤害 ${d.damage}` : typeof d.power === 'number' ? ` · 威力 ${d.power}` : '';
-                    publicEventLog.value.unshift(`${labels[evt.type] || '规则结算'}${name ? ' · '+name : ''}${detail}`);
-                    publicEventLog.value = publicEventLog.value.slice(0,100);
+                if (evt.type === 'legendary_vfx') return;
+                const record = ArcaneBattlePresentation.publicEvent(evt, boardName);
+                if (record) {
+                    record.turn = d.turn_number ?? gameState.value?.turn_number;
+                    publicEventLog.value.unshift(record);
+                    if (publicEventLog.value.length > 100) publicEventLog.value.pop();
                 }
                 switch (evt.type) {
                     case 'state_sync':
                         if (session.revision !== null && d.revision < session.revision) break;
                         acceptSnapshot(d);
-                        try { window.ArcaneEffects?.snapshot(d, gameState.value, mySlot.value, isSpectator); }
+                        try { window.ArcaneEffects?.snapshot(d, connected.value ? gameState.value : null, mySlot.value, isSpectator); }
                         catch (error) { sendClientLog('warn', 'presentation_snapshot_failed', {error:String(error)}); }
                         if (d.phase === 'game_over' && gameState.value && gameState.value.phase !== 'game_over' &&
                             endedByHeroDefeat && window.ArcaneEffects?.hasFinishingImpact()) {
@@ -3625,6 +3630,16 @@
                             resetDefenseDraft();
                         }
                         gameState.value = d;
+                        if (!orderPreferenceSynced) syncTriggerPreference();
+                        if (isOwnPendingAction.value && d.pending_action.ui?.kind === 'trigger_order' &&
+                            (!pendingSelected.value.length || !pendingSelected.value.every(id => pendingCandidateByID(id)))) {
+                            resetTriggerOrder();
+                        }
+                        if (!connected.value) {
+                            connected.value = true;
+                            connectionStatus.value = '已连接';
+                            addLog('已重新连接并同步战场');
+                        }
                         if (d.phase === 'mulligan') mulliganSubmitted.value = !!d.mulligan_done?.[mySlot.value];
                         rememberMatch();
                         if (detailCard.value?.instance_id && !detailCard.value.copy_source) detailCard.value = findVisibleCard(detailCard.value.instance_id) || null;
@@ -3644,8 +3659,8 @@
                         break;
                     case 'spell_reaction': addLog(`${d.card?.name || '响应咒术'} 使法术威力变为 ${d.power}`); break;
                     case 'defense_success': addLog('防御成功！'); break;
-                    case 'spell_hit': addLog(`法术命中 ${d.damage} 伤害`); break;
-                    case 'unit_attack': addLog(`${d.attacker.name} 攻击 ${d.damage} 伤害`); break;
+                    case 'spell_hit': addLog(`${d.skill?.name || '法术'}命中 · 攻击 ${d.damage}`); break;
+                    case 'unit_attack': addLog(`${d.attacker.name} 直接攻击 · 攻击 ${d.damage}`); break;
                     case 'unit_moved': addLog(`${d.card.name} 移动到 (${d.to.col},${d.to.row})`); break;
                     case 'unit_destroyed': addLog(`${d.card.name} 被摧毁`); break;
                     case 'unit_returned': addLog(`${d.card.name} 返回手牌`); break;
@@ -3664,7 +3679,10 @@
                         if (d.effect === 'charge') addLog(`充能+${d.amount}`);
                         else if (d.effect === 'damage') addLog(`${d.source?.name} 造成${d.amount}伤害`);
                         else if (d.effect === 'apply_status') addLog(`${d.target?.name} ${d.status}+${d.amount}`);
-                        else if (d.effect === 'gain_shield') addLog(`${d.source?.name} 获得护盾${d.amount}`);
+                        else if (d.effect === 'gain_shield' || d.effect === 'lose_shield') {
+                            const change = d.effect === 'gain_shield' ? '获得' : '失去';
+                            addLog(`${boardName(evt.player)}${change}护盾 ${d.amount}，当前 ${d.shield}`);
+                        }
                         else if (d.effect === 'gain_stealth') addLog(`${d.source?.name} 获得隐蔽`);
                         else if (d.effect === 'heal') addLog(`${d.target?.name} 回复${d.amount}生命`);
                         else if (d.effect === 'skip_draw') addLog('跳过本回合抽牌');
@@ -3683,13 +3701,13 @@
                         flashGraveyardCard(d.player, d.card);
                         break;
                     case 'use_item':
-                        addLog((d.card && d.card.name ? d.card.name : 'item') + ' to graveyard');
+                        addLog((d.card?.name || '道具') + ' 进入弃牌堆');
                         flashGraveyardCard(d.player, d.card);
                         break;
                     case 'search_card': addLog(`检索 ${d.card.name}`); break;
                     case 'deck_reveal': addLog(`${d.source?.name || '牌库'}翻开：${(d.cards || []).map(card => card.name).join('、')}`); break;
                     case 'place_terrain': addLog(`放置地形 ${d.card.name}`); break;
-                    case 'consume': addLog(`消耗 ${d.instance_id}`); break;
+                    case 'consume': addLog('消耗 ' + (findVisibleCard(d.instance_id)?.name || '卡牌')); break;
                 }
             }
 
@@ -3705,7 +3723,7 @@
                     graveyardFlash.value = { me: null, opponent: null };
                 }, 1300);
                 recentDiscardTimer = setTimeout(() => {
-                    if (!hoverCard.value) recentDiscardCard.value = null;
+                    recentDiscardCard.value = null;
                 }, 2200);
             }
             function logDefenseWindowStateSync(state) {
@@ -3757,7 +3775,8 @@
                     return;
                 }
                 if (event.key !== 'Tab') return;
-                const modal = [...document.querySelectorAll('.overlay .card-detail-modal, .overlay .pile-modal, .overlay > .overlay-content')].at(-1);
+                const modal = document.querySelector('.overlay .card-detail-modal') ||
+                    document.querySelector('.overlay .pile-modal') || document.querySelector('.overlay > .overlay-content');
                 if (!modal) return;
                 const buttons = [...modal.querySelectorAll('button, a[href], input, select, [tabindex="0"]')].filter(el => !el.disabled && el.getClientRects().length);
                 if (!buttons.length) return;
@@ -3790,6 +3809,7 @@
                 loadWaitingDeckCounts();
                 if (typeof window !== 'undefined') {
                     window.addEventListener('error', onWindowError);
+                    window.addEventListener('arcane-preferences', syncTriggerPreference);
                     window.addEventListener('unhandledrejection', onUnhandledRejection);
                     window.addEventListener('keydown', onMatchKeydown);
                     window.__arcaneDebug = {
@@ -3831,16 +3851,17 @@
                         availableDefenseBoostCandidates,
                     };
                 }
-                if (roomID && playerID && (isSpectator || deckCode)) connect();
+                if (roomID && playerID && (isSpectator || deckCode)) transport.connect();
             });
             onUnmounted(() => {
                 revealResult();
                 if (typeof window !== 'undefined') {
                     window.removeEventListener('error', onWindowError);
+                    window.removeEventListener('arcane-preferences', syncTriggerPreference);
                     window.removeEventListener('unhandledrejection', onUnhandledRejection);
                     window.removeEventListener('keydown', onMatchKeydown);
                 }
-                if (ws) ws.close();
+                transport.stop();
             });
 
             return {
@@ -3848,7 +3869,7 @@
                 crest: ArcaneUI.crest, artAttrs: ArcaneUI.artAttrs, showInspector, defenseReactionCard, resultDismissed, resultRevealTimer, revealResult, copyRoomLink, returnToLobby,
                 waitingHero, waitingCounts, playerName, resultKind, resultTitle, resultMotto, resultHero, resultSummary, slotStyle, squareAreaCells,
                 fanPage, fanSpread, fanLayout, fanPreviewID, fanPageCount, currentFanPage, fanCards, fanPreviewCard, showFanPreview, previewHand, changeFanPage, activateFanCard, navigateFan, selectedBattleCard,
-                publicEventLog, resourceModes, skillNeedsTarget, castSpellWithoutTarget, railTab, mobileSection, openMobileSection, reloadMatch, allocationAmounts, imageFallback, actionDraft, actionBusy, decisionError, workspaceMode, decisionOwnerLabel, draftTitle, draftSummary, commitDraft, cancelDraft, guardInteraction, legacyURL, loadDistribution, setLoadDistribution, paymentAvailable, removePayment,
+                publicEventLog, localLogOpen, resourceModes, skillNeedsTarget, castSpellWithoutTarget, railTab, mobileSection, openMobileSection, reloadMatch, allocationAmounts, imageFallback, actionDraft, actionBusy, decisionError, workspaceMode, decisionOwnerLabel, draftTitle, draftSummary, commitDraft, cancelDraft, guardInteraction, legacyURL, loadDistribution, setLoadDistribution, paymentAvailable, removePayment,
                 consumeSequence, canStartConsumeAll, toggleConsumeAll,
                 connected, connectionStatus, error,
                 gameState, mySlot, roomID, isSpectator, mulliganSubmitted, detailCard, hoverCard, recentDiscardCard, graveyardFlash, activePreviewCard,
@@ -3863,18 +3884,18 @@
                 isMyTurn, showDefenseWindow, pendingSpellView, myFrontRow, opponentFrontRow,
                 incomingDrawOffer, outgoingDrawOffer, canUseMatchActions,
                 getCardImage, getElementIcon, getMyUnit, getOpponentUnit, getMyTerrain, getOpponentTerrain, elemFull, costHTML, descriptionHTML, hasCost, hasUseCost, hasGain, playCost, learnCost, entryCostLabel, effectLabels,
-                combatStats: ArcaneBattlePresentation.combatStats,
+                combatStats: ArcaneBattlePresentation.combatStats, lifePercent: ArcaneBattlePresentation.lifePercent, entryCost,
                 pendingSpellTargetLabel, pendingSpellExtraTargetLabels, pendingSpellSources, pendingSpellAreas,
                 showCardDetail, previewCard, mulligan, selectHandCard, isConsumable, canSummonAt,
                 handleCellClick, canConsumeUnit, consumeCard,
                 handleUnitImageClick, handleTerrainClick,
                 canAttackWith, selectAttacker, isAttackTarget,
                 abilityLabel, consumeActionLabel, compactAbilityLabel, castDetailSkill, useDetailAbility,
-                canCastSkill, selectSkillToCast, canBoostWith, toggleBoostSkill, noDefend,
+                canCastSkill, selectSkillToCast, canBoostWith, toggleBoostSkill, attackBoostCards, skillSlotStats, noDefend,
                 guideKicker, currentHint, waitingNotice, clearSelection, statusEntries,
                 hasActiveTargeting, activeTargetSpell, isValidOpponentTarget, isSpellTarget, isFriendlySpellTarget, isFriendlyHeroSpellTarget, handleMyHeroClick, canUseMyCell, teamRackClick,
                 myBoardOwnerID, opponentBoardOwnerID, isPendingSpellCenter, isPendingSpellAffected, boardCoordinate, boardName,
-                canShowCostHint, missingCostText, skillUseCost, attackActionCost, reactionActionCost, canLearnSkill, costLabel,
+                canShowCostHint, missingCostText, attackActionCost, reactionActionCost, canLearnSkill, costLabel,
                 skillReplaceRequest, replaceableSkills, confirmSkillReplacement,
                 equipmentReplaceRequest, replaceableEquipment, confirmEquipmentReplacement,
                 squareAreaRequest, chooseSquareArea,
@@ -3883,28 +3904,30 @@
                 consumeGainRequest, consumeGainSelection, consumeGainElements, selectedConsumeGainTotal,
                 canAddConsumeGain, addConsumeGain, isConsumeGainValid, consumeGainRemainingText, confirmConsumeGain, cancelConsumeGain,
                 devourRequest, devourSelection, devourSelectedLoad, devourSelectionMeetsRequirement,
-                devourCandidates, toggleDevourSelection, confirmDevourSelection, cancelDevourSelection,
+                devourCandidates, devourLabel, devourProgress, toggleDevourSelection, confirmDevourSelection, cancelDevourSelection,
                 canSubmitDefense,
                 testAddCard, testAddElements,
                 canPlayHandCard, canPayCost,
                 // Defense
                 defenseSelected, defenseScrollSelected, defenseBoostSelected, defenseOverexertSelected, defensePowerConsumeId, availableDefenseSkills, availableDefenseScrolls, availableReactionSkills, availableDefenseBoostCandidates, availableBoostSkills, defenseOverexertUnits, defensePowerConsumeCandidates,
-                totalDefensePower, totalDefenseCost, defenseAvailableElements, pendingAttackPower, defenseSummaryText, defenseSummaryClass, defensePower, defenseBoostPower, defensePaymentCost, isDefenseBoostDisabled, showInteractionCardContextMenu, toggleDefenseSkill, toggleDefenseScroll, toggleDefenseBoost, toggleDefenseOverexert, toggleDefensePowerConsume, reactSpell, submitDefend,
+                totalDefensePower, totalDefenseCost, defenseAvailableElements, pendingAttackPower, defenseSummaryText, defenseSummaryClass, defensePower, defenseBoostPower, defensePaymentCost, isDefenseBoostDisabled, showInteractionCardContextMenu, toggleDefenseBoost, toggleDefenseOverexert, toggleDefensePowerConsume, reactSpell, submitDefend,
                 hoverOpponentCell, clearHoverOpponentCell, isSpellAreaPreview,
                 // Pending action
                 pendingAction, showPendingAction, pendingSelected, togglePendingSelect, submitPendingAction, pendingConfirmLabel, pendingCandidateDetail, pendingContextText,
+                entryDevour, entryDevourLabel, entryDevourProgress, pendingSelectionValid,
+                triggerSequence, moveTrigger, resetTriggerOrder,
                 isPendingPositionCandidate, pendingPositionLabel, pendingPositionCells,
                 pendingCanOverexert, isCounterPending, pendingOverexertUnits, pendingOverexertSelected, togglePendingOverexert,
                 isDeckReorderPending, pendingOrderedCandidates, movePendingCandidate, togglePendingBottom, isPendingBottom,
                 zoneLabel,
-                openPileView, closePileView,
+                openPileView, closePileView, canActWithDetail,
                 // Abilities
                 canUsePerTurn, canUseUltimate, useAbility, unitActionChips, skillActionChips, cardAvailabilityText,
                 learnSkill, endTurn, surrender, voteTeamSurrender, offerDraw, respondDrawOffer,
                 // Context menu
                 defenseIsSelected, defenseStep, defensePickMode, defenseStepCandidates, defenseFallback, defenseHandPages, defenseCardAttrs, defenseNames, defenseLocation, locateDefenseCards, goDefenseStep, pickDefenseCard, defenseKeydown,
                 defenseLocateMessage,
-                menuItems, menuKeydown, previewMetadata, defensePaymentPlan, defensePaymentValid, adjustDefensePayment, resetDefenseDraft, ELEMENT_ORDER,
+                menuItems, menuKeydown, previewMetadata, defensePaymentPlan, defensePaymentValid, defenseQuote, adjustDefensePayment, resetDefenseDraft, ELEMENT_ORDER,
                 contextMenu, showCardContextMenu, hideContextMenu, contextMenuAction
             };
         }

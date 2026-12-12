@@ -14,6 +14,7 @@ const soloProfiles = {
   'royal-fire-aggro-v1': { label: '快攻火', hero: '4111002' },
   'royal-thunderlight-midrange-v1': { label: '雷光气', hero: '4311101' },
   'royal-dawn-light-v1': { label: '破晓光', hero: '4511003' },
+  'royal-dream-water-v1': { label: '幻梦水', hero: '4211002' },
 };
 async function api(route, data) {
   const response = await fetch(base + route, data === undefined ? {} : {
@@ -141,6 +142,8 @@ async function solo(browser, profile = 'royal-fire-aggro-v1') {
   await page.setViewportSize({ width: 1000, height: 900 });
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'practice entry overflows minimum lobby width');
   let soloRequests = 0;
+  const sockets = [];
+  page.on('websocket', ws => sockets.push(new URL(ws.url())));
   page.on('request', request => {
     if (request.url().endsWith('/api/solo/create')) soloRequests++;
   });
@@ -171,6 +174,7 @@ async function solo(browser, profile = 'royal-fire-aggro-v1') {
   await waitOwnMain(page);
   let s = await state(page);
   const room = new URL(page.url()).searchParams.get('room');
+  assert(!/[?&](player_id|deck_code|player_name)=/.test(page.url()), 'private seat fields in the page address');
   assert(s.bot_opponent && s.opponent.hero.number === opponent.hero, 'wrong AI opponent');
   assert(!s.opponent.hand && !s.opponent.skill_pool, 'hidden AI cards leaked');
   await page.screenshot({ path: path.join(out, 'solo-start.png') });
@@ -183,6 +187,8 @@ async function solo(browser, profile = 'royal-fire-aggro-v1') {
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__arcaneDebug?.gameState.value?.bot_opponent);
   assert(new URL(page.url()).searchParams.get('room') === room, 'reload created a different match');
+  assert(sockets.length === 2 && sockets.every(url => url.search === '?room=' + room + '&join=frame'),
+    'expected one WebSocket per visit without private query parameters');
   const info = await api('/api/room/info?id=' + room);
   assert(info.players.filter(p => p.is_bot).length === 1, 'reload duplicated AI');
   await consume(page);
@@ -207,8 +213,15 @@ async function solo(browser, profile = 'royal-fire-aggro-v1') {
     }
     assert(s.phase === 'game_over' && s.winner === s.opponent.player_id, 'Dawn did not reach a normal victory');
   } else {
-    await page.getByRole('button', { name: '投降', exact: true }).click();
-    await commit(page);
+    // While the bot acts, each new snapshot invalidates unconfirmed decisions.
+    // Test the surrender flow against a stable human decision.
+    s = await waitOwnMain(page, true);
+    if (s.phase === 'game_over') {
+      assert(s.winner === s.opponent.player_id, 'unexpected result during the second AI turn');
+    } else {
+      await page.getByRole('button', { name: '投降', exact: true }).click();
+      await commit(page);
+    }
   }
   await page.waitForFunction(() => window.__arcaneDebug.gameState.value.phase === 'game_over');
   assert((await page.evaluate(() => window.__wireErrors)).length === 0, 'solo UI submitted invalid actions');
@@ -363,10 +376,13 @@ async function scrolls(browser) {
       'counter spent on own turn',
     );
     await add(actor, '1121102', 'unit', { col: 0, row: 0 });
+    // Test-room HTTP completion can precede delivery of the WebSocket snapshot.
+    await a.waitForFunction(() => window.__arcaneDebug.gameState.value.you.units[0][0]?.number === '1121102');
     const fire = (await state(a)).you.units[0][0];
     await api('/api/test-room/card-state', { room_id: room, player: actor, instance_id: fire.instance_id, life: 1 });
     await api('/api/test-room/elements', { room_id: room, player: 1 - actor, mode: 'set', elements: { 火: 20 } });
     await add(1 - actor, '3121001', 'skill_slot');
+    await b.waitForFunction(() => window.__arcaneDebug.gameState.value.you.skills.some(c => c?.number === '3121001'));
     await castFireball(b, fire);
     await a.waitForFunction(() => window.__arcaneDebug.showDefenseWindow.value);
     await settle(pages);

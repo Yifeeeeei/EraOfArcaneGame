@@ -11,20 +11,21 @@
   font-display: swap;
 }
 :root {
-  --arcane-void: #0c1012;
-  --arcane-ink: #101719;
-  --arcane-panel: #161e20;
-  --arcane-panel-2: #20272a;
-  --arcane-line: #c9ab703d;
-  --arcane-line-strong: #c9ab7080;
-  --arcane-gold: #c9ab70;
-  --arcane-gold-bright: #ebd5a2;
+  --arcane-void: #0f0e0e;
+  --arcane-ink: #181615;
+  --arcane-panel: #201e1a;
+  --arcane-panel-2: #302c26;
+  --arcane-line: #cbb0804d;
+  --arcane-line-strong: #d4ae6f8c;
+  --arcane-gold: #d2ad74;
+  --arcane-gold-bright: #f3d8a4;
   --arcane-bone: #eee7d8;
-  --arcane-text: #ded6c3;
-  --arcane-muted: #a4a59a;
+  --arcane-text: #e5dbc8;
+  --arcane-muted: #b9b1a3;
   --arcane-red: #b65c53;
-  --arcane-green: #87b5b0;
+  --arcane-green: #95caba;
   --arcane-blue: #9dbbc6;
+  --panel-finish: linear-gradient(120deg, #b4854810, transparent 48%), linear-gradient(165deg, #232422f5, #141415f7 58%, #1d1a17fa);
   --font-display: "Arcane Serif", "Noto Serif SC", "SimSun", serif;
   --font-body: "Microsoft YaHei", "Segoe UI", sans-serif;
   --gold: var(--arcane-gold);
@@ -122,8 +123,7 @@ small {
   padding: 7px 16px;
   border: 1px solid var(--arcane-line-strong);
   border-radius: 0;
-  background: linear-gradient(130deg, #263033, #11191b);
-  color: var(--arcane-text);
+  background: linear-gradient(#312e27, #1b1a17 58%, #24211d);
   transition:
     background 0.15s,
     border-color 0.15s;
@@ -131,7 +131,7 @@ small {
 }
 .btn:hover:not(:disabled),
 .mini-btn:hover:not(:disabled) {
-  background: #343b35;
+  background: linear-gradient(#4c4130, #2b251e);
   border-color: var(--arcane-gold);
 }
 .btn:active:not(:disabled) {
@@ -157,7 +157,7 @@ select {
   padding-right: 36px !important;
 }
 select option {
-  background: #10191b;
+  background: #1d1c1a;
   color: var(--arcane-text);
 }
 input[type="checkbox"],
@@ -166,14 +166,16 @@ input[type="radio"] {
 }
 .btn-primary,
 .btn-success {
-  background: linear-gradient(115deg, #c7af77, #a28b54);
+  background: linear-gradient(110deg, #a4743e30, #ffedb448 44%, transparent), linear-gradient(#edd49a, #cc9e58 62%, #ba8b47);
   color: #141710;
   border-color: #ddc58c;
-  box-shadow: inset 0 0 0 3px #181e1240;
+  box-shadow: inset 0 0 0 2px #5e3c2480, inset 0 0 0 3px #fff4c484;
+  font-weight: 600;
+  text-shadow: 0 1px #fff4cf50;
 }
 .btn-primary:hover:not(:disabled),
 .btn-success:hover:not(:disabled) {
-  background: #dbc592;
+  background: linear-gradient(#fff2bd, #dbaf6c);
   color: #111910;
 }
 .btn-danger {
@@ -201,7 +203,7 @@ input[type="search"],
 select,
 textarea {
   padding: 9px 11px;
-  background-color: #0a1012;
+  background-color: #111111;
   border: 1px solid var(--arcane-line);
   color: var(--arcane-text);
   border-radius: 0;
@@ -231,8 +233,8 @@ textarea::placeholder {
 .tag-active,
 .tag-valid {
   color: #aad0c6;
-  border-color: #87b5b060;
-  background: #87b5b010;
+  border-color: #95caba60;
+  background: #95caba10;
 }
 .tag-waiting,
 .tag-test {
@@ -263,7 +265,8 @@ textarea::placeholder {
   gap: 24px;
   padding: 0 4vw;
   border-bottom: 1px solid var(--arcane-line);
-  background: #0b1315d9;
+  background: linear-gradient(180deg, #1b1916fa, #100f0ef5);
+  box-shadow: 0 6px 22px #07050259, inset 0 -3px #bda3770c;
 }
 .brand {
   display: flex;
@@ -297,6 +300,7 @@ textarea::placeholder {
   align-items: center;
 }
 .site-nav a {
+  font: 500 15px/1.6 var(--font-display);
   color: var(--arcane-muted);
   padding: 8px 0;
   border-bottom: 1px solid transparent;
@@ -305,12 +309,13 @@ textarea::placeholder {
 .site-nav a:hover {
   color: var(--arcane-gold-bright);
   border-color: var(--arcane-gold);
+  text-shadow: 0 0 16px #ffdb8980;
 }
 .surface {
-  background: linear-gradient(130deg, #1a2323e8, #10191bec);
+  background: var(--panel-finish);
   border: 1px solid var(--arcane-line);
   box-shadow:
-    inset 0 1px #ffffff06,
+    inset 0 1px #ffe1a119, inset 0 0 0 4px #120e0b40,
     0 14px 45px #0003;
 }
 .section-title {
@@ -356,7 +361,7 @@ textarea::placeholder {
 .card-art {
   overflow: hidden;
   position: relative;
-  background: #101719;
+  background: #181615;
 }
 .card-art img {
   position: absolute;
@@ -508,6 +513,12 @@ img[data-artwork="true"][data-art-type="人物"]:not([data-art-fallback]) {
   justify-content: space-between;
   padding: 17px 0;
   border-bottom: 1px solid var(--arcane-line);
+}
+.setting-order-help {
+  font-size: 13px;
+  color: #c7c5b9;
+  line-height: 1.6;
+  margin: 6px 0 14px;
 }
 .setting-row select {
   max-width: 220px;

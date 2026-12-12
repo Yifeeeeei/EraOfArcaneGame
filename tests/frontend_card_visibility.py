@@ -4,7 +4,7 @@ Also imported by match/reactions so server-issued decisions are checked.
 """
 from frontend_match import *
 VISUAL = Path('agent-data/usability-review'); VISUAL.mkdir(parents=True, exist_ok=True)
-FACES = '.unit-img,.terrain-img,.slot-img,.hand-card-img,.sp-card > img,.pending-card-img,.defense-skill-img,.card-img-large,.spell-info-img'
+FACES = '.unit-img,.terrain-img,.slot-img,.hand-card-img,.sp-art > img,.pending-card-img,.defense-skill-img,.card-img-large,.spell-info-img'
 
 async def assert_faces(page):
     await page.wait_for_function('''selector => [...document.querySelectorAll(selector)]
@@ -14,29 +14,37 @@ async def assert_faces(page):
       for(const img of document.querySelectorAll(selector)) {
         if(!img.getClientRects().length) continue;
         const r=img.getBoundingClientRect(), css=getComputedStyle(img);
-        if(img.closest('.fan-face')) {
-          if(Math.abs(parseFloat(css.width)*img.naturalHeight/img.naturalWidth-parseFloat(css.height))>2) failures.push('fan image ratio');
-          continue; // Faces intentionally overlap, but hit boxes never move.
-        }
-        const borderX=parseFloat(css.borderLeftWidth)+parseFloat(css.borderRightWidth);
-        const borderY=parseFloat(css.borderTopWidth)+parseFloat(css.borderBottomWidth);
-        if(css.visibility==='hidden') failures.push('hidden image '+img.className);
-        if(Math.abs((r.width-borderX)*img.naturalHeight/img.naturalWidth-(r.height-borderY))>2)
-          failures.push('aspect ratio '+img.className);
         const parent=img.parentElement, p=parent.getBoundingClientRect();
-        if(r.top<p.top-1 || r.bottom>p.bottom+1) failures.push('clipped by card '+img.className);
-        for(const other of parent.children) {
-          if(other===img || !other.getClientRects().length) continue;
-          const b=other.getBoundingClientRect();
-          if(other.classList.contains('unit-life-badge') && innerWidth>820) {
-            if(b.left<r.left-1 || b.right>r.right+1 || b.top<r.top || Math.abs(b.bottom-r.bottom)>1 || Math.abs(b.left-r.left)>1)
-              failures.push('life badge outside lower-left card face');
-            if(Number(getComputedStyle(other).zIndex)<=Number(getComputedStyle(img).zIndex||0)) failures.push('life badge behind card image');
-            if(getComputedStyle(other).pointerEvents!=='none') failures.push('life badge intercepts target');
-            continue; // Explicit user-requested life overlay; no other overlay is exempt.
+        if(css.visibility==='hidden' || r.width<1 || r.height<1) failures.push('hidden image '+img.className);
+        // Original paintings fill a crop. The inspector, decisions and pile still
+        // present printed cards in full. Check the rendered fit in each case.
+        const artwork=img.matches('[data-artwork="true"]:not([data-art-fallback])');
+        if(artwork) {
+          if(css.objectFit!=='cover') failures.push('stretched artwork '+img.className);
+          if(Math.abs(p.width-r.width)>3 || Math.abs(p.height-r.height)>3)
+            failures.push('artwork does not fill frame '+img.className);
+        } else if(!img.matches('[data-art-fallback]') && css.objectFit!=='contain') {
+          if(Math.abs(parseFloat(css.width)*img.naturalHeight/img.naturalWidth-parseFloat(css.height))>2)
+            failures.push('aspect ratio '+img.className);
+        }
+        if(!img.matches('[data-art-fallback]') && (r.top<p.top-1 || r.bottom>p.bottom+1))
+          failures.push('clipped by card '+img.className);
+        const badge=parent.querySelector(':scope > .unit-life-badge');
+        if(badge) {
+          const b=badge.getBoundingClientRect(), style=getComputedStyle(badge);
+          if(b.left<p.left || b.right>p.right || b.top<p.top || b.bottom>p.bottom)
+            failures.push('life badge outside card face');
+          if(Number(style.zIndex)<=Number(css.zIndex||0)) failures.push('life badge behind card image');
+          if(style.pointerEvents!=='none') failures.push('life badge intercepts target');
+        }
+        if(parent.matches('.slots .slot')) {
+          const title=parent.querySelector('.slot-card-name')?.getBoundingClientRect();
+          const stats=parent.querySelector('.slot-combat-stats');
+          if(stats) {
+            const b=stats.getBoundingClientRect();
+            if(!b.height || b.bottom>p.bottom || b.top<p.top || b.top<title?.bottom-1 || Number(getComputedStyle(stats).zIndex)<=Number(css.zIndex||0))
+              failures.push('combat values obscured or clipped '+stats.innerText);
           }
-          if(Math.min(r.right,b.right)-Math.max(r.left,b.left)>1 && Math.min(r.bottom,b.bottom)-Math.max(r.top,b.top)>1)
-            failures.push('overlap '+img.className+' / '+other.className);
         }
       }
       if(innerWidth>820) for(const cell of document.querySelectorAll('.unit-cell:has(.unit-img)')) {
@@ -94,7 +102,7 @@ async def decision_views(page, name):
 
 async def run():
  async with async_playwright() as pw:
-  browser=await pw.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--no-sandbox'])
+  browser=await pw.chromium.launch(executable_path=os.environ.get('ARCANE_CHROMIUM','/usr/bin/chromium'),headless=True,args=['--no-sandbox'])
   room,pages,errors=await start(browser)
   for owner in range(2):
    for col in range(3):

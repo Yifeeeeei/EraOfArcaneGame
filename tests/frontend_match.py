@@ -324,7 +324,7 @@ async def main():
     assert await a.evaluate('window.__sent.filter(m=>m.action === "offer_draw").length')==1
     await a.get_by_role('button',name='重连并同步',exact=True).click()
     await a.wait_for_function('window.__arcaneDebug?.gameState.value')
-    assert await a.evaluate('window.__sent.filter(m=>m.action !== "client_log").length')==0
+    assert await a.evaluate('window.__sent.filter(m=>m.type !== "join" && m.action !== "client_log").length')==0
     print('PASS disconnect: unknown-result action is not replayed after reconnect',flush=True)
     print('PASS continuous choices: two wings, target death refresh, replacement, private wait, retry, duplicate click, narrow desktop',flush=True)
     (OUT/'result.json').write_text(json.dumps({'passed':True,'rooms':[room],'viewports':[[1440,1000],[1024,768]],'page_errors':errors},ensure_ascii=False,indent=2))

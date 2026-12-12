@@ -34,25 +34,32 @@
         </nav>
       </header>
       <main v-if="!mode" class="mode-home">
-        <div class="eyebrow">ERA OF ARCANE</div>
-        <h1>奥术纪元</h1>
-        <div class="welcome-rule"></div>
-        <p class="release-label">基础包 · 王权纷争</p>
+        <header class="hall-title">
+          <div class="eyebrow">ERA OF ARCANE</div>
+          <h1>奥术纪元</h1>
+          <div v-if="savedMatches.length" class="hall-resume">
+            <span>房间 {{ savedMatches[0].room }} · {{ savedMatches[0].player_name }}</span>
+            <button class="btn btn-primary" @click="resumeMatch(savedMatches[0])">返回对局</button>
+            <button class="mini-btn" @click="forgetMatch(savedMatches[0])" aria-label="移除对局记录">×</button>
+          </div>
+          <p v-else class="release-label">基础包 · 王权纷争</p>
+          <div v-if="error" class="notice-error" role="alert">{{ error }}</div>
+        </header>
         <nav class="mode-choices" aria-label="选择游戏模式">
           <button class="mode-choice" data-mode="multiplayer" @click="openMode('multiplayer')">
+            <img class="mode-art" src="assets/hall/4111103.webp" alt="" fetchpriority="high">
             <span class="mode-number" aria-hidden="true">I</span>
-            <span class="mode-copy"><small>DUEL</small><strong>多人对战</strong><span>创建对局 · 加入房间 · 观战</span></span>
-            <span class="mode-arrow" aria-hidden="true">→</span>
+            <span class="mode-copy"><small>DUEL</small><strong>多人对战</strong><span>单挑 · 组队 · 观战</span></span>
           </button>
           <button class="mode-choice" data-mode="solo" data-solo-open @click="openMode('solo')">
+            <img class="mode-art" src="assets/hall/4211003.webp" alt="" fetchpriority="high">
             <span class="mode-number" aria-hidden="true">II</span>
-            <span class="mode-copy"><small>PRACTICE</small><strong>单人模式</strong><span>选择预组对手，磨炼你的卡组</span></span>
-            <span class="mode-arrow" aria-hidden="true">→</span>
+            <span class="mode-copy"><small>PRACTICE</small><strong>单人模式</strong><span>挑选对手，磨炼卡组</span></span>
           </button>
           <button class="mode-choice" data-mode="tutorial" @click="openMode('tutorial')">
+            <img class="mode-art" src="assets/hall/4511103.webp" alt="" fetchpriority="high">
             <span class="mode-number" aria-hidden="true">III</span>
-            <span class="mode-copy"><small>FIRST STEPS</small><strong>新手教程</strong><span>从第一张牌开始，完成一场真正的对局</span></span>
-            <span class="mode-arrow" aria-hidden="true">→</span>
+            <span class="mode-copy"><small>FIRST STEPS</small><strong>新手教程</strong><span>跟随指引，完成第一场对局</span></span>
           </button>
         </nav>
       </main>
@@ -267,7 +274,7 @@
             <img v-bind="artAttrs(selectedSoloHero)" @error="imageError" :alt="selectedSoloHero.name">
           </div>
           <p class="solo-description">{{ selectedSoloOpponent?.description }}</p>
-          <p v-if="!selectedDeck" class="muted solo-caption">请先在左侧选择出战卡组。</p>
+          <p v-if="!selectedDeck" class="muted solo-caption">请先选择出战卡组。</p>
           <button class="btn btn-primary enter-match" @click="createRoom(true)" :disabled="busy || !selectedDeck || !selectedSoloOpponent" data-solo-start>{{ busy ? '正在准备…' : '开始单人对局' }}</button>
         </section>
       </main>
@@ -302,7 +309,7 @@
         </section>
       </div>
       <footer class="lobby-footer">
-        <span>ERA OF ARCANE</span><span>{{ decks.length }} 套本地卡组</span>
+        <span>ERA OF ARCANE</span><a href="/decks.html">{{ decks.length }} 套本地卡组 ↗</a>
       </footer>
     </div>
     <script src="js/bot-profiles.js"></script>

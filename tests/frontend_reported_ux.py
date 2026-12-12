@@ -21,11 +21,12 @@ async def run():
   await a.wait_for_url(BASE + '/')
   await a.get_by_role('button', name='返回对局', exact=True).click()
   await a.wait_for_function('window.__arcaneDebug?.gameState.value?.phase === "main"')
-  assert a.url == original_url
+  restored = urllib.parse.parse_qs(urllib.parse.urlsplit(a.url).query)
+  assert restored.get('room') == [room] and not {'player_id','deck_code','player_name'}.intersection(restored)
   assert await a.evaluate('window.__arcaneDebug.mySlot.value') == original_slot
   assert (await state(a))['you']['hero']['instance_id'] == original_hero
   assert (await state(a))['revision'] == revision
-  assert await a.evaluate('window.__sent.filter(m=>m.action!=="client_log").length') == 0
+  assert await a.evaluate('window.__sent.filter(m=>m.type!=="join" && m.action!=="client_log").length') == 0
   print('PASS leave confirmation, cancel and lobby resume with original identity/no replay', flush=True)
 
   await add(room, actor, '1321001', 'unit', col=0, row=0)
@@ -34,7 +35,7 @@ async def run():
   api('/api/test-room/card-state', dict(room_id=room, player=actor, instance_id=raven['instance_id'], horizontal=False))
   await a.wait_for_function('!window.__arcaneDebug.gameState.value.you.units[0][0].is_horizontal')
   await a.locator('.my-board .unit-img[alt="渡鸦信使"]').click()
-  await a.get_by_role('menuitem', name='消耗', exact=True).wait_for()
+  await a.get_by_role('menuitem', name='消耗取元素', exact=True).wait_for()
   await a.get_by_role('menuitem', name='消耗抽牌', exact=True).wait_for()
   hand_count = len((await state(a))['you']['hand']); revision = (await state(a))['revision']
   await a.get_by_role('menuitem', name='消耗抽牌', exact=True).click()
@@ -46,8 +47,10 @@ async def run():
   await a.wait_for_function('!window.__arcaneDebug.gameState.value.you.units[0][0].is_horizontal')
   await a.locator('.my-board .unit-img[alt="渡鸦信使"]').click()
   revision = (await state(a))['revision']; hand_count = len((await state(a))['you']['hand'])
-  await a.get_by_role('menuitem', name='消耗', exact=True).click()
+  air_before = (await state(a))['you']['elements'].get('气', 0)
+  await a.get_by_role('menuitem', name='消耗取元素', exact=True).click()
   await a.wait_for_function('r=>window.__arcaneDebug.gameState.value.revision>r', arg=revision)
+  assert (await state(a))['you']['elements']['气'] == air_before + 1
   assert len((await state(a))['you']['hand']) == hand_count
   assert await a.evaluate('window.__sent.filter(m=>m.action==="consume").length') == 1
   print('PASS distinct Raven labels and correct ordinary consume / ability actions', flush=True)

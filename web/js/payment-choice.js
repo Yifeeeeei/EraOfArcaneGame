@@ -4,6 +4,50 @@
   if (typeof module === "object" && module.exports) module.exports = planner;
   else root.ArcanePayments = planner;
 })(typeof window === "undefined" ? globalThis : window, function () {
+  // Keep payment precedence aligned with model.AllElements. The order of
+  // element icons on the board may differ from the payment order.
+  const order = ["火", "水", "地", "气", "光", "暗", "无"];
+  function allocate(pool, cost, lightWildcard, lightCostWildcard) {
+    const available = {}, missing = {}, payment = {};
+    for (const e of order) {
+      available[e] = Math.max(0, Number(pool?.[e]) || 0);
+      missing[e] = Math.max(0, Number(cost?.[e]) || 0);
+    }
+    function use(source, required) {
+      const amount = Math.min(available[source], missing[required]);
+      if (!amount) return;
+      payment[source] = (payment[source] || 0) + amount;
+      available[source] -= amount;
+      missing[required] -= amount;
+    }
+    const fixed = order.filter(e => e !== "无" && !(lightCostWildcard && e === "光"));
+    for (const e of fixed) use(e, e);
+    for (const e of fixed) {
+      use("无", e);
+      if (lightWildcard && e !== "光") use("光", e);
+    }
+    // A flexible light cost must not consume the only wildcard that can
+    // cover a fixed element. Prefer light itself after those costs are met.
+    if (lightCostWildcard) {
+      use("光", "光");
+      use("无", "光");
+      for (const e of fixed) use(e, "光");
+    }
+    use("无", "无");
+    for (const e of order) use(e, "无");
+    return {missing, payment: order.some(e => missing[e] > 0) ? null : payment};
+  }
+  function withOverexert(player, cards, solve, pool = player.elements, strict = player.strict_arcane) {
+    const normal = {...pool};
+    let restricted = Number(strict || 0);
+    for (const card of cards) {
+      for (const [e, raw] of Object.entries(card.elements_gain || {})) {
+        if (e === "无" && card.strict_arcane_only) restricted += Number(raw);
+        else normal[e] = Number(normal[e] || 0) + Number(raw);
+      }
+    }
+    return {...context(normal, solve, restricted), restricted};
+  }
   function analyze(available, cost, solve) {
     const payment = solve(available, cost);
     if (!payment) return { kind: "unavailable", payment: null };
@@ -44,5 +88,5 @@
     }
     return { available, solve: constrainedSolve };
   }
-  return { analyze, context };
+  return { analyze, context, allocate, withOverexert };
 });

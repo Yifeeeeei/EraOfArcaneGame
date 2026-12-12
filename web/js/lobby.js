@@ -35,6 +35,7 @@
         savedMatches.value = ArcaneMatchSessions.list();
       }
       async function resumeMatch(seat) {
+        error.value = '';
         try {
           const response = await fetch('/api/room/info?id=' + encodeURIComponent(seat.room));
           if (response.status === 404) {
@@ -158,19 +159,15 @@
         return true;
       }
       function enter(options = {}) {
-        const p = new URLSearchParams({
+        const seat = {
           room: joinRoomID.value,
-          player_id:
-            "p_" +
-            Date.now().toString(36) +
-            "_" +
-            Math.random().toString(36).slice(2, 9),
+          player_id: ArcaneMatchSessions.newPlayerID(),
           player_name: playerName.value || "观战者",
-        });
-        if (options.spectator) p.set("role", "spectator");
-        else p.set("deck_code", selectedDeck.value.code);
-        if (options.testMode) p.set("test_mode", "1");
-        location.href = "/game.html?" + p;
+        };
+        if (options.spectator) seat.role = "spectator";
+        else seat.deck_code = selectedDeck.value.code;
+        if (options.testMode) seat.test_mode = "1";
+        location.href = ArcaneMatchSessions.url(seat);
       }
       async function joinRoom(options = {}) {
         if (busy.value) return;
@@ -218,7 +215,7 @@
         try {
           saveName();
           const room = await UI.request('/api/tutorial/create', {method:'POST'});
-          location.href = '/game.html?' + new URLSearchParams({room:room.room_id,player_id:room.player_id,player_name:playerName.value || '新旅法师',deck_code:room.deck_code});
+          location.href = ArcaneMatchSessions.url({room:room.room_id,player_id:room.player_id,player_name:playerName.value || '新旅法师',deck_code:room.deck_code});
         } catch (e) { error.value = e.message; }
         finally { busy.value = false; }
       }

@@ -9,8 +9,12 @@ async def choose(page,index=0):
 async def run():
  from frontend_card_visibility import decision_views
  async with async_playwright() as pw:
-  browser=await pw.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--no-sandbox'])
+  browser=await pw.chromium.launch(executable_path=os.environ.get('ARCANE_CHROMIUM','/usr/bin/chromium'),headless=True)
   room,pages,errors=await start(browser); actor=(await state(pages[0]))['current_turn']; a=pages[actor]; b=pages[1-actor]
+  if '--manual-order' in sys.argv:
+   from frontend_trigger_order import choose_order
+   await choose_order(a, True)
+   await choose_order(b, True)
   dock=await b.locator('#hand').bounding_box()
   await add(room,actor,'3321001','skill_slot')
   await add(room,1-actor,'3321002','skill_slot')
@@ -34,7 +38,7 @@ async def run():
   api('/api/test-room/elements',dict(room_id=room,player=1-actor,mode='set',elements={**{e:0 for e in ['火','水','气','地','光','暗','无']},'水':2,'无':1}))
   await b.wait_for_function('window.__arcaneDebug.gameState.value.you.elements["无"]===1')
   await a.wait_for_function('window.__arcaneDebug.gameState.value.you.elements["气"]===30')
-  await a.locator('.my-board .slot').filter(has=a.locator('img[alt="闪电链"]')).get_by_role('button',name='施放',exact=True).click()
+  await select_cast(a,'闪电链')
   await a.locator('.opponent-board .unit-cell').filter(has_text='巫师的学徒').click()
   await a.locator('.opponent-board .unit-cell').filter(has_text='学院导师').click()
   await payment(a); await commit(a)
@@ -55,21 +59,25 @@ async def run():
    await b.get_by_role('button',name='不选择 / 放弃发动',exact=True).click(); await commit(b)
   await b.wait_for_function('window.__arcaneDebug.showDefenseWindow.value')
   before=(await state(b))['revision']
-  await b.get_by_role('button',name='跳过透支',exact=True).click()
   await b.get_by_role('button',name='选择响应牌',exact=True).click()
-  await b.locator('[data-defense-status=eligible]').first.click()
+  async def pick_skill(number):
+   skill=next(c for c in (await state(b))['you']['skills'] if c and c['number']==number)
+   await b.locator(f'[data-defense-card="{skill["instance_id"]}"][data-defense-status=eligible]:visible').first.click()
+  await pick_skill('3221008')
+  await b.get_by_role('button',name='核对付款 →',exact=True).click()
   assert await b.locator('#hand').bounding_box()==dock
   await b.screenshot(path='agent-data/defense-steps/response-payment-1440.png')
   assert (await state(b))['revision']==before,'reaction click must not send immediately'
-  await payment(b); await commit(b)
+  await b.get_by_role('button',name='确认响应',exact=True).click()
+  await b.wait_for_function('v=>window.__arcaneDebug.gameState.value.revision > v',arg=before)
   if (await state(b)).get('pending_action'): await choose(b)
   assert (await state(b))['phase']=='defense_window'
   await decision_views(b, 'defense-skills')
   if (await state(b))['phase']=='defense_window':
-   await b.locator('[data-defense-card="'+(await state(b))['you']['hero']['instance_id']+'"]').click()
-   await b.get_by_role('button',name='完成透支，下一步',exact=True).click()
-   await b.locator('.my-board .slot[data-defense-status=eligible]').filter(has=b.locator('img[alt="雷击"]')).click()
-   await b.get_by_role('button',name='跳过强化，核对付款',exact=True).click()
+   await pick_skill('3321002')
+   await b.get_by_role('button',name='跳过强化 → 透支',exact=True).click()
+   await b.locator('[data-defense-card="'+(await state(b))['you']['hero']['instance_id']+'"]:visible').first.click()
+   await b.get_by_role('button',name='核对付款 →',exact=True).click()
    await b.get_by_role('button',name='确认防御',exact=True).click()
    await payment(b); await commit(b)
   await a.wait_for_function('window.__arcaneDebug.gameState.value.phase === "main"')

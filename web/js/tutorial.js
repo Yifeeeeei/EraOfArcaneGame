@@ -14,7 +14,7 @@
     const canReview = selected.includes(shield) && overexert.includes(mask);
     const hints = [
       { title: '① 防御：选择主防御法术', text: '点击下方「选择烈焰护体」；也可点击己方技能区高亮的卡面。它的威力3足以挡住冰锥术，选中后自动进入②强化。卡牌上的「查看」只打开详情，不会选牌。此时还没有施法或扣费。', instruction: '点击右侧「选择烈焰护体」。选中后会自动进入②强化。', cardId: shield, choiceLabel: '选择烈焰护体', selector: '.tutorial-defense-choice' },
-      { title: '② 强化：本次跳过', text: '强化可以叠加防御威力，但本次主法术已经足够，不需要再选牌。点击本面板下方「跳过强化 → 透支」，进入③透支。', instruction: '点击右侧「跳过强化 → 透支」。本步不用选择卡牌。', selector: '.defense-step-actions .step-advance' },
+      { title: '② 强化：本次跳过', text: '防御时只选一张主防，可用任意张合法法术强化。强化牌默认不触发自身的“防御时”效果。本次主防的威力已经足够。点击本面板下方「跳过强化 → 透支」，进入③透支。', instruction: '点击右侧「跳过强化 → 透支」。本步不用选择卡牌。', selector: '.defense-step-actions .step-advance' },
       overexert.includes(mask)
         ? { title: '③ 透支：面甲已选中', text: '已选择火焰面甲，付款可用1火。现在只是预选，面甲还没有横置；点击「核对付款 →」进入④付款。', instruction: '面甲已选好。点击右侧「核对付款 →」。', selector: '.defense-step-actions .step-advance' }
         : { title: '③ 透支：选择火焰面甲', text: '当前元素池为空。点击下方「透支火焰面甲」，为这次防御提供1火；也可点击己方装备区高亮的面甲卡面。这里是透支，不要打开普通「消耗」菜单。选中后再点「核对付款 →」。', instruction: '点击右侧「透支火焰面甲」，选中后再核对付款。', cardId: mask, choiceLabel: '透支火焰面甲', selector: '.tutorial-defense-choice' },
