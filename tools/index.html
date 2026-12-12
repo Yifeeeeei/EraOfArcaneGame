@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>奥术纪元 · 放映室</title>
+  <link rel="icon" href="../web/assets/brand/arcane-emblem.png">
+  <link rel="stylesheet" href="../web/css/main.css">
+  <style>
+    body {
+      display: grid;
+      place-items: center;
+      padding: 32px 16px;
+      background: linear-gradient(#101311bd, #101311ed), url("../web/assets/backgrounds/royal-hall.png") center / cover;
+    }
+    main { width: min(840px, 100%); text-align: center; }
+    header img { width: 66px; height: 66px; object-fit: contain; }
+    header p { margin: 4px 0; color: var(--arcane-gold); font: 12px Cinzel, serif; letter-spacing: .22em; }
+    h1 { margin: 10px 0 28px; font-size: clamp(24px, 5vw, 34px); letter-spacing: .12em; }
+    nav { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    nav a {
+      display: grid;
+      justify-items: center;
+      gap: 8px;
+      padding: 18px 12px 28px;
+      background: radial-gradient(ellipse at 50% 32%, #99482644, transparent 64%), #171613eb;
+      border: 1px solid var(--arcane-line-strong);
+      outline: 1px solid var(--arcane-line);
+      outline-offset: -6px;
+      box-shadow: 0 14px 36px #0505056e;
+    }
+    nav a + a { background: radial-gradient(ellipse at 50% 32%, #4c718244, transparent 64%), #10191aeb; }
+    nav a:is(:hover, :focus-visible) { border-color: currentColor; outline: 2px solid currentColor; }
+    nav img { width: 100%; height: clamp(140px, 24vh, 230px); object-fit: contain; }
+    strong { font: 650 24px var(--font-display); letter-spacing: .1em; }
+    span { color: var(--arcane-text); font-size: 13px; }
+    @media (max-width: 620px) {
+      nav { grid-template-columns: 1fr; gap: 12px; }
+      nav img { height: 125px; }
+      nav a { padding: 8px 10px 20px; }
+      h1 { margin-bottom: 18px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="../web/assets/brand/arcane-emblem.png" alt="">
+      <p lang="en">ERA OF ARCANE</p>
+      <h1>奥术纪元 · 放映室</h1>
+    </header>
+    <nav aria-label="放映室">
+      <a href="vfx-preview/index.html">
+        <img src="../web/assets/vfx/primal-flame.webp" alt="">
+        <strong>特效放映室</strong>
+        <span>在战场上查看法术、行动与状态变化</span>
+      </a>
+      <a href="audio-preview/index.html">
+        <img src="../web/assets/vfx/starfall-silverleaf.webp" alt="">
+        <strong>音效放映室</strong>
+        <span>试听整段战斗，或单独回放每一声</span>
+      </a>
+    </nav>
+  </main>
+</body>
+</html>

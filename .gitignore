@@ -8,6 +8,25 @@ server/logs/
 docs/project/
 agent-data/
 
+# Local preview tools. Keep raw recordings, intermediate renders and captures private.
+!/tools/vfx-preview/
+/tools/vfx-preview/*
+!/tools/vfx-preview/index.html
+!/tools/vfx-preview/preview.css
+!/tools/vfx-preview/preview.js
+!/tools/audio-preview/
+/tools/audio-preview/*
+!/tools/audio-preview/index.html
+!/tools/audio-preview/review.css
+!/tools/audio-preview/review.js
+!/tools/audio-preview/clips.js
+!/tools/audio-preview/credits.js
+!/tools/audio-preview/fetch-sources.py
+!/tools/audio-preview/render-audio.py
+!/tools/audio-preview/audio/
+/tools/audio-preview/audio/*
+!/tools/audio-preview/audio/*.wav
+
 # OS
 .DS_Store
 
