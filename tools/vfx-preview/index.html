@@ -33,7 +33,7 @@
         <output id="play-status" aria-live="polite">待播放</output>
       </header>
       <div class="battlefield-center preview-board">
-        <span class="vfx-weather" aria-hidden="true"></span>
+        <span class="vfx-weather" aria-hidden="true"><span class="vfx-moonlight"></span></span>
         <div class="preview-side preview-opponent">
           <div class="side-caption"><span>敌方战区</span><small id="target-hint">点击占用格切换目标</small></div>
           <div class="preview-grid board-grid" id="enemy-grid"></div>
@@ -42,7 +42,9 @@
             <span class="slot" data-instance-id="preview-enemy-skill-2">月之辉</span>
           </div>
         </div>
-        <div class="board-seam vfx-moon-anchor" aria-hidden="true"><i></i><span class="vfx-red-moon-orb"></span></div>
+        <div class="board-seam vfx-moon-anchor" aria-hidden="true">
+          <i></i><span class="vfx-time-dial"></span><span class="vfx-red-moon-orb"></span>
+        </div>
         <div class="preview-side preview-own">
           <div class="side-caption"><span>己方战区</span></div>
           <div class="preview-grid board-grid" id="own-grid"></div>

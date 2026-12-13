@@ -133,21 +133,72 @@ test("consumption uses real gains and the moving terrain cell, never the pool ba
   assert.equal(h.overlays.at(-1).textContent, "消耗");
 });
 
-test("team defense shows the ward on the threatened board, deduplicating cells", () => {
+test("delegated area defense shows one ward on the threatened cell, even on older servers", () => {
   const h = harness();
   const target = { type: "unit", owner_id: 2, position: { col: 1, row: 2 } };
   h.cell(2, 1, 2, h.position(420, 90));
   h.cell(2, 1, 1, h.position(420, 155));
   h.cell(3, 1, 2, h.position(740, 90));
-  const affected_positions = [2, 2, 1].map(row => ({ owner_id: 2, col: 1, row }));
+  const affected_positions = [1, 2, 2].map(row => ({ owner_id: 2, col: 1, row }));
   h.event("defense_success", { defender: 3 }, {
     mode: "2v2", pending_spell: { attacker: 0, target, affected_positions },
   });
   const ward = h.effects.find(effect => effect.name === "ward");
   const [cells] = ward.args;
-  assert.equal(cells.length, 2);
+  assert.equal(cells.length, 1);
   assert.equal(cells[0].x, 460);
-  assert.equal(cells[1].y, 185);
+  assert.equal(cells[0].y, 120);
+});
+
+test("a defense event keeps the selected empty square cell, not its corner or a later pending spell", () => {
+  const h = harness();
+  h.cell(1, 0, 0, h.position(80, 60));
+  h.cell(1, 1, 1, h.position(165, 125));
+  const corner = { col: 0, row: 0 };
+  const target = { type: "unit", area: "square", area_origin: corner, position: { col: 1, row: 1 } };
+  const data = { defender: 1, attacker: 0, target_player: 1, target };
+  for (const pending_spell of [null, { target: { ...target, position: corner }, attacker: 0 }]) {
+    h.event("defense_success", data, { pending_spell });
+    const [cells] = h.effects.at(-1).args;
+    assert.equal(cells.length, 1);
+    assert.equal(cells[0].x, 205);
+    assert.equal(cells[0].y, 155);
+    assert.equal(h.overlays.at(-1).style.left, "195px");
+  }
+  assert.equal(h.effects.length, 2);
+});
+
+test("a hidden board never moves a defense effect onto a visible splash target", () => {
+  const h = harness();
+  h.cell(1, 1, 2, h.position(190, 240));
+  h.selectors.set('.team-board-tabs button[data-owner-id="1"]', h.position(80, 20));
+  h.event("defense_success", { defender: 3 }, { mode: "2v2", pending_spell: {
+    attacker: 0, target_player: 1, target: { type: "unit", position: { col: 1, row: 1 } },
+    affected_positions: [{ owner_id: 1, col: 1, row: 2 }],
+  } });
+  assert.equal(h.effects.length, 0);
+  assert.equal(h.overlays[0].style.left, "110px");
+});
+
+test("multi-hit spells radiate from the selected cell without inventing or duplicating hits", () => {
+  const h = harness();
+  for (let col = 0; col < 3; ++col) h.cell(1, col, 1, h.position(80 + col * 85, 80));
+  const spell = {
+    attacker: 0, target: { type: "unit", position: { col: 2, row: 1 } },
+    skill: { category: "火" },
+    affected_positions: [0, 1, 0, 2].map(col => ({ owner_id: 1, col, row: 1 })),
+  };
+  h.event("spell_hit", spell);
+  assert.equal(h.effects[0].name, "hit");
+  assert.deepEqual(Array.from(h.effects[0].args[0], p => p.x), [290, 205, 120]);
+  spell.affected_positions.pop();
+  spell.skill.number = "3511102";
+  h.event("spell_hit", spell);
+  assert.equal(h.effects[1].name, "legendaryImpact");
+  assert.deepEqual(Array.from(h.effects[1].args[1], p => p.x), [205, 120]);
+  assert.equal(h.effects[1].args[2].origin.x, 290);
+  h.event("spell_hit", { ...spell, affected_positions: [] });
+  assert.equal(h.effects[2].args[1].length, 0);
 });
 
 test("a mobile board switch uses the caster tab and never replays a cancelled spell", () => {

@@ -12,98 +12,156 @@
   display: block;
   pointer-events: none;
 }
-.red-moon-table .battlefield-center {
-  background:
-    radial-gradient(ellipse 46% 54% at 73% 51%, #972d3c61, #7b293941 53%, transparent 86%),
-    radial-gradient(ellipse 58% 58% at 35% 51%, #70263748, #49203628 59%, transparent 84%);
-}
-.vfx-moon-anchor {
+/* Weather belongs to the playing surface. Its ambient light stays beneath the
+   units, with small markers in the seam so targeting and labels stay clear. */
+.battlefield-center {
   position: relative;
-}
-.vfx-red-moon,
-.vfx-red-moon-orb {
-  background: url("../assets/vfx/red-moon.webp") center / contain no-repeat;
-  filter: drop-shadow(0 0 9px #a730467a);
-}
-.vfx-red-moon {
-  width: clamp(104px, 19vmin, 179px);
-  aspect-ratio: 1;
-  animation: fx-red-moon 1.36s ease-out both;
-}
-.vfx-red-moon::before {
-  position: absolute;
-  content: "";
-  inset: -34%;
-  border-radius: inherit;
-  background: radial-gradient(ellipse, transparent 30%, #b447434c 47%, #7b1e2a2e 63%, transparent 73%);
-}
-.vfx-red-moon-orb {
-  position: absolute;
-  right: clamp(8px, 4%, 48px);
-  top: 50%;
-  width: clamp(43px, 5.3vmin, 56px);
-  aspect-ratio: 1;
-  transform: translateY(-50%);
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition: opacity 0.28s ease-out, visibility 0.28s;
-}
-.red-moon-table .vfx-red-moon-orb {
-  visibility: visible;
-  opacity: 0.94;
+  isolation: isolate;
 }
 .vfx-weather {
   position: absolute;
   inset: 0;
-  pointer-events: none;
+  z-index: -1;
   overflow: hidden;
+  pointer-events: none;
+  transition: box-shadow .45s;
+}
+.vfx-moonlight {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background:
+    radial-gradient(ellipse 45% 26% at 89% 52%, #ad303f78, transparent 93%),
+    radial-gradient(ellipse 60% 54% at 31% 46%, #8e36444b, transparent 91%),
+    linear-gradient(0deg, transparent, #4f182a52, transparent);
+  transition: opacity .48s;
+}
+.red-moon-table .vfx-moonlight { opacity: 1; }
+.time-cycle-table .vfx-weather {
+  box-shadow: inset 16px 0 48px #5b93764d, inset -15px 0 48px #dfb26233;
 }
 .vfx-weather::before,
 .vfx-weather::after {
   content: "";
   position: absolute;
   opacity: 0;
-  transition: opacity 0.46s ease;
+  transition: opacity .48s;
 }
 .vfx-weather::before {
   inset: 0;
   background:
-    radial-gradient(ellipse 62% 26% at 100% 35%, #799bc453, #48678d1f 65%, transparent 88%),
-    radial-gradient(ellipse 71% 31% at 0 72%, #668abf5c, #334b792a 62%, transparent 90%),
-    linear-gradient(126deg, #b0e4ff2e, transparent 17%, transparent 84%, #aff1ff23),
-    url("../assets/vfx/snowfield-storm.webp") left -52px bottom -60px / min(45%, 360px) auto no-repeat;
-  box-shadow: inset 0 0 42px #7fa8c931;
+    radial-gradient(ellipse 62% 26% at 100% 35%, #799bc45a, transparent 88%),
+    radial-gradient(ellipse 71% 31% at 0 72%, #668abf5c, transparent 90%),
+    url("../assets/vfx/snowfield-storm.webp") left -32px bottom -40px / min(51%, 480px) auto no-repeat,
+    url("../assets/vfx/snowfield-storm.webp") right -10px top -50px / min(42%, 420px) auto no-repeat;
+  box-shadow: inset 0 0 42px #7fa8c947;
 }
+/* The travel distance matches one tile, allowing a single composited drift. */
 .vfx-weather::after {
-  inset: 0;
+  inset: -144px -112px 0 0;
   background:
-    radial-gradient(ellipse 16% 43% at 1% 54%, #7c6c245e, #6c723c3a 61%, transparent 86%),
-    radial-gradient(ellipse 16% 43% at 99% 54%, #7c6c245e, #6c723c3a 61%, transparent 86%);
-  box-shadow: inset 0 0 32px #ac945137;
+    radial-gradient(circle at 12% 39%, #d6eeff 0 1px, transparent 1.7px),
+    radial-gradient(circle at 61% 7%, #baddeaab 0 1px, transparent 2px),
+    radial-gradient(circle at 34% 84%, #f4fcff 0 .6px, transparent 1.2px),
+    radial-gradient(circle at 90% 64%, #a8d8f6 0 .5px, transparent 1.5px);
+  background-size: 112px 144px;
 }
-.snowfield-table .vfx-weather::before { opacity: 0.84; }
-.time-cycle-table .vfx-weather::after {
-  opacity: 1;
-}
-.time-cycle-table .vfx-moon-anchor::after {
-  content: "";
+.snowfield-table .vfx-weather::before { opacity: .6; }
+.snowfield-table .vfx-weather::after { opacity: .58; }
+
+.vfx-moon-anchor { position: relative; }
+.vfx-time-dial,
+.vfx-red-moon-orb {
   position: absolute;
   top: 50%;
-  left: clamp(11px, 4%, 46px);
-  width: clamp(41px, 6vmin, 62px);
+  width: clamp(33px, 4.5vmin, 46px);
   aspect-ratio: 1;
   transform: translateY(-50%);
-  background: url("../assets/vfx/time-gate.webp") center / contain no-repeat;
-  filter: drop-shadow(0 0 7px #a38b41a6);
+  opacity: 0;
+  visibility: hidden;
   pointer-events: none;
+  transition: opacity .32s, visibility .32s;
 }
-@media (prefers-reduced-motion: reduce) {
-  .vfx-weather::before,
-  .vfx-weather::after { transition: none; }
+.time-cycle-table .vfx-time-dial,
+.red-moon-table .vfx-red-moon-orb {
+  opacity: 1;
+  visibility: visible;
 }
-.reduce-motion .vfx-weather::before,
-.reduce-motion .vfx-weather::after { transition: none; }
+.vfx-time-dial {
+  left: 5%;
+  background: url("../assets/vfx/time-gate.webp") center / contain no-repeat;
+}
+.vfx-red-moon-orb {
+  right: 5%;
+  background: url("../assets/vfx/red-moon.webp") center / contain no-repeat;
+}
+.vfx-time-dial::before,
+.vfx-red-moon-orb::before {
+  content: "";
+  position: absolute;
+  inset: -55% max(-168%, -4vw);
+  z-index: -1;
+  background: radial-gradient(ellipse, #96d5b653 5%, #c598523f 34%, transparent 69%);
+}
+.vfx-red-moon-orb::before {
+  background: radial-gradient(ellipse, #ffac77aa, #d23f4d79 22%, transparent 69%);
+}
+.vfx-time-dial::after {
+  content: "";
+  position: absolute;
+  inset: -7%;
+  background:
+    radial-gradient(circle at 50% 5%, #ffefcb 2%, #ffd88499 5%, transparent 9%),
+    radial-gradient(circle at 50% 95%, #96fccc 1%, transparent 6%),
+    radial-gradient(closest-side, transparent 93%, #dcb77577 97%, transparent 100%);
+}
+
+/* A shadow crosses the rising moon, exposing the hot rim first. The large
+   image fades after the pass, leaving only the small moon beside the turn. */
+.vfx-red-moon {
+  width: clamp(88px, 21cqmin, 176px);
+  aspect-ratio: 1;
+  background: url("../assets/vfx/red-moon.webp") center / contain no-repeat;
+  animation: fx-red-moon 1.36s ease-out both;
+}
+.vfx-red-moon::before,
+.vfx-red-moon::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+}
+.vfx-red-moon::before {
+  z-index: -1;
+  inset: -54%;
+  opacity: .48;
+  background:
+    radial-gradient(ellipse 50% 2% at center, #ffdcab 5%, #ff9556a8 39%, transparent 95%),
+    radial-gradient(ellipse 49% 17% at center, #ff623486, transparent 96%),
+    radial-gradient(closest-side, #fb78437a 23%, #a6293c91 45%, #681c3444 69%, transparent);
+}
+.vfx-red-moon::after {
+  inset: 11% 11% 9% 10%;
+  background: radial-gradient(ellipse 16% 51% at 50% 50%, #130b11fa 50%, #2f101ae6 86%, #743335ac 96%, #ffc67b90 98%, transparent);
+  background-size: 330% 100%;
+  background-position: 100% 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.reduce-motion, [data-effects="low"], [data-effects="off"]) {
+    --moon-shadow: fx-moon-shadow 1.36s cubic-bezier(.28,.1,.26,1) both;
+    --moon-corona: fx-moon-corona 1.36s ease-out both;
+    --moon-glow: fx-moon-glow 5s ease-in-out infinite alternate;
+    --snow-drift: fx-snow-drift 6s linear infinite;
+    --dial-turn: fx-dial-turn 16s linear infinite;
+  }
+}
+.vfx-red-moon::after { animation: var(--moon-shadow, none); }
+.vfx-red-moon::before { animation: var(--moon-corona, none); }
+.red-moon-table .vfx-red-moon-orb::before { animation: var(--moon-glow, none); }
+.snowfield-table .vfx-weather::after { animation: var(--snow-drift, none); }
+.time-cycle-table .vfx-time-dial::after { animation: var(--dial-turn, none); }
+
+[data-effects="off"] :is(.vfx-weather, .vfx-time-dial, .vfx-red-moon-orb) { display: none; }
 .arcane-vfx {
   position: absolute;
   pointer-events: none;
@@ -213,9 +271,8 @@
   padding: 3px 8px;
   animation-duration: 0.74s;
 }
-.vfx-dawn-out,
 .vfx-cast-out {
-  animation: fx-dawn-out 0.22s ease-out both;
+  animation: fx-cast-out 0.22s ease-out both;
 }
 .vfx-departure {
   color: #ddc9a8;
@@ -441,24 +498,30 @@
   0%, 100% { opacity: 0; }
   19%, 50% { opacity: 0.96; }
 }
-.reduce-motion .vfx-red-moon-orb { transition: none; }
-@media (prefers-reduced-motion: reduce) {
-  .vfx-red-moon-orb { transition: none; }
-}
 @keyframes fx-red-moon {
-  0% {
-    transform: translate(-50%, -38%) scale(0.72);
-    opacity: 0;
-  }
-  23%, 64% {
-    opacity: 1;
-  }
-  100% {
-    transform: translate(-50%, -57%) scale(1.12);
-    opacity: 0;
-  }
+  0% { transform: translate(-50%, -29%) scale(.7); opacity: 0; }
+  19% { opacity: 1; }
+  56% { transform: translate(-50%, -51%) scale(1); }
+  70% { opacity: 1; }
+  100% { transform: translate(-50%, -62%) scale(1.04); opacity: 0; }
 }
-@keyframes fx-dawn-out {
+@keyframes fx-moon-shadow {
+  0%, 8% { background-position: 53% 0; }
+  76%, 100% { background-position: 100% 0; }
+}
+@keyframes fx-moon-corona {
+  0%, 10% { transform: scale(.47); opacity: 0; }
+  39% { opacity: 1; }
+  58% { transform: scale(1.08); opacity: .74; }
+  100% { transform: scale(1.26); opacity: 0; }
+}
+@keyframes fx-moon-glow {
+  from { opacity: .45; transform: scale(.84); }
+  to { opacity: .9; transform: scale(1.06); }
+}
+@keyframes fx-snow-drift { to { transform: translate(-112px, 144px); } }
+@keyframes fx-dial-turn { to { transform: rotate(1turn); } }
+@keyframes fx-cast-out {
   to {
     opacity: 0;
   }

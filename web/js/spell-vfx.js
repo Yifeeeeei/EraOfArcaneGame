@@ -104,9 +104,10 @@
     };
     layer.append(canvas);
     draw(0);
+    const start = performance.now();
     jobs.set(canvas, {
-      start: performance.now(), duration: visibleDuration, draw: scene.reduced ? null : draw,
-      lastDraw: -Infinity, interval: scene.low ? 31 : 0,
+      start, duration: visibleDuration, draw: scene.reduced ? null : draw,
+      lastDraw: start, interval: scene.low ? 31 : 0,
       timer: scene.reduced ? setTimeout(() => retire(canvas), visibleDuration) : null,
     });
     if (!frame && !scene.reduced) frame = requestAnimationFrame(tick);
@@ -256,19 +257,34 @@
         ribbon.addColorStop(0, colors[2] + "00");
         ribbon.addColorStop(0.57, colors[0] + "aa");
         ribbon.addColorStop(1, colors[1]);
+        // Taper the wake along the flight path. A single painted head
+        // stays distinct from the silk strands even on very short casts.
+        const samples = scene.low ? 9 : 18;
+        ctx.beginPath();
+        for (const side of [-1, 1]) {
+          for (let i = 0; i <= samples; i++) {
+            const t = side === 1 ? 1 - i / samples : i / samples;
+            const x = head - wake * (1 - t);
+            const radius = width * (0.11 + t * 0.57) * Math.sin(t * Math.PI * 0.91);
+            ctx.lineTo(x, offset(x / length) + side * radius);
+          }
+        }
+        ctx.fillStyle = ribbon;
+        ctx.globalAlpha = alpha * 0.52;
+        ctx.fill();
         ctx.strokeStyle = ribbon;
-        for (let j = 0; j < (scene.low ? 2 : 4); j++) {
+        const threads = scene.low || !recipe.swirl ? 1 : 3;
+        for (let j = 0; j < threads; j++) {
           ctx.beginPath();
-          const samples = scene.low ? 10 : 21;
           for (let i = 0; i <= samples; i++) {
             const t = i / samples;
             const x = head - wake * (1 - t);
-            const y = offset(x / length) + (j < 2 ? 0 :
-              width * recipe.swirl * Math.sin(t * 8 + p * 11 + j * Math.PI) * (1 - t));
+            const y = offset(x / length) + (j === 0 ? 0 :
+              width * recipe.swirl * Math.sin(t * 8 + p * 11 + j * Math.PI) * Math.sin(t * Math.PI));
             ctx.lineTo(x, y);
           }
-          ctx.lineWidth = j ? j === 1 ? 3.1 : 1.35 : width * 0.85;
-          ctx.globalAlpha = alpha * (j ? 0.86 : 0.28);
+          ctx.lineWidth = j ? 1.35 : 2.7;
+          ctx.globalAlpha = alpha * 0.86;
           ctx.stroke();
         }
         const count = scene.low ? 7 : 19;
@@ -285,23 +301,96 @@
       }
       glow(ctx, head, offset(progress), width * 2.2, colors[0], alpha * 0.62);
       const size = width * (1.83 + 1.65 * smooth(0, 0.24, p));
-      if (!scene.low && wake > 8) {
-        for (let i = 3; i > 0; i--) {
-          const x = head - wake * i * 0.18;
-          tile(ctx, element, x, offset(x / length), size * (0.95 - i * 0.14),
-            alpha * (0.40 - i * 0.10), turn - 1.43 + i * 0.43 + p * recipe.spin);
-        }
-      }
       tile(ctx, element, head, offset(progress), size, alpha, turn - Math.PI / 2 + p * recipe.spin);
       glow(ctx, head, offset(progress), width * 0.74, colors[1], alpha * (element === "暗" ? 0.14 : 0.72));
     });
   }
 
-  function burst(ctx, target, element, p, scene, count, multiple = false) {
+  // Silhouette outside the painted core. Reserve the longest accents for
+  // the primary hit so compact formations still read as a single spell.
+  function impactAccent(ctx, element, colors, size, p, alpha, low) {
+    const extent = size * ease(p / 0.59);
+    const strength = alpha * (1 - smooth(0.28, 0.82, p));
+    if (strength <= 0 || extent <= 0) return;
+    ctx.save();
+    if (element === "地") {
+      ctx.scale(1, 0.55);
+      for (let i = 0; i < (low ? 4 : 7); ++i) {
+        const r = extent * (0.49 + 0.35 * fraction(i + 3));
+        ctx.rotate(2.4);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(r * 0.46, -r * 0.12);
+        ctx.lineTo(r * 0.61, r * 0.04);
+        ctx.lineTo(r, -r * fraction(i + 8) * 0.23);
+        ctx.lineWidth = 4.2;
+        ctx.strokeStyle = "#30190d";
+        ctx.globalAlpha = strength;
+        ctx.stroke();
+        ctx.strokeStyle = "#ffbf5b";
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+      }
+    } else if (element === "火") {
+      const n = low ? 3 : 5;
+      for (let i = 0; i < n; ++i) {
+        const side = 2 * i / (n - 1) - 1;
+        const rise = (0.86 - Math.abs(side) * 0.34 + 0.13 * fraction(i + 1)) * extent;
+        ctx.save();
+        ctx.rotate(side * 0.74);
+        firePlume(ctx, 0, 0, size * 0.073, rise, p + i * 0.22, strength * 0.83);
+        ctx.restore();
+      }
+    } else if (element === "水") {
+      for (const side of [-1, 1]) {
+        const reach = side * extent * 0.67;
+        const y = size * (p * p - 0.27);
+        const stream = ctx.createLinearGradient(0, 0, reach, y);
+        stream.addColorStop(0, "#338cac24");
+        stream.addColorStop(0.69, "#75d8f6a0");
+        stream.addColorStop(1, "#ddfaff00");
+        ctx.beginPath();
+        ctx.moveTo(0, size * 0.13);
+        ctx.quadraticCurveTo(reach * 0.54, -extent * 0.62, reach, y);
+        ctx.quadraticCurveTo(reach * 0.69, -extent * 0.54, 0, size * 0.13);
+        ctx.fillStyle = stream;
+        ctx.globalAlpha = strength;
+        ctx.fill();
+      }
+    } else if (element === "光") {
+      ctx.rotate(-0.32 + 0.34 * p);
+      for (let i = 0; i < 3; ++i) {
+        ctx.rotate(Math.PI / 3);
+        diamond(ctx, 0, 0, size * 0.042, extent * (i === 2 ? 0.72 : 0.6));
+        ctx.fillStyle = colors[1];
+        ctx.globalAlpha = strength * 0.85;
+        ctx.fill();
+      }
+    } else if (element !== "气") {
+      const dark = element === "暗";
+      const radius = dark ? size * (0.77 - p * 0.8) : extent * 0.61;
+      ctx.rotate(p * (dark ? -3.2 : 1.6));
+      for (let i = 0; i < 3; ++i) {
+        ctx.rotate(tau / 3);
+        if (dark) {
+          ctx.beginPath();
+          ctx.moveTo(radius, 0);
+          ctx.bezierCurveTo(radius, radius * 0.65, radius * 0.35, radius, 0, 0);
+        } else {
+          pinlight(ctx, radius, 0, size * 0.033, colors, strength);
+          ellipse(ctx, 0, 0, radius, radius * 0.42, -0.6, 1.8);
+        }
+        stroke(ctx, colors, 0.85, strength * 0.76);
+      }
+    }
+    ctx.restore();
+  }
+
+  function burst(ctx, target, element, p, scene, secondary) {
     const colors = palette[element] || palette.无;
     const span = Math.min(target.width || 95, target.height || 95);
-    const size = clamp(span * (multiple ? 1.25 : 1.67), multiple ? 47 : 67, multiple ? 114 : 145);
-    const alpha = smooth(0, 0.09, p) * (1 - smooth(0.36, 0.96, p));
+    const size = secondary ? clamp(span * 1.08, 38, 95) : clamp(span * 1.54, 52, 138);
+    const alpha = smooth(0, 0.09, p) * (1 - smooth(0.36, secondary ? 0.84 : 0.96, p)) * (secondary ? 0.84 : 1);
     const surge = ease(p / 0.51);
     const collapse = smooth(0.30, 1, p);
     const dark = element === "暗", flame = element === "火", wave = element === "水";
@@ -310,8 +399,9 @@
     ctx.translate(target.x, target.y);
     horizonHaze(ctx, 0, 0, size * 0.72, size * 0.40, colors[2], alpha * 0.69);
     glow(ctx, 0, 0, size * 0.56, colors[0], alpha * (dark ? 0.20 : 0.55));
+    if (!secondary) impactAccent(ctx, element, colors, size, p, alpha, scene.low);
     if (wave || wind) {
-      for (let i = 0; i < 2; i++) {
+      for (let i = 0; i < (secondary ? 1 : 2); i++) {
         const ripple = unit((p - i * 0.11) / 0.77);
         const r = size * (0.13 + 0.47 * ease(ripple));
         const angle = wind ? p * 6.3 + i * Math.PI : 0;
@@ -322,7 +412,7 @@
     }
     const lift = flame ? 0.10 + p * 0.25 : wind ? p * 0.29 : wave ? 0.14 - 0.10 * collapse :
       stone ? 0.05 - p * p * 0.19 : 0;
-    const variation = multiple ? Math.sin(target.x * 0.13 + target.y * 0.17) * 0.23 : 0;
+    const variation = secondary ? Math.sin(target.x * 0.13 + target.y * 0.17) * 0.23 : 0;
     const spin = variation + (dark ? -p * 2.66 : wind ? 0.22 * Math.sin(p * tau) : radiance ? 0.09 * p : 0);
     const spread = dark ? 1.12 - collapse * 0.67 : 0.36 + 0.61 * surge + p * 0.12;
     tile(ctx, element, 0, -size * lift, size * spread, alpha, spin);
@@ -331,17 +421,21 @@
       horizonHaze(ctx, 0, 0, size * 0.68, size * 0.075, colors[1], flare * 0.83);
       glow(ctx, 0, 0, size * 0.29, "#fff3d6", flare * 0.89);
     }
+    const count = secondary ? (scene.low ? 4 : 8) : (scene.low ? 9 : 21);
     if (!scene.reduced) particles(ctx, element, colors, size * 0.55, p, count);
     ctx.restore();
   }
 
-  function hit(scene, targets, element, kind) {
+  function hit(scene, targets, element, kind, origin) {
     if (!targets.length) return;
-    play(scene, "vfx-spell-hit vfx-" + kind, around(targets, 147), 720, (ctx, p) => {
-      const count = scene.low || targets.length > 4 ? 8 : 21;
-      targets.forEach((target, i) => {
-        const stagger = Math.min(0.13, i * 0.026);
-        if (p >= stagger) burst(ctx, target, element, (p - stagger) / (1 - stagger), scene, count, targets.length > 1);
+    const focus = origin || targets[0];
+    const waves = targets.map(target => {
+      const distance = Math.hypot((target.x - focus.x) / (focus.width || 95), (target.y - focus.y) / (focus.height || 95));
+      return { target, delay: scene.reduced ? 0 : Math.min(0.19, distance * 0.068) };
+    });
+    play(scene, "vfx-spell-hit vfx-" + kind, around(targets, 158), 740, (ctx, p) => {
+      waves.forEach(({ target, delay }, i) => {
+        if (p >= delay) burst(ctx, target, element, (p - delay) / (1 - delay), scene, i > 0);
       });
     });
   }
@@ -455,25 +549,46 @@
     });
   }
 
-  function ward(scene, targets) {
-    if (!targets.length) return;
-    const multiple = targets.length > 1;
-    play(scene, "vfx-ward", around(targets, 112), 790, (ctx, p) => {
-      const alpha = envelope(p, 0.48);
-      const meet = smooth(0, 0.24, p), recoil = smooth(0.24, 0.36, p);
-      for (const target of targets) {
-        const { x, y } = target;
-        const span = Math.min(target.width || 105, target.height || 92);
-        const size = clamp(span * (multiple ? 0.85 : 1.28), multiple ? 42 : 61, multiple ? 76 : 118);
-        const h = size * (0.62 + meet * 0.44 - recoil * 0.08);
-        glow(ctx, x, y, size * 0.63, "#76c5ff", alpha * 0.63);
-        tile(ctx, "ward", x, y, h, alpha);
-        const clash = envelope(unit((p - 0.16) / 0.50), 0.22);
-        horizonHaze(ctx, x, y, size * 0.78, size * 0.055, "#fff4d7", clash * 0.9);
-        if (!scene.low && !scene.reduced) {
-          driftingSparks(ctx, x, y, size * 0.89, size, p, palette.水, multiple ? 7 : 19, alpha, 0.13);
+  function ward(scene, [target]) {
+    if (!target) return;
+    const span = Math.min(target.width || 105, target.height || 92);
+    const size = clamp(span * 1.13, 40, 114);
+    play(scene, "vfx-ward", around([target], size * 1.15), 810, (ctx, p) => {
+      const alpha = envelope(p, 0.53);
+      const brace = ease(p / 0.23), recoil = smooth(0.19, 0.29, p) - smooth(0.29, 0.48, p);
+      const clash = envelope(unit((p - 0.16) / 0.48), 0.16);
+      const h = size * (0.48 + 0.52 * brace - 0.085 * recoil);
+      ctx.translate(target.x, target.y - size * 0.045);
+      glow(ctx, 0, 0, size * 0.62, "#69bcf4", alpha * 0.67);
+      // The two rims close around the painted shield. At contact a single
+      // glint separates into gold splinters along both sides of the rim.
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.scale(side, 1);
+        const spread = h * (0.93 - 0.51 * brace + 0.17 * smooth(0.36, 1, p));
+        ctx.beginPath();
+        ctx.moveTo(spread * 0.55, -h * 0.4);
+        ctx.bezierCurveTo(spread * 1.19, -h * 0.33, spread, h * 0.19, spread * 0.28, h * 0.4);
+        stroke(ctx, palette.水, 1.1, alpha * 0.67);
+        if (!scene.reduced) {
+          for (let i = 0; i < (scene.low ? 3 : 8); i++) {
+            const u = unit((p - 0.18 - 0.1 * fraction(i + 2)) / 0.57);
+            const x = size * (0.24 + ease(u) * (0.23 + 0.46 * fraction(i + 4)));
+            const y = size * ((fraction(i + 1) - 0.66) * u + 0.29 * u * u);
+            ctx.globalAlpha = envelope(u, 0.21);
+            ctx.fillStyle = i % 2 ? "#c8f6ff" : "#ffdb88";
+            ellipse(ctx, x, y, 1 + 4 * (1 - u), 0.95, 0, tau, Math.atan2(y, x));
+            ctx.fill();
+          }
         }
+        ctx.restore();
       }
+      tile(ctx, "ward", 0, 0, h, alpha);
+      horizonHaze(ctx, 0, 0, size * 0.81, size * 0.062, "#fff4d7", clash * 0.94);
+      diamond(ctx, 0, 0, size * 0.035, size * (0.12 + 0.16 * clash));
+      ctx.globalAlpha = alpha * (0.45 + 0.55 * clash);
+      ctx.fillStyle = "#fff9d8";
+      ctx.fill();
     });
   }
 
@@ -619,105 +734,143 @@
     ctx.restore();
   }
 
+  // Hit points are ordered by distance to the aimed cell. Keep the last
+  // impact close to the first and show the entire footprint in a still.
+  function hitPhase(scene, p, index) {
+    if (scene.reduced) return 0.32;
+    const delay = Math.min(index * 0.043, 0.17);
+    return unit((p - delay) / (1 - delay));
+  }
+
   function dawnCast(scene, board) {
     const sun = sunGeometry(board);
-    const angles = [-1.04, -0.65, -0.26, 0.16, 0.54, 0.89];
-    play(scene, "vfx-dawn-cast", board, 1320, (ctx, p) => {
-      const alpha = smooth(0, 0.2, p) * (1 - smooth(0.56, 1, p));
-      const radius = sun.size * 0.64;
-      const horizon = sun.y;
-      const y = horizon + radius * (0.67 - 1.02 * smooth(0.04, 0.57, p));
-      const reach = Math.min(board.width * 0.48, sun.size * 4.6);
-      horizonHaze(ctx, sun.x, horizon, reach, radius * 1.45, "#c48c52", alpha * 0.61);
-
+    const r = sun.size * 0.64;
+    const reach = Math.min(board.width * 0.48, r * 6.7);
+    const bounds = { left: sun.x - reach, top: board.top, right: sun.x + reach, bottom: sun.y + r * 1.25 };
+    play(scene, "vfx-dawn-cast", bounds, 1320, (ctx, p) => {
+      const rise = smooth(0.01, 0.53, p);
+      const alpha = smooth(0, 0.15, p) * (1 - smooth(0.59, 1, p));
+      const y = sun.y + r * (0.72 - 1.33 * rise);
+      const light = r * (0.76 + rise * 0.24);
       ctx.save();
       ctx.beginPath();
-      ctx.rect(board.left, board.top, board.width, horizon - board.top);
+      ctx.rect(board.left, board.top, board.width, sun.y - board.top);
       ctx.clip();
-      glow(ctx, sun.x, y, radius * 2.8, "#ce8d47", alpha * 0.59);
-      for (const [i, angle] of angles.entries()) {
-        if (scene.low && i % 2 === 0) continue;
-        const length = radius * (2.4 + fraction(i + 6) * 2.2);
-        const endX = sun.x + Math.sin(angle) * length;
-        const endY = y - Math.cos(angle) * length;
-        const width = radius * (0.17 + fraction(i + 3) * 0.49);
-        const light = ctx.createLinearGradient(sun.x, y, endX, endY);
-        light.addColorStop(0, "#eac58d8c");
-        light.addColorStop(0.42, "#be85482b");
-        light.addColorStop(1, "#ae6b3300");
+      ctx.translate(sun.x, y);
+      glow(ctx, 0, 0, r * 2.9, "#e5973b", alpha * 0.72);
+      const rays = scene.low ? 3 : 6;
+      for (let i = -rays; i <= rays; i++) {
+        const length = light * (2.2 + 2.1 * fraction(i + 8)) * (0.72 + rise * 0.28);
+        const width = light * (i % 2 ? 0.11 : 0.31);
+        ctx.save();
+        ctx.rotate(i / rays * (0.97 + rise * 0.47) + 0.14 * (p - 0.5));
+        const shaft = ctx.createLinearGradient(0, -light * 0.71, 0, -length);
+        shaft.addColorStop(0, "#ffdc86");
+        shaft.addColorStop(0.45, "#ffbf5948");
+        shaft.addColorStop(1, "#ea943100");
+        ctx.globalAlpha = alpha * 0.66;
+        ctx.fillStyle = shaft;
         ctx.beginPath();
-        ctx.moveTo(sun.x - width * 0.12, y);
-        ctx.lineTo(endX - width, endY);
-        ctx.lineTo(endX + width, endY);
-        ctx.lineTo(sun.x + width * 0.35, y);
-        ctx.closePath();
-        ctx.globalAlpha = alpha * (0.35 + fraction(i + 1) * 0.25);
-        ctx.fillStyle = light;
+        ctx.moveTo(0, -light * 0.57);
+        ctx.lineTo(-width, -length);
+        ctx.lineTo(width, -length);
+        ctx.fill();
+        ctx.restore();
+      }
+      const arc = 1.83 * rise;
+      ellipse(ctx, 0, 0, light * 1.27, light * 1.27, -Math.PI / 2 - arc, -Math.PI / 2 + arc);
+      ctx.globalAlpha = alpha * rise * 0.75;
+      ctx.lineWidth = 1.25;
+      ctx.strokeStyle = "#ffce79";
+      ctx.stroke();
+      for (const side of [-1, 1]) {
+        diamond(ctx, side * Math.sin(arc) * light * 1.27, -Math.cos(arc) * light * 1.27, 4, 8);
+        ctx.fillStyle = "#fff1b8";
         ctx.fill();
       }
-      ctx.globalAlpha = alpha * 0.9;
+      ctx.globalAlpha = alpha * 0.94;
       if (dawnSun.naturalWidth) {
-        const size = radius * 2.85;
-        ctx.drawImage(dawnSun, sun.x - size / 2, y - size / 2, size, size);
+        const size = light * 2.85;
+        ctx.drawImage(dawnSun, -size / 2, -size / 2, size, size);
       } else {
-        const face = ctx.createLinearGradient(sun.x, y - radius, sun.x, y + radius);
-        face.addColorStop(0, "#edc997");
-        face.addColorStop(0.61, "#fff3d6");
-        face.addColorStop(1, "#eead65");
-        ellipse(ctx, sun.x, y, radius, radius);
-        ctx.fillStyle = face;
+        ellipse(ctx, 0, 0, light, light);
+        ctx.fillStyle = "#ffe4ab";
         ctx.fill();
       }
-      horizonHaze(ctx, sun.x - radius * 0.34, horizon - radius * 0.28, reach * 0.73, radius * 0.16, "#534033", alpha * 0.61);
-      horizonHaze(ctx, sun.x + radius * 0.52, horizon - radius * 0.68, reach * 0.6, radius * 0.13, "#a06b42", alpha * 0.55);
       ctx.restore();
-
-      horizonHaze(ctx, sun.x, horizon, reach, radius * 0.22, "#f7d9a6", alpha * 0.72);
-      horizonHaze(ctx, sun.x + radius * 0.3, horizon + radius * 0.16, reach * 0.85, radius * 0.24, "#b48b58", alpha * 0.38);
+      horizonHaze(ctx, sun.x, sun.y, reach, r * 0.67, "#f3ac51", alpha * 0.73);
+      horizonHaze(ctx, sun.x, sun.y, reach, r * 0.097, "#ffecc3", alpha);
+      // Breaking reflections sink down the waterline as the sun rises.
+      for (let i = 0; i < (scene.low ? 6 : 15); i++) {
+        const t = (fraction(i) + p * 0.65) % 1;
+        const x = sun.x + (fraction(i * 5 + 17) - 0.5) * r * (3.1 - t * 2);
+        const w = r * (1 - t) * (0.25 + 0.59 * fraction(i + 6));
+        ctx.globalAlpha = alpha * Math.sin(t * Math.PI) * 0.68;
+        ctx.fillStyle = i % 2 ? "#ffca6f" : "#ffe1a0";
+        diamond(ctx, x, sun.y + r * (0.05 + t * 0.81), w, 1.4);
+        ctx.fill();
+      }
     });
   }
 
   function dawnHit(scene, board, targets) {
     if (!targets.length) return;
-    const colors = palette.光;
     const sun = sunGeometry(board);
-    // The rays terminate at the cells named by the resolved hit event.
-    const origins = targets.map(({ x, y }) => ({
-      x: x + (sun.x - x) * 0.45,
-      y: Math.max(board.top + 8, y - sun.size * 2.45),
+    const rays = targets.map(({ x, y, width, height }) => ({
+      angle: Math.atan2(y - sun.y, x - sun.x),
+      length: Math.hypot(x - sun.x, y - sun.y),
+      r: clamp(Math.min(width || 78, height || 78) * 0.54, 23, 58),
     }));
-    play(scene, "vfx-dawn-hit", around([...origins, ...targets], 155), 820, (ctx, p) => {
-      const beam = smooth(0, 0.12, p) * (1 - smooth(0.34, 0.78, p));
-      const reach = ease(p / 0.2);
-      targets.forEach((target, i) => {
-        const source = origins[i];
-        if (!scene.reduced) {
-          const x = source.x + (target.x - source.x) * reach;
-          const y = source.y + (target.y - source.y) * reach;
-          const ray = ctx.createLinearGradient(source.x, source.y, target.x, target.y);
-          ray.addColorStop(0, "#e0a64c00");
-          ray.addColorStop(0.26, "#deaa4f26");
-          ray.addColorStop(0.59, "#edb85e90");
-          ray.addColorStop(1, "#fff2c7");
-          const spread = sun.size * 0.18;
+    play(scene, "vfx-dawn-hit", around([sun, ...targets], 83), 820, (ctx, p) => {
+      // A single sunrise fans out to the actual targets on either board.
+      targets.forEach(({ x, y }, i) => {
+        const q = hitPhase(scene, p, i);
+        const { angle, length, r } = rays[i];
+        if (!scene.reduced && q > 0 && q < 0.58 && length > r) {
+          ctx.save();
+          ctx.translate(sun.x, sun.y);
+          ctx.rotate(angle);
+          const tip = length * ease(q / 0.22);
+          const tail = length * smooth(0.14, 0.63, q);
+          const ray = ctx.createLinearGradient(tail, 0, tip, 0);
+          ray.addColorStop(0, "#bf733c00");
+          ray.addColorStop(0.62, "#ffb85498");
+          ray.addColorStop(1, "#ffedaf");
+          ctx.globalAlpha = smooth(0, 0.09, q) * (1 - smooth(0.2, 0.58, q));
           ctx.fillStyle = ray;
-          ctx.globalAlpha = beam * 0.73;
           ctx.beginPath();
-          ctx.moveTo(source.x - spread, source.y);
-          ctx.lineTo(source.x + spread, source.y);
-          ctx.lineTo(x + spread * 0.29, y);
-          ctx.lineTo(x - spread * 0.29, y);
-          ctx.closePath();
+          ctx.moveTo(tail, -r * 0.28);
+          ctx.lineTo(tip, 0);
+          ctx.lineTo(tail, r * 0.28);
           ctx.fill();
           ctx.beginPath();
-          ctx.moveTo(source.x, source.y);
-          ctx.lineTo(x, y);
+          ctx.moveTo(tail, 0);
+          ctx.lineTo(tip, 0);
           ctx.strokeStyle = ray;
-          ctx.lineWidth = 3;
-          ctx.globalAlpha = beam;
+          ctx.lineWidth = 2;
           ctx.stroke();
+          ctx.restore();
         }
-        burst(ctx, target, "光", unit((p - 0.09) / 0.91), scene, scene.low || targets.length > 4 ? 8 : 18, targets.length > 1);
+        const alpha = smooth(0.11, 0.24, q) * (1 - smooth(0.39, 1, q));
+        if (!alpha) return;
+        const size = r * (0.32 + 0.68 * ease((q - 0.11) / 0.35));
+        glow(ctx, x, y, size * 1.4, "#ffb43c", alpha * 0.89);
+        ellipse(ctx, x, y, size, size);
+        ctx.globalAlpha = alpha * (1 - q);
+        ctx.strokeStyle = "#ffce79";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        tile(ctx, "光", x, y, size * 2.48, alpha * 0.8, q * 0.41);
+        diamond(ctx, x, y, size * 0.11, size * (1.04 - q));
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = "#ffe7a6";
+        ctx.fill();
+        if (!scene.low && !scene.reduced) {
+          ctx.save();
+          ctx.translate(x, y);
+          particles(ctx, "光", palette.光, r, q, 9);
+          ctx.restore();
+        }
       });
     });
   }
@@ -731,92 +884,102 @@
     ctx.restore();
   }
 
-  function mirrorPane(ctx, x, y, width, height, p, opacity, detail) {
-    const bend = height * 0.18;
+  // Both the opening flower and the shards at impact use the same split
+  // crystal petal, lit along its leading edge.
+  function seaPetal(ctx, x, y, angle, w, h, alpha) {
     ctx.save();
     ctx.translate(x, y);
+    ctx.rotate(angle);
+    const glass = ctx.createLinearGradient(0, -h, 0, 0);
+    glass.addColorStop(0, "#ffc9f3be");
+    glass.addColorStop(0.38, "#87c6fe70");
+    glass.addColorStop(1, "#318ab51a");
     ctx.beginPath();
-    ctx.moveTo(-width * 0.5, -height);
-    ctx.bezierCurveTo(-width * 0.18, -height + bend, width * 0.23, -height + bend * 1.75, width * 0.5, -height + bend * 0.9);
-    ctx.lineTo(width * 0.42, -bend * 0.48);
-    ctx.quadraticCurveTo(0, bend * 0.85, -width * 0.42, -bend * 0.12);
-    ctx.closePath();
-    const glass = ctx.createLinearGradient(-width / 2, -height, width / 2, 0);
-    glass.addColorStop(0, "#4c84aa28");
-    glass.addColorStop(0.46, "#6fbee767");
-    glass.addColorStop(0.72, "#dbb4d249");
-    glass.addColorStop(1, "#73bddf08");
-    ctx.globalAlpha = opacity;
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(-w, -h * 0.29, -w, -h * 0.6, 0, -h);
+    ctx.bezierCurveTo(w, -h * 0.6, w, -h * 0.29, 0, 0);
+    ctx.globalAlpha = alpha;
     ctx.fillStyle = glass;
     ctx.fill();
-    ctx.lineWidth = 1.35;
-    ctx.strokeStyle = "#b0e0ff8c";
+    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = "#bbe2ffb8";
     ctx.stroke();
-    ctx.clip();
-    sprite(ctx, seaLotus, 0, -height * 0.22, width * 0.81, height * 0.75, opacity * 0.21);
-    for (let i = 0; i < detail; i++) {
-      const lineX = (fraction(i + 3) - 0.5) * width;
-      const top = -height + height * ((p * 0.56 + fraction(i + 11)) % 1);
-      ctx.beginPath();
-      ctx.moveTo(lineX, top);
-      ctx.bezierCurveTo(lineX + width * 0.07, top + height * 0.10,
-        lineX - width * 0.014, top + height * 0.18, lineX + width * 0.036, top + height * 0.33);
-      ctx.lineWidth = i % 4 === 0 ? 1.7 : 0.65;
-      ctx.strokeStyle = i % 3 === 0 ? "#f6c8e487" : "#c2ebff64";
-      ctx.globalAlpha = opacity * 0.85;
-      ctx.stroke();
-    }
     ctx.beginPath();
-    ctx.moveTo(-width * 0.53, -height * (0.65 - p * 0.16));
-    ctx.bezierCurveTo(-width * 0.23, -height * 0.44, width * 0.23, -height * 0.57, width * 0.54, -height * 0.41);
-    ctx.globalAlpha = opacity * 0.24;
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = "#b4dafa";
-    ctx.stroke();
+    ctx.moveTo(0, -h);
+    ctx.lineTo(w * 0.66, -h * 0.47);
+    ctx.lineTo(-w * 0.18, -h * 0.29);
+    ctx.fillStyle = "#e9e7ff53";
+    ctx.fill();
+    diamond(ctx, 0, -h, Math.min(3, w / 4), Math.min(7, h / 8));
+    ctx.fillStyle = "#fff0fc";
+    ctx.fill();
     ctx.restore();
+  }
+
+  function seaRipple(ctx, x, y, size, q, opacity) {
+    const r = size * (0.21 + 0.79 * ease(q));
+    ellipse(ctx, x, y, r, r * 0.26, 0.18, tau - 0.18);
+    ctx.globalAlpha = opacity * (1 - q * 0.73);
+    ctx.strokeStyle = "#8bd8f9";
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+    ellipse(ctx, x, y, r * 0.94, r * 0.24, q * 2, q * 2 + 1.27);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#ffd9f4";
+    ctx.stroke();
   }
 
   function mindSeaCast(scene, board) {
     const size = clamp(Math.min(board.width, board.height) * 0.54, 170, 354);
     const x = board.left + board.width * 0.5;
-    const y = board.top + board.height * 0.5;
-    const baseline = clamp(y + size * 0.14, board.top + size * 0.62, board.top + board.height - 14);
-    play(scene, "vfx-mind-sea-cast", around([{ x, y: baseline - size * 0.28 }], size * 0.68), 1130, (ctx, p) => {
+    const baseline = board.top + board.height * 0.5 + size * 0.13;
+    play(scene, "vfx-mind-sea-cast", around([{ x, y: baseline - size * 0.21 }], size * 0.68), 1130, (ctx, p) => {
       const fade = 1 - smooth(0.59, 1, p);
-      const calm = smooth(0.04, 0.36, p) * fade;
-      horizonHaze(ctx, x, baseline, size * 0.61, size * 0.19, "#65b5df", calm * 0.55);
-      const layers = scene.low ? 2 : 3;
-      for (let i = 0; i < layers; i++) {
-        const open = smooth(0.03 + i * 0.09, 0.49 + i * 0.04, p);
-        mirrorPane(ctx, x + (i - 1) * size * 0.052,
-          baseline - (layers - 1 - i) * size * 0.135,
-          size * (0.70 + i * 0.11) * (0.74 + open * 0.26),
-          size * (0.47 - i * 0.057) * (0.24 + open * 0.76),
-          p + i * 0.11, open * fade * (0.72 + i * 0.06), scene.low ? 5 : 17);
+      const calm = smooth(0.01, 0.28, p) * fade;
+      const bloom = smooth(0.04, 0.55, p);
+      horizonHaze(ctx, x, baseline, size * 0.65, size * 0.19, "#519edc", calm * 0.62);
+      seaRipple(ctx, x, baseline, size * 0.61, p, calm);
+      const petals = scene.low ? 1 : 2;
+      for (let i = -petals; i <= petals; i++) {
+        const side = i / petals;
+        const open = smooth(0.02 + Math.abs(side) * 0.07, 0.47, p);
+        const h = size * (0.22 + open * 0.36) * (1 - Math.abs(side) * 0.16);
+        seaPetal(ctx, x, baseline, side * (0.41 + bloom * 0.69 + p * 0.11),
+          size * 0.135, h, open * fade * 0.78);
       }
-      sprite(ctx, seaLotus, x, baseline - size * 0.041 - smooth(0.1, 0.5, p) * size * 0.053,
-        size * 0.55, size * 0.37, calm * 0.92);
+      const width = size * (0.38 + 0.4 * bloom);
+      sprite(ctx, seaLotus, x, baseline - width * 0.124, width, width * 0.67, calm);
+      if (p > 0.21) seaRipple(ctx, x, baseline, size * 0.53, (p - 0.21) / 0.79, calm * 0.74);
     });
   }
 
   function mindSeaHit(scene, targets) {
     if (!targets.length) return;
-    play(scene, "vfx-spell-hit vfx-mind-sea-hit", around(targets, 82), 790, (ctx, p) => {
-      targets.forEach((target, index) => {
-        const spread = clamp(Math.min(target.width || 75, target.height || 75) * 0.51, 23, 58);
-        const q = unit((p - Math.min(index * 0.028, 0.14)) / 0.86);
+    play(scene, "vfx-spell-hit vfx-mind-sea-hit", around(targets, 88), 790, (ctx, p) => {
+      targets.forEach(({ x, y, width, height }, index) => {
+        const r = clamp(Math.min(width || 75, height || 75) * 0.54, 23, 58);
+        const q = hitPhase(scene, p, index);
         const alpha = smooth(0, 0.17, q) * (1 - smooth(0.46, 1, q));
-        horizonHaze(ctx, target.x, target.y, spread * 1.1, spread * 0.78, "#83cce9", alpha * 0.71);
-        for (let i = 0; i < (scene.low ? 2 : 4); i++) {
-          const ripple = unit(q * 1.24 - i * 0.12);
-          if (ripple <= 0) continue;
-          const radius = spread * (0.21 + 0.84 * ease(ripple));
-          ellipse(ctx, target.x, target.y + spread * 0.15, radius, radius * (0.5 + i * 0.05), 0.25 + i * 0.3, tau - 0.4, -0.14);
-          stroke(ctx, ["#549cc0", i === 1 ? "#f4c3df" : "#cdeafa"], 1.5, alpha * (1 - ripple * 0.75));
+        if (!alpha) return;
+        horizonHaze(ctx, x, y, r * 1.28, r * 0.78, "#70c7ed", alpha * 0.72);
+        seaRipple(ctx, x, y + r * 0.14, r * 1.38, q, alpha);
+        const h = r * (0.34 + ease(q / 0.54) * 0.68);
+        if (index === 0) {
+          sprite(ctx, seaLotus, x, y - h * 0.18, h * 2.28, h * 1.52, alpha);
+        } else {
+          const count = scene.low ? 1 : 3;
+          for (let i = 0; i < count; i++) {
+            const side = i - (count - 1) * 0.5;
+            seaPetal(ctx, x, y + r * 0.17, side * (0.42 + q * 0.91),
+              h * 0.27, h * (1 - 0.22 * Math.abs(side)), alpha);
+          }
         }
-        const petalGlow = alpha * (1 - smooth(0.43, 0.77, q));
-        sprite(ctx, seaLotus, target.x, target.y - spread * (0.10 + q * 0.46),
-          spread * 1.82, spread * 1.23, petalGlow * 0.76);
+        if (!scene.low && !scene.reduced) {
+          ctx.save();
+          ctx.translate(x, y);
+          particles(ctx, "水", palette.水, r * 0.82, q, 8);
+          ctx.restore();
+        }
       });
     });
   }
@@ -833,22 +996,33 @@
     if (!source || !cells) return;
     const spacing = clamp((source.width || 60) * 0.27, 19, 32);
     play(scene, "vfx-mind-sea-reform", around([source], spacing * 3.1), 910, (ctx, p) => {
-      const opening = smooth(0.1, 0.52, p);
+      const opening = scene.reduced ? 1 : ease(p / 0.54);
       const visible = smooth(0, 0.2, p) * (1 - smooth(0.64, 1, p));
       const y = source.y - spacing * 0.62;
       glow(ctx, source.x, y, spacing * 2.05, "#71b1d9", visible * 0.47);
+      seaRipple(ctx, source.x, source.y + spacing, spacing * 1.85, p, visible);
       for (const [col, row] of cells) {
         const x = source.x + col * spacing * opening;
         const cy = y + row * spacing * opening;
-        const edge = spacing * 0.41;
-        ctx.beginPath();
-        ctx.rect(x - edge, cy - edge, edge * 2, edge * 2);
+        const edge = spacing * 0.55 * opening;
+        ctx.save();
+        ctx.translate(x, cy);
+        polygon(ctx, 4, edge, Math.PI / 4);
+        const facet = ctx.createLinearGradient(-edge, -edge, edge, edge);
+        facet.addColorStop(0, "#e7b4e4");
+        facet.addColorStop(0.5, "#81d2fcaa");
+        facet.addColorStop(0.51, "#438bc4a4");
+        facet.addColorStop(1, "#2968a8");
         ctx.globalAlpha = visible * 0.87;
-        ctx.fillStyle = "#74b8d16b";
+        ctx.fillStyle = facet;
         ctx.fill();
         ctx.lineWidth = 1.25;
         ctx.strokeStyle = "#e1edfd";
         ctx.stroke();
+        diamond(ctx, 0, 0, edge * 0.29, edge * 0.51);
+        ctx.fillStyle = "#ecf9ff";
+        ctx.fill();
+        ctx.restore();
       }
       sprite(ctx, seaLotus, source.x, source.y + spacing * 0.74,
         spacing * 2, spacing * 1.33, visible * 0.69);
@@ -856,20 +1030,54 @@
   }
 
   function flameCrown(ctx, x, ground, size, opacity, heat, count, p) {
-    horizonHaze(ctx, x, ground, size * 0.67, size * 0.18, "#bc5426", opacity * 0.73);
-    for (let i = 0; i < 2; i++) {
-      ellipse(ctx, x, ground, size * (0.37 + i * 0.12), size * (0.075 + i * 0.042), 0.1 + i * 0.6, tau - 0.13);
-      stroke(ctx, ["#a34c28", "#f3c185"], 1.05, opacity * (0.56 - i * 0.18));
+    if (!opacity) return;
+    horizonHaze(ctx, x, ground, size * 0.63, size * 0.14, "#f87326", opacity * 0.66);
+    const turn = p * 4;
+    ellipse(ctx, x, ground, size * 0.47, size * 0.09, turn, turn + 4.97);
+    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = "#ffb565";
+    ctx.globalAlpha = opacity * 0.78;
+    ctx.stroke();
+    const pulse = Math.sin(p * tau * 3) * 0.035;
+    glow(ctx, x, ground - size * 0.56, size * 0.65, "#fd8d32", opacity * (0.3 + heat + pulse));
+    // Paired tongues twist around the painted crown as the heart ignites.
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(x, ground);
+      ctx.scale(side, 1);
+      const reach = size * (0.49 + heat * 0.31 + pulse * side);
+      const h = size * (0.74 + 0.16 * Math.sin(turn + side));
+      const flame = ctx.createLinearGradient(0, 0, 0, -h);
+      flame.addColorStop(0, "#ffe39700");
+      flame.addColorStop(0.26, "#ffbe56");
+      flame.addColorStop(0.63, "#f25720b3");
+      flame.addColorStop(1, "#b1250900");
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(reach * 0.12, -h * 0.41, reach * 1.41, -h * 0.27, reach * 0.81, -h);
+      ctx.bezierCurveTo(reach * 1.43, -h * 0.24, reach * 0.2, -h * 0.33, 0, 0);
+      ctx.globalAlpha = opacity * 0.58;
+      ctx.fillStyle = flame;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(reach * 0.16, -h * 0.1);
+      ctx.bezierCurveTo(reach * 0.1, -h * 0.32, reach * 1.54, -h * 0.4, reach * 0.74, -h * 0.91);
+      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = flame;
+      ctx.stroke();
+      ctx.restore();
     }
-    glow(ctx, x, ground - size * 0.54, size * 0.67, "#e89141", opacity * (0.31 + heat));
-    sprite(ctx, sacredFlame, x, ground - size * 0.58, size * 0.85, size * 1.28, opacity);
+    const h = size * (1.26 + pulse);
+    sprite(ctx, sacredFlame, x, ground - h * 0.451, size * 0.86, h, opacity);
     for (let i = 0; i < count; i++) {
-      const rise = (fraction(i + 4) + p * 0.73) % 1;
-      const px = x + (fraction(i + 13) - 0.5) * size * (0.38 + rise * 0.72);
-      const py = ground - size * rise * 1.07;
-      ctx.globalAlpha = opacity * Math.sin(rise * Math.PI) * 0.69;
-      ctx.fillStyle = i % 4 === 0 ? "#fff0bd" : "#e39a54";
-      ctx.fillRect(px, py, i % 4 === 0 ? 2 : 1.2, 2.8 + fraction(i) * 2);
+      const rise = (fraction(i + 4) + p * (0.86 + fraction(i + 1) * 0.46)) % 1;
+      const drift = Math.sin(rise * 5 + i) * 0.12;
+      const px = x + size * (drift + (i % 2 ? 1 : -1) * (0.18 + fraction(i) * 0.29));
+      const py = ground - size * rise * 1.1;
+      ctx.globalAlpha = opacity * Math.sin(rise * Math.PI);
+      ctx.fillStyle = i % 4 ? "#f49543" : "#ffecad";
+      diamond(ctx, px, py, 0.9 + fraction(i), 2 + fraction(i) * 3);
+      ctx.fill();
     }
   }
 
@@ -888,175 +1096,229 @@
 
   function primalHit(scene, targets, attack) {
     if (!targets.length) return;
-    const colors = palette.火;
     const heat = clamp((Number(attack) - 2 || 0) * 0.042, 0, 0.30);
-    play(scene, "vfx-spell-hit vfx-primal-hit", around(targets, 188), 820, (ctx, p) => {
-      const alpha = smooth(0, 0.12, p) * (1 - smooth(0.44, 1, p));
-      const flash = smooth(0.03, 0.20, p) * (1 - smooth(0.38, 0.76, p));
-      for (const target of targets) {
-        const span = Math.min(target.width || 90, target.height || 90);
-        const size = clamp(span * (0.94 + heat), 54, 102);
-        const radius = size * (0.37 + ease(p) * 0.70);
+    play(scene, "vfx-spell-hit vfx-primal-hit", around(targets, 140), 820, (ctx, p) => {
+      targets.forEach(({ x, y, width, height }, index) => {
+        const q = hitPhase(scene, p, index);
+        const alpha = smooth(0, 0.13, q) * (1 - smooth(0.4, 0.95, q));
+        if (!alpha) return;
+        const span = Math.min(width || 90, height || 90);
+        const r = clamp(span * (0.66 + heat), 34, 80);
+        const flare = ease(q / 0.47);
         ctx.save();
-        ctx.translate(target.x, target.y);
-        glow(ctx, 0, 0, radius * 1.78, "#e56b2e", alpha * 0.67);
-        // Flame jets erupt behind the incandescent core. The legendary hit
-        // stays distinct from the painted, smoky standard fire explosion.
-        for (let i = -2; i <= 2; i++) {
-          const x = i * radius * 0.26;
-          const height = radius * (1.38 - Math.abs(i) * 0.22 + Math.sin(p * 15 + i) * 0.12);
-          ctx.beginPath();
-          ctx.moveTo(x * 0.47, radius * 0.33);
-          ctx.bezierCurveTo(x - radius * 0.48, -height * 0.35, x + radius * 0.35, -height * 0.56, x + radius * 0.12, -height);
-          ctx.quadraticCurveTo(x + radius * 0.62, -height * 0.27, x * 0.8 + radius * 0.13, radius * 0.21);
-          ctx.closePath();
-          ctx.fillStyle = colors[i % 2 ? 2 : 0];
-          ctx.globalAlpha = alpha * 0.48;
-          ctx.fill();
-          stroke(ctx, colors, 1.2, alpha * (i === 0 ? 0.84 : 0.72));
-        }
-        const core = ctx.createRadialGradient(-radius * 0.16, -radius * 0.14, 0, 0, 0, radius);
-        core.addColorStop(0, "#fff6cf");
-        core.addColorStop(0.28, "#ffd082");
-        core.addColorStop(0.61, "#fd8239dc");
-        core.addColorStop(0.84, "#db4e2280");
-        core.addColorStop(1, "#af302600");
-        ellipse(ctx, 0, 0, radius, radius * 0.87);
-        ctx.globalAlpha = flash * 0.97;
-        ctx.fillStyle = core;
-        ctx.fill();
-        if (!scene.reduced) particles(ctx, "火", colors, size * 1.62, p, scene.low ? 10 : 30);
+        ctx.translate(x, y);
+        const ring = r * (0.23 + ease(q) * 1.26);
+        ellipse(ctx, 0, r * 0.21, ring, ring * 0.33, q, q + 5.63);
+        stroke(ctx, ["#e55215", "#ffbc62"], 1.3, alpha * (1 - q));
+        glow(ctx, 0, 0, r * (0.47 + flare * 1.13), "#ff6320", alpha * 0.87);
+        // The seal bursts out of the fireball, then escapes as rising embers.
+        const core = r * (0.54 + 1.22 * flare);
+        sprite(ctx, sacredFlame, 0, -r * q * 0.56, core * 0.73, core, alpha);
+        tile(ctx, "火", 0, 0, core * 1.21, alpha * (1 - smooth(0.09, 0.5, q)) * 0.74);
+        if (!scene.reduced) particles(ctx, "火", palette.火, r * 0.97, q, scene.low ? 10 : 28);
         ctx.restore();
-      }
+      });
     });
+  }
+
+  // A tapered streak sampled on the same path as its moving tip.
+  function traceTrail(ctx, path, t, length, color, opacity) {
+    const start = Math.max(0, t - length);
+    const from = path(start);
+    const tip = path(t);
+    const streak = ctx.createLinearGradient(from.x, from.y, tip.x, tip.y);
+    streak.addColorStop(0, color + "00");
+    streak.addColorStop(0.69, color + "ba");
+    streak.addColorStop(1, "#fff3cf");
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y);
+    for (let i = 1; i <= 14; i++) {
+      const point = path(start + (t - start) * i / 14);
+      ctx.lineTo(point.x, point.y);
+    }
+    stroke(ctx, [streak, streak], 1.2, opacity);
+    return tip;
   }
 
   function primalGrowth(scene, source, exiled) {
     if (!source) return;
-    cast(scene, exiled, source, "火", "fire");
     const size = clamp((source.width || 70) * 0.68, 60, 127);
-    play(scene, "vfx-primal-growth", around([source], size + 60), 1150, (ctx, progress) => {
+    const path = exiled && ((t) => ({
+      x: exiled.x + (source.x - exiled.x) * t,
+      y: exiled.y + (source.y - exiled.y) * t - Math.sin(t * Math.PI) * size * 0.67,
+    }));
+    const bounds = around(exiled ? [source, exiled] : [source], size * 1.12);
+    play(scene, "vfx-primal-growth", bounds, 1150, (ctx, progress) => {
       const p = scene.reduced ? 0.68 : progress;
-      const gather = exiled ? 0.45 : 0.12;
-      const flare = smooth(gather - 0.05, gather + 0.18, p) * (1 - smooth(0.77, 1, p));
-      flameCrown(ctx, source.x, source.y + size * 0.32, size, flare, 0.18, scene.low ? 8 : 20, p);
+      if (path && p < 0.59) {
+        const alpha = smooth(0, 0.08, p) * (1 - smooth(0.44, 0.59, p));
+        const tip = traceTrail(ctx, path, smooth(0, 0.47, p), 0.48, "#fa672a", alpha);
+        glow(ctx, tip.x, tip.y, size * 0.4, "#ff9129", alpha);
+        tile(ctx, "火", tip.x, tip.y, size * 0.56, alpha);
+        diamond(ctx, tip.x, tip.y, 3, 6);
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = "#ffda87";
+        ctx.fill();
+      }
+      const gather = exiled ? 0.45 : 0.09;
+      const flare = smooth(gather - 0.05, gather + 0.18, p);
+      const opacity = flare * (1 - smooth(0.77, 1, p));
+      flameCrown(ctx, source.x, source.y + size * 0.32, size * (0.5 + flare * 0.5), opacity, 0.18, scene.low ? 8 : 20, p);
     });
   }
 
   function starfallLeaf(scene, source, phase) {
-    if (!scene.layer) return;
+    if (!scene.layer || !source) return;
     const storing = phase === "store";
     const casting = phase === "cast";
-    const size = clamp((source.width || 65) * 0.86, 47, 94);
+    const size = clamp((source.width || 65) * 0.94, 50, 100);
     const stage = scene.layer.getBoundingClientRect();
-    const direction = source.y - stage.top < size + 40 ? 1 : -1;
-    const edge = source.x - stage.left < size + 42 ? 1 : -1;
-    play(scene, "vfx-silverleaf-" + phase, around([source], size * 1.65 + 24), casting ? 1050 : 830, (ctx, p) => {
-      const alpha = smooth(0.02, 0.2, p) * (1 - smooth(0.64, 1, p));
-      const unfold = casting ? Math.sin(p * Math.PI) : storing ? 1 - ease(p) : ease(p);
-      const x = source.x + edge * size * unfold * 0.82;
-      const y = source.y + direction * size * unfold * 0.74;
-      glow(ctx, x, y, size * 0.87, "#a2d5dc", alpha * 0.44);
-      const stars = scene.low ? 6 : casting ? 23 : 12;
+    const direction = source.y - stage.top < size * 1.86 ? 1 : -1;
+    const edge = source.x - stage.left < size * 1.75 ? 1 : -1;
+    // Storing and releasing follow the same breezy S-curve in reverse.
+    // Casting makes a wider loop and brings the leaf back to the slot.
+    const path = (t) => {
+      const u = storing ? 1 - t : t;
+      const sway = Math.sin(u * tau);
+      const dx = casting ? 1.15 * Math.sin(Math.PI * u) : 0.94 * u + 0.39 * sway;
+      const dy = casting ? u * (1 - u) * 2.91 + 0.29 * sway : 1.35 * u;
+      return { x: source.x + edge * size * dx, y: source.y + direction * size * dy };
+    };
+    play(scene, "vfx-silverleaf-" + phase, around([source], size * 1.99), casting ? 1050 : 830, (ctx, p) => {
+      const alpha = smooth(0, 0.16, p) * (1 - smooth(0.74, 1, p));
+      const t = scene.reduced ? 0.48 : smooth(0, 0.87, p);
+      const { x, y } = traceTrail(ctx, path, t, casting ? 0.49 : 0.64, "#74cfc7", alpha * 0.72);
+      const stars = scene.low ? 7 : casting ? 23 : 16;
       for (let i = 0; i < stars; i++) {
-        const travel = (p * (0.58 + fraction(i + 8) * 0.28) + fraction(i + 1)) % 1;
-        const spread = (fraction(i + 11) - 0.5) * size * (casting ? 2.3 : 1.5);
-        const starX = x + spread - edge * size * travel * 0.55;
-        const starY = y + (fraction(i + 4) - 0.5) * size + direction * size * travel * 0.6;
-        const shine = alpha * Math.sin(travel * Math.PI) * (0.46 + fraction(i + 3) * 0.5);
-        if (i % 4 === 0) {
-          const tail = size * (0.20 + fraction(i + 6) * 0.44);
-          const light = ctx.createLinearGradient(starX, starY, starX - edge * tail, starY + direction * tail * 0.72);
-          light.addColorStop(0, "#eafcff");
-          light.addColorStop(1, "#a1d7dd00");
-          ctx.beginPath();
-          ctx.moveTo(starX, starY);
-          ctx.lineTo(starX - edge * tail, starY + direction * tail * 0.72);
-          ctx.globalAlpha = shine;
-          ctx.strokeStyle = light;
-          ctx.lineWidth = 1.25;
-          ctx.stroke();
-        }
-        const dot = i % 5 === 0 ? 2.7 : 1.3;
-        diamond(ctx, starX, starY, dot * 0.65, dot);
-        ctx.fillStyle = i % 3 === 0 ? "#effbfb" : "#a1cbd1";
-        ctx.globalAlpha = shine;
+        const age = t - fraction(i + 1);
+        if (age < 0 || age > 0.73) continue;
+        const spark = path(t - age);
+        const sx = spark.x + size * (fraction(i * 7 + 2) - 0.5) * (0.57 + age);
+        const sy = spark.y + size * (fraction(i * 3 + 4) - 0.5 + age * 0.42);
+        const shine = Math.sin(age * Math.PI / 0.73);
+        const h = (i % 3 ? 3 : 7) * shine;
+        diamond(ctx, sx, sy, h * 0.62, h);
+        ctx.fillStyle = i % 3 ? "#a4eacb" : "#f3fffe";
+        ctx.globalAlpha = alpha * shine;
         ctx.fill();
       }
+      const lift = casting ? Math.sin(t * Math.PI) : storing ? 1 - t : t;
+      glow(ctx, x, y, size * 0.78, "#95decf", alpha * 0.42);
       ctx.save();
       ctx.translate(x, y);
-      ctx.rotate(-0.39 + unfold * 0.78 * edge);
-      const leafWidth = size * (0.43 + unfold * 0.62);
-      sprite(ctx, silverLeaf, 0, 0, leafWidth, leafWidth * 0.97, alpha * (casting ? 0.92 : 1));
+      ctx.rotate(-0.26 + edge * (lift * 0.57 + Math.sin(t * tau) * 0.52));
+      const h = size * (0.44 + lift * 0.68);
+      const w = h * (0.85 + 0.15 * Math.cos(t * tau * 2));
+      sprite(ctx, silverLeaf, 0, 0, w, h, alpha);
+      diamond(ctx, -w * 0.13, -h * 0.14, 3.5, 8);
+      ctx.globalAlpha = alpha * Math.sin(t * Math.PI);
+      ctx.fillStyle = "#e7fffc";
+      ctx.fill();
       ctx.restore();
     });
   }
 
+  function sandStreams(ctx, x, y, rx, ry, turn, alpha, count) {
+    // Three moving fronts lead loose grains around the painted array.
+    for (let i = 0; i < 3; i++) {
+      const a = turn + i * tau / 3;
+      const headX = x + Math.cos(a) * rx;
+      const headY = y + Math.sin(a) * ry;
+      const streak = ctx.createLinearGradient(
+        x + Math.cos(a - 1.48) * rx, y + Math.sin(a - 1.48) * ry, headX, headY);
+      streak.addColorStop(0, "#b32f1600");
+      streak.addColorStop(0.74, "#ff844b9e");
+      streak.addColorStop(1, "#ffc386");
+      ellipse(ctx, x, y, rx, ry, a - 1.48, a);
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = 1.65;
+      ctx.strokeStyle = streak;
+      ctx.stroke();
+      diamond(ctx, headX, headY, 3.2, 6.7);
+      ctx.fillStyle = "#ffd495";
+      ctx.fill();
+    }
+    for (let i = 0; i < count; i++) {
+      const drift = (fraction(i * 3 + 7) + turn * 0.24) % 1;
+      const a = turn + i % 3 * tau / 3 - drift * 1.79;
+      const r = 1 + (fraction(i * 7 + 5) - 0.5) * (0.16 + drift * 0.62);
+      const sx = x + Math.cos(a) * rx * r;
+      const sy = y + Math.sin(a) * ry * r;
+      const length = 1.6 + fraction(i + 8) * 5.7;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + Math.sin(a) * length, sy - Math.cos(a) * length * ry / rx);
+      ctx.strokeStyle = i % 4 ? "#d5744b" : "#ffbe81";
+      ctx.globalAlpha = alpha * Math.sin(drift * Math.PI);
+      ctx.lineWidth = i % 5 ? 1.1 : 2.1;
+      ctx.stroke();
+    }
+  }
+
   function bloodSandField(scene, board, defending = false) {
     const x = board.left + board.width / 2;
-    const y = board.top + board.height * 0.52;
-    const width = board.width * (defending ? 0.97 : 1.11);
-    const height = Math.min(board.height * 0.91, width * 0.56);
-    const bounds = around([
-      { x: x - width / 2, y: y - height / 2 },
-      { x: x + width / 2, y: y + height / 2 },
-    ], 30);
+    const y = board.top + board.height * 0.5;
+    const width = board.width * (defending ? 0.91 : 1.01);
+    const height = Math.min(board.height * 0.89, width * 0.55);
+    const bounds = { left: x - width * 0.55, top: y - height * 0.53, width: width * 1.1, height: height * 1.06 };
     play(scene, defending ? "vfx-blood-sand-defense" : "vfx-blood-sand-cast", bounds, defending ? 830 : 1170, (ctx, p) => {
-      const reveal = smooth(0, 0.38, p);
-      const alpha = smooth(0.02, 0.20, p) * (1 - smooth(0.60, 1, p));
-      const scale = defending ? 1.04 - reveal * 0.23 : 0.62 + reveal * 0.38;
-      horizonHaze(ctx, x, y, width * 0.55, height * 0.46, "#9b3b2b", alpha * 0.52);
-      sprite(ctx, sandSeal, x, y, width * scale, height * scale, alpha * (defending ? 0.68 : 0.93));
-      const count = scene.low ? 23 : 66;
-      for (let i = 0; i < count; i++) {
-        const angle = fraction(i + 4) * tau + p * (defending ? -1.4 : 1.8);
-        const distance = (0.67 + fraction(i + 13) * 0.46) * scale;
-        const sx = x + Math.cos(angle) * width * 0.47 * distance;
-        const sy = y + Math.sin(angle) * height * 0.42 * distance;
-        const length = 1.8 + fraction(i + 16) * 5.6;
-        ctx.beginPath();
-        ctx.moveTo(sx, sy);
-        ctx.lineTo(sx + Math.sin(angle) * length, sy - Math.cos(angle) * length * 0.44);
-        ctx.strokeStyle = i % 6 === 0 ? "#ffb17e" : "#b95f41";
-        ctx.globalAlpha = alpha * (0.29 + fraction(i + 2) * 0.65);
-        ctx.lineWidth = i % 5 === 0 ? 1.5 : 0.8;
-        ctx.stroke();
-      }
+      const reveal = ease(p / 0.53);
+      const alpha = smooth(0, 0.18, p) * (1 - smooth(0.57, 1, p));
+      const scale = defending ? 1.06 - reveal * 0.29 : 0.45 + reveal * 0.55;
+      const h = height * (defending ? 0.43 + reveal * 0.57 : 0.65 + reveal * 0.35);
+      horizonHaze(ctx, x, y, width * 0.49 * scale, h * 0.36, "#ad4022", alpha * 0.39);
+      sprite(ctx, sandSeal, x, y, width * scale, h, alpha * 0.87);
+      sandStreams(ctx, x, y, width * scale * 0.37, h * 0.3, p * 4.18, alpha, scene.low ? 26 : 80);
     });
   }
 
   function bloodSandCharge(scene, source, amount) {
     const size = clamp((source.width || 60) * 0.68, 43, 75);
-    play(scene, "vfx-blood-sand-charge", around([source], size * 1.5), 790, (ctx, p) => {
+    const count = Math.min(scene.low ? 15 : 42, 12 + amount * 6);
+    play(scene, "vfx-blood-sand-charge", around([source], size * 1.68), 790, (ctx, p) => {
       const alpha = smooth(0, 0.16, p) * (1 - smooth(0.58, 1, p));
-      const pull = 1 - ease(p) * 0.89;
-      const count = Math.min(scene.low ? 15 : 36, 9 + amount * 5);
-      for (let i = 0; i < count; i++) {
-        const theta = fraction(i + 1) * tau + p * 2.45;
-        const distance = size * (0.44 + fraction(i + 7) * 0.78) * pull;
-        ctx.globalAlpha = alpha * (0.45 + fraction(i + 3) * 0.48);
-        ctx.fillStyle = i % 4 ? "#c96749" : "#ffc098";
-        ctx.fillRect(source.x + Math.cos(theta) * distance, source.y + Math.sin(theta) * distance * 0.67, i % 3 + 1, 1.5);
-      }
-      const surge = smooth(0.14, 0.40, p) * (1 - smooth(0.67, 1, p));
-      sprite(ctx, sandSeal, source.x, source.y + 2, size * 1.78, size * 0.59, surge * 0.92);
+      const radius = size * (1.21 - smooth(0.02, 0.69, p) * 1.12);
+      sandStreams(ctx, source.x, source.y, radius, radius * 0.61, p * 4.94,
+        alpha * (1 - smooth(0.53, 0.69, p)), count);
+      const surge = smooth(0.13, 0.42, p) * (1 - smooth(0.67, 1, p));
+      glow(ctx, source.x, source.y, size * 0.61, "#e64e26", surge * 0.62);
+      sprite(ctx, sandSeal, source.x, source.y + 2, size * 1.89, size * 0.83, surge);
     });
   }
 
   function bloodSandHit(scene, targets) {
     if (!targets.length) return;
-    play(scene, "vfx-spell-hit vfx-blood-sand-hit", around(targets, 115), 850, (ctx, p) => {
-      for (const target of targets) {
-        const size = clamp(Math.min(target.width || 74, target.height || 74) * 0.83, 35, 90);
-        const spread = 0.56 + ease(p) * 0.57;
-        const alpha = smooth(0, 0.17, p) * (1 - smooth(0.51, 1, p));
+    play(scene, "vfx-spell-hit vfx-blood-sand-hit", around(targets, 102), 850, (ctx, p) => {
+      targets.forEach(({ x, y, width, height }, index) => {
+        const q = hitPhase(scene, p, index);
+        const alpha = smooth(0, 0.15, q) * (1 - smooth(0.44, 0.96, q));
+        if (!alpha) return;
+        const size = clamp(Math.min(width || 74, height || 74) * 0.91, 35, 80);
+        const reach = size * (0.28 + ease(q) * 0.87);
         ctx.save();
-        ctx.translate(target.x, target.y);
-        horizonHaze(ctx, 0, size * 0.14, size * 0.97, size * 0.40, "#c25238", alpha * 0.62);
-        sprite(ctx, sandSeal, 0, size * 0.2, size * spread * 2.32, size * spread * 0.84, alpha * 0.83);
-        particles(ctx, "地", ["#d37854", "#ffc5a4", "#903428"], size, p, scene.low ? 7 : 14);
+        ctx.translate(x, y);
+        ctx.rotate(-0.31);
+        horizonHaze(ctx, 0, 0, size, size * 0.47, "#df582c", alpha * 0.84);
+        tile(ctx, "地", 0, 0, reach * 1.34, alpha * 0.64, q * 0.75);
+        const dust = ctx.createLinearGradient(-reach, 0, reach, 0);
+        dust.addColorStop(0, "#94261600");
+        dust.addColorStop(0.49, "#e1683c");
+        dust.addColorStop(0.75, "#ffc079");
+        dust.addColorStop(1, "#bc402200");
+        ctx.fillStyle = dust;
+        ctx.globalAlpha = alpha;
+        ctx.beginPath();
+        ctx.moveTo(-reach, reach * 0.18);
+        ctx.bezierCurveTo(-reach * 0.26, -reach * 0.34, reach * 0.37, reach * 0.21, reach, -reach * 0.26);
+        ctx.bezierCurveTo(reach * 0.43, reach * 0.24, -reach * 0.17, -reach * 0.11, -reach, reach * 0.18);
+        ctx.fill();
+        ellipse(ctx, 0, 0, reach * 0.79, reach * 0.21, q * 6, q * 6 + 4.82);
+        ctx.strokeStyle = dust;
+        ctx.lineWidth = 2.7;
+        ctx.stroke();
+        if (!scene.reduced) particles(ctx, "地", ["#d37854", "#ffc5a4", "#903428"], size * 0.81, q, scene.low ? 8 : 19);
         ctx.restore();
-      }
+      });
     });
   }
 
@@ -1103,7 +1365,8 @@
 
   function driftingSparks(ctx, x, y, width, height, p, colors, count, opacity, wind = 0.25) {
     for (let i = 0; i < count; i++) {
-      const phase = (fraction(i + 4) + p * (0.45 + fraction(i + 7) * 0.7)) % 1;
+      // Decouple height and speed from x so the sparks don't line up in rows.
+      const phase = (fraction(i * i + 4) + p * (0.45 + fraction(i * 13 + 7) * 0.7)) % 1;
       const px = x + (fraction(i + 11) - 0.5 + wind * phase) * width;
       const py = y + (0.5 - phase) * height;
       ctx.globalAlpha = opacity * Math.sin(Math.PI * phase) * (0.35 + fraction(i + 5) * 0.65);
@@ -1113,86 +1376,317 @@
     }
   }
 
+  function pinlight(ctx, x, y, size, colors, alpha, aspect = 1.5) {
+    if (size <= 0 || alpha <= 0) return;
+    glow(ctx, x, y, size * 2.6, colors[0], alpha * 0.69);
+    ctx.fillStyle = colors[1];
+    ctx.globalAlpha = alpha;
+    diamond(ctx, x, y, size, size * aspect);
+    ctx.fill();
+  }
+
+  // Taper the ends of a moving filament without a blur filter or a separate canvas.
+  function filament(ctx, x, y, tx, ty, bend, colors, alpha, width) {
+    const dx = tx - x, dy = ty - y;
+    const length = Math.hypot(dx, dy);
+    if (length < 1 || alpha <= 0) return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.atan2(dy, dx));
+    const tint = ctx.createLinearGradient(0, 0, length, 0);
+    tint.addColorStop(0, colors[0] + "00");
+    tint.addColorStop(0.62, colors[0]);
+    tint.addColorStop(1, colors[1]);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(length * 0.54, bend - width, length, 0);
+    ctx.quadraticCurveTo(length * 0.54, bend + width, 0, 0);
+    ctx.fillStyle = tint;
+    ctx.globalAlpha = alpha;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function astrolabe(ctx, x, y, size, p, opacity, low) {
+    const colors = legendaryInks.oneness;
+    const converge = smooth(0.02, 0.47, p);
+    const flash = Math.sin(Math.PI * smooth(0.24, 0.76, p));
+    const radius = size * (0.67 - 0.23 * converge);
+    const focus = y - size * 0.04;
+    glow(ctx, x, focus, size * 0.71, colors[2], opacity * 0.52);
+    paintArt(ctx, legendaryArt.oneness, x, y, size, size * 1.15, opacity);
+    // Small lights sweep on two inclined orbits. The near half travels in
+    // front of the brass bands, the far half recedes into the silver mist.
+    for (const sign of [-1, 1]) {
+      const angle = sign * (0.86 - converge * 0.54);
+      ctx.save();
+      ctx.translate(x, focus);
+      ctx.rotate(angle);
+      for (let i = 0; i < (low ? 2 : 4); i++) {
+        const a = sign * (p * 3.2 + converge * 1.7) + i * tau / 4;
+        const intensity = opacity * (0.68 + 0.3 * Math.sin(a));
+        const rx = radius * (1 + 0.28 * (1 - converge));
+        const ry = radius * 0.33;
+        const tail = a - sign * (0.45 + 0.73 * converge);
+        ellipse(ctx, 0, 0, rx, ry, Math.min(a, tail), Math.max(a, tail));
+        stroke(ctx, colors, 0.72, intensity * 0.71);
+        pinlight(ctx, rx * Math.cos(a), ry * Math.sin(a), size * 0.022, colors, intensity);
+      }
+      ctx.restore();
+    }
+    for (const sign of [-1, 1]) {
+      filament(ctx, x + sign * size * 0.86, focus, x, focus, 0, colors, opacity * flash, size * 0.018);
+    }
+    pinlight(ctx, x, focus, size * (0.025 + 0.085 * flash), colors, opacity);
+  }
+
+  function clockwork(ctx, x, y, size, p, opacity, retiring) {
+    const colors = legendaryInks.time;
+    const r = size * 0.48;
+    const direction = retiring ? -1 : 1;
+    const t = p * 6;
+    // The escapement only advances during the first half of each beat.
+    const ticks = Math.floor(t) + ease((t % 1) * 2);
+    const hand = direction * ticks * tau / 12 - tau / 4;
+    const tipX = x + Math.cos(hand) * r * 0.91, tipY = y + Math.sin(hand) * r * 0.91;
+    glow(ctx, x, y, r * 1.46, colors[2], opacity * 0.74);
+    paintArt(ctx, legendaryArt.time, x, y, size, size, opacity * 0.92);
+    for (let i = 0; i < 12; i++) {
+      const a = i * tau / 12;
+      const pulse = Math.max(0, Math.cos(a - hand)) ** 12;
+      const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+      pinlight(ctx, px, py, r * (0.017 + 0.026 * pulse), colors, opacity * (0.42 + 0.57 * pulse));
+    }
+    const sweep = hand - direction * 0.83;
+    ellipse(ctx, x, y, r * 0.91, r * 0.91, Math.min(sweep, hand), Math.max(sweep, hand));
+    stroke(ctx, colors, 1, opacity * 0.56);
+    filament(ctx, x, y, tipX, tipY, 0, colors, opacity, r * 0.025);
+    pinlight(ctx, tipX, tipY, r * 0.054, colors, opacity);
+    pinlight(ctx, x, y, r * 0.07, colors, opacity);
+  }
+
+  function firePlume(ctx, x, base, width, height, phase, alpha) {
+    if (height < 2 || alpha <= 0) return;
+    const sway = width * 0.67 * Math.sin(phase * 19);
+    const fire = ctx.createLinearGradient(x, base + height * 0.21, x, base - height);
+    fire.addColorStop(0, "#ee491900");
+    fire.addColorStop(0.24, "#ffdf90e8");
+    fire.addColorStop(0.41, "#ff8a31ce");
+    fire.addColorStop(0.78, "#e3491b96");
+    fire.addColorStop(1, "#a31f0900");
+    ctx.fillStyle = fire;
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.moveTo(x, base + height * 0.25);
+    ctx.bezierCurveTo(x - width * 2, base - height * 0.21, x + sway * 2, base - height * 0.42, x + sway, base - height);
+    ctx.bezierCurveTo(x + width - sway, base - height * 0.56, x + width * 1.58, base - height * 0.19, x, base + height * 0.25);
+    ctx.fill();
+  }
+
+  function infernoFront(ctx, x, y, width, height, p, power, opacity, low) {
+    const colors = legendaryInks.inferno;
+    const rise = smooth(0, 0.84, p);
+    const line = y + height * (0.34 - rise * 0.6);
+    const front = width * (0.5 + 0.61 * ease(2 * p));
+    const fissure = legendaryArt.inferno;
+    const span = Math.min(front, height * 1.09 * (fissure.naturalWidth / fissure.naturalHeight || 3.3));
+    const maxFlame = height * clamp(0.19 + power / 170, 0.19, 0.39);
+    horizonHaze(ctx, x, line, front * 0.57, height * 0.35, colors[2], opacity * 0.85);
+    const count = low ? 9 : 21;
+    for (let i = 0; i < count; i++) {
+      const side = (i + 0.5) / count - 0.5;
+      const phase = p + fraction(i * 7 + 1);
+      const heat = (0.67 + 0.31 * Math.cos(phase * 23)) * smooth(0, 0.22, p - Math.abs(side) * 0.25);
+      const px = x + side * span * 0.84;
+      const py = line + (0.05 + Math.sin(phase * 8) * 0.052) * height;
+      const flame = maxFlame * heat;
+      firePlume(ctx, px, py, span * 0.014, flame, phase, opacity * 0.37);
+      glow(ctx, px, py - flame * 0.5, flame * 0.68, colors[0], opacity * 0.49);
+    }
+    paintArt(ctx, fissure, x, line - height * 0.084, front, height * 1.09, opacity);
+    driftingSparks(ctx, x, line - height * 0.13, width * 0.96, height * 0.61, p, colors, low ? 18 : 54, opacity, 0.16);
+  }
+
+  function blizzard(ctx, x, y, width, height, p, opacity, retiring, low) {
+    const colors = legendaryInks.snowfield;
+    const direction = retiring ? -1 : 1;
+    const flow = direction * (p - 0.5);
+    const wind = height * 0.11 * Math.sin(p * tau);
+    paintArt(ctx, legendaryArt.snowfield, x + flow * width, y - wind, width * 1.25, height, opacity * 0.92, -0.1);
+    // Three layers of spindrift accelerate on different gusts, trailing
+    // brighter streaks as they reach the front of the storm.
+    const count = low ? 35 : 94;
+    for (let i = 0; i < count; i++) {
+      const depth = i % 3;
+      const q = (fraction(i + 5) + p * (0.62 + depth * 0.31)) % 1;
+      const px = x + direction * width * (q - 0.5);
+      const wave = Math.sin(q * tau + i) * 0.06;
+      const py = y + height * (fraction(i * i + 2) - 0.54 + wave - (q - 0.5) * 0.28);
+      const a = opacity * Math.sin(Math.PI * q);
+      if (depth === 2) {
+        filament(ctx, px - direction * 37, py + 10, px, py, wave * 100, colors, a * 0.63, 1.4);
+      }
+      ctx.globalAlpha = a;
+      ctx.fillStyle = colors[depth % 2];
+      ellipse(ctx, px, py, 1 + depth * 0.88, 0.84 + 0.28 * depth, 0, tau, -0.34);
+      ctx.fill();
+    }
+  }
+
   function legendaryField(scene, kind, board, { power = 0, retiring = false } = {}) {
     if (!board) return;
     const { left, top, width, height } = board;
     const x = left + width / 2, y = top + height / 2;
-    const sceneSize = Math.min(width * 0.91, height * 0.94, 385);
-    const image = legendaryArt[kind], colors = legendaryInks[kind];
+    const sceneSize = Math.min(width * 0.86, height * 0.81, 332);
     const name = retiring ? `vfx-${kind}-retire` : `vfx-${kind}-cast`;
-    const duration = retiring ? 1180 : 1510;
-    play(scene, name, board, duration, (ctx, p) => {
-      const progress = ease(p);
-      const opacity = envelope(p, 0.56);
-      if (kind === "inferno") {
-        const sweep = y + height * (0.36 - progress * 0.68);
-        const heat = clamp(0.72 + Number(power || 0) / 85, 0.72, 1.05);
-        horizonHaze(ctx, x, sweep, width * 0.60, height * 0.36, colors[2], opacity * 0.77);
-        paintArt(ctx, image, x, sweep - height * 0.09, width * (1.02 + progress * 0.18), height * heat, opacity);
-        driftingSparks(ctx, x, sweep - height * 0.12, width * 0.85, height * 0.55, p, colors,
-          scene.low ? 16 : 48, opacity, 0.16);
-      } else if (kind === "snowfield") {
-        const drift = (progress - 0.5) * width * (retiring ? 0.58 : 0.31);
-        paintArt(ctx, image, x + drift, y + height * 0.11, width * 1.4, height * 0.87, opacity * 0.93, -0.16);
-        paintArt(ctx, image, x + drift * 0.63, y - height * 0.22, width * 1.10, height * 0.54, opacity * 0.56, -0.19);
-        driftingSparks(ctx, x, y, width * 0.92, height, p, colors, scene.low ? 22 : 65, opacity, 0.77);
-      } else {
-        const size = sceneSize * (retiring ? 1.02 - progress * 0.40 : 0.66 + progress * 0.33);
-        const turn = kind === "time" ? (retiring ? -progress * 0.56 : (progress - 1) * 0.35) : 0;
-        const py = kind === "time" ? y : y - sceneSize * 0.05;
-        glow(ctx, x, py, size * 0.69, colors[2], opacity * 0.54);
-        paintArt(ctx, image, x, py, size, size * 1.15, opacity, turn);
-        driftingSparks(ctx, x, py, size * 0.89, size * 0.92, p, colors, scene.low ? 10 : 31, opacity * 0.71);
-      }
+    play(scene, name, board, retiring ? 1030 : 1430, (ctx, p) => {
+      const opacity = envelope(p, 0.48);
+      const progress = retiring ? 1 - smooth(0.16, 0.9, p) : ease(p * 2);
+      const size = sceneSize * (0.68 + progress * 0.32);
+      if (kind === "inferno") infernoFront(ctx, x, y, width, height, p, power, opacity, scene.low);
+      else if (kind === "snowfield") blizzard(ctx, x, y, width, height, p, opacity, retiring, scene.low);
+      else if (kind === "time") clockwork(ctx, x, y, size, p, opacity, retiring);
+      else astrolabe(ctx, x, y, size, p, opacity, scene.low);
     });
+  }
+
+  function skyRibbon(ctx, point, p, alpha, plain, low) {
+    const colors = legendaryInks.skyward;
+    const { x, y } = point;
+    const span = clamp((point.height || 63) * 2.88, 88, 226);
+    const fall = smooth(0, 0.39, p);
+    const height = y - span * (1 - fall);
+    const width = clamp((point.width || 74) * 0.29, 17, 54);
+    if (!plain) {
+      paintArt(ctx, legendaryArt.skyward, x, height - span * 0.4, width * 2.8, span, alpha * 0.84);
+    }
+    // The luminous strands interleave in front of the painted silk.
+    for (let i = 0; i < (low ? 2 : 3); i++) {
+      const phase = p * tau * 1.2 + i * tau / 3;
+      const px = x + width * Math.sin(phase);
+      const sway = width * Math.cos(phase);
+      const thread = ctx.createLinearGradient(px, height - span, x, height);
+      thread.addColorStop(0, colors[0] + "00");
+      thread.addColorStop(0.63, colors[0]);
+      thread.addColorStop(1, colors[1]);
+      ctx.beginPath();
+      ctx.moveTo(px, height - span);
+      ctx.bezierCurveTo(x - sway, height - span * 0.56, x + sway, height - span * 0.26, x, height);
+      ctx.globalAlpha = alpha * (0.48 + Math.sin(phase) * 0.28);
+      ctx.lineWidth = 1.34 + Math.cos(phase) * 0.84;
+      ctx.strokeStyle = thread;
+      ctx.stroke();
+    }
+    horizonHaze(ctx, x, height, width * 1.7, width * 0.45, colors[0], alpha * 0.85);
+    pinlight(ctx, x, height, width * 0.23, colors, alpha);
   }
 
   function areaCast(scene, kind, points, origin) {
     if (!points.length) return;
-    const colors = legendaryInks[kind];
     const loneStar = kind === "lastStand";
-    play(scene, `vfx-${kind}-cast`, around(points, 245), 1310, (ctx, p) => {
-      const opacity = envelope(p, 0.61);
-      const progress = ease(p);
-      if (loneStar && origin) {
-        const height = clamp((origin.height || 60) * 4.1, 225, 340);
-        const star = legendaryArt.lastStand;
-        glow(ctx, origin.x, origin.y, 62, colors[0], opacity * 0.54);
-        paintArt(ctx, star, origin.x, origin.y - height * (0.52 - progress * 0.24),
-          height * 0.78, height, opacity);
+    const focus = origin || points[Math.floor(points.length / 2)];
+    const colors = legendaryInks[kind];
+    const size = clamp((focus.height || 60) * 3.3, 121, 271);
+    play(scene, `vfx-${kind}-cast`, around([...points, focus], 243), 1250, (ctx, frame) => {
+      const p = scene.reduced ? 0.56 : frame;
+      const opacity = envelope(p, 0.49);
+      if (loneStar) {
+        const drop = smooth(0.04, 0.29, p);
+        const base = focus.y - size * (1 - drop) * 0.43;
+        paintArt(ctx, legendaryArt.lastStand, focus.x, base - size * 0.33, size, size, opacity);
+        pinlight(ctx, focus.x, base, size * 0.094, colors, opacity * drop, 0.43);
       }
-      for (let i = 0; i < points.length; i++) {
-        const { x, y, width, height } = points[i];
-        const w = clamp(width || 80, 43, 130);
-        const h = height || 60;
-        const locationOpacity = opacity * smooth(i * 0.035, 0.26 + i * 0.035, p);
-        horizonHaze(ctx, x, y, w * 0.56, h * 0.41, colors[0], locationOpacity * 0.5);
-        if (!loneStar) {
-          paintArt(ctx, legendaryArt.skyward, x, y - h * (0.95 - progress * 0.53),
-            w * 1.49, h * 2.75, locationOpacity, Math.sin(i * 1.7) * 0.13, i % 2 === 1);
+      points.forEach((point, i) => {
+        const { x, y } = point;
+        if (loneStar) {
+          const q = smooth(0.25, 0.55, p);
+          const tx = focus.x + (x - focus.x) * q;
+          const ty = focus.y + (y - focus.y) * q;
+          // Rays follow the actual footprint, including truncated crosses at edges.
+          filament(ctx, focus.x, focus.y, tx, ty, 0, colors, opacity, size * 0.018);
+          if (tx !== focus.x || ty !== focus.y) pinlight(ctx, tx, ty, size * 0.034, colors, opacity);
+        } else {
+          const t = unit(p - i * 0.048);
+          skyRibbon(ctx, point, t, opacity * smooth(0, 0.1, t), i !== 0, scene.low);
         }
-        driftingSparks(ctx, x, y - h * 0.3, w * 0.72, h * 1.5, 1 - p, colors, scene.low ? 5 : 14, locationOpacity);
-      }
+        driftingSparks(ctx, x, y - 18, size * 0.36, size * 0.39, 1 - p, colors, scene.low ? 4 : 11, opacity);
+      });
     });
   }
 
   function clawDrop(scene, target) {
     if (!target) return;
-    const { x, y, width = 70 } = target;
-    const size = clamp(width * 4.0, 240, 375);
-    const bounds = { left: x - size, right: x + size, top: y - size * 1.85, bottom: y + 93 };
+    const { x, y, width = 70, height = 60 } = target;
+    const size = clamp(Math.min(width * 2.35, height * 3.48), 130, 305);
+    const bounds = { left: x - size, right: x + size, top: y - size * 1.72, bottom: y + size * 0.35 };
     play(scene, "vfx-erebos-cast", bounds, 1160, (ctx, p) => {
-      const reach = smooth(0.10, 0.42, p);
-      const recoil = smooth(0.48, 0.95, p);
-      const opacity = envelope(p, 0.52);
-      const height = y - size * (0.25 + (1 - reach) * 0.79 + recoil * 0.20);
-      const armX = x - size * ((1 - reach) * 0.23 + 0.11);
+      const reach = smooth(0.1, 0.36, p);
+      const recoil = smooth(0.44, 0.95, p);
+      const opacity = envelope(p, 0.46);
+      const py = y - size * (0.41 + (1 - reach) * 0.63 + recoil * 0.34);
+      const armX = x - size * ((1 - reach) * 0.41 + recoil * 0.11);
       const colors = legendaryInks.erebos;
-      horizonHaze(ctx, x, y + 9, size * 0.35, size * 0.09, colors[2], opacity * reach * 0.80);
-      glow(ctx, x, y, size * 0.4, colors[0], opacity * reach * 0.69);
-      paintArt(ctx, legendaryArt.erebos, armX, height, size, size * 1.29, opacity, -0.15 + reach * 0.24);
-      driftingSparks(ctx, x, y - size * 0.1, size * 0.5, size * 0.43, p, colors, scene.low ? 12 : 37, opacity * reach);
+      horizonHaze(ctx, x, y + 9, size * 0.42, size * 0.09, colors[2], opacity * reach * 0.80);
+      // A distinct arcing contrail behind each advancing talon.
+      for (let i = -1; i <= 1; i++) {
+        const start = x + size * (0.18 * i - 0.42);
+        const end = armX + size * 0.18 * i;
+        filament(ctx, start, y - size * 0.92, end, py + size * 0.41, -size * 0.21, colors,
+          opacity * (1 - recoil) * 0.84, size * 0.038);
+      }
+      paintArt(ctx, legendaryArt.erebos, armX, py, size, size * 1.19, opacity, -0.24 + reach * 0.29 - recoil * 0.16);
+      driftingSparks(ctx, x, y - size * 0.05, size * 0.56, size * 0.33, p, colors, scene.low ? 10 : 31, opacity * reach);
     });
+  }
+
+  function talonMarks(ctx, size, p, alpha, cut) {
+    const colors = legendaryInks.erebos;
+    for (let i = -1; i <= 1; i++) {
+      const t = smooth(0.04 * (i + 1), 0.34 + 0.04 * i, p);
+      const x = i * size * 0.28;
+      const start = x + size * 0.28;
+      const tx = start - size * t * 0.63, ty = size * (t * 1.4 - 0.74);
+      const bend = size * t * 0.14;
+      ctx.beginPath();
+      ctx.moveTo(start, -size * 0.74);
+      ctx.quadraticCurveTo(x + bend, ty - size * 0.42, tx, ty);
+      ctx.lineWidth = size * 0.11;
+      ctx.strokeStyle = "#1e0e1c";
+      ctx.globalAlpha = alpha * t;
+      ctx.stroke();
+      stroke(ctx, colors, size * 0.018, alpha * t * (cut ? 1 : 0.71));
+      pinlight(ctx, tx, ty, size * 0.12, colors, (1 - p) * alpha);
+    }
+  }
+
+  function iceSpines(ctx, size, p, alpha, count) {
+    const colors = legendaryInks.snowfield;
+    for (let i = 0; i < count; i++) {
+      const tilt = (i / (count - 1) - 0.5) * 1.92;
+      const distance = size * (0.81 + 0.54 * fraction(i * 7 + 1)) * smooth(0, 0.31 + 0.03 * i, p);
+      const width = size * 0.15;
+      ctx.save();
+      ctx.translate(tilt * size * 0.29, size * 0.29);
+      ctx.rotate(tilt * 0.79);
+      const face = ctx.createLinearGradient(0, -distance, 0, width);
+      face.addColorStop(0, colors[1]);
+      face.addColorStop(0.23, colors[0]);
+      face.addColorStop(1, colors[2] + "00");
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(0, -distance);
+        ctx.lineTo(side * width, -distance * (side > 0 ? 0.46 : 0.79));
+        ctx.lineTo(0, width * 0.26);
+        ctx.closePath();
+        ctx.fillStyle = side > 0 ? colors[2] + "90" : face;
+        ctx.globalAlpha = alpha * 0.81;
+        ctx.fill();
+        ctx.strokeStyle = colors[1];
+        ctx.lineWidth = 0.79;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
   }
 
   const impactArt = {
@@ -1200,28 +1694,60 @@
     freeze: "snowfield", burn: "inferno", weaken: "erebos", erebosUse: "erebos",
   };
 
-  function legendaryImpact(scene, kind, targets, { amount = 1, defended = false } = {}) {
+  // Keep a single painting for the cast. A hit draws a cell-sized response
+  // specific to the spell, with less debris per cell on a large board.
+  function legendaryImpact(scene, kind, targets, { amount = 1, defended = false, origin } = {}) {
     if (!targets.length) return;
     const art = impactArt[kind];
-    const colors = legendaryInks[art], image = legendaryArt[art];
+    const colors = legendaryInks[art];
     const secondary = ["freeze", "burn", "weaken", "erebosUse"].includes(kind);
     const name = secondary ? `vfx-${kind}-effect` : `vfx-${kind}-hit vfx-legendary-hit`;
-    play(scene, name, around(targets, 119), secondary ? 1120 : 830, (ctx, p) => {
-      const opacity = envelope(p, 0.5);
-      for (const { x, y, width = 75, height = 60 } of targets) {
-        const scale = 0.62 + 0.43 * ease(p);
-        const w = clamp(width, 48, 120), h = clamp(height, 40, 92);
-        const dark = art === "erebos", fire = art === "inferno";
-        const cloud = kind === "freeze", small = kind === "burn";
-        const assetSize = w * scale * (small ? 1.08 : 1.49);
-        horizonHaze(ctx, x, y + h * 0.22, w * 0.80, h * 0.48, colors[dark ? 2 : 0], opacity * 0.51);
-        if (defended) glow(ctx, x, y + h * 0.20, w * 0.61, colors[2], opacity * 0.62);
-        const offset = fire ? h * (small ? 0.28 : 0.10) : h * (dark ? -0.36 : -0.20);
-        const drawHeight = h * (dark ? 1.56 : cloud ? 1.65 : fire ? 1.36 : 2.11);
-        const strength = small ? clamp(0.66 + amount * 0.14, 0.66, 1) : dark && kind === "erebos" ? 0.44 : 0.94;
-        paintArt(ctx, image, x, y + offset, assetSize, drawHeight, opacity * strength, cloud ? -0.27 : dark ? -0.15 : 0);
-        driftingSparks(ctx, x, y - h * 0.14, w * 1.03, h * 1.36, p, colors, scene.low ? 8 : 22, opacity * strength);
-      }
+    const count = Math.ceil((scene.low ? 9 : 23) / Math.sqrt(targets.length));
+    const start = origin || targets[0];
+    const delays = targets.map(({ x, y }) => Math.min(0.15, Math.hypot(x - start.x, y - start.y) / 3150));
+    play(scene, name, around(targets, 119), secondary ? 1070 : 830, (ctx, frame) => {
+      targets.forEach(({ x, y, width = 75, height = 60 }, index) => {
+        const p = scene.reduced ? 0.45 : unit((frame - delays[index]) / (1 - delays[index]));
+        const alpha = envelope(p, 0.34);
+        if (alpha <= 0) return;
+        const r = clamp(Math.min(width, height) * 0.65, 21, 61);
+        const span = r * (0.5 + ease(p) * 0.69);
+        ctx.save();
+        ctx.translate(x, y);
+        horizonHaze(ctx, 0, r * 0.21, r * 1.59, r * 0.67, colors[2], alpha * 0.66);
+        if (art === "erebos") {
+          talonMarks(ctx, r, p, alpha, kind === "erebos");
+        } else if (art === "inferno") {
+          const small = kind === "burn";
+          const size = small ? r * clamp(0.42 + amount * 0.12, 0.42, 0.88) : span;
+          const foot = small ? r * 0.49 : r * 0.34;
+          glow(ctx, 0, foot, size * 1.2, colors[0], alpha * (defended ? 0.38 : 0.68));
+          for (let i = -2; i <= 2; i++) {
+            const flame = size * (1.65 - 0.36 * Math.abs(i) + Math.sin(p * 18 + i + index) * 0.19);
+            firePlume(ctx, i * size * 0.29, foot + 4 * Math.sin(i * 3 + p * tau), size * 0.19, flame, p + i * 0.12, alpha * 0.58);
+          }
+          tile(ctx, "火", 0, foot - size * 0.48, size * 1.9, alpha * 0.87, 0.32 * Math.sin(p * 7 + index));
+        } else if (kind === "freeze") {
+          iceSpines(ctx, r, p, alpha, scene.low ? 4 : 7);
+        } else if (kind === "oneness") {
+          for (const sign of [-1, 1]) {
+            const a = p * tau + sign * 0.67;
+            ellipse(ctx, 0, 0, span, span * 0.36, a, a + tau * 0.81, sign * (0.5 + p * 0.43));
+            stroke(ctx, colors, 0.78, alpha * 0.59);
+          }
+          pinlight(ctx, 0, 0, r * 0.49 * (1 - p), colors, alpha);
+        } else if (kind === "lastStand") {
+          pinlight(ctx, 0, 0, span, colors, alpha, 0.13);
+          pinlight(ctx, 0, 0, span * 0.12, colors, alpha, 6.5);
+        } else {
+          for (const sign of [-1, 1]) {
+            filament(ctx, sign * span * 0.93, -span, 0, r * 0.33, sign * span * 0.75, colors, alpha, r * 0.23);
+          }
+          pinlight(ctx, 0, 0, r * 0.32, colors, alpha);
+        }
+        driftingSparks(ctx, 0, -r * 0.27, r * 2, r * 1.56, p, colors, count, alpha);
+        ctx.restore();
+      });
     });
   }
 
@@ -1230,12 +1756,21 @@
     const colors = legendaryInks.snowfield;
     const size = clamp(width * 2.67, 165, 300);
     play(scene, "vfx-frost-dragon", around([point], size), 1680, (ctx, p) => {
-      const opacity = envelope(p, 0.68);
-      const rise = ease(p), py = y - size * (0.06 + rise * 0.35);
-      paintArt(ctx, legendaryArt.snowfield, x, y + size * 0.04, size * 1.38, size * 0.51, opacity * 0.84);
+      const opacity = envelope(p, 0.62);
+      const rise = smooth(0.06, 0.55, p);
+      const py = y - size * (0.06 + rise * 0.35);
+      ctx.save();
+      ctx.translate(x, y);
+      iceSpines(ctx, size * 0.26, p, opacity * (1 - rise * 0.63), scene.low ? 4 : 7);
+      ctx.restore();
       glow(ctx, x, y, size * 0.4, colors[2], opacity * 0.76);
-      paintArt(ctx, legendaryArt.frostDragon, x, py, size * (0.85 + rise * 0.20), size, opacity);
-      driftingSparks(ctx, x, py + size * 0.13, size, size * 0.74, p, colors, scene.low ? 22 : 46, opacity);
+      paintArt(ctx, legendaryArt.frostDragon, x, py, size * (0.73 + rise * 0.32), size, opacity);
+      for (const sign of [-1, 1]) {
+        const reach = size * (0.1 + rise * 0.43);
+        filament(ctx, x, y, x + reach * sign, py, sign * size * 0.38, colors, opacity * 0.8, size * 0.023);
+        pinlight(ctx, x + reach * sign, py, size * 0.04, colors, opacity);
+      }
+      driftingSparks(ctx, x, py + size * 0.13, size, size * 0.74, p, colors, scene.low ? 17 : 36, opacity);
     });
   }
 
@@ -1246,13 +1781,29 @@
     const angle = Math.atan2(dy, dx);
     const colors = legendaryInks.phantasm;
     play(scene, "vfx-sky-copy", around([from, source], 114), 1090, (ctx, p) => {
-      const opacity = envelope(p, 0.67), reach = smooth(0.04, 0.63, p);
-      const head = { x: from.x + dx * reach, y: from.y + dy * reach };
-      const size = Math.max(118, length * (0.32 + reach * 0.65));
-      paintArt(ctx, legendaryArt.phantasm, head.x - dx * reach * 0.47, head.y - dy * reach * 0.47,
-        size, Math.max(65, size * 0.53), opacity, angle);
-      glow(ctx, head.x, head.y, 50, colors[0], opacity * 0.56);
-      driftingSparks(ctx, head.x, head.y, 72, 64, p, colors, scene.low ? 8 : 19, opacity);
+      const opacity = envelope(p, 0.55);
+      const reach = smooth(0, 0.33, p);
+      const tail = smooth(0.24, 0.86, p);
+      // Draw the wind in local coordinates. Its leading edge reaches the
+      // receiving skill first, then the band unwinds into that slot.
+      ctx.save();
+      ctx.translate(from.x, from.y);
+      ctx.rotate(angle);
+      const head = length * reach;
+      const span = length * (reach - tail);
+      const size = clamp(span * 1.2, 98, 414);
+      paintArt(ctx, legendaryArt.phantasm, head - span * 0.47, 0, size, size * 0.53, opacity);
+      for (let i = 0; i < (scene.low ? 3 : 5); i++) {
+        const phase = p * tau * 1.15 + i * tau / 5;
+        const tip = head - span * 0.12 * (1 + Math.cos(phase));
+        const altitude = Math.sin(phase) * 20 * (1 - tail);
+        filament(ctx, length * tail, 0, tip, altitude, 62 * Math.cos(phase), colors, opacity * 0.77, 3.4);
+        pinlight(ctx, tip, altitude, 3, colors, opacity);
+      }
+      ctx.restore();
+      const x = from.x + dx * reach, y = from.y + dy * reach;
+      pinlight(ctx, x, y, 8 + tail * 9, colors, opacity);
+      driftingSparks(ctx, x, y, 72, 64, p, colors, scene.low ? 8 : 19, opacity);
     });
   }
 
@@ -1289,8 +1840,12 @@
       paintArt(ctx, legendaryArt.skyward, x, y - 20, 111, 148, opacity * 0.51);
       for (let i = 0; i < cards; i++) {
         const fan = (i + 0.5) / cards - 0.5;
-        paintArt(ctx, legendaryArt.hand, x + fan * 172 * spread, y + fan * fan * 57 * spread,
-          39, 65, opacity, fan * spread * 1.03);
+        const q = smooth(i * 0.029, 0.76 + i * 0.029, phase);
+        const arc = Math.sin(Math.PI * q);
+        const px = x + fan * 172 * (draw ? q : 1 - q);
+        const py = y + fan * fan * 57 * spread - 38 * arc - 58 * (draw ? 1 - q : q);
+        paintArt(ctx, legendaryArt.hand, px, py, 39, 65, opacity, fan * spread * 1.03);
+        pinlight(ctx, px, py + 27, arc * 5, colors, opacity);
       }
       driftingSparks(ctx, x, y, 147, 92, p, colors, scene.low ? 9 : 28, opacity * 0.87);
     });

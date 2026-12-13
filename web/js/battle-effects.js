@@ -30,6 +30,8 @@
     "3511102": "lastStand", "3611102": "erebos",
   };
   const legendaryWeather = { "3211102": "snowfield", "3411101": "time" };
+  const attackCasts = [".vfx-trail", ...["dawn", "mind-sea", "primal", "blood-sand",
+    ...Object.values(legendaryCombat)].map(kind => ".vfx-" + kind + "-cast")].join(", ");
   const weatherClasses = { snowfield: "snowfield-table", time: "time-cycle-table" };
   const markElements = { 点燃: "火", 冻结: "水", 隐蔽: "暗", 石化: "地", 护盾: "光" };
   const statusMarks = Object.freeze(Object.keys(markElements));
@@ -219,9 +221,11 @@
       low: root.ArcaneUI?.preferences().effects === "low",
     };
   }
-  function fadeLegendaryCasts() {
-    for (const canvas of layer()?.querySelectorAll(".vfx-mind-sea-cast, .vfx-primal-cast, .vfx-blood-sand-cast") || []) {
+  function fadeCasts() {
+    for (const canvas of layer()?.querySelectorAll(attackCasts) || []) {
+      if (canvas.classList.contains("vfx-cast-out")) continue;
       canvas.classList.add("vfx-cast-out");
+      canvas.addEventListener("animationend", () => canvas.remove(), { once: true });
     }
   }
   function retryCast(play) {
@@ -311,18 +315,26 @@
     if (pos) return point(atPosition(owner, pos.col, pos.row));
     return cardPoint(target);
   }
-  function hitPoints(data, state, slot, spectator) {
+  function impactPoints(data, state, slot, spectator) {
+    const origin = targetPoint(declaredTarget(data), data.attacker ?? data.cast_player, state, slot, spectator);
     if (!Array.isArray(data.affected_positions)) {
-      return [targetPoint(data.target, data.attacker, state, slot, spectator)].filter(Boolean);
+      return { origin, targets: origin ? [origin] : [] };
     }
     const seen = new Set();
-    return data.affected_positions.flatMap(({ owner_id, col, row }) => {
+    const targets = data.affected_positions.flatMap(({ owner_id, col, row }) => {
       const key = [owner_id, col, row].join(":");
       if (seen.has(key)) return [];
       seen.add(key);
       const p = point(atPosition(owner_id, col, row));
       return p ? [p] : [];
     });
+    // A square is enumerated from its corner, which need not be the
+    // selected cell. Keep an empty origin out of the actual hit list.
+    if (origin && targets.length > 1) {
+      const distance = p => Math.hypot((p.x - origin.x) / origin.width, (p.y - origin.y) / origin.height);
+      targets.sort((a, b) => distance(a) - distance(b));
+    }
+    return { origin, targets };
   }
   function playCast(d, state, slot, spectator) {
     const attacker = d.attacker ?? d.cast_player;
@@ -340,7 +352,8 @@
   function playLegendaryCombat(kind, cast, d, state, slot, spectator) {
     const vfx = root.ArcaneSpellVFX;
     if (!cast) {
-      vfx.legendaryImpact(spellScene(), kind, hitPoints(d, state, slot, spectator));
+      const { origin, targets } = impactPoints(d, state, slot, spectator);
+      vfx.legendaryImpact(spellScene(), kind, targets, { origin });
       return;
     }
     const attacker = d.attacker ?? d.cast_player;
@@ -351,9 +364,9 @@
         if (!target) return false;
         vfx.clawDrop(spellScene(), target);
       } else if (kind === "skyward" || kind === "lastStand") {
-        const tiles = hitPoints({ ...d, attacker }, state, slot, spectator);
-        if (!tiles.length) return false;
-        vfx.areaCast(spellScene(), kind, tiles, target);
+        const { targets } = impactPoints(d, state, slot, spectator);
+        if (!targets.length) return false;
+        vfx.areaCast(spellScene(), kind, targets, target);
       } else {
         const bounds = visibleBoardBounds(owner);
         if (!bounds) return false;
@@ -664,6 +677,7 @@
         const cast = evt.type === "spell_cast";
         const kind = legendaryCombat[skill.number];
         if (cast) playClawContributions(d.power_sources, false);
+        else fadeCasts();
         if (kind) {
           playLegendaryCombat(kind, cast, d, state, slot, spectator);
           break;
@@ -684,21 +698,17 @@
             playCast(d, state, slot, spectator);
           }
         } else {
-          const targets = hitPoints(d, state, slot, spectator);
+          const { origin, targets } = impactPoints(d, state, slot, spectator);
           if (skill.number === dawnNumber) {
-            scene.layer?.querySelector(".vfx-dawn-cast")?.classList.add("vfx-dawn-out");
             vfx.dawnHit(scene, visibleBoardBounds(), targets);
           } else if (skill.number === mindSeaNumber) {
-            scene.layer?.querySelector(".vfx-mind-sea-cast")?.classList.add("vfx-cast-out");
             vfx.mindSeaHit(scene, targets);
           } else if (skill.number === primalFlameNumber) {
-            scene.layer?.querySelector(".vfx-primal-cast")?.classList.add("vfx-cast-out");
             vfx.primalHit(scene, targets, skill.attack);
           } else if (skill.number === bloodSandNumber) {
-            scene.layer?.querySelector(".vfx-blood-sand-cast")?.classList.add("vfx-cast-out");
             vfx.bloodSandHit(scene, targets);
           } else {
-            vfx.hit(scene, targets, element, kinds[element] || "arcane");
+            vfx.hit(scene, targets, element, kinds[element] || "arcane", origin);
           }
         }
         break;
@@ -727,13 +737,16 @@
       case "defense_success": {
         waitingCast = null;
         copyPrelude.clear();
-        fadeLegendaryCasts();
-        const spell = state?.pending_spell;
-        const defended = targetPoint(declaredTarget(spell), spell?.attacker_id ?? spell?.attacker, state, slot, spectator);
-        const points = spell ? hitPoints(spell, state, slot, spectator) : [];
-        if (!points.length && defended) points.push(defended);
-        if (points.length) root.ArcaneSpellVFX.ward(spellScene(), points);
-        const p = defended || points[0] || center();
+        fadeCasts();
+        const spell = d.target ? d : state?.pending_spell;
+        const target = declaredTarget(spell);
+        const attacker = spell?.attacker_id ?? spell?.attacker;
+        // Defense resolves once, even on an empty cell. Never substitute
+        // a neighbouring unit or the defending teammate's board.
+        const defended = targetPoint(target, attacker, state, slot, spectator);
+        if (defended) root.ArcaneSpellVFX.ward(spellScene(), [defended]);
+        const owner = target?.owner_id ?? spell?.target_player ?? d.defender;
+        const p = defended || (state?.mode === "2v2" && teamTab(owner)) || center();
         add("vfx-shield", { x: p.x, y: p.y + Math.min(37, (p.height || 70) * 0.39) }, colors["水"], "防御", 790);
         break;
       }
@@ -742,7 +755,7 @@
       case "spell_miss":
         waitingCast = null;
         copyPrelude.clear();
-        fadeLegendaryCasts();
+        fadeCasts();
         break;
       case "shield_block": {
         shieldFeedback(state, slot, spectator, d.owner, d.broken ? "break" : "block", d.prevented, d.target);

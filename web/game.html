@@ -339,7 +339,7 @@
 
             <!-- ── CENTER BATTLEFIELD ── -->
             <div class="battlefield-center" id="arena" ref="arenaElement">
-                <span class="vfx-weather" aria-hidden="true"></span>
+                <span class="vfx-weather" aria-hidden="true"><span class="vfx-moonlight"></span></span>
                 <div class="action-guide" :class="{ danger: showDefenseWindow, waiting: !isMyTurn && gameState.phase === 'main' }">
                     <div class="guide-kicker">{{ guideKicker }}</div>
                     <div class="guide-text"><strong v-if="!compactDock && attackPowerPreview">{{ attackPowerPreview.pending ? '已知威力' : '预计总威力' }} {{ attackPowerPreview.total }} · </strong>{{ currentHint }}</div>
@@ -371,6 +371,7 @@
                     <div class="team-boards">
                         <div class="team-battlefield-divider battlefield-divider vfx-moon-anchor">
                             <span class="divider-text">回合 {{ gameState.turn_number }} <span class="turn-indicator">{{ gameState.active_team === 0 ? '甲队' : '乙队' }}</span></span>
+                            <span class="vfx-time-dial" aria-hidden="true"></span>
                             <span class="vfx-red-moon-orb" aria-hidden="true"></span>
                         </div>
                         <section v-for="board in teamBoards" :key="board.player_id" class="team-board"
@@ -596,6 +597,7 @@
                                 {{ isSpectator ? '玩家' + (gameState.current_turn + 1) + '的回合' : isMyTurn ? '你的回合' : '对手回合' }}
                             </span>
                         </span>
+                        <span class="vfx-time-dial" aria-hidden="true"></span>
                         <span class="vfx-red-moon-orb" aria-hidden="true"></span>
                     </div>
 

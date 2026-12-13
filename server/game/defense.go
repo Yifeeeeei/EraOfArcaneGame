@@ -481,13 +481,19 @@ func (e *Engine) finishDefenseResolution(playerID int, defenseSkills []*CardInst
 
 func (e *Engine) finishDefenseResult(playerID int, defenseSuccess bool) {
 	if defenseSuccess {
-		// Defense successful
+		// Keep the public impact point available even if the pending spell
+		// has already cleared on the client. A teammate may have defended.
+		spell := e.State.PendingSpell
 		e.emit(GameEvent{
 			Type:   "defense_success",
 			Player: -1,
-			Data:   map[string]any{"defender": playerID},
+			Data: map[string]any{
+				"defender":      playerID,
+				"attacker":      spell.AttackerID,
+				"target":        spell.Target,
+				"target_player": e.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target),
+			},
 		})
-		spell := e.State.PendingSpell
 		if e.promptSpellMissOrCancelledCounters(spell.AttackerID, spell.Skill, spell.BoostSkills, spell.ExtraTargets, "defended") {
 			return
 		}

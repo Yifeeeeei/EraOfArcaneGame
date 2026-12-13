@@ -6,8 +6,8 @@
   const spells = [
     { number: "3511010", name: "破晓", element: "光", description: "日轮升起 · 同属性单位落光", legendary: true },
     { number: "3611101", name: "红月", element: "暗", description: "月轮显现 · 持续映照战区", legendary: true },
-    { number: "3211101", name: "心海迷离", element: "水", description: "层叠水镜 · 粉晶莲影 · 使用后重构范围", legendary: true, followup: "仅变阵" },
-    { number: "3111102", name: "原初神炎 洛普修斯", element: "火", description: "火线吸收 · 冠冕显形 · 火球爆发", legendary: true, followup: "仅祈咒" },
+    { number: "3211101", name: "心海迷离", element: "水", description: "水镜绽莲 · 晶瓣涟漪 · 使用后重构范围", legendary: true, followup: "仅变阵" },
+    { number: "3111102", name: "原初神炎 洛普修斯", element: "火", description: "火线吸收 · 冠冕显形 · 神火迸发", legendary: true, followup: "仅祈咒" },
     { number: "3311102", name: "星落之银叶", element: "气", description: "银叶随星尘落入技能槽，回收时从原处升起", legendary: true, followup: "仅收存" },
     { number: "3411102", name: "蔽天阵 血沙", element: "地", description: "沙粒汇聚积威，赤褐法阵横扫所选战区", legendary: true, followup: "仅积威" },
     { number: "3011101", name: "绝对纯净 奥能一心", element: "无", description: "紫银术式逐层聚合，技能槽显示本次奥术增威", legendary: true, scene: "oneness", followup: "仅奥术增威" },
@@ -198,7 +198,7 @@
     return !clip.run && !moon();
   }
   function canChooseTarget() {
-    return (spellParts() && clip.scene !== "time" && !silverleaf() && !bloodSand() &&
+    return (spellParts() && clip.scene !== "time" && !silverleaf() && part.value !== "defend" &&
       (part.value !== "followup" || clip.scene === "snowfield")) || clip.targeted;
   }
   function positions(footprint = false) {
@@ -210,42 +210,49 @@
       return (footprint ? tiles : cards).filter((card) => card.owner_id === 1 && fits(card));
     }
     if (clip.scene) return [target];
-    if (bloodSand()) return cards.filter((card) => card.owner_id === 1);
+    if (bloodSand()) return footprint ? tiles : cards.filter((card) => card.owner_id === 1);
     if (primal()) return [target];
     if (mindSea()) {
       const col = target.col;
       const row = target.row;
       const fits = {
-        single: (card) => card === target,
+        single: (card) => card.col === col && card.row === row,
         front_row: (card) => card.row === 0,
         column: (card) => card.col === col,
         square: (card) => card.col >= Math.min(col, 1) && card.col <= Math.min(col, 1) + 1 &&
           card.row >= Math.min(row, 1) && card.row <= Math.min(row, 1) + 1,
         splash_cross: (card) => Math.abs(card.col - col) + Math.abs(card.row - row) <= 1,
       };
-      return cards.filter((card) => card.owner_id === 1 && fits[mazeArea.value](card));
+      return (footprint ? tiles : cards).filter((card) => card.owner_id === 1 && fits[mazeArea.value](card));
     }
     if (!spellParts() || !group.checked) return [target];
     return cards.filter((card) => card.owner_id === 1 &&
       (clip.number === "3511010" ? card.category === target.category : card.row === target.row));
   }
   function updateTargets() {
-    const sandAttack = bloodSand() && part.value !== "followup" && part.value !== "defend";
-    const hits = canChooseTarget() || sandAttack ? positions(true) : [];
+    const choose = canChooseTarget();
+    const frontOnly = (mindSea() && mazeArea.value === "front_row") ||
+      (clip.scene === "skyward" && skywardArea.value === "front_row");
+    if (frontOnly && target.row !== 0) target = cards.find(card => card.owner_id === 1 && card.row === 0 && card.col === target.col);
+    const hits = choose ? positions(true) : [];
     for (const cell of byID("enemy-grid").children) {
       const col = Number(cell.dataset.col), row = Number(cell.dataset.row);
       const primary = target.col === col && target.row === row;
       if (hits.some(hit => hit.col === col && hit.row === row))
-        cell.dataset.target = !sandAttack && primary ? "primary" : "secondary";
+        cell.dataset.target = primary ? "primary" : "secondary";
       else delete cell.dataset.target;
-      cell.disabled = !canChooseTarget() || (!cell.dataset.instanceId && clip.scene !== "lastStand");
+      cell.disabled = !choose || (frontOnly && row !== 0) || (!cell.dataset.instanceId && clip.scene !== "lastStand");
       cell.setAttribute("aria-pressed", !cell.disabled && primary);
     }
-    byID("target-hint").hidden = !canChooseTarget();
-    byID("target-hint").textContent = clip.scene === "lastStand" ? "可选空格为溅射中心" : "点击占用格切换目标";
-    byID("target-summary").textContent = sandAttack ? "范围覆盖敌方整个棋盘" : hits.length
-      ? "目标 " + hits.map((hit) => hit.name || `${hit.col + 1},${hit.row + 1}`).join("、")
-      : moon() || clip.weather ? "点「结束持续」查看退场" : "";
+    byID("target-hint").hidden = !choose;
+    byID("target-hint").textContent = clip.scene === "lastStand" ? "可选空格为溅射中心" :
+      frontOnly ? "点击前排单位切换落点" : "点击占用格切换目标";
+    const landing = `${target.col + 1}列${target.row + 1}排`;
+    const scope = hits.length === 9 ? "敌方全场" : `范围 ${hits.length} 格`;
+    const result = part.value === "block" ? "仅落点防御" : `命中 ${positions().length} 个单位`;
+    byID("target-summary").textContent = hits.length > 1 ? `${landing} · ${scope} · ${result}` :
+      hits.length ? `目标 ${target.name} · ${landing}` :
+      moon() || clip.weather ? "点「结束持续」查看退场" : "";
   }
   function moon() {
     return clip.number === "3611101";
@@ -451,7 +458,7 @@
     const result = (scene, data) => fire("legendary_vfx", { scene, ...data });
     const cast = (form = skill) => {
       setStatus("施放", true);
-      fire("spell_cast", { attacker: 0, skill: form, target: spellTarget, power: 17, affected_positions: positions(true) });
+      fire("spell_cast", { ...state.pending_spell, skill: form, power: 17 });
     };
     const hit = (form = skill) => {
       setStatus("命中", true);
@@ -546,7 +553,7 @@
     const resolve = castDelay + 960;
     if (stage === "block") {
       after(resolve, () => {
-        setStatus("防御成功", true);
+        setStatus("落点防御", true);
         if (clip.scene === "inferno") infernoBurn(true);
         fire("defense_success", { defender: 1 });
       });
@@ -570,7 +577,11 @@
       type: "unit", owner_id: target.owner_id, position: { col: target.col, row: target.row },
     };
     const state = makeSnapshot(1, spellTarget);
-    const fire = (type, data) => effects.event({ type, data }, state, 0, false);
+    state.pending_spell.affected_positions = positions(true).map(({ owner_id, col, row }) => ({ owner_id, col, row }));
+    const fire = (type, data) => {
+      if (type === "defense_success") data = { ...data, attacker: 0, target_player: 1, target: spellTarget };
+      effects.event({ type, data }, state, 0, false);
+    };
     if (clip.scene) {
       playLegendaryClip(stage, state, skill, spellTarget, fire);
       return;
@@ -585,7 +596,7 @@
     };
     const cast = () => {
       setStatus("施放", true);
-      fire("spell_cast", { attacker: 0, skill, target: spellTarget });
+      fire("spell_cast", { ...state.pending_spell, skill });
     };
     const reform = (area) => {
       setStatus("范围重构", true);
@@ -618,7 +629,7 @@
     };
     const hit = () => {
       if (stage === "block") {
-        setStatus("防御成功", true);
+        setStatus("落点防御", true);
         fire("defense_success", { defender: 1 });
       } else {
         setStatus("命中", true);
