@@ -7,12 +7,21 @@
   const defaults = {
     motion: "full", effects: "normal", largeText: false, manualTriggerOrder: false,
     fanLayout: "fan", fanSpread: 105,
+    muted: false, musicVolume: 35, sfxVolume: 72,
   };
+  const volumeKeys = ["musicVolume", "sfxVolume"];
+  const audioKeys = ["muted", ...volumeKeys];
   function preferences() {
     try {
       const p = { ...defaults, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
       p.fanLayout = p.fanLayout === "flat" ? "flat" : "fan";
       p.fanSpread = Math.max(60, Math.min(125, Number(p.fanSpread) || defaults.fanSpread));
+      p.muted = p.muted === true;
+      for (const key of volumeKeys) {
+        p[key] = Number.isFinite(p[key])
+          ? Math.max(0, Math.min(100, Math.round(p[key])))
+          : defaults[key];
+      }
       return p;
     } catch {
       return { ...defaults };
@@ -30,9 +39,14 @@
   }
   function save(p) {
     try {
+      const before = preferences();
       localStorage.setItem(KEY, JSON.stringify(p));
-      apply();
-      root.dispatchEvent(new CustomEvent("arcane-preferences", { detail: p }));
+      const next = apply();
+      const event = new CustomEvent("arcane-preferences", { detail: next });
+      // Adjusting the mix must not clear a spell or resend trigger preferences.
+      const changed = Object.keys(defaults).filter(key => next[key] !== before[key]);
+      event.audioOnly = changed.length > 0 && changed.every(key => audioKeys.includes(key));
+      root.dispatchEvent(event);
       return true;
     } catch {
       toast("浏览器无法保存设置");
@@ -50,7 +64,7 @@
     document.body.append(node);
     setTimeout(() => node.remove(), 3200);
   }
-  function dialog(title, content, afterOpen) {
+  function dialog(title, content, afterOpen, afterClose) {
     const previous = document.activeElement;
     const host = document.createElement("div");
     host.className = "arcane-dialog-backdrop";
@@ -66,6 +80,7 @@
       host.remove();
       document.removeEventListener("keydown", keydown);
       previous?.focus();
+      afterClose?.();
     }
     function keydown(e) {
       if (e.key === "Escape") {
@@ -98,14 +113,49 @@
   }
   function settings() {
     const p = preferences();
+    let previewed = false;
     dialog(
       "界面设置",
+      '<div class="settings-body">' +
+      '<label class="setting-row">全部静音<input type="checkbox" name="muted"></label>' +
+      '<div class="setting-row volume-row"><label for="music-volume">音乐音量</label><input id="music-volume" name="musicVolume" type="range" min="0" max="100"><output for="music-volume"></output></div>' +
+      '<div class="setting-row volume-row"><label for="sfx-volume">音效音量</label><input id="sfx-volume" name="sfxVolume" type="range" min="0" max="100"><output for="sfx-volume"></output></div>' +
       '<label class="setting-row">动态效果<select name="motion"><option value="full">标准</option><option value="reduced">减少动态效果</option></select></label><label class="setting-row">特效强度<select name="effects"><option value="normal">标准</option><option value="low">轻量</option><option value="off">关闭</option></select></label><label class="setting-row">较大文字<input type="checkbox" name="largeText"></label>' +
       '<label class="setting-row">手牌排列<select name="fanLayout"><option value="fan">扇形</option><option value="flat">平铺</option></select></label>' +
       '<label class="setting-row">手牌间距<input name="fanSpread" type="range" min="60" max="125" aria-label="手牌间距"></label>' +
       '<label class="setting-row">同时触发的效果<select name="triggerOrder"><option value="auto">自动排序</option><option value="manual">手动排序</option></select></label>' +
-      '<p class="setting-order-help">1v1 中，在你的回合决定双方公开效果的结算顺序。更改从下一组生效。</p><div class="dialog-footer"><button class="btn btn-primary" data-save>保存</button></div>',
+      '<p class="setting-order-help">1v1 中，在你的回合决定双方公开效果的结算顺序。更改从下一组生效。</p></div><div class="dialog-footer"><button class="btn btn-primary" data-save>保存</button></div>',
       (host, close) => {
+        host.classList.add("arcane-settings");
+        const muted = host.querySelector("[name=muted]");
+        const sliders = volumeKeys.map(key => host.querySelector("[name=" + key + "]"));
+        muted.checked = p.muted;
+        function readAudio() {
+          const values = { muted: muted.checked };
+          for (const slider of sliders) values[slider.name] = slider.valueAsNumber;
+          return values;
+        }
+        function preview() {
+          previewed = true;
+          root.ArcaneAudio?.setPreferences({ ...p, ...readAudio() });
+        }
+        muted.oninput = preview;
+        for (const slider of sliders) {
+          slider.value = p[slider.name];
+          const update = () => {
+            const percent = slider.value + "%";
+            slider.nextElementSibling.value = percent;
+            slider.setAttribute("aria-valuetext", percent);
+          };
+          update();
+          slider.oninput = () => {
+            update();
+            preview();
+          };
+        }
+        host.querySelector("[name=sfxVolume]").onchange = () => {
+          if (!muted.checked) root.ArcaneAudio?.play("draw");
+        };
         host.querySelector("[name=motion]").value = p.motion;
         host.querySelector("[name=effects]").value = p.effects;
         host.querySelector("[name=largeText]").checked = p.largeText;
@@ -113,21 +163,31 @@
         host.querySelector("[name=fanSpread]").value = p.fanSpread;
         host.querySelector("[name=triggerOrder]").value = p.manualTriggerOrder ? "manual" : "auto";
         host.querySelector("[data-save]").onclick = () => {
-          if (
-            save({
-              ...p,
-              fanLayout: host.querySelector("[name=fanLayout]").value,
-              fanSpread: host.querySelector("[name=fanSpread]").valueAsNumber,
-              motion: host.querySelector("[name=motion]").value,
-              effects: host.querySelector("[name=effects]").value,
-              manualTriggerOrder: host.querySelector("[name=triggerOrder]").value === "manual",
-              largeText: host.querySelector("[name=largeText]").checked,
-            })
-          ) {
+          const values = {
+            ...readAudio(),
+            fanLayout: host.querySelector("[name=fanLayout]").value,
+            fanSpread: host.querySelector("[name=fanSpread]").valueAsNumber,
+            motion: host.querySelector("[name=motion]").value,
+            effects: host.querySelector("[name=effects]").value,
+            manualTriggerOrder: host.querySelector("[name=triggerOrder]").value === "manual",
+            largeText: host.querySelector("[name=largeText]").checked,
+          };
+          // Keep changes from other tabs to settings left untouched here.
+          const next = preferences();
+          const changed = Object.keys(values).filter(
+            key => values[key] !== p[key] && values[key] !== next[key],
+          );
+          if (!changed.length) return close();
+          for (const key of changed) next[key] = values[key];
+          if (save(next)) {
+            previewed = false;
             close();
             toast("设置已保存");
           }
         };
+      },
+      () => {
+        if (previewed) root.ArcaneAudio?.setPreferences(preferences());
       },
     );
   }
@@ -297,7 +357,10 @@
         .forEach(updateArtFocus);
     });
   root.addEventListener("storage", (e) => {
-    if (e.key === KEY) apply();
+    if (e.key === KEY || e.key === null) {
+      const next = apply();
+      root.ArcaneAudio?.setPreferences(next);
+    }
   });
   document.addEventListener("click", (e) => {
     if (e.target.closest("[data-open-settings]")) settings();

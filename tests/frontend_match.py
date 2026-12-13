@@ -41,12 +41,14 @@ async def payment(page):
         for _ in range(amount):
             await page.locator('.payment-token').filter(has=page.locator('span',has_text=names[elem])).click()
     await page.get_by_role('button',name='支付并提交',exact=True).click()
-async def start(browser, from_workbench=False):
+async def start(browser, from_workbench=False, init_script=None):
     room=None if from_workbench else api('/api/test-room/create',{})['room_id']
     pages=[]; errors=[]
     for i in range(2):
         page=await browser.new_page(viewport={'width':1440,'height':1000},ignore_https_errors=True)
         page.set_default_timeout(12000)
+        if init_script:
+            await page.add_init_script(init_script)
         await page.add_init_script("""window.__sent=[]; const NativeWS=WebSocket; window.WebSocket=class extends NativeWS { constructor(...args){super(...args);window.__testSocket=this;} send(data){window.__sent.push(JSON.parse(data));super.send(data);} };""")
         page.on('console',lambda m: (errors.append(m.text),print('CONSOLE',m.text,flush=True)) if m.type=='error' and 'Failed to load resource' not in m.text else None)
         page.on('pageerror',lambda e: (errors.append(str(e)),print('PAGEERROR',str(e),flush=True)))

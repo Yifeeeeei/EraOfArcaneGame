@@ -822,7 +822,8 @@
       !!layer()?.querySelector(".vfx-spell-hit, .vfx-dawn-hit, .vfx-legendary-hit, .vfx-strike, .vfx-departure");
   }
   root.ArcaneEffects = { event, snapshot, clear, statusMarks, hasFinishingImpact };
-  root.addEventListener("arcane-preferences", () => {
+  root.addEventListener("arcane-preferences", (event) => {
+    if (event.audioOnly) return;
     clearTransients();
     syncPersistentScenes();
   });

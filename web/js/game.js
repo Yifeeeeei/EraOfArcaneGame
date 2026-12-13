@@ -327,7 +327,8 @@
             const handPreferences = ref(ArcaneUI.preferences());
             const fanSpread = computed(() => handPreferences.value.fanSpread);
             const fanLayout = computed(() => handPreferences.value.fanLayout);
-            function syncHandSettings() {
+            function syncHandSettings(event) {
+                if (event?.audioOnly) return;
                 handPreferences.value = ArcaneUI.preferences();
             }
             // Measure the shared column, even when the hand is hidden behind the skill pool.
@@ -1417,7 +1418,8 @@
 
             // Settings never advance the game revision or replace a pending decision.
             let orderPreferenceSynced = false;
-            function syncTriggerPreference() {
+            function syncTriggerPreference(event) {
+                if (event?.audioOnly) return;
                 const current = gameState.value?.you?.manual_trigger_order;
                 if (isSpectator || typeof current !== 'boolean' || ws?.readyState !== WebSocket.OPEN) return;
                 const manual = !!window.ArcaneUI?.preferences?.().manualTriggerOrder;
@@ -3587,6 +3589,8 @@
                     window.ArcaneEffects?.clear();
                     revealResult();
                     if (gameState.value?.phase === 'game_over') return;
+                    window.ArcaneBattleAudio?.reset();
+                    window.ArcaneAudio?.reset();
                     connected.value = false;
                     stopConsumeAll('连接已断开 · 一键消耗已停止');
                     connectionStatus.value = code === 4001 ? '此席位已在其他页面连接' : '连接断开';
@@ -3660,6 +3664,10 @@
                 }
                 try { window.ArcaneEffects?.event(evt, gameState.value, mySlot.value, isSpectator); }
                 catch (error) { sendClientLog('warn', 'presentation_event_failed', {error:String(error)}); }
+                if (connected.value && evt.type !== 'state_sync') {
+                    try { window.ArcaneBattleAudio?.event(evt, gameState.value, mySlot.value, isSpectator); }
+                    catch (error) { sendClientLog('warn', 'audio_event_failed', {error:String(error)}); }
+                }
                 if (evt.type === 'legendary_vfx') return;
                 const record = ArcaneBattlePresentation.publicEvent(evt, boardName, {
                     coordinate: boardCoordinate, findCard: findVisibleCard, team: isTeamMatch.value,
@@ -3671,10 +3679,11 @@
                     if (publicEventLog.value.length > 180) publicEventLog.value.pop();
                 }
                 switch (evt.type) {
-                    case 'state_sync':
+                    case 'state_sync': {
                         if (session.revision !== null && d.revision < session.revision) break;
+                        const previous = connected.value ? gameState.value : null;
                         acceptSnapshot(d);
-                        try { window.ArcaneEffects?.snapshot(d, connected.value ? gameState.value : null, mySlot.value, isSpectator); }
+                        try { window.ArcaneEffects?.snapshot(d, previous, mySlot.value, isSpectator); }
                         catch (error) { sendClientLog('warn', 'presentation_snapshot_failed', {error:String(error)}); }
                         if (d.phase === 'game_over' && gameState.value && gameState.value.phase !== 'game_over' &&
                             endedByHeroDefeat && window.ArcaneEffects?.hasFinishingImpact()) {
@@ -3689,6 +3698,10 @@
                             resetDefenseDraft();
                         }
                         gameState.value = d;
+                        try {
+                            window.ArcaneAudio?.match(d, resultKind.value, previous);
+                            window.ArcaneBattleAudio?.snapshot(d, previous, mySlot.value, isSpectator);
+                        } catch (error) { sendClientLog('warn', 'audio_snapshot_failed', {error:String(error)}); }
                         if (!orderPreferenceSynced) syncTriggerPreference();
                         if (isOwnPendingAction.value && d.pending_action.ui?.kind === 'trigger_order' &&
                             (!pendingSelected.value.length || !pendingSelected.value.every(id => pendingCandidateByID(id)))) {
@@ -3706,6 +3719,7 @@
                         logDefenseWindowStateSync(gameState.value);
                         advanceConsumeAll();
                         break;
+                    }
                     case 'defense_delegated': addLog(`${teamName(d.target_player)}将防御交给${teamName(d.defender)}`); break;
                     case 'player_defeated': addLog(`${teamName(d.player)}已败阵`); break;
                     case 'game_setup': addLog('游戏准备完成'); break;
@@ -3917,6 +3931,8 @@
             onUnmounted(() => {
                 revealResult();
                 if (typeof window !== 'undefined') {
+                    window.ArcaneBattleAudio?.reset();
+                    window.ArcaneAudio?.reset();
                     window.removeEventListener('error', onWindowError);
                     window.removeEventListener('arcane-preferences', syncTriggerPreference);
                     window.removeEventListener('arcane-preferences', syncHandSettings);

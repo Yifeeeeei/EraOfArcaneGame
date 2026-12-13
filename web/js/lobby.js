@@ -19,6 +19,7 @@
         else { url.searchParams.delete('mode'); url.searchParams.delete('room'); }
         history.pushState(null, '', url);
         mode.value = next;
+        window.ArcaneAudio?.play(next ? 'draw' : 'discard', { volume: 0.65 });
         error.value = '';
         window.scrollTo(0, 0);
       }

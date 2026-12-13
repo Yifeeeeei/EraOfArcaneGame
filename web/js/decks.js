@@ -199,11 +199,15 @@
           draft.value[zone].push(card.number);
           draftTab.value = zone;
         }
+        window.ArcaneAudio?.play("draw", { volume: 0.75 });
       }
       function removeCard(number) {
         const zone = draft.value[draftTab.value];
         const i = zone.indexOf(number);
-        if (i >= 0) zone.splice(i, 1);
+        if (i >= 0) {
+          zone.splice(i, 1);
+          window.ArcaneAudio?.play("discard", { volume: 0.75 });
+        }
       }
       function loadPreconstructed(recipe) {
         if (busy.value) return;
@@ -216,6 +220,7 @@
         selected.value = cards.value[draft.value.hero] || null;
         draftTab.value = "main";
         showPreconstructed.value = false;
+        window.ArcaneAudio?.play("shuffle");
       }
       function importDeck() {
         if (busy.value) return;
