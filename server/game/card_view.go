@@ -520,7 +520,11 @@ func (e *Engine) projectCardForPlayer(ps *PlayerState, card *CardInstance, isOwn
 		info["effective_attack_power"] = e.effectiveSkillPowerForPurpose(ps.PlayerID, card, skillPurposeAttack)
 		info["effective_attack_boost_power"] = e.effectiveSkillPowerForPurpose(ps.PlayerID, card, skillPurposeAttackBoost)
 		if isOwner {
-			e.addBoostPowerOverrides(info, ps, card)
+			plan := e.attackPowerPlan(ps, card)
+			if plan != nil {
+				info["attack_power_plan"] = plan
+			}
+			e.addBoostPowerOverrides(info, ps, card, plan)
 		}
 		info["action_base_attack_cost"] = e.actionBaseSkillUseCost(ps, card, skillPurposeAttack)
 		info["action_base_attack_boost_cost"] = e.actionBaseSkillUseCost(ps, card, skillPurposeAttackBoost)
@@ -557,8 +561,49 @@ func (e *Engine) projectCardForPlayer(ps *PlayerState, card *CardInstance, isOwn
 	return info
 }
 
+// Standalone power quotes include every matching charge. When several sources
+// can share a charge, the owner needs its index in temp_modifiers and the
+// pre-rounding values to allocate it once, without sending an action.
+type attackPowerPlan struct {
+	Charges []int          `json:"charges,omitempty"`
+	Main    int            `json:"main"`
+	Boost   int            `json:"boost"`
+	ByMain  map[string]int `json:"by_main,omitempty"`
+	Scales  [][2]int       `json:"scales,omitempty"`
+}
+
+func (e *Engine) attackPowerPlan(ps *PlayerState, card *CardInstance) *attackPowerPlan {
+	if e.State.Phase != PhaseMain || !e.mayPlay(ps.PlayerID) {
+		return nil
+	}
+	var charges []int
+	if !cardImmuneToOtherEffects(card) {
+		for i, m := range ps.TempModifiers {
+			if m.RemainingUses > 0 && m.TargetInstanceID == "" && nextPowerBonusApplies(m, card, skillPurposeAttackBoost) {
+				charges = append(charges, i)
+			}
+		}
+	}
+	if len(charges) == 0 && cardPreparationUI(card) == "" {
+		return nil
+	}
+	plan := &attackPowerPlan{Charges: charges}
+	for _, scale := range e.spellPowerScales(ps.PlayerID, card) {
+		plan.Scales = append(plan.Scales, [2]int{scale.Numerator, scale.Denominator})
+	}
+	plan.Main = e.attackPowerBeforeScaling(card, card, skillPurposeAttack)
+	plan.Boost = e.attackPowerBeforeScaling(card, nil, skillPurposeAttackBoost)
+	return plan
+}
+
+func (e *Engine) attackPowerBeforeScaling(card, main *CardInstance, role skillPurpose) int {
+	extra := map[string]any{"stat": "power"}
+	base := e.skillContributionStatsWithData(card.OwnerID, card, main, role, extra).PowerBonus
+	return e.spellPowerBeforeScaling(card.OwnerID, card, base, role, extra)
+}
+
 // Only the owner may receive these keys: main spells include private hand scrolls.
-func (e *Engine) addBoostPowerOverrides(info map[string]any, ps *PlayerState, boost *CardInstance) {
+func (e *Engine) addBoostPowerOverrides(info map[string]any, ps *PlayerState, boost *CardInstance, plan *attackPowerPlan) {
 	modifier, ok := cardBehavior(boost).(SkillContributionModifier)
 	if !ok || !modifier.HasActiveSkillContributionModifier(boost) {
 		return
@@ -578,6 +623,14 @@ func (e *Engine) addBoostPowerOverrides(info map[string]any, ps *PlayerState, bo
 	consider := func(main *CardInstance) {
 		if main == boost || !canBoostMainSpells(boost.Card, boostUse, []*CardInstance{main}) {
 			return
+		}
+		if plan != nil {
+			if raw := e.attackPowerBeforeScaling(boost, main, boostUse); raw != plan.Boost {
+				if plan.ByMain == nil {
+					plan.ByMain = make(map[string]int)
+				}
+				plan.ByMain[main.InstanceID] = raw
+			}
 		}
 		power := e.effectiveSkillPowerForPurposeWithData(ps.PlayerID, boost, main, boostUse, map[string]any{"stat": "power"})
 		if power != info[key] {

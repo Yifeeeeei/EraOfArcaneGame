@@ -2,6 +2,34 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const P = require("./battle-presentation.js");
 
+test("attack previews use paired boosts, including zero power, and keep damage separate", () => {
+  const main = {instance_id:"m", attack:99, power:1, effective_attack_power:3};
+  const boost = {instance_id:"b", effective_attack_boost_power:3, effective_attack_boost_power_by_main:{m:5}};
+  const scroll = {instance_id:"s", power:5};
+  assert.equal(P.attackPower(main).total, 3);
+  assert.deepEqual(P.attackPower(main, [boost, scroll]), {
+    total:13, main:3, boost:10, powers:{m:3,b:5,s:5}, pending:"",
+  });
+  assert.equal(P.attackPower(main, [boost]).total, 8);
+  assert.equal(P.attackPower({...main, is_sorcery:true}), null);
+  assert.equal(P.attackPower(main, [{...boost, effective_attack_boost_power_by_main:{m:0}}]).total, 3);
+  assert.match(P.attackPower(main, [{...boost, copies_spell:true}]).pending, /复制/);
+});
+
+test("only the first qualifying spell receives a shared charge before scaling and weaken", () => {
+  const main = {instance_id:"m", attack_power_plan:{main:7, charges:[0]}};
+  const boost = {instance_id:"b", statuses:{虚弱:1}, attack_power_plan:{
+    charges:[0,1], boost:9, by_main:{m:11}, scales:[[1,2]],
+  }};
+  const mods = [{amount:4,remaining_uses:1}, {amount:2,remaining_uses:1}];
+  const quote = P.attackPower(main, [boost], mods);
+  assert.equal(quote.powers.b, 3); // ceil((11 - 4)/2) - 1
+  assert.equal(quote.total, 10);
+  assert.equal(P.attackPower(main, [boost], mods, {b:5}).total, 12);
+  assert.equal(P.attackPower(main, [boost], mods).total, 10);
+  assert.deepEqual(mods.map(m => m.remaining_uses), [1,1]);
+});
+
 test("an aura can suppress a stack without clearing its duration", () => {
   const unit = {statuses:{眩晕:2,冷却:1},suppressed_statuses:["眩晕"]};
   assert.equal(P.activeStatus(unit, "眩晕"), false);

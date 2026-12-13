@@ -706,14 +706,21 @@ func (e *Engine) effectiveSkillPowerForPurposeWithData(playerID int, skill *Card
 }
 
 func (e *Engine) applySpellPowerModifiers(playerID int, skill *CardInstance, power int, purpose skillPurpose, extra map[string]any, allocated ...spellPowerBonuses) int {
-	power += e.spellStatBonusesWithData(playerID, skill, purpose, extra).PowerBonus
-	power += e.genericSpellBonus(playerID, skill, "威")
-	power += e.temporarySpellPowerBonusForPurpose(playerID, skill, purpose, allocated...)
-	power = e.scaleSpellPower(playerID, skill, power)
+	power = e.spellPowerBeforeScaling(playerID, skill, power, purpose, extra, allocated...)
+	for _, scale := range e.spellPowerScales(playerID, skill) {
+		power = (power*scale.Numerator + scale.Denominator - 1) / scale.Denominator
+	}
 	if weak := skill.Statuses[StatusWeaken]; weak > 0 && e.hasEffectiveStatus(skill, StatusWeaken) {
 		power -= weak
 	}
 	return max(power, 0)
+}
+
+func (e *Engine) spellPowerBeforeScaling(playerID int, skill *CardInstance, power int, purpose skillPurpose, extra map[string]any, allocated ...spellPowerBonuses) int {
+	power += e.spellStatBonusesWithData(playerID, skill, purpose, extra).PowerBonus
+	power += e.genericSpellBonus(playerID, skill, "威")
+	power += e.temporarySpellPowerBonusForPurpose(playerID, skill, purpose, allocated...)
+	return power
 }
 
 func (e *Engine) spellTargetUnit(defenderID int, target SpellTarget) *CardInstance {

@@ -342,7 +342,7 @@
                 <span class="vfx-weather" aria-hidden="true"></span>
                 <div class="action-guide" :class="{ danger: showDefenseWindow, waiting: !isMyTurn && gameState.phase === 'main' }">
                     <div class="guide-kicker">{{ guideKicker }}</div>
-                    <div class="guide-text">{{ currentHint }}</div>
+                    <div class="guide-text"><strong v-if="!compactDock && attackPowerPreview">{{ attackPowerPreview.pending ? '已知威力' : '预计总威力' }} {{ attackPowerPreview.total }} · </strong>{{ currentHint }}</div>
                     <button v-if="selectedHandCard || selectedAttacker || selectedSkill"
                             class="guide-clear"
                             @click="clearSelection">取消选择</button>
@@ -695,8 +695,9 @@
                                                     {{ missingCostText(attackActionCost(entry.card, [])) }}
                                                 </div>
                                                 <button v-if="canBoostWith(entry.card)" type="button" class="boost-btn" :aria-pressed="selectedBoostSkills.includes(entry.card.instance_id)"
+                                                     :aria-label="selectedBoostSkills.includes(entry.card.instance_id) ? '取消强化' : '强化'"
                                                      @click.stop="toggleBoostSkill(entry.card)">
-                                                    {{ selectedBoostSkills.includes(entry.card.instance_id) ? '取消强化' : '强化' }}
+                                                    {{ selectedBoostSkills.includes(entry.card.instance_id) ? '取消' : '强化' }}
                                                 </button>
                                                 <div class="action-peek slot-peek" v-if="skillActionChips(entry.card).length">
                                                     <span v-for="chip in skillActionChips(entry.card)" :key="chip">{{ chip }}</span>
@@ -841,6 +842,12 @@
             </nav>
             <aside id="decision" v-show="!showInspector" class="decision-workspace" aria-label="决策工作区">
                 <header class="workspace-heading"><span>当前决策</span><button v-if="activePreviewCard" class="mini-btn" data-inspect @click="showCardDetail(activePreviewCard)">查看卡牌</button><small>{{ decisionOwnerLabel }}</small></header>
+                <div v-if="attackPowerPreview" class="attack-power" data-attack-summary="power" role="status" aria-atomic="true"
+                     title="按已选法术和当前场面预估，选定目标或触发其他效果后威力可能变化。">
+                    <span>{{ attackPowerPreview.pending ? '已知威力' : '预计总威力' }} <strong>{{ attackPowerPreview.total }}</strong></span>
+                    <span v-if="attackPowerPreview.pending">{{ attackPowerPreview.pending }}</span>
+                    <span v-else>主攻 {{ attackPowerPreview.main }} ＋ 强化 {{ attackPowerPreview.boost }}</span>
+                </div>
                 <div v-if="decisionError" role="alert" class="decision-error">{{ decisionError }}</div>
                 <div v-if="actionBusy" class="submission-status" role="status">{{ decisionError ? '服务器已返回错误，正在同步战场…' : '操作已发送，等待服务器回执与状态…' }}<button data-reconnect class="mini-btn" @click="reloadMatch">长时间无响应？重连核对</button></div>
                 <div v-if="workspaceMode === 'review'" class="action-review"><div class="decision-scroll">
@@ -1264,8 +1271,11 @@
                     <div class="decision-confirm"><button class="btn" @click="squareAreaRequest=null">重新选择目标</button></div>
                 </div>
                 <div v-if="workspaceMode === 'idle'" class="workspace-idle">
-                    <div class="eyebrow">{{ isMyTurn ? '行动准备' : '等待交接' }}</div>
-                    <h2>{{ guideKicker }}</h2><p>{{ currentHint }}</p>
+                    <template v-if="!attackPowerPreview">
+                        <div class="eyebrow">{{ isMyTurn ? '行动准备' : '等待交接' }}</div>
+                        <h2>{{ guideKicker }}</h2>
+                    </template>
+                    <p>{{ currentHint }}</p>
                     <button v-for="card in teamReactions" :key="card.instance_id" type="button" class="btn" :disabled="actionBusy" @click="teamReact(card)">响应 · {{ card.name }}</button>
                     <button v-if="selectedHandCard || selectedAttacker || selectedMainSpell" class="btn" @click="clearSelection">取消本地选择</button>
                     <div v-if="selectedMainSpell" class="local-selection">
@@ -1277,7 +1287,7 @@
                                 <span>强化 · {{ attackBoostCards.length }} 张</span>
                                 <button v-for="card in attackBoostCards" :key="card.instance_id" type="button"
                                     :aria-label="'取消强化 ' + card.name" @click="toggleBoostSkill(card)">
-                                    {{ card.name }} <span aria-hidden="true">×</span>
+                                    {{ card.name }} <span v-if="attackPowerPreview?.powers[card.instance_id] != null">+{{ attackPowerPreview.powers[card.instance_id] }}</span> <span aria-hidden="true">×</span>
                                 </button>
                             </div>
                             <p class="boost-hint">可用任意张合法法术强化。强化牌默认不触发自身的“攻击时”效果。</p>

@@ -133,25 +133,37 @@ async def exercise_multiple_boosts(browser):
     await scroll.wait_for()
     before = (await state(attacker))["you"]
     spells = {c["number"]: c["instance_id"] for c in before["skills"] + before["hand"] if c}
+    await attacker.evaluate("window.__sent = []")
     await select_cast(attacker, "冰锥术")
     assert await attacker.locator('[data-attack-summary="main"]').inner_text() == "主攻 · 冰锥术"
+    total = attacker.locator('[data-attack-summary="power"] strong')
+    assert await total.inner_text() == "3"
     assert not await attacker.locator(f'.my-board [data-instance-id="{spells["3221002"]}"] .boost-btn').count()
     boost = attacker.locator(f'.my-board [data-instance-id="{spells["3221003"]}"]')
     await boost.locator(".boost-btn").click()
     assert "威5" in await boost.inner_text()
+    assert await total.inner_text() == "8"
     await scroll.focus()
     await attacker.locator(".fan-boost").click()
     ledger = attacker.locator(".attack-boost-list")
     assert await ledger.locator("button").count() == 2
+    assert await total.inner_text() == "13"
+    assert "主攻 3 ＋ 强化 10" in await attacker.locator(".attack-power").inner_text()
     await ledger.get_by_role("button", name="取消强化 火流星卷轴").click()
     assert await ledger.locator("button").count() == 1
+    assert await total.inner_text() == "8"
     assert await boost.locator(".boost-btn").get_attribute("aria-pressed") == "true"
     await scroll.focus()
     await attacker.locator(".fan-boost").click()
+    assert await total.inner_text() == "13"
+    assert not await attacker.evaluate('window.__sent.some(m => m.action === "cast_spell")')
     await attacker.locator(".opponent-board .unit-img").first.click()
+    if await attacker.evaluate("!!window.__arcaneDebug.paymentRequest.value"):
+        assert await total.inner_text() == "13"
     await payment(attacker)
     await commit(attacker)
     await defender.wait_for_function("window.__arcaneDebug.showDefenseWindow.value")
+    await total.wait_for(state="detached")
     cast = await attacker.evaluate('window.__sent.filter(m => m.action === "cast_spell").at(-1).data')
     assert cast["instance_id"] == spells["3221002"] and cast["boost_ids"] == [spells["3221003"], spells["2121011"]], cast
     assert await defender.evaluate("window.__arcaneDebug.pendingSpellView.value.power") == 13
@@ -201,6 +213,7 @@ async def exercise_free_boost(browser):
     assert sum((await state(attacker))["you"]["elements"].values()) == 0
     await select_cast(attacker, "雷击")
     await attacker.locator(".my-board .slot").filter(has_text="静电脉冲").locator(".boost-btn").click()
+    assert await attacker.locator('[data-attack-summary="power"] strong').inner_text() == "6"
     await attacker.locator(".opponent-board .unit-img").first.click()
     assert not await attacker.evaluate("window.__arcaneDebug.paymentRequest.value")
     await commit(attacker)

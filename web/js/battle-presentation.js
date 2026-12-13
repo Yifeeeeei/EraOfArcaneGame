@@ -81,6 +81,49 @@
   function needsTarget(spell) {
     return !!spell?.needs_target;
   }
+  // A cast uses the main first, then learned/bound boosts, then scrolls.
+  // Quotes are independent of attack damage and never mutate the snapshot.
+  function attackPower(main, boosts = [], modifiers = [], preparation = {}) {
+    if (!main || main.is_sorcery) return null;
+    const sources = [main, ...boosts];
+    const left = (modifiers || []).map(m => m.remaining_uses || 0);
+    const powers = {};
+    let total = 0, pending = "";
+    for (const card of sources) {
+      const id = card.instance_id;
+      if (card.copies_spell) {
+        pending = "待选择复制法术";
+        continue;
+      }
+      const bonus = preparation[id] || 0;
+      if (!bonus && !pending) {
+        if (card.preparation === "fire_consume") pending = "待消耗伙伴";
+        if (card === main && card.preparation === "companion_support") pending = "待选择支援";
+      }
+      const plan = card.attack_power_plan;
+      let power;
+      if (plan) {
+        power = (card === main ? plan.main : plan.by_main?.[main.instance_id] ?? plan.boost) + bonus;
+        for (const i of plan.charges || []) {
+          // The quote already includes the charge. Remove it if an earlier
+          // source used it, before applying rounding and weakening.
+          if (left[i] > 0) left[i]--;
+          else power -= modifiers[i]?.amount || 0;
+        }
+        for (const [num, den] of plan.scales || []) power = Math.ceil(power * num / den);
+        if (activeStatus(card, "虚弱")) power -= card.statuses["虚弱"];
+      } else {
+        const quoted = card === main
+          ? card.effective_attack_power ?? card.next_attack_power
+          : card.effective_attack_boost_power_by_main?.[main.instance_id] ?? card.effective_attack_boost_power;
+        power = (quoted ?? card.power ?? 0) + bonus;
+      }
+      powers[id] = Math.max(0, power);
+      total += powers[id];
+    }
+    const mainPower = powers[main.instance_id] ?? 0;
+    return {total, main: mainPower, boost: total - mainPower, powers, pending};
+  }
   function combatStats(card, declaredPower) {
     if (!card || card.hidden || card.is_hidden) return [];
     const nextAttack = declaredPower == null && Number.isFinite(card.next_attack_power);
@@ -278,7 +321,7 @@
     const seat = Number.isInteger(owner) && owner >= 0 ? boardName(owner) : "";
     return {label, text:join(seat, visibleName(card), note), tone};
   }
-  const api = { lifePercent, activeStatus, statuses, slotPages, cardPage, needsTarget, combatStats, boundSkillEntries, consumeActionLabel, abilityLabel, publicEvent };
+  const api = { lifePercent, activeStatus, statuses, slotPages, cardPage, needsTarget, attackPower, combatStats, boundSkillEntries, consumeActionLabel, abilityLabel, publicEvent };
   if (typeof module !== "undefined") module.exports = api;
   root.ArcaneBattlePresentation = api;
 })(typeof window === "undefined" ? globalThis : window);

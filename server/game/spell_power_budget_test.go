@@ -2,6 +2,36 @@ package game
 
 import "testing"
 
+func TestOwnerAttackPowerPlanQuotesSharedChargesBeforeScaling(t *testing.T) {
+	e := setupReportedBugEngine(t)
+	p := e.State.Players[0]
+	main := readySkill(baseCard(t, "2221008"), 0) // water scroll
+	boost := readySkill(baseCard(t, "3221003"), 0)
+	p.Hand, p.Skills[0] = []*CardInstance{main}, boost
+	p.Equipment[0] = NewCardInstance(baseCard(t, "2611102"), 0, 1) // halve, round up
+	if e.projectCardForPlayer(p, boost, true)["attack_power_plan"] != nil {
+		t.Fatal("ordinary cards should use the existing per-role quotes")
+	}
+	e.addNextElementSpellPowerBonus(0, "水", 4)
+	before := e.effectiveSpellPower(0, main, []*CardInstance{boost})
+	owner := e.playerStateToInfo(p, true)
+	scroll := owner["hand"].([]map[string]any)[0]["attack_power_plan"].(*attackPowerPlan)
+	plan := owner["skills"].([]any)[0].(map[string]any)["attack_power_plan"].(*attackPowerPlan)
+	if len(scroll.Charges) != 1 || len(plan.Charges) != 1 || scroll.Charges[0] != plan.Charges[0] ||
+		len(plan.Scales) != 1 || plan.Scales[0] != [2]int{1, 2} || plan.ByMain[main.InstanceID] != 9 {
+		t.Fatalf("expected shared water charge and paired +2 before rounding: %+v %+v", scroll, plan)
+	}
+	// Only the main receives the +4. Halve main and boost separately.
+	charge := p.TempModifiers[plan.Charges[0]]
+	got := (scroll.Main+1)/2 + (plan.ByMain[main.InstanceID]-charge.Amount+1)/2
+	if got != before || charge.RemainingUses != 1 || main.IsHorizontal || boost.IsHorizontal {
+		t.Fatalf("preview %d want %d without spending the charge or using cards", got, before)
+	}
+	if public := e.projectCardForPlayer(p, boost, false); public["attack_power_plan"] != nil {
+		t.Fatal("opponents must not see an owner's attack planning data")
+	}
+}
+
 func TestThunderlightCrownChargesAreSpentByDefense(t *testing.T) {
 	e := setupEffectTest(t)
 	defender := e.State.Players[1]

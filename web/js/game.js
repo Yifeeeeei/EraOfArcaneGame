@@ -2140,6 +2140,22 @@
             // Boost skill selection for attack casting
             const selectedBoostSkills = ref([]);
             const attackBoostCards = computed(() => selectedBoostSkills.value.map(defensePaymentCardById).filter(Boolean));
+            const attackPowerPreview = computed(() => {
+                const main = selectedMainSpell.value;
+                if (!main || gameState.value?.phase !== 'main') return null;
+                const request = actionDraft.value || paymentRequest.value;
+                if (request && request.data.instance_id !== main.instance_id) return null;
+                const preparation = {};
+                const unit = findVisibleCard(selectedSpellScrollConsumeId.value || selectedSpellPowerConsumeId.value);
+                if (unit) {
+                    const source = selectedSpellScrollConsumeId.value ? main : selectedSkillPowerConsumeSource();
+                    if (source) preparation[source.instance_id] = totalCost(unit.elements_cost);
+                }
+                const support = findVisibleCard(selectedSpellScrollSupportId.value);
+                if (support) preparation[main.instance_id] = Math.max(0, support.current_life) + cardLoadValue(support);
+                const { skills, cards } = splitActionCostCards(selectedBoostSkills.value);
+                return ArcaneBattlePresentation.attackPower(main, [...skills, ...cards], myState.value.temp_modifiers, preparation);
+            });
             const pendingExtraTargetCast = ref(null);
 
             function canBoostWith(skill) {
@@ -2780,10 +2796,7 @@
                     if (currentDefenseSource.value?.instance_id === card.instance_id) power = defensePower(card);
                     else if (defenseStep.value !== 0 && availableBoostSkills.value.some(c => c.instance_id === card.instance_id)) power = defenseBoostPower(card);
                     else if (canUseSkillAsDefense(card)) power = defensePower(card);
-                } else if (selectedBoostSkills.value.includes(card.instance_id)) {
-                    const mainID = selectedMainSpell.value?.instance_id;
-                    power = card.effective_attack_boost_power_by_main?.[mainID] ?? card.effective_attack_boost_power ?? card.power;
-                }
+                } else power = attackPowerPreview.value?.powers[card.instance_id];
                 return ArcaneBattlePresentation.combatStats(card, power);
             }
 
@@ -3941,7 +3954,7 @@
                 handleUnitImageClick, handleTerrainClick,
                 canAttackWith, selectAttacker, isAttackTarget,
                 abilityLabel, consumeActionLabel, compactAbilityLabel, castDetailSkill, useDetailAbility,
-                canCastSkill, selectSkillToCast, canBoostWith, toggleBoostSkill, attackBoostCards, skillSlotStats, noDefend,
+                canCastSkill, selectSkillToCast, canBoostWith, toggleBoostSkill, attackBoostCards, attackPowerPreview, skillSlotStats, noDefend,
                 guideKicker, currentHint, waitingNotice, clearSelection, statusEntries,
                 hasActiveTargeting, activeTargetSpell, isValidOpponentTarget, isSpellTarget, isFriendlySpellTarget, isFriendlyHeroSpellTarget, handleMyHeroClick, canUseMyCell, teamRackClick,
                 myBoardOwnerID, opponentBoardOwnerID, isPendingSpellCenter, isPendingSpellAffected, boardCoordinate, boardName,
