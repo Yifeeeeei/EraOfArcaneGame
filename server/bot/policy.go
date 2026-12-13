@@ -100,7 +100,9 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 			}
 		}
 		keep := good >= 2 && cost <= 5
-		if p.profile == DreamWaterProfileID {
+		if p.encounter != "" {
+			keep = p.riverKeep(s)
+		} else if p.profile == DreamWaterProfileID {
 			keep = dreamKeepsHand(s)
 		} else if p.profile == DawnProfileID {
 			keep = dawnKeepsHand(s)
@@ -108,6 +110,9 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 			keep = p.thunderMulligan(s)
 		}
 		d = Decision{action("mulligan", map[string]any{"keep": keep}), fmt.Sprintf("起手资源评估：%d 个早期资源权重，保留=%t", good, keep)}
+		if p.encounter != "" {
+			d.Reason = fmt.Sprintf("检查早期负载与本关关键伙伴，保留=%t", keep)
+		}
 		if p.isThunderlight() {
 			d.Reason = fmt.Sprintf("雷光起手：按稳定来源、检索和抽滤评估，保留=%t", keep)
 		}
@@ -127,6 +132,8 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 		case "defense_window":
 			if s.Mode == game.ModeTeams && s.Spell != nil && s.Spell.TargetPlayer != s.You.ID {
 				d = Decision{action("no_defend", nil), "AI 只处理自己战场的防御"}
+			} else if p.encounter != "" {
+				d = p.riverDefend(s, observation.Cards)
 			} else if p.profile == DreamWaterProfileID {
 				d = p.dreamDefend(s, observation.Cards)
 			} else if p.profile == DawnProfileID {
@@ -135,7 +142,9 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 				d = p.defend(s, observation.Cards)
 			}
 		case "main":
-			if p.profile == DreamWaterProfileID {
+			if p.encounter != "" {
+				d = p.riverMain(s, observation.Cards)
+			} else if p.profile == DreamWaterProfileID {
 				d = p.dreamMain(s, observation.Cards)
 			} else if p.profile == DawnProfileID {
 				d = p.dawnMain(s, observation.Cards)

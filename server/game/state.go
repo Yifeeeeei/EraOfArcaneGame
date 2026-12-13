@@ -232,6 +232,9 @@ func (e *Engine) initPlayerCards(ps *PlayerState, turn int) {
 
 	// Create hero
 	heroCard := cardDB[ps.DeckDef.HeroID]
+	if e.adventure != nil && ps.PlayerID == 1 {
+		heroCard = e.adventure.hero()
+	}
 	ps.Hero = e.newCardInstance(heroCard, ps.PlayerID, turn)
 	ps.Hero.IsHorizontal = false // hero starts vertical
 	ps.Hero.Position = &Position{Col: 1, Row: 1}
@@ -494,12 +497,13 @@ type SpellPowerSource struct {
 
 // SpellTarget represents the target of a spell
 type SpellTarget struct {
-	Area        SpellArea `json:"area,omitempty"`
-	ignoreRange bool      // Effect-owned grant; never accepted from player JSON.
-	AreaOrigin  *Position `json:"area_origin,omitempty"`
-	Type        string    `json:"type"`     // "unit" or "area"
-	Position    Position  `json:"position"` // for unit targets
-	OwnerID     *int      `json:"owner_id,omitempty"`
+	Area        SpellArea     `json:"area,omitempty"`
+	ignoreRange bool          // Effect-owned grant; never accepted from player JSON.
+	lockedUnit  *CardInstance // A unit-specific effect cannot hit a later occupant.
+	AreaOrigin  *Position     `json:"area_origin,omitempty"`
+	Type        string        `json:"type"`     // "unit" or "area"
+	Position    Position      `json:"position"` // for unit targets
+	OwnerID     *int          `json:"owner_id,omitempty"`
 }
 
 // NewGameState creates a new game state

@@ -5,6 +5,8 @@ server/server
 *.db
 tmp/
 server/logs/
+server/saves/
+server/api/saves/
 docs/project/
 agent-data/
 

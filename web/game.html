@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="css/battle-teams.css">
     <link rel="stylesheet" href="css/battle-dock.css">
     <link rel="stylesheet" href="css/battle-mobile.css">
+    <link rel="stylesheet" href="css/adventure-battle.css">
     <script src="js/tutorial.js"></script>
     <script src="assets/card-keyword-index.js"></script>
     <script src="js/card-keywords.js"></script>
@@ -23,6 +24,8 @@
     <script src="js/arcane-audio.js" data-music="throne"></script>
     <script src="js/deck-store.js"></script>
     <script src="js/match-sessions.js"></script>
+    <script src="js/adventure-client.js"></script>
+    <script src="js/adventure-story.js"></script>
     <script src="js/board-view.js"></script>
     <script src="js/battle-presentation.js"></script>
     <script src="js/payment-choice.js"></script>
@@ -33,8 +36,12 @@
 <body class="match-page">
     <div id="app" v-cloak>
         <header class="match-status">
-            <a href="/" class="brand" @click.prevent="returnToLobby"><span v-html="crest"></span><span><strong>奥术纪元</strong><small>ERA OF ARCANE</small></span></a>
-            <span class="match-room">房间 {{ roomID }}<template v-if="gameState"> · <template v-if="gameState.phase === 'mulligan'">起手准备</template><template v-else>第 {{ gameState.turn_number }} 回合</template></template></span>
+            <a :href="homeURL" class="brand" @click.prevent="returnToLobby"><span v-html="crest"></span><span><strong>{{ riverSeat ? '返回暗河' : '奥术纪元' }}</strong><small>{{ riverSeat ? 'THE UNDERGROUND RIVER' : 'ERA OF ARCANE' }}</small></span></a>
+            <button v-if="adventure" type="button" data-adventure-guide class="match-room river-guide" @click="$refs.riverNotes.showModal()">
+                {{ riverTitle }} · 战情与遗物 {{ adventure.relics.length || '' }} <span aria-hidden="true">◇</span>
+            </button>
+            <span v-else-if="riverSeat" class="match-room">暗河归途</span>
+            <span v-else class="match-room">房间 {{ roomID }}<template v-if="gameState"> · <template v-if="gameState.phase === 'mulligan'">起手准备</template><template v-else>第 {{ gameState.turn_number }} 回合</template></template></span>
             <span class="match-turn" v-if="gameState && gameState.phase !== 'game_over' && gameState.phase !== 'mulligan'">{{ isTeamMatch ? (gameState.active_team === 0 ? '甲队回合' : '乙队回合') : '回合：' + (isSpectator ? '玩家' + ((gameState.current_turn || 0) + 1) : isMyTurn ? '己方' : '对方') }}</span>
             <strong aria-live="polite"><template v-if="gameState">决策：</template>{{ decisionOwnerLabel }}</strong>
             <span class="connection-dot">{{ connected ? '已连接' : '已断线' }}</span>
@@ -60,7 +67,7 @@
                 <p v-if="gameState">战场仍在此处。<br>重新连接后，将同步最新状态。</p>
                 <p v-else-if="!error && connectionStatus !== '此席位已在其他页面连接'">正在为你打开这场对决。</p>
                 <div v-if="error" class="error-msg">{{ error }}</div>
-                <div class="scene-actions"><button v-if="gameState" data-reconnect class="btn btn-primary" @click="reloadMatch">重连并同步</button><a href="/" class="btn">返回大厅</a></div>
+                <div class="scene-actions"><button v-if="gameState" data-reconnect class="btn btn-primary" @click="reloadMatch">重连并同步</button><a :href="homeURL" class="btn">{{ riverSeat ? '返回暗河' : '返回大厅' }}</a></div>
                 <details v-if="tutorialUnusedSkills.length" class="tutorial-unused"><summary>本教程暂不用的技能（{{ tutorialUnusedSkills.length }} 张）</summary><button v-for="card in tutorialUnusedSkills" :key="card.instance_id" class="mini-btn" data-inspect @click="showCardDetail(card)">{{ card.name }} · 查看</button></details>
                 <p v-if="gameState" class="connection-footnote">刚才的行动不会自动重发。<br>连接恢复后，请先核对战场与当前决策。</p>
             </div>
@@ -74,7 +81,7 @@
                         <p v-if="roomRequiresReady">{{ isTeamMatch ? '四名玩家准备后进入起手阶段。' : '双方准备后进入起手阶段。' }}</p>
                         <p v-else>席位就绪后进入起手阶段。</p>
                     </div>
-                    <a href="/" class="btn">离开房间</a>
+                    <a :href="homeURL" class="btn">{{ riverSeat ? '返回暗河' : '离开房间' }}</a>
                 </header>
                 <div class="waiting-seats">
                     <template v-for="(seats, group) in roomGroups" :key="group">
@@ -105,7 +112,7 @@
                 <section class="waiting-invite">
                     <div><span class="eyebrow">房间号</span><strong>{{ roomID }}</strong></div>
                     <div class="room-waiting-actions">
-                        <button type="button" class="btn" @click="copyRoomLink">复制邀请链接</button>
+                        <button v-if="!riverSeat" type="button" class="btn" @click="copyRoomLink">复制邀请链接</button>
                         <button v-if="roomRequiresReady && !isSpectator && mySlot >= 0" type="button" class="btn btn-primary" data-room-ready
                                 :aria-pressed="!!roomSeats[mySlot]?.ready" @click="roomLobbyAction('room_ready',{ready:!roomSeats[mySlot]?.ready})">{{ roomSeats[mySlot]?.ready ? '取消准备' : '准备' }}</button>
                     </div>
@@ -124,14 +131,31 @@
             <div class="result-center">
                 <div class="result-crest" v-html="crest"></div>
                 <h2 id="result-title" :class="resultKind">{{ resultTitle }}</h2>
-                <div class="result-motto">{{ resultMotto }}</div>
+                <div class="result-motto">{{ adventure ? riverTitle : resultMotto }}</div>
                 <p v-if="gameState.bot_error" class="notice-error" role="alert">{{ gameState.bot_error }}</p>
                 <div class="result-stats"><div><strong>{{ String(gameState.turn_number || 0).padStart(2,'0') }}</strong><small>结束回合</small></div><div v-if="resultHero"><strong>{{ resultHero.current_life }} / {{ resultHero.max_life ?? resultHero.life }}</strong><small>{{ isSpectator ? (gameState.winner === -2 ? '玩家1人物生命' : '获胜人物生命') : '人物剩余生命' }}</small></div><div><strong>{{ roomID }}</strong><small>对局房间</small></div></div>
                 <div v-if="tutorial?.completed" class="tutorial-complete"><h3>教程完成</h3><p>你已亲手召唤、装备、学习技能、完成法术攻防与弃牌，并击败敌方人物。可以回到大厅，用预组开始单人练习。</p><button class="btn" @click="restartTutorial">再练一次</button></div>
                 <p class="result-summary">{{ resultSummary }}</p><p class="result-hero-name">{{ resultHero?.name }}</p>
-                <div class="scene-actions"><button class="btn" @click="resultDismissed=true; localLogOpen=false; openMobileSection('battle-log')">查看战场与记录</button><a href="/" class="btn btn-primary">返回大厅 →</a></div>
+                <div class="scene-actions"><button class="btn" @click="resultDismissed=true; localLogOpen=false; openMobileSection('battle-log')">查看战场与记录</button><a :href="homeURL" class="btn btn-primary" data-result-return>{{ riverSeat ? riverReturn : '返回大厅' }} →</a></div>
             </div>
         </div>
+
+        <dialog v-if="adventure" ref="riverNotes" class="river-notes" aria-labelledby="river-note-title" @click.self="$refs.riverNotes.close()">
+            <article>
+                <h2 id="river-note-title">{{ riverTitle }} <small v-if="adventure.hard">余烬</small></h2>
+                <p>{{ riverPlace.threat }}</p>
+                <p v-if="adventure.aid">援护仍可用。归剑预告时，点击「请求援护」让艾尔文截下一剑。可在结束回合前更改，整场仅一次。</p>
+                <p v-if="adventure.aided">艾尔文已经拦下第 {{ adventure.aided }} 剑。</p>
+                <section v-for="id in adventure.relics" :key="id" :class="{spent:adventure.used.includes(id)}">
+                    <img :src="'/assets/adventure/' + id + '.webp'" alt="">
+                    <h3>{{ riverBook?.relics[id]?.name || '遗物' }} <small>{{ adventure.used.includes(id) ? '本战已触发' : '尚未触发' }}</small></h3>
+                    <p>{{ riverBook?.relics[id]?.text }}</p>
+                </section>
+                <h3>暗河涨潮 · 第 {{ adventure.tide_round || 1 }} 轮</h3>
+                <p>第 13 轮起，每轮结束时双方人物同时流失 1 生命，护盾不能阻挡。第 16 轮起改为 2，之后每 4 轮再加 1。平局可免费重赛。</p>
+                <button class="btn btn-primary" autofocus @click="$refs.riverNotes.close()">回到战场</button>
+            </article>
+        </dialog>
 
         <!-- ═══ CONTEXT MENU ═══ -->
         <div v-if="contextMenu.show" class="context-menu" role="menu" aria-label="卡牌操作" :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px' }" @click.stop @keydown="menuKeydown">
@@ -593,7 +617,15 @@
 
                     <!-- Divider -->
                     <div class="battlefield-divider vfx-moon-anchor">
-                        <span class="divider-text">
+                        <span v-if="adventure?.warning" class="river-omen" role="status">
+                            <span>中列归剑 · {{ adventure.warning }} 威 2 攻</span>
+                            <button v-if="adventure.aid" type="button" :disabled="!adventure.can_aid || actionBusy || !!actionDraft || !!paymentRequest"
+                                    data-adventure-aid :aria-pressed="adventure.aid_enabled" @click="toggleRiverAid">{{ adventure.aid_enabled ? '已请求 · 撤回' : '请求援护' }}</button>
+                        </span>
+                        <span v-else-if="adventure?.tide_round >= 11" class="river-tide" role="status">
+                            第 {{ adventure.tide_round }} 轮 · {{ adventure.tide ? '涨潮 · 轮末双方 −' + adventure.tide + ' 生命' : '第 13 轮涨潮' }}
+                        </span>
+                        <span v-else class="divider-text">
                             回合 {{ gameState.turn_number }}
                             <span class="turn-indicator" :class="isMyTurn ? 'my-turn' : 'opp-turn'">
                                 {{ isSpectator ? '玩家' + (gameState.current_turn + 1) + '的回合' : isMyTurn ? '你的回合' : '对手回合' }}
@@ -620,6 +652,9 @@
                                  :title="boardCoordinate(col,row)"
                                  :class="{
                                      occupied: getMyUnit(col, row),
+                                     'river-line': col === 1 && adventure?.warning > 0,
+                                     'river-mark': adventure?.target_id && adventure.target_id === getMyUnit(col,row)?.instance_id,
+                                     'river-protected': adventure?.aid_enabled,
                                      stealthed: getMyUnit(col,row)?.has_stealth,
                                      'has-terrain': getMyTerrain(col, row),
                                      'front-row': row === myFrontRow,
@@ -1309,7 +1344,7 @@
                 <button v-if="!tutorial && isMyTurn && gameState.phase === 'main'" type="button" class="btn" data-inspect @click="toggleConsumeAll"
                         :disabled="!consumeSequence && !canStartConsumeAll" title="按人物、伙伴、装备、地形的顺序，逐张消耗有负载的卡牌">{{ consumeSequence ? '停止后续消耗' : '一键消耗' }}</button>
                 <div class="match-actions" v-if="canUseMatchActions">
-                    <button @click="offerDraw" class="btn-match-action draw" :disabled="outgoingDrawOffer">
+                    <button v-if="!riverSeat" @click="offerDraw" class="btn-match-action draw" :disabled="outgoingDrawOffer">
                         {{ outgoingDrawOffer ? '等待和局回应' : '求和' }}
                     </button>
                     <button @click="surrender" class="btn-match-action surrender">投降</button>

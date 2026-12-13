@@ -584,7 +584,11 @@ func (e *Engine) attackPowerPlan(ps *PlayerState, card *CardInstance) *attackPow
 			}
 		}
 	}
-	if len(charges) == 0 && cardPreparationUI(card) == "" {
+	// The conditional scabbard bonus is added only to a lone main. Give the
+	// owner the pre-scaling value so it can be added before rounding and weaken.
+	scabbard := ps.PlayerID == 0 && e.relicAvailable("scabbard") &&
+		isCombatSpellCard(card.Card) && canUseSkillForPurpose(card.Card, skillPurposeAttack)
+	if len(charges) == 0 && cardPreparationUI(card) == "" && !scabbard {
 		return nil
 	}
 	plan := &attackPowerPlan{Charges: charges}

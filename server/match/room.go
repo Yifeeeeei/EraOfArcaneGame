@@ -33,6 +33,7 @@ type Room struct {
 	botDone          chan struct{}
 	botError         string
 	tutorialPlayerID string
+	adventure        *adventureSeat
 	defenseTimer     *time.Timer
 	defenseWindowID  uint64
 	defenseRevision  uint64
@@ -123,6 +124,10 @@ func (rm *RoomManager) CreateTeamRoom(testMode bool) *Room {
 func (r *Room) Capacity() int { return r.Mode.Seats() }
 
 func (rm *RoomManager) createConfiguredRoom(mode game.MatchMode, testMode bool, owner string, opponent *RoomPlayer) *Room {
+	return rm.reserveRoom(mode, testMode, owner, opponent, nil)
+}
+
+func (rm *RoomManager) reserveRoom(mode game.MatchMode, testMode bool, owner string, opponent *RoomPlayer, campaign *adventureSeat) *Room {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
 
@@ -143,6 +148,7 @@ func (rm *RoomManager) createConfiguredRoom(mode game.MatchMode, testMode bool, 
 		Spectators:       make(map[string]*RoomSpectator),
 		manager:          rm,
 		tutorialPlayerID: owner,
+		adventure:        campaign,
 	}
 	// Reserve AI seats before any caller can discover the room.
 	room.Players[1] = opponent
@@ -177,6 +183,9 @@ func (r *Room) ConnectSpectator(spectatorID, name string, sendFn func(game.GameE
 	}
 	if r.tutorialPlayerID != "" {
 		return SpectatorSeat{}, fmt.Errorf("教学房间不开放观战")
+	}
+	if r.adventure != nil {
+		return SpectatorSeat{}, fmt.Errorf("冒险房间不开放观战")
 	}
 
 	if r.Spectators == nil {
@@ -284,6 +293,12 @@ func (r *Room) JoinRoomAt(playerID, name string, deck *model.Deck, requested int
 			return PlayerSeat{}, fmt.Errorf("这是独立教学房间，请从大厅开始自己的教程")
 		}
 		deck, _ = game.TutorialDecks()
+	}
+	if r.adventure != nil {
+		if playerID != r.adventure.owner {
+			return PlayerSeat{}, fmt.Errorf("请从自己的冒险地图进入")
+		}
+		deck, name = r.adventure.deck, "蕾曦娅"
 	}
 	if requested < -1 || requested >= r.Capacity() {
 		return PlayerSeat{}, fmt.Errorf("invalid room seat")
@@ -572,9 +587,7 @@ func (r *Room) StartGame() error {
 	r.isStarting = true
 
 	// Create engine with event callback
-	engine := game.NewEngine(r.ID, func(event game.GameEvent, targetPlayer int) {
-		r.sendGameEvent(event, targetPlayer)
-	})
+	engine := r.newRoomEngine()
 	r.mu.Unlock()
 
 	// Setup game
@@ -582,6 +595,8 @@ func (r *Room) StartGame() error {
 	var err error
 	if isTutorial {
 		err = engine.SetupTutorialGame(player0.Name)
+	} else if a := r.adventure; a != nil {
+		err = engine.SetupAdventureGame([2]game.MatchSeat(seats[:2]), a.first, a.config)
 	} else if r.Mode == game.ModeTeams {
 		err = engine.SetupTeamGame(seats, -1)
 	} else {
@@ -775,6 +790,7 @@ func (r *Room) RoomInfo() map[string]any {
 		"is_finished":    r.isFinished,
 		"test_mode":      r.TestMode,
 		"tutorial":       r.tutorialPlayerID != "",
+		"adventure":      r.adventure != nil,
 		"mode":           r.Mode,
 		"capacity":       r.Capacity(),
 		"requires_ready": r.requiresReadyLocked(),

@@ -10,4 +10,6 @@
 
 具体卡文优先于通用规则，禁止优先于允许。同一事项的旧记录与正式规则冲突时，以最新确认的裁定为准。
 
+[冒险模式 · 暗河归途](../adventure.md)单独说明旅程整备、归剑、援护与涨潮。这些规则仅在冒险战役中生效。
+
 开发者可参阅[引擎结构](../engine-architecture.md)、[结算流程](../engine-resolution.md)和[当前卡牌数据](../../data/supported_card_infos.json)。

@@ -83,7 +83,7 @@
   }
   // A cast uses the main first, then learned/bound boosts, then scrolls.
   // Quotes are independent of attack damage and never mutate the snapshot.
-  function attackPower(main, boosts = [], modifiers = [], preparation = {}) {
+  function attackPower(main, boosts = [], modifiers = [], preparation = {}, adventure = null) {
     if (!main || main.is_sorcery) return null;
     const sources = [main, ...boosts];
     const left = (modifiers || []).map(m => m.remaining_uses || 0);
@@ -95,8 +95,9 @@
         pending = "待选择复制法术";
         continue;
       }
-      const bonus = preparation[id] || 0;
-      if (!bonus && !pending) {
+      const solo = card === main && !boosts.length && adventure?.relics?.includes("scabbard") && !adventure.used?.includes("scabbard");
+      const bonus = (preparation[id] || 0) + (solo ? 2 : 0);
+      if (!preparation[id] && !pending) {
         if (card.preparation === "fire_consume") pending = "待消耗伙伴";
         if (card === main && card.preparation === "companion_support") pending = "待选择支援";
       }
@@ -217,7 +218,11 @@
     let owner = d.player ?? d.attacker_player ?? d.cast_player ?? d.defender;
     let card = d.card || d.skill || d.source;
     let note = "", tone = "";
-    if (type === "shield_block") {
+    if (type === "adventure") {
+      label = ({warning:"预兆", relic:"遗物", aid:"援护", miss:"归剑", tide:"涨潮"})[d.kind] || "暗河";
+      note = d.message;
+      tone = d.kind === "aid" ? "shield" : "";
+    } else if (type === "shield_block") {
       owner = d.owner;
       card = d.target;
       label = d.broken ? "护盾破裂" : "护盾吸收";

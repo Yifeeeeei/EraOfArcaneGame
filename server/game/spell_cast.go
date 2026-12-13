@@ -74,6 +74,9 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 	}
 
 	skill = spellForm(skill, forms)
+	if playerID == 1 && e.adventureBladeTurn() && isCombatSpellCard(skill.Card) {
+		return fmt.Errorf("归剑已占用本回合的法术主攻")
+	}
 	if handled, err := e.chooseCopiedAttackTarget(playerID, skill, action, retry); handled || err != nil {
 		return err
 	}

@@ -5,6 +5,12 @@ Era of Arcane. The game ships the finished mixes as 44.1 kHz, 16-bit stereo FLAC
 The [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) designation
 below describes the source recordings only.
 
+## The Underground River
+
+`river-knock` and `river-answer` use the same three-beat figure for the
+incoming blade and the knights' response. Both are original synthesized
+recordings using decaying oscillators, filtered noise and stereo reverb.
+
 ## Music
 
 [VS Chamber Orchestra 2 Community Edition](https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e)

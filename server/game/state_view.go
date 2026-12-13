@@ -128,6 +128,9 @@ func (e *Engine) stateForPlayerLocked(playerID int) map[string]any {
 			return nil
 		}(),
 	}
+	if e.adventure != nil {
+		info["adventure"] = e.adventureInfo(playerID)
+	}
 	e.addTeamStateInfo(info, playerID)
 	return info
 }

@@ -93,6 +93,13 @@ type pending struct {
 }
 
 type state struct {
+	Adventure struct {
+		Node        string `json:"node"`
+		Hard        bool   `json:"hard"`
+		BladeTurn   bool   `json:"blade_turn"`
+		EnemyTurn   int    `json:"enemy_turn"`
+		BladeTarget string `json:"target_id"`
+	} `json:"adventure"`
 	Mode               game.MatchMode `json:"mode"`
 	CanAct             bool           `json:"can_act"`
 	Revision           uint64         `json:"revision"`
@@ -140,6 +147,7 @@ type Decision struct {
 
 type Policy struct {
 	profile      string
+	encounter    string
 	turn         int
 	blocked      map[string]bool
 	steps        int

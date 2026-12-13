@@ -43,7 +43,8 @@ const assert = (ok, why) => { if (!ok) throw Error(why); };
   }
   try {
     await page.goto(base + '/');
-    assert(await page.locator('.mode-choices button').count() === 3, 'home must contain exactly three mode entries');
+    assert(await page.locator('.mode-choices .mode-choice').count() === 4, 'home must contain all four modes');
+    assert(await page.locator('[data-mode=adventure]').getAttribute('href') === '/adventure.html', 'adventure map must be reachable');
     assert(await page.locator('#player-name, .room-browser, [data-solo-start], [data-tutorial-start]').count() === 0, 'home exposes mode setup or rooms');
     await page.screenshot({path:path.join(out,'lobby-home.png'),fullPage:true});
     await page.locator('[data-mode="multiplayer"]').click();

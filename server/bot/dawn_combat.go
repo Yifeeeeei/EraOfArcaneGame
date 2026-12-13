@@ -212,6 +212,11 @@ func (d dawnPosition) placement(c *card, removeID string) (game.Position, bool) 
 	return best, bestScore > -10000
 }
 
+func (d dawnPosition) blocksBlade(c *card) bool {
+	return d.Adventure.BladeTarget != "" && d.You.Hero != nil && d.Adventure.BladeTarget == d.You.Hero.ID &&
+		!c.Stealth && (c.Life > 2 || d.fodder(c))
+}
+
 func (d dawnPosition) placementScore(board player, c *card, pos game.Position, protectLoad bool) int {
 	projected := board
 	projected.Units[pos.Col][pos.Row] = c
@@ -237,6 +242,9 @@ func (d dawnPosition) placementScore(board player, c *card, pos game.Position, p
 	}
 	units := board.units()
 	if h := board.Hero; h != nil && h.Position != nil {
+		if d.blocksBlade(c) && pos.Col == 1 && pos.Row < h.Position.Row {
+			score += 120
+		}
 		score -= 20 * d.publicDamage(projected, h, *h.Position)
 		if pos.Col == h.Position.Col && len(units) < 5 {
 			score -= 3
@@ -453,6 +461,9 @@ func (d dawnPosition) hasUsefulLateSpell(c *card) bool {
 }
 
 func (d dawnPosition) canPressure() bool {
+	if d.Adventure.Node != "" {
+		return ownTurn(d.state) >= 2 && d.nextLight >= 4
+	}
 	return ownTurn(d.state) >= 5 && d.nextLight >= 6 && (d.space <= 1 || d.companions == 0)
 }
 
@@ -496,11 +507,11 @@ func (d dawnPosition) addAttacks(moves *dawnMoves) {
 		opt := d.options[c.ID]
 		for _, t := range opt.Targets {
 			value := d.damageValue(t.Impacts)
-			if value.points == 0 || c.Number != dawnSpell && !value.lethal && ownTurn(d.state) <= 3 {
+			if value.points == 0 || d.Adventure.Node == "" && c.Number != dawnSpell && !value.lethal && ownTurn(d.state) <= 3 {
 				continue
 			}
 			priority := value.attackPriority()
-			if !value.lethal && c.Number != dawnSpell {
+			if !value.lethal && c.Number != dawnSpell && d.Adventure.Node == "" {
 				priority = min(450, priority)
 			}
 			if c.Number != dawnSpell && d.canPressure() && d.dawn != nil && d.options[d.dawn.ID].CanCast &&
@@ -519,6 +530,9 @@ func (d dawnPosition) addAttacks(moves *dawnMoves) {
 					moves.add(dawnCast(c, t, nil, nil), t.Cost, 540, "破晓试探公开防御，保留重置与第二击")
 				} else if d.canPressure() && t.Power > 0 && d.payable(t.Cost) {
 					probe := 255 + min(160, value.points*2) - 3*sum(t.Cost)
+					if d.Adventure.Node != "" {
+						probe = max(probe, min(priority, 610))
+					}
 					if c.Number != dawnSpell && priority >= 445 && d.dawn != nil && d.options[d.dawn.ID].CanCast &&
 						d.payable(plus(t.Cost, d.options[d.dawn.ID].UseCost)) {
 						probe = max(probe, 420+min(30, value.points))

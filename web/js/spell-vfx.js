@@ -440,6 +440,77 @@
     });
   }
 
+  // The red glass gathers during the defense window. Only a confirmed hit
+  // breaks the surface. A friend's intervention draws the white thread taut.
+  function riverBlade(scene, target, phase, power = 5) {
+    if (!target) return;
+    const cast = phase === "cast", aid = phase === "aid";
+    const colors = aid ? ["#ffc771", "#fffde8", "#845937"] : ["#ff533b", "#ffe7b1", "#801829"];
+    const span = clamp(target.height || 72, 52, 100) * (1 + clamp(power - 5, 0, 4) * .055);
+    const count = scene.low ? 9 : 25;
+    play(scene, "vfx-river-" + phase, around([target], span * 2.1), cast ? 1050 : 780, (ctx, p) => {
+      const alpha = envelope(p, cast ? .68 : .36);
+      const drop = cast ? ease(p * 2) : smooth(0, .2, p);
+      ctx.translate(target.x, target.y);
+      ctx.scale(span, span);
+      glow(ctx, 0, 0, .82, colors[0], alpha * .58);
+      for (let i = 0; i < 3; i++) {
+        const wave = unit((p - i * .09) * 1.3);
+        const r = cast ? .26 + (1 - wave) * .54 : .12 + ease(wave) * (1 - i * .13);
+        ellipse(ctx, 0, 0, r, r * .34, 0, tau, -.08);
+        ctx.globalAlpha = alpha * (1 - wave) * .82;
+        ctx.strokeStyle = i === 1 ? colors[1] : colors[0];
+        ctx.lineWidth = .017;
+        ctx.stroke();
+      }
+      if (aid) {
+        // A pair of warm arcs close over the target, then spring apart.
+        for (const sign of [-1, 1]) {
+          const bend = sign * (.72 * (1 - drop) + .16 + .2 * p);
+          ctx.beginPath();
+          ctx.moveTo(-1.28, bend);
+          ctx.bezierCurveTo(-.4, -bend * 2, .4, -bend * 2, 1.28, bend);
+          ctx.lineWidth = .019;
+          ctx.strokeStyle = colors[1];
+          ctx.globalAlpha = alpha;
+          ctx.stroke();
+        }
+        tile(ctx, "光", 0, 0, .9 + .45 * drop, alpha, .08);
+      } else {
+        ctx.save();
+        ctx.rotate(.39);
+        ctx.translate(0, cast ? -.5 * (1 - drop) - .12 : .23 * drop - .19);
+        const gleam = envelope(p, cast ? .67 : .12);
+        ctx.globalAlpha = gleam;
+        const glass = ctx.createLinearGradient(-.09, 0, .09, 0);
+        for (const [stop, color] of [[0,"#ffbf68"],[.14,"#a92720"],[.43,"#fb5525"],[.5,"#fff7df"],[.6,"#ff6645"],[.9,"#740d20"],[1,"#ffd796"]]) glass.addColorStop(stop, color);
+        ctx.fillStyle = glass;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        for (const [x,y] of [[-.09,-.26],[-.09,-.96],[-.29,-.89],[-.21,-1.02],[-.035,-1.07],[0,-1.39],[.035,-1.07],[.21,-1.02],[.29,-.89],[.09,-.96],[.09,-.26]]) ctx.lineTo(x,y);
+        ctx.closePath();
+        ctx.fill();
+        glow(ctx, 0, -1, .33, "#fc5c24", gleam);
+        diamond(ctx, 0, -1, .058, .105);
+        ctx.globalAlpha = gleam;
+        ctx.fillStyle = "#fff3be";
+        ctx.fill();
+        ctx.restore();
+      }
+      if (scene.reduced) return;
+      for (let i = 1; i <= count; i++) {
+        const x = fraction(i) * 2 - 1, speed = .55 + fraction(i + 3) * 1.4;
+        const t = unit((p - fraction(i * 7) * .12) * 1.24);
+        const travel = cast ? 1 - ease(t) : t;
+        const y = -speed * travel + (cast ? -.22 : 1.78 * travel * travel);
+        ctx.globalAlpha = alpha * (1 - .48 * t);
+        ctx.fillStyle = colors[i % 2];
+        diamond(ctx, x * (.1 + travel * 1.1), y, .012, .024 + .04 * fraction(i * 6));
+        ctx.fill();
+      }
+    });
+  }
+
   // Give attacks and payments distinct cues while sharing the frame scheduler.
   function strike(scene, from, to, element) {
     if (!to) return;
@@ -1852,7 +1923,7 @@
   }
 
   root.ArcaneSpellVFX = {
-    strike, collect, summon, departure, ward, shield, restoreLife,
+    strike, collect, summon, departure, ward, shield, restoreLife, riverBlade,
     cast, hit, dawnCast, dawnHit, mindSeaCast, mindSeaHit, mindSeaReform, primalCast, primalHit, primalGrowth, clear,
     starfallLeaf, bloodSandField, bloodSandCharge, bloodSandHit,
     legendaryField, areaCast, clawDrop, legendaryImpact, frostDragon, skyCopy, arcaneCount, skywardHand,

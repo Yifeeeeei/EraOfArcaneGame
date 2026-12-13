@@ -85,6 +85,12 @@
       return;
     }
     switch (evt.type) {
+      case "adventure":
+        if (d.kind === "warning") play("river-knock");
+        else if (d.kind === "aid") play("river-answer");
+        else if (d.kind === "relic") play("equip", { volume: .65 });
+        else if (d.kind === "tide" || d.kind === "miss") play("water-hit", { volume: .72 });
+        break;
       case "opponent_draw":
         if (d.count > 0) play("draw");
         break;

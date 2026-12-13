@@ -200,11 +200,23 @@ func (p *Policy) dawnMain(s state, opts map[string]game.DecisionCard) Decision {
 	d.addAttacks(&moves)
 	d.addSkillMoves(&moves, early, p.cycled)
 	d.addItemMoves(&moves)
+	if s.Adventure.Node != "" {
+		d.addExpeditionMoves(&moves)
+	}
 	for _, c := range d.You.Hand {
 		if c == nil || !opts[c.ID].CanSummon {
 			continue
 		}
 		score := d.summonValue(c)
+		if d.Adventure.Node != "" && d.nextLight < 7 && c.Gain["光"] > 0 {
+			score = 730 + 32*c.Gain["光"] - 9*sum(c.Cost)
+			if c.HasPrayer {
+				score += 40
+			}
+		}
+		if d.blocksBlade(c) {
+			score = max(score, 850+min(c.Life, 3)*5-sum(c.Cost))
+		}
 		if c == early {
 			score = 900
 		}
@@ -325,6 +337,9 @@ func (d dawnPosition) summonValue(c *card) int {
 		return 605
 	case dawnSunwheel:
 		if d.dawn == nil {
+			if d.Adventure.Node != "" && dawnFind(d.You.Skills, dawnMissile) != nil {
+				return 530
+			}
 			return 0
 		}
 		if d.dawn.Horizontal && d.options[d.dawn.ID].CanCastAfterReset && d.resetAttackAfter(c.Cost) > 0 {
@@ -396,6 +411,37 @@ func (d dawnPosition) addSkillMoves(moves *dawnMoves, delayed *card, cycled map[
 }
 
 func (d dawnPosition) skillValue(c *card) int {
+	// Adventure playtests use the same seat controller with a starter pool.
+	// Before acquiring Dawn, develop a real attack line instead of reserving
+	// several slots for support cards that never have a finisher to protect.
+	if d.Adventure.Node != "" && d.dawn == nil && dawnFind(d.You.Pool, dawnSpell) == nil {
+		switch c.Number {
+		case dawnCleave:
+			return 710
+		case "3521015": // 寂灭之光
+			if d.nextLight >= 7 {
+				return 735
+			}
+		case "3521008", "3521106":
+			if len(d.Opponent.units()) > 1 {
+				return 575
+			}
+		case dawnMissile:
+			if d.Opponent.front() == 0 {
+				return 745
+			}
+			return 590
+		case dawnGospel:
+			return 590
+		case dawnHope, dawnCall:
+			if d.nextLight < 7 && d.companions == 0 {
+				return 830
+			}
+			return 0
+		case dawnShelter, dawnBlessing:
+			return 0
+		}
+	}
 	switch c.Number {
 	case dawnSpell:
 		return 880

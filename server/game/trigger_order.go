@@ -286,5 +286,10 @@ func (e *Engine) allFieldTriggers(t EffectTrigger, first int, source *CardInstan
 			out = append(out, e.fieldTriggers(t, id, source, data)...)
 		}
 	}
+	if e.adventure != nil {
+		if entry := e.adventureTrigger(t, source, data); entry != nil {
+			out = append(out, *entry)
+		}
+	}
 	return out
 }

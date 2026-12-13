@@ -374,8 +374,8 @@
 .hall-resume .mini-btn { min-width: 36px; min-height: 40px; }
 .mode-choices {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  width: min(100%, max(760px, 114vh), 1280px);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: min(100%, max(920px, 149vh), 1440px);
   gap: clamp(16px, 2.4vw, 42px);
 }
 .mode-choice {
@@ -399,6 +399,8 @@
 }
 .mode-choice[data-mode=solo] { --aura: #8bcdff; }
 .mode-choice[data-mode=tutorial] { --aura: #ffdf86; }
+.mode-choice[data-mode=adventure] { --aura: #8bc9c2; text-decoration: none; text-align: center; }
+.mode-choice[data-mode=adventure] .mode-art { object-position: 71% 50%; }
 .mode-art, .mode-choice::before, .mode-choice::after {
   position: absolute;
   inset: 0;

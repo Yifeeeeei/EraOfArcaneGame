@@ -84,6 +84,9 @@ func (e *Engine) startTurn() {
 		return
 	}
 	e.State.Phase = PhaseTurnStart
+	if e.adventure != nil {
+		e.startAdventureTurn()
+	}
 	ps := e.State.Players[e.State.CurrentTurn]
 	clearSpellCastTracking(ps)
 	e.clearGraveyardTurnTracking()
@@ -104,7 +107,12 @@ func (e *Engine) startTurn() {
 		e.settleTurnDeaths,
 		func() { e.continueStartTurnAfterDraw(ps) },
 		func() { e.triggerPrayerAbilities(ps.PlayerID) },
-		func() { e.State.Phase = PhaseMain },
+		func() {
+			e.State.Phase = PhaseMain
+			if e.adventure != nil {
+				e.adventureMainPhase()
+			}
+		},
 	)
 }
 

@@ -2,6 +2,23 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const P = require("./battle-presentation.js");
 
+test("缺口剑鞘仅提高本战首次无强化的主攻，先加威再结算倍率与虚弱", () => {
+  const main = { instance_id:"m", power:5, statuses:{"虚弱":1},
+    attack_power_plan:{main:5,scales:[[3,2]]} };
+  const adventure = {relics:["scabbard"],used:[]};
+  assert.equal(P.attackPower(main, [], [], {}, adventure).total, 10);
+  assert.equal(P.attackPower(main, [{instance_id:"b", power:2}], [], {}, adventure).total, 9);
+  assert.equal(P.attackPower({...main, is_sorcery:true}, [], [], {}, adventure), null);
+  adventure.used.push("scabbard");
+  assert.equal(P.attackPower(main, [], [], {}, adventure).total, 7);
+});
+
+test("adventure warnings enter the public log once and keep the stated power", () => {
+  const d = {type:"adventure", player:-1, data:{kind:"warning",message:"中列 · 5 威"}};
+  assert.match(JSON.stringify(P.publicEvent(d, String)), /中列 · 5 威/);
+  assert.equal(P.publicEvent({...d, player:0}, String), null);
+});
+
 test("attack previews use paired boosts, including zero power, and keep damage separate", () => {
   const main = {instance_id:"m", attack:99, power:1, effective_attack_power:3};
   const boost = {instance_id:"b", effective_attack_boost_power:3, effective_attack_boost_power_by_main:{m:5}};

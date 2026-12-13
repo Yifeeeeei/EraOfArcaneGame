@@ -234,6 +234,11 @@ func (e *Engine) triggerAllFields(trigger EffectTrigger, first int, source *Card
 			e.triggerFieldEffectsWithData(trigger, id, source, data)
 		}
 	}
+	if e.adventure != nil {
+		if entry := e.adventureTrigger(trigger, source, data); entry != nil {
+			entry.run()
+		}
+	}
 }
 
 func (e *Engine) seatCandidates(viewer int, seats []int) []map[string]any {

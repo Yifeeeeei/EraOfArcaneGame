@@ -111,7 +111,15 @@ func (e *Engine) completePendingSpell(spell *SpellCast) bool {
 	}
 	e.runResolution("finish spell use", func() {
 		e.finishSkillUses(append(append([]*CardInstance{spell.Skill}, spell.BoostSkills...), spell.usedDefenseSpells...)...)
-	}, func() { e.resumeSpellWaiters(waiters) })
+	}, func() {
+		if e.adventure != nil && e.adventure.defended == spell {
+			e.adventure.defended = nil
+			if e.useRelic("shield", "防御成功，获得 2 点护盾") {
+				e.gainPlayerShield(0, 2)
+			}
+		}
+		e.resumeSpellWaiters(waiters)
+	})
 	return e.State.PendingAction != nil || e.State.PendingSpell != nil || e.State.Phase != PhaseMain || len(waiters) > 0
 }
 

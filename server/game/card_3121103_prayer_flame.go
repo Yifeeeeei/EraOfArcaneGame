@@ -68,7 +68,7 @@ func openPrayerFlameSummonPrompt(ctx *EffectContext, markers int) {
 					e.removeFriendlyHandCard(ctx.PlayerID, card.InstanceID)
 					delete(ctx.Source.Statuses, prayerFlameMarkerStatus)
 					deaths := e.spendEntryDevour(ctx.PlayerID, materials)
-					e.commitCompanionEntry(ctx.PlayerID, card, pos, true, nil, deaths...)
+					e.commitHandCompanionEntry(ctx.PlayerID, card, pos, nil, deaths...)
 					return nil
 				})
 		})

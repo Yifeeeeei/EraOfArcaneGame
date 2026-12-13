@@ -207,7 +207,7 @@ func summonCardFreeFromHandOrDeckAtPosition(ctx *EffectContext, instanceID strin
 			return fmt.Errorf("所选伙伴已离开手牌")
 		}
 		deaths := e.spendEntryDevour(ctx.PlayerID, materials)
-		e.commitCompanionEntry(ctx.PlayerID, card, pos, true, nil, deaths...)
+		e.enterCompanion(ctx.PlayerID, card, pos, true, !fromDeck, nil, deaths...)
 		summoned = card
 		return nil
 	})

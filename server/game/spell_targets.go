@@ -31,6 +31,9 @@ func (e *Engine) spellAffectedUnits(defenderID int, skill *CardInstance, target 
 		return nil
 	}
 	defender := e.State.Players[defenderID]
+	if target.lockedUnit != nil && defender.Units[target.Position.Col][target.Position.Row] != target.lockedUnit {
+		return nil
+	}
 	units := make([]*CardInstance, 0, 9)
 
 	if affected, ok := e.customSpellAffectedUnits(defenderID, skill, target); ok {

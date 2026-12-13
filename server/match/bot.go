@@ -94,7 +94,13 @@ func (r *Room) startBot() {
 		if player == nil || !player.IsBot {
 			continue
 		}
-		policy, err := bot.NewForProfile(player.botProfile)
+		var policy *bot.Policy
+		var err error
+		if r.adventure != nil {
+			policy, err = bot.NewAdventurePolicy(r.adventure.config.Node)
+		} else {
+			policy, err = bot.NewForProfile(player.botProfile)
+		}
 		if err != nil {
 			r.LogPlayerEvent("bot_policy_error", slot, player.ID, map[string]any{"error": err.Error()})
 			continue

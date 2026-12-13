@@ -101,7 +101,7 @@ func (e *Engine) commitSummon(plan *summonPlan) {
 	deaths := e.spendEntryDevour(playerID, plan.devour)
 	e.notifyCardPlayCostPaid(ps, card)
 	ps.RemoveFromHand(handIdx)
-	e.commitCompanionEntry(playerID, card, pos, true, map[string]any{"elements": ps.Elements}, deaths...)
+	e.commitHandCompanionEntry(playerID, card, pos, map[string]any{"elements": ps.Elements}, deaths...)
 	e.checkWinCondition()
 }
 
@@ -132,9 +132,18 @@ func (e *Engine) spendEntryDevour(playerID int, materials []*CardInstance) []pen
 	return deaths
 }
 
+// Keep the origin even when a card effect waived the normal summoning cost.
+func (e *Engine) commitHandCompanionEntry(playerID int, card *CardInstance, pos Position, extra map[string]any, devoured ...pendingDeathTrigger) {
+	e.enterCompanion(playerID, card, pos, true, true, extra, devoured...)
+}
+
+func (e *Engine) commitCompanionEntry(playerID int, card *CardInstance, pos Position, triggerEnter bool, extra map[string]any, devoured ...pendingDeathTrigger) {
+	e.enterCompanion(playerID, card, pos, triggerEnter, false, extra, devoured...)
+}
+
 // Callers validate the destination and detach the card from its old zone.
 // Paid, free, copied and revived companions all begin the same field visit.
-func (e *Engine) commitCompanionEntry(playerID int, card *CardInstance, pos Position, triggerEnter bool, extra map[string]any, devoured ...pendingDeathTrigger) {
+func (e *Engine) enterCompanion(playerID int, card *CardInstance, pos Position, triggerEnter, fromHand bool, extra map[string]any, devoured ...pendingDeathTrigger) {
 	card.OwnerID = playerID
 	card.Position = &pos
 	card.EnterTurn = e.State.TurnNumber
@@ -147,24 +156,24 @@ func (e *Engine) commitCompanionEntry(playerID int, card *CardInstance, pos Posi
 	e.emitCompanionSummon(card, extra)
 
 	if e.manualTriggerOrder() {
-		e.orderCompanionEntry(playerID, card, triggerEnter, devoured)
+		e.orderCompanionEntry(playerID, card, triggerEnter, fromHand, devoured)
 		return
 	}
 	if triggerEnter {
 		e.triggerEffects(TriggerOnEnter, card, nil, nil)
 	}
-	enterData := map[string]any{"entered_player": playerID}
+	enterData := map[string]any{"entered_player": playerID, "from_hand": fromHand}
 	e.notifyCardEntered(playerID, card, enterData)
 	e.triggerAllFields(TriggerOnUnitEnter, playerID, card, enterData)
 }
 
-func (e *Engine) orderCompanionEntry(playerID int, card *CardInstance, triggerEnter bool, devoured []pendingDeathTrigger) {
+func (e *Engine) orderCompanionEntry(playerID int, card *CardInstance, triggerEnter, fromHand bool, devoured []pendingDeathTrigger) {
 	var entries []orderedTrigger
 	if triggerEnter {
 		entries = append(entries, e.cardTriggers(TriggerOnEnter, card, nil, nil)...)
 	}
 	// Companions do not receive the learned-skill modifiers in notifyCardEntered.
-	cardData := map[string]any{"entered_player": playerID, "entered_card": card}
+	cardData := map[string]any{"entered_player": playerID, "entered_card": card, "from_hand": fromHand}
 	entries = append(entries, e.allFieldTriggers(TriggerOnCardEnter, playerID, card, cardData)...)
 	unitData := map[string]any{"entered_player": playerID}
 	entries = append(entries, e.allFieldTriggers(TriggerOnUnitEnter, playerID, card, unitData)...)

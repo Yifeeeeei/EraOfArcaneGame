@@ -155,6 +155,20 @@
             let ws = null;
 
             const gameState = ref(null);
+            const adventure = computed(() => gameState.value?.adventure || null);
+            const riverBook = ref(null);
+            const riverTitle = computed(() => riverBook.value?.nodes[adventure.value?.node]?.name || '暗河归途');
+            const riverPlace = computed(() => window.ArcaneRiver.places[adventure.value?.node] || {});
+            const riverReturn = computed(() => {
+                if (gameState.value?.bot_error || resultKind.value === 'draw') return '返回整备';
+                if (resultKind.value !== 'win') return '查看旅程';
+                return adventure.value?.node === 'altar' ? '走出暗河' : '领取战利品';
+            });
+            function toggleRiverAid() {
+                if (adventure.value?.can_aid && !paymentRequest.value && !consumeSequence.value) {
+                    sendAction('adventure_aid', {enabled: !adventure.value.aid_enabled}, null, true);
+                }
+            }
             const tutorial = computed(() => gameState.value?.tutorial || null);
             function tutorialAllows(action, card = null) { return ArcaneTutorial.permits(tutorial.value, action, card?.instance_id); }
             const tutorialPool = computed(() => (myState.value.skill_pool || []).filter(card => !tutorial.value || tutorial.value.lesson_skill_ids?.includes(card.instance_id)));
@@ -458,7 +472,7 @@
                 if (d.load_distribution) for (const [id, load] of Object.entries(d.load_distribution)) lines.push(`${findVisibleCard(id)?.name || id} → ${costLabel(load)}`);
                 if (actionDraft.value?.action === 'no_defend') lines.push('放弃本次防御，继续结算法术。');
                 if (actionDraft.value?.action === 'resolve_action' && !d.selected?.length) lines.push('本次不选择 / 放弃发动。');
-                if (actionDraft.value?.action === 'surrender') lines.push(isTeamMatch.value ? '你的席位会败阵，存活队友可继续。' : '本局立即结束，对手获胜。');
+                if (actionDraft.value?.action === 'surrender') lines.push(riverSeat ? '投降将记为战败。若只想暂离，请点左上角「返回暗河」。' : isTeamMatch.value ? '你的席位会败阵，存活队友可继续。' : '本局立即结束，对手获胜。');
                 if (actionDraft.value?.action === 'surrender_team') lines.push('全体存活队员确认后，队伍认输。');
                 return lines;
             });
@@ -509,7 +523,12 @@
                     incomingSpell.defender === mySlot.value && previousSpell.defender !== mySlot.value;
                 const changed = session.snapshot(state.revision);
                 if (changed || !connected.value) {
-                    actionDraft.value = null;
+                    // A bot can finish its mulligan while the player is reading
+                    // the surrender warning. Keep only an unsent, untargeted
+                    // confirmation. Never replay a submitted or interrupted action.
+                    const reviewingLoss = riverSeat && connected.value && !actionBusy.value &&
+                        state.phase !== 'game_over' && actionDraft.value?.action === 'surrender';
+                    actionDraft.value = reviewingLoss ? {...actionDraft.value, revision: state.revision} : null;
                     decisionError.value = session.failureMessage();
                     contextMenu.value.show = false;
                     paymentRequest.value = null;
@@ -530,7 +549,7 @@
                 if (state.mulligan_done) mulliganSubmitted.value = !!state.mulligan_done[mySlot.value];
             }
 
-            const CLIENT_BUILD = 'arcane-table-20261212.3';
+            const CLIENT_BUILD = 'arcane-river-20261213.1';
             const ELEMENT_ICON_BASE = '/assets/elements/';
 
             function imageFallback(event) { ArcaneUI.imageError(event); }
@@ -607,12 +626,25 @@
             const playerName = params.get('player_name');
             const deckCode = params.get('deck_code');
             const isSpectator = params.get('role') === 'spectator';
+            const riverSeat = !!playerID?.startsWith('adv_');
+            const homeURL = riverSeat ? '/adventure.html' : '/';
+            if (riverSeat) {
+                document.body.classList.add('river-battle');
+                window.ArcaneAdventure.catalog().then(book => { riverBook.value = book; }).catch(err => ArcaneUI.toast(err.message));
+                watch(adventure, battle => {
+                    if (!battle) return;
+                    document.body.dataset.river = battle.node;
+                    if (gameState.value?.phase === 'game_over') document.querySelector('.river-notes[open]')?.close();
+                });
+            }
             function rememberMatch() {
+                if (riverSeat) return false;
                 if (isSpectator || !roomID || !playerID || !deckCode) return false;
                 if (gameState.value?.phase === 'game_over') { ArcaneMatchSessions.remove(roomID, playerID); return true; }
                 return ArcaneMatchSessions.save({room:roomID, player_id:playerID, player_name:playerName, deck_code:deckCode});
             }
             function returnToLobby() {
+                if (riverSeat) { location.href = homeURL; return; }
                 if (isSpectator || !roomID || !playerID || !deckCode || gameState.value?.phase === 'game_over') { location.href = '/'; return; }
                 const message = rememberMatch() ? '对局仍在继续。可在本浏览器的大厅使用原身份返回。' : '当前浏览器无法保存身份。请保留本页，离开后可能无法返回。';
                 ArcaneUI.dialog('暂离对局', '<p>'+message+'</p><div class="dialog-footer"><button class="btn btn-primary" data-stay>继续对局</button><button class="btn" data-leave>暂离到大厅</button></div>', (host, close) => {
@@ -2156,7 +2188,7 @@
                 const support = findVisibleCard(selectedSpellScrollSupportId.value);
                 if (support) preparation[main.instance_id] = Math.max(0, support.current_life) + cardLoadValue(support);
                 const { skills, cards } = splitActionCostCards(selectedBoostSkills.value);
-                return ArcaneBattlePresentation.attackPower(main, [...skills, ...cards], myState.value.temp_modifiers, preparation);
+                return ArcaneBattlePresentation.attackPower(main, [...skills, ...cards], myState.value.temp_modifiers, preparation, adventure.value);
             });
             const pendingExtraTargetCast = ref(null);
 
@@ -3733,6 +3765,10 @@
                     case 'spell_reaction': addLog(`${d.card?.name || '响应咒术'} 使法术威力变为 ${d.power}`); break;
                     case 'defense_success': addLog('防御成功！'); break;
                     case 'spell_hit': addLog(`${d.skill?.name || '法术'}命中 · 攻击 ${d.damage}`); break;
+                    case 'adventure':
+                        addLog(d.message);
+                        if (d.kind !== 'warning') ArcaneUI.toast(d.message);
+                        break;
                     case 'unit_attack': addLog(`${d.attacker.name} 直接攻击 · 攻击 ${d.damage}`); break;
                     case 'unit_moved': addLog(`${d.card.name} 移动到 (${d.to.col},${d.to.row})`); break;
                     case 'unit_destroyed': addLog(`${d.card.name} 被摧毁`); break;
@@ -3945,6 +3981,7 @@
             return {
                 tutorial, tutorialDefenseHint, tutorialAllows, tutorialPool, tutorialUnusedSkills, tutorialArchivedHand, continueTutorial, locateTutorial, restartTutorial,
                 crest: ArcaneUI.crest, artAttrs: ArcaneUI.artAttrs, showInspector, defenseReactionCard, resultDismissed, resultRevealTimer, revealResult, copyRoomLink, returnToLobby,
+                adventure, riverBook, riverTitle, riverPlace, riverSeat, homeURL, riverReturn, toggleRiverAid,
                 waitingHero, waitingCounts, playerName, resultKind, resultTitle, resultMotto, resultHero, resultSummary, slotStyle, squareAreaCells,
                 arenaElement, compactDock, fanRack, fanSize, fanPosition, poolPage, poolPages, poolCards, poolRack,
                 fanPage, fanSpread, fanLayout, fanPreviewID, fanPageCount, currentFanPage, fanCards, fanPreviewCard, showFanPreview, previewHand, changeFanPage, activateFanCard, navigateFan, selectedBattleCard,

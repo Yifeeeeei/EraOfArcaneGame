@@ -80,7 +80,7 @@ func (e *Engine) continueSupremeQueenSummons(ctx *EffectContext, selected []stri
 			e.removeFriendlyHandCard(ctx.PlayerID, card.InstanceID)
 			deaths := e.spendEntryDevour(ctx.PlayerID, materials)
 			markTemporaryDamageAndNegativeImmunity(e, card)
-			e.commitCompanionEntry(ctx.PlayerID, card, pos, true, nil, deaths...)
+			e.commitHandCompanionEntry(ctx.PlayerID, card, pos, nil, deaths...)
 			e.runResolution("continue queen summons", func() {
 				e.continueSupremeQueenSummons(ctx, selected, index+1)
 			})

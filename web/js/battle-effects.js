@@ -30,7 +30,7 @@
     "3511102": "lastStand", "3611102": "erebos",
   };
   const legendaryWeather = { "3211102": "snowfield", "3411101": "time" };
-  const attackCasts = [".vfx-trail", ...["dawn", "mind-sea", "primal", "blood-sand",
+  const attackCasts = [".vfx-trail", ...["dawn", "mind-sea", "primal", "blood-sand", "river",
     ...Object.values(legendaryCombat)].map(kind => ".vfx-" + kind + "-cast")].join(", ");
   const weatherClasses = { snowfield: "snowfield-table", time: "time-cycle-table" };
   const markElements = { 点燃: "火", 冻结: "水", 隐蔽: "暗", 石化: "地", 护盾: "光" };
@@ -341,6 +341,10 @@
     const play = () => {
       const target = targetPoint(declaredTarget(d), attacker, state, slot, spectator);
       if (!target) return false;
+      if (d.skill.number === "adventure-blade") {
+        root.ArcaneSpellVFX.riverBlade(spellScene(), target, "cast", d.power);
+        return true;
+      }
       const source = cardPoint(d.skill) || cardPoint(playerBoard(state, attacker, slot, spectator)?.hero) ||
         (state?.mode === "2v2" ? teamTab(attacker) : null);
       const element = d.skill.category;
@@ -634,6 +638,12 @@
     if (!evt || !allowed()) return;
     const d = evt.data || {};
     switch (evt.type) {
+      case "adventure":
+        if (d.kind === "aid") {
+          const cell = byID(state?.adventure?.target_id) || atPosition(0, 1, 1);
+          root.ArcaneSpellVFX.riverBlade(spellScene(), point(cell), "aid", d.power);
+        }
+        break;
       case "summon": {
         const p = point(atPosition(d.player, d.position?.col, d.position?.row)) || cardPoint(d.card);
         root.ArcaneSpellVFX.summon(spellScene(), p, d.card?.category);
@@ -699,7 +709,9 @@
           }
         } else {
           const { origin, targets } = impactPoints(d, state, slot, spectator);
-          if (skill.number === dawnNumber) {
+          if (skill.number === "adventure-blade") {
+            vfx.riverBlade(scene, targets[0], "hit", skill.base_power);
+          } else if (skill.number === dawnNumber) {
             vfx.dawnHit(scene, visibleBoardBounds(), targets);
           } else if (skill.number === mindSeaNumber) {
             vfx.mindSeaHit(scene, targets);

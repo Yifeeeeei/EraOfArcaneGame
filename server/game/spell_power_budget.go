@@ -37,6 +37,13 @@ func (e *Engine) allocateSpellPowerBonuses(playerID int, mains, boosts []*CardIn
 	}
 	assign(mains, mainPurpose)
 	assign(boosts, boostPurpose)
+	if playerID == 0 && mainPurpose == skillPurposeAttack && len(mains) == 1 && len(boosts) == 0 &&
+		e.relicAvailable("scabbard") && mains[0] != nil && isCombatSpellCard(mains[0].Card) {
+		allocated[mains[0].InstanceID] += 2
+		if commit {
+			e.useRelic("scabbard", "单张主攻法术增加 2 威")
+		}
+	}
 	if commit {
 		kept := ps.TempModifiers[:0]
 		for i, modifier := range ps.TempModifiers {

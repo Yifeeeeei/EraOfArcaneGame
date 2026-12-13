@@ -13,6 +13,7 @@ type Engine struct {
 	triggerBatch     *triggerBatch
 	triggerSequence  uint64
 	tutorial         *tutorialSession
+	adventure        *adventureBattle
 	effectSource     *fieldLifetime
 	revision         uint64
 	decisionSequence uint64
@@ -90,7 +91,15 @@ func (e *Engine) HandleActionWithRevision(playerID int, action ActionMessage) (r
 		return 0, false, err
 	}
 	switch action.Action {
-	case "mulligan", "summon", "consume", "cast_spell", "react_spell", "defend", "no_defend", "attack", "equip", "learn_skill", "use_item", "place_terrain", "use_ability", "resolve_action", "end_turn", "resume_turn", "delegate_defense", "surrender", "surrender_team", "offer_draw", "respond_draw_offer":
+	case "mulligan", "summon", "consume", "cast_spell", "react_spell", "defend", "no_defend", "attack", "equip", "learn_skill", "use_item", "place_terrain", "use_ability", "resolve_action", "end_turn", "surrender":
+	case "offer_draw", "respond_draw_offer", "surrender_team", "resume_turn", "delegate_defense":
+		if e.adventure != nil {
+			return 0, false, fmt.Errorf("冒险对局中无法执行此操作")
+		}
+	case "adventure_aid":
+		if _, ok := action.Data["enabled"].(bool); !ok || !e.canAdventureAid(playerID) {
+			return 0, false, fmt.Errorf("仅能在归剑预告期间的己方出牌阶段调整援护")
+		}
 	case "tutorial_continue":
 		if e.tutorial == nil {
 			return 0, false, fmt.Errorf("not a tutorial game")
@@ -144,6 +153,9 @@ func (e *Engine) HandleActionWithRevision(playerID int, action ActionMessage) (r
 
 	actionErr = func() error {
 		switch action.Action {
+		case "adventure_aid":
+			e.adventure.aidEnabled = action.Data["enabled"].(bool)
+			return nil
 		case "tutorial_continue":
 			return nil // The tutorial guard validated this reading acknowledgement.
 		case "mulligan":

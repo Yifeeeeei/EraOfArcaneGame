@@ -14,6 +14,7 @@ import (
 func main() {
 	addr := flag.String("addr", ":9090", "HTTP listen address, e.g. 127.0.0.1:9090 for local play")
 	testRooms := flag.Bool("test-rooms", true, "enable the playtest room and its state editing API")
+	adventureDir := flag.String("adventure-dir", "saves/adventure", "private directory for adventure progress")
 	flag.Parse()
 
 	// Load compiled supported card definitions.
@@ -32,7 +33,7 @@ func main() {
 
 	// Setup routes
 	mux := http.NewServeMux()
-	api.SetupRoutesWithOptions(mux, rm, api.RouteOptions{TestRooms: *testRooms})
+	api.SetupRoutesWithOptions(mux, rm, api.RouteOptions{TestRooms: *testRooms, AdventureDir: *adventureDir})
 
 	server := &http.Server{
 		Addr:              *addr,

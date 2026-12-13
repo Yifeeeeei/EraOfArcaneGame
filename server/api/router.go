@@ -24,7 +24,8 @@ func SetupRoutes(mux *http.ServeMux, rm *match.RoomManager) {
 }
 
 type RouteOptions struct {
-	TestRooms bool
+	TestRooms    bool
+	AdventureDir string
 }
 
 func SetupRoutesWithOptions(mux *http.ServeMux, rm *match.RoomManager, opts RouteOptions) {
@@ -34,6 +35,7 @@ func SetupRoutesWithOptions(mux *http.ServeMux, rm *match.RoomManager, opts Rout
 	mux.HandleFunc("/api/room/create", handleCreateRoom(rm))
 	mux.HandleFunc("/api/solo/create", handleCreateSoloRoom(rm))
 	mux.HandleFunc("/api/tutorial/create", handleCreateTutorialRoom(rm))
+	registerAdventure(mux, rm, opts.AdventureDir)
 	mux.HandleFunc("/api/room/list", handleListRooms(rm))
 	mux.HandleFunc("/api/room/info", handleRoomInfo(rm))
 	if opts.TestRooms {
@@ -433,7 +435,7 @@ func handleListRooms(rm *match.RoomManager) http.HandlerFunc {
 		rooms := rm.ListRooms()
 		result := make([]map[string]any, 0, len(rooms))
 		for _, room := range rooms {
-			if room.IsTutorial() {
+			if room.IsTutorial() || room.IsAdventure() {
 				continue
 			}
 			result = append(result, room.RoomInfo())
@@ -451,7 +453,7 @@ func handleRoomInfo(rm *match.RoomManager) http.HandlerFunc {
 			return
 		}
 		room := rm.GetRoom(roomID)
-		if room == nil {
+		if room == nil || room.IsAdventure() {
 			jsonError(w, "room not found", http.StatusNotFound)
 			return
 		}

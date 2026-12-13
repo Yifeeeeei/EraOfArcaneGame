@@ -138,6 +138,12 @@ func (e *Engine) finishEndTurnAfterOpponentTemp(ps *PlayerState) {
 }
 
 func (e *Engine) advanceTurnAfterCleanup(ps *PlayerState) {
+	if e.adventure != nil {
+		e.resolveAdventureTide()
+		if e.State.Phase == PhaseGameOver {
+			return
+		}
+	}
 	e.refreshEndingSeat(ps)
 	e.advanceTurn()
 }

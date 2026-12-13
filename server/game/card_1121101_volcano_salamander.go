@@ -36,7 +36,7 @@ func (Card1121101VolcanoSalamander) OnMastery(ctx *EffectContext, level int) err
 					e.removeFriendlyHandCard(ctx.PlayerID, card.InstanceID)
 					e.destroyUnitWithCause(ctx.Source, ctx.PlayerID, DeathCauseSacrifice)
 					deaths := e.spendEntryDevour(ctx.PlayerID, materials)
-					e.commitCompanionEntry(ctx.PlayerID, card, pos, true, nil, deaths...)
+					e.commitHandCompanionEntry(ctx.PlayerID, card, pos, nil, deaths...)
 					return nil
 				})
 		})

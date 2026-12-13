@@ -55,6 +55,13 @@ Players load artwork from the raw files on the public ArcaneImages `main`
 branch. The game server does not read or serve an adjacent image checkout,
 and players need no local image repository.
 
+## Adventure
+
+The paintings in `adventure/` were generated with ImageGen for the first
+campaign. The epilogue uses the game's original illustration of 蕾曦娅
+(`4511003` in ArcaneImages) as a character reference. The portraits, sword,
+locations and relics are local WebP assets.
+
 ## Battle effects
 
 `vfx/element-atlas.webp` was created for Era of Arcane with the built-in
@@ -68,7 +75,7 @@ Era of Arcane using the project's original card art as visual references.
 ## Music and sound effects
 
 The [audio credits](audio/NOTICE.md) list the seven original pieces and the
-source recordings used to produce the score and 47 sound effects.
+source recordings used to produce the score and 49 sound effects.
 
 ## Fonts
 
@@ -85,7 +92,7 @@ its corresponding OFL notice. Font software must not be sold by itself.
 
 The bundled variable WOFF2 subsets are generated with
 `python scripts/subset-ui-fonts.py`. The script reads all HTML, JavaScript and
-CSS under `web/`, `data/supported_card_infos.json`, and the existing stories
+CSS under `web/`, the adventure catalogue and encounter rules, card data and the existing stories
 `EmptyThrone.md`, `Moon.md`, and `Knight.md` bundled in `web/assets/stories/`,
 then adds ASCII and common Chinese punctuation. The original
 TTF files are not included in the web assets.
@@ -93,7 +100,7 @@ TTF files are not included in the web assets.
 <!-- font-subset-table:start -->
 | Font | WOFF2 bytes | Retained Unicode codepoints | Preserved weight axis |
 | --- | ---: | ---: | --- |
-| `fonts/noto-serif-sc.woff2` | 783,900 | 2,132 | 200–900 |
+| `fonts/noto-serif-sc.woff2` | 805,188 | 2,196 | 200–900 |
 | `fonts/cinzel.woff2` | 26,448 | 108 | 400–900 |
 <!-- font-subset-table:end -->
 
