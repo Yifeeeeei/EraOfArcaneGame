@@ -93,10 +93,9 @@ async def check(browser):
     await a.wait_for_function('!document.querySelector(".my-board [data-rack=bound] .team-slot").classList.contains("horizontal")')
     await a.locator('.dock-tabs').get_by_role('button', name='测试', exact=True).click()
     await a.locator('.test-tools-panel').wait_for()
-    await a.locator('.dock-tabs').get_by_role('button', name='记录', exact=True).click()
-    assert not await a.locator('.test-tools-panel').count()
     await a.locator('.public-log').wait_for()
     await a.locator('.dock-tabs').get_by_role('button', name='手牌').click()
+    assert not await a.locator('.test-tools-panel').count()
     for w,h in [(1440,900),(1280,720),(1100,720),(1024,768),(390,844),(360,800)]:
         await a.set_viewport_size(dict(width=w,height=h))
         await a.locator(bound).scroll_into_view_if_needed()
@@ -106,7 +105,7 @@ async def check(browser):
             assert await a.locator('.team-board-tabs .seat-health').count() == 4
             assert await a.locator('.seat-tab-stats').evaluate_all('tabs=>tabs.every(t=>t.scrollWidth<=t.parentElement.clientWidth)')
         else:
-            assert await a.evaluate('document.querySelector(".dock-tabs > button:last-child").getBoundingClientRect().right < document.querySelector(".fan-toolbar").getBoundingClientRect().left')
+            assert await a.evaluate('document.querySelector(".dock-tabs").getBoundingClientRect().right < document.querySelector(".hand-cards").getBoundingClientRect().left')
         assert await a.locator(bound).evaluate("""el => {
             const box = el.getBoundingClientRect();
             return [...el.querySelectorAll('.combat-stat')].every(stat => {

@@ -2,6 +2,21 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const view = require("./board-view.js");
 
+test("card racks fit between the two controls, including the last exposed card", () => {
+  for (const width of [402, 510, 744, 845, 1278]) {
+    for (const mode of ["fan", "flat", "pool"]) {
+      for (const count of [1, 4, 7, 10, 31]) {
+        const { size, style } = view.rack(width, count, mode, 105);
+        const [face, step, span] = ["--face", "--stride", "--span"].map(k => parseFloat(style[k]));
+        assert.ok(span <= width - 176 && size >= 1);
+        assert.equal(span, face + (Math.min(size, count) - 1) * step);
+        if (mode === "flat" && count > 1 && size > 1) assert.ok(step > face);
+      }
+    }
+  }
+  assert.equal(view.rack(744, 10, "fan", 105).size, 10);
+});
+
 test("board and selection labels use one-based columns and rows", () => {
   assert.equal(view.coordinate(0, 2), "1列3排");
   assert.equal(view.squareLabel({ col: 0, row: 1 }), "1–2列 · 2–3排方阵");

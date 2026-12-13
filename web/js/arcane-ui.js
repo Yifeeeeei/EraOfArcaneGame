@@ -4,10 +4,16 @@
   const KEY = "eraofarcane.preferences.v1";
   const IMAGE_BASE =
     "https://raw.githubusercontent.com/Yifeeeeei/ArcaneImages/main/";
-  const defaults = { motion: "full", effects: "normal", largeText: false, manualTriggerOrder: false };
+  const defaults = {
+    motion: "full", effects: "normal", largeText: false, manualTriggerOrder: false,
+    fanLayout: "fan", fanSpread: 105,
+  };
   function preferences() {
     try {
-      return { ...defaults, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
+      const p = { ...defaults, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
+      p.fanLayout = p.fanLayout === "flat" ? "flat" : "fan";
+      p.fanSpread = Math.max(60, Math.min(125, Number(p.fanSpread) || defaults.fanSpread));
+      return p;
     } catch {
       return { ...defaults };
     }
@@ -95,16 +101,23 @@
     dialog(
       "界面设置",
       '<label class="setting-row">动态效果<select name="motion"><option value="full">标准</option><option value="reduced">减少动态效果</option></select></label><label class="setting-row">特效强度<select name="effects"><option value="normal">标准</option><option value="low">轻量</option><option value="off">关闭</option></select></label><label class="setting-row">较大文字<input type="checkbox" name="largeText"></label>' +
+      '<label class="setting-row">手牌排列<select name="fanLayout"><option value="fan">扇形</option><option value="flat">平铺</option></select></label>' +
+      '<label class="setting-row">手牌间距<input name="fanSpread" type="range" min="60" max="125" aria-label="手牌间距"></label>' +
       '<label class="setting-row">同时触发的效果<select name="triggerOrder"><option value="auto">自动排序</option><option value="manual">手动排序</option></select></label>' +
       '<p class="setting-order-help">1v1 中，在你的回合决定双方公开效果的结算顺序。更改从下一组生效。</p><div class="dialog-footer"><button class="btn btn-primary" data-save>保存</button></div>',
       (host, close) => {
         host.querySelector("[name=motion]").value = p.motion;
         host.querySelector("[name=effects]").value = p.effects;
         host.querySelector("[name=largeText]").checked = p.largeText;
+        host.querySelector("[name=fanLayout]").value = p.fanLayout;
+        host.querySelector("[name=fanSpread]").value = p.fanSpread;
         host.querySelector("[name=triggerOrder]").value = p.manualTriggerOrder ? "manual" : "auto";
         host.querySelector("[data-save]").onclick = () => {
           if (
             save({
+              ...p,
+              fanLayout: host.querySelector("[name=fanLayout]").value,
+              fanSpread: host.querySelector("[name=fanSpread]").valueAsNumber,
               motion: host.querySelector("[name=motion]").value,
               effects: host.querySelector("[name=effects]").value,
               manualTriggerOrder: host.querySelector("[name=triggerOrder]").value === "manual",

@@ -9,21 +9,42 @@ from frontend_card_visibility import VISUAL, assert_faces, visible_in_viewport
 from frontend_match import add, api, select_cast, start, state
 
 async def check_spread(page):
+ settings=page.locator('[data-open-settings]')
  slider=page.get_by_role('slider',name='手牌间距')
  hand=page.locator('#hand')
- if await hand.evaluate('el=>el.clientWidth <= 570'):
-  assert not await slider.is_visible()
-  return
- assert await slider.is_visible()
+ assert not await slider.count() and not await hand.locator('.fan-layout-toggle').count()
+ await settings.click()
  assert await slider.get_attribute('min')=='60' and await slider.get_attribute('max')=='125'
  original=await slider.input_value()
+ await page.locator('[name=fanLayout]').select_option('flat')
+ await page.locator('[data-save]').click()
+ await page.locator('#hand.flat-hand').wait_for()
+ await visible_in_viewport(page,'.hand-card:last-child')
+ assert await page.locator('.hand-card').evaluate_all('es=>es.every((e,i)=>!i||es[i-1].querySelector(".fan-face").getBoundingClientRect().right<=e.getBoundingClientRect().left)')
  distances=[]
  for value in ['60','125',original]:
+  await settings.click()
+  await page.locator('[name=fanLayout]').select_option('fan')
   await slider.fill(value)
+  await page.locator('[data-save]').click()
+  await page.locator('#hand:not(.flat-hand)').wait_for()
   assert await hand.evaluate("el=>el.style.getPropertyValue('--fan-step')")==value+'px'
+  assert await page.evaluate('ArcaneUI.preferences().fanSpread')==int(value)
   distances.append(await page.locator('.hand-card').evaluate_all(
    'es=>es[1].getBoundingClientRect().left-es[0].getBoundingClientRect().left'))
- assert 59.9<=distances[0]<distances[1]<=125.1, distances
+ # On narrow boards the width of an exposed strip takes priority over spacing.
+ assert 43<=distances[0]<=distances[1]<=125, distances
+ if page.viewport_size['width']>=1366: assert distances[0]<distances[1], distances
+
+async def check_table(page):
+ assert await page.evaluate("""()=>{
+  const box=s=>document.querySelector(s).getBoundingClientRect();
+  const arena=box('#arena'), hand=box('.hand-cards'), log=box('#battle-log'), buttons=box('#turn-actions');
+  return Math.abs(hand.left+hand.right-arena.left-arena.right)<1
+   && buttons.right<arena.left && log.left>arena.right && log.top>=box('.fixed-inspector').bottom
+   && log.top<arena.bottom && log.bottom<=innerHeight && buttons.bottom<=innerHeight
+   && box('.dock-tabs').right<hand.left && document.documentElement.scrollHeight<=innerHeight+1;
+ }""")
 
 async def run():
  async with async_playwright() as pw:
@@ -47,6 +68,8 @@ async def run():
    await assert_faces(a)
    first=a.locator('.hand-card').first
    await first.focus(); await a.keyboard.press('Home'); await a.keyboard.press('Escape')
+   await check_table(a)
+   before_board=await a.locator('#arena').bounding_box()
    # Repeated sweeps across exposed hit strips; raised artwork cannot catch the pointer.
    rects=await a.locator('.hand-card').evaluate_all('(es)=>es.map(e=>{const r=e.getBoundingClientRect();return {id:e.dataset.instanceId,x:r.x+8,y:r.y+70,rect:[r.x,r.y,r.width,r.height]}})')
    for _ in range(3):
@@ -58,6 +81,10 @@ async def run():
      assert hit==r['id'],(hit,r)
    after=await a.locator('.hand-card').evaluate_all('(es)=>es.map(e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]})')
    assert after==[r['rect'] for r in rects], (after,[r['rect'] for r in rects])
+   assert await a.locator('#arena').bounding_box()==before_board
+   assert await a.locator('.hand-card > .fan-face').count()==len(rects)
+   assert not await a.locator('.hand-card > img').count()
+   assert await a.locator('.hand-card').last.evaluate('el=>[...el.parentElement.children].every(c=>c===el||+getComputedStyle(c).zIndex<+getComputedStyle(el).zIndex)')
    assert await a.evaluate('''()=>{const b=document.querySelector('#hand').getBoundingClientRect();return [...document.querySelectorAll('.fan-face')].every(e=>{const r=e.getBoundingClientRect();return r.left>=b.left && r.right<=b.right})}'''), 'outer fan face clipped'
    await a.wait_for_function('(()=>{const e=document.querySelector(".fixed-inspector .inspector-image");return e?.complete && e.naturalWidth>0})()')
    before=await a.locator('.fixed-inspector .inspector-image').get_attribute('src')
@@ -80,10 +107,6 @@ async def run():
    await a.keyboard.press('Home'); await a.keyboard.press('End')
    assert await a.evaluate('document.activeElement.dataset.instanceId')==ids[-1]
    await a.keyboard.press('Home')
-   await a.get_by_role('button',name='平铺',exact=True).click()
-   await a.locator('.hand-card').last.scroll_into_view_if_needed()
-   await visible_in_viewport(a,'.hand-card:last-child')
-   await a.get_by_role('button',name='扇形',exact=True).click()
    await check_spread(a)
    await a.locator('.hand-card').first.focus()
    await a.screenshot(path=str(VISUAL/f'fan-interaction-{width}.png'),animations='disabled')
@@ -118,7 +141,7 @@ async def run():
   await a.evaluate('window.__savedHand=window.__arcaneDebug.gameState.value.you.hand; window.__arcaneDebug.gameState.value.you.hand=[]')
   await a.get_by_text('暂无手牌',exact=True).wait_for()
   assert await a.locator('.hand-card').count()==0
-  assert await a.get_by_role('button',name='下一页手牌').is_disabled()
+  assert not await a.get_by_role('button',name='下一页手牌').count()
   await a.evaluate('window.__arcaneDebug.gameState.value.you.hand=window.__savedHand; delete window.__savedHand')
   assert not errors,errors
   await browser.close()

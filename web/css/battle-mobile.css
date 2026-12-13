@@ -203,7 +203,8 @@
   .game-layout > .hand-bar, .game-layout > .sidebar-right { padding: 0; overflow: visible; }
   .hand-bar .fan-toolbar { position: static; justify-content: flex-start; height: auto; margin-bottom: 7px; }
   .fan-toolbar button { min-width: 44px; min-height: 44px; font-size: 14px; }
-  .fan-toolbar .fan-layout-toggle, .fan-toolbar label { display: none; }
+  .turn-actions .match-actions { width: 100%; margin: 0; }
+  .game-layout > .log-panel { order: 5; height: min(47dvh, 420px); }
   .hand-bar .hand-cards {
     display: flex;
     gap: 8px;

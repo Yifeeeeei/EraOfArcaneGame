@@ -71,7 +71,7 @@ async def exercise(browser):
     for page in pages:
         assert await page.evaluate('window.crystalEffects.map(c=>c.split("-").at(-1))') == ['gain','break']
         assert not await page.evaluate('window.__sent.some(r=>r.action==="client_log" && r.data.message.startsWith("presentation_"))')
-    await defender.locator('.dock-tabs').get_by_role('button', name='记录', exact=True).click()
+    assert await defender.locator('#battle-log .public-log').is_visible()
     await defender.get_by_text('护盾破裂', exact=False).first.wait_for()
     assert await defender.locator('.public-log .log-entry[data-tone="loss"]').count() == 1
     assert '生命 −1' in await defender.locator('.public-log .log-entry[data-tone="loss"]').inner_text()

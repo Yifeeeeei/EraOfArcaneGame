@@ -29,9 +29,13 @@ async def run():
    await b.get_by_role('button',name=name,exact=True).click()
   async def choose_boost():
    # Locate a scroll on a different page and use its original hand button.
-   index=next(i for i,c in enumerate(you['hand']) if c['instance_id']==boost);page=index//7
+   index=next(i for i,c in enumerate(you['hand']) if c['instance_id']==boost)
    boostcard=b.locator(f'[data-defense-card="{boost}"]')
-   if not await boostcard.count():await click(f'手牌第 {page+1} 页有候选 · 定位')
+   if not await boostcard.count():
+    await b.locator('.hand-card').first.focus()
+    await b.keyboard.press('Home')
+    page=index//(await b.locator('.hand-card').count())
+    await click(f'手牌第 {page+1} 页有候选 · 定位')
    await boostcard.focus();await b.keyboard.press('Enter')
    assert await boostcard.get_attribute('data-defense-role')=='强化'
   unit=b.locator(f'[data-defense-card="{hero}"]')

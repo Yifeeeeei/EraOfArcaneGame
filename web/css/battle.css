@@ -1219,18 +1219,6 @@
   min-height: 22px;
   font-size: 10px;
 }
-.fan-toolbar label {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.fan-toolbar input[type=range] {
-  width: clamp(52px, 5vw, 85px);
-  accent-color: var(--arcane-gold);
-}
-@container (max-width: 570px) {
-  .fan-toolbar label { display: none; }
-}
 .hand-cards {
   --fan-effective-step: min(var(--fan-step), calc((100cqw - 178px) / 6));
   width: calc((var(--fan-count) - 1) * var(--fan-effective-step) + 112px);
@@ -1386,12 +1374,6 @@
   background: var(--panel-finish);
   padding: 42px 12px 8px;
   z-index: 4;
-}
-.rail-tabs {
-  display: none;
-}
-.skill-pool-panel h3 {
-  display: none;
 }
 .skill-pool-grid {
   display: flex;
@@ -1558,12 +1540,6 @@
 .turn-waiting {
   color: var(--arcane-muted);
   font-size: 13px;
-}
-.turn-actions > .mini-btn {
-  border: none;
-  background: none;
-  color: var(--arcane-gold);
-  font-size: 11px;
 }
 .defense-incoming {
   background: #0e1a1b;

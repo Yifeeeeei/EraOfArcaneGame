@@ -28,5 +28,30 @@
   function squareLabel({ col, row }) {
     return `${col + 1}–${col + 2}列 · ${row + 1}–${row + 2}排方阵`;
   }
-  return { cells, square, coordinate, squareLabel };
+  // Leave equal space on each side for tabs and optional paging. The final card
+  // owns its full width, the others own only the strip visible to their left.
+  function rack(width, count, layout, spread) {
+    const pool = layout === "pool";
+    const flat = layout === "flat";
+    const available = Math.max(112, Math.floor(width) - 176);
+    const face = Math.max(100, Math.min(pool ? 112 : 136, Math.round(width / 9)));
+    const gap = flat ? Math.round((spread - 60) / 5) + 3 : 6;
+    const minimum = flat ? face + gap : pool ? 74 : 43;
+    const size = Math.max(1, Math.min(10, 1 + Math.floor((available - face) / minimum)));
+    const visible = Math.max(1, Math.min(count, size));
+    const step = Math.min(
+      flat || pool ? face + gap : spread,
+      Math.floor((available - face) / Math.max(1, visible - 1)),
+    );
+    return {
+      size,
+      dense: step < 76 && visible > 1,
+      style: {
+        "--face": face + "px",
+        "--stride": step + "px",
+        "--span": face + (visible - 1) * step + "px",
+      },
+    };
+  }
+  return { cells, square, coordinate, squareLabel, rack };
 });

@@ -122,6 +122,19 @@ async def run():
    await dock_check(a)
    # Skill-pool actions remain reachable inside their own dock; no document scrolling.
    await a.locator('.dock-tabs').get_by_role('button',name='技能池',exact=True).click()
+   await a.locator('.sp-card').first.hover()
+   assert await a.evaluate("""()=>{
+     const box=s=>document.querySelector(s).getBoundingClientRect();
+     const rack=box('.skill-pool-grid'), arena=box('#arena'), log=box('#battle-log');
+     return Math.abs(rack.left+rack.right-arena.left-arena.right)<1 &&
+       log.left>arena.right && log.top<arena.bottom &&
+       document.querySelectorAll('.sp-card:first-child img[data-card-src]').length===1;
+   }""")
+   next_page=a.get_by_role('button', name='下一页技能')
+   if await next_page.count() and await next_page.is_enabled():
+    first_id=await a.locator('.sp-card').first.get_attribute('data-instance-id')
+    await next_page.click()
+    assert first_id!=await a.locator('.sp-card').first.get_attribute('data-instance-id')
    await a.locator('.sp-card').last.get_by_role('button',name='查看',exact=True).scroll_into_view_if_needed()
    assert await a.locator('.sp-card').last.get_by_role('button',name='查看',exact=True).is_visible()
    await a.locator('.dock-tabs button').first.click()

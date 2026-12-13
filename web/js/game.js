@@ -323,8 +323,32 @@
                 target?.scrollIntoView({ block: 'start', inline: 'nearest' });
             }
             const fanPage = ref(0);
-            const fanSpread = ref(105);
-            const fanLayout = ref('fan');
+            const poolPage = ref(0);
+            const handPreferences = ref(ArcaneUI.preferences());
+            const fanSpread = computed(() => handPreferences.value.fanSpread);
+            const fanLayout = computed(() => handPreferences.value.fanLayout);
+            function syncHandSettings() {
+                handPreferences.value = ArcaneUI.preferences();
+            }
+            // Measure the shared column, even when the hand is hidden behind the skill pool.
+            const arenaElement = ref(null);
+            const rackWidth = ref(0);
+            const compactDock = computed(() => rackWidth.value > 0);
+            watch(arenaElement, (arena, previous, cleanup) => {
+                if (!arena) return;
+                const measure = () => {
+                    const stacked = mobileViewport.matches || (isTeamMatch.value && innerWidth < 1100);
+                    rackWidth.value = stacked ? 0 : arena.clientWidth;
+                };
+                const observer = new ResizeObserver(measure);
+                observer.observe(arena);
+                window.addEventListener('resize', measure);
+                measure();
+                cleanup(() => {
+                    observer.disconnect();
+                    window.removeEventListener('resize', measure);
+                });
+            }, { flush: 'post' });
             const fanPreviewID = ref('');
             const selectedBattleID = ref('');
             function reloadMatch() { window.location.reload(); }
@@ -605,9 +629,30 @@
             const myState = computed(() => gameState.value ? (gameState.value.you || {}) : {});
             const opponent = computed(() => gameState.value ? (gameState.value.opponent || {}) : {});
             const myHand = computed(() => myState.value.hand || []);
-            const fanPageCount = computed(() => Math.max(1, Math.ceil(myHand.value.length / 7)));
+            const fanRack = computed(() => ArcaneBoardView.rack(rackWidth.value, fanCards.value.length, fanLayout.value, fanSpread.value));
+            const fanSize = computed(() => compactDock.value
+                ? ArcaneBoardView.rack(rackWidth.value, myHand.value.length, fanLayout.value, fanSpread.value).size : 7);
+            const fanPageCount = computed(() => tutorial.value ? 1 : Math.max(1, Math.ceil(myHand.value.length / fanSize.value)));
             const currentFanPage = computed(() => Math.min(fanPage.value, fanPageCount.value - 1));
-            const fanCards = computed(() => tutorial.value ? myHand.value.filter(card => card.instance_id === tutorial.value.card_id) : myHand.value.slice(currentFanPage.value * 7, currentFanPage.value * 7 + 7));
+            const fanCards = computed(() => tutorial.value ? myHand.value.filter(card => card.instance_id === tutorial.value.card_id)
+                : myHand.value.slice(currentFanPage.value * fanSize.value, (currentFanPage.value + 1) * fanSize.value));
+            const poolSize = computed(() => compactDock.value ? ArcaneBoardView.rack(rackWidth.value, tutorialPool.value.length, 'pool').size
+                : Math.max(1, tutorialPool.value.length));
+            const poolPages = computed(() => Math.max(1, Math.ceil(tutorialPool.value.length / poolSize.value)));
+            const poolCards = computed(() => tutorialPool.value.slice(poolPage.value * poolSize.value, (poolPage.value + 1) * poolSize.value));
+            const poolRack = computed(() => ArcaneBoardView.rack(rackWidth.value, poolCards.value.length, 'pool'));
+            watch(poolPages, count => { poolPage.value = Math.min(poolPage.value, count - 1); });
+            watch(fanSize, (size, previous) => {
+                const anchor = myHand.value.findIndex(c => c.instance_id === (locatedDefenseID.value || fanPreviewID.value));
+                const index = anchor >= 0 && Math.floor(anchor / previous) === fanPage.value ? anchor : fanPage.value * previous;
+                fanPage.value = Math.min(fanPageCount.value - 1, Math.floor(index / size));
+            });
+            watch(fanPageCount, count => { fanPage.value = Math.min(fanPage.value, count - 1); });
+            function fanPosition(index) {
+                const offset = index - (fanCards.value.length - 1) / 2;
+                const tilt = fanLayout.value === 'flat' ? 0 : offset / Math.max(2, (fanCards.value.length - 1) / 2);
+                return { '--fan-index': index, '--fan-angle': tilt * (fanRack.value.dense ? 5 : 8) + 'deg', '--fan-rise': tilt * tilt * 8 + 'px' };
+            }
             const fanPreviewCard = computed(() => myHand.value.find(c => c.instance_id === fanPreviewID.value) || null);
             const selectedBattleCard = computed(() => allMyFieldCards().find(c => c.instance_id === selectedBattleID.value) || null);
             const showFanPreview = computed(() => workspaceMode.value === 'idle' && !!fanPreviewCard.value && !hasActiveTargeting.value && !selectedHandCard.value && !selectedSkill.value && !selectedAttacker.value);
@@ -618,9 +663,10 @@
                 if (event.key === 'Escape') { fanPreviewID.value = ''; return; }
                 if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
                 event.preventDefault();
+                if (tutorial.value) return;
                 const index = myHand.value.findIndex(c => c.instance_id === card.instance_id);
                 const target = event.key === 'Home' ? 0 : event.key === 'End' ? myHand.value.length - 1 : Math.max(0, Math.min(myHand.value.length - 1, index + (event.key === 'ArrowRight' ? 1 : -1)));
-                fanPage.value = Math.floor(target / 7);
+                fanPage.value = Math.floor(target / fanSize.value);
                 const id = myHand.value[target]?.instance_id;
                 await nextTick();
                 if (id) document.querySelector('.hand-card[data-instance-id="' + CSS.escape(id) + '"]')?.focus();
@@ -2431,14 +2477,14 @@
             }
             const defenseVisibleIDs = computed(()=>new Set([...myUnitCards(),...mySkills.value,...allMyBoundSkills.value,...(myState.value.equipment||[]),...myHand.value].filter(Boolean).map(c=>c.instance_id)));
             const defenseFallback = computed(()=>defenseStepCandidates.value.filter(e=>!defenseVisibleIDs.value.has(e.card.instance_id)));
-            const defenseHandPages = computed(()=> [...new Set(defenseStepCandidates.value.map(e=>myHand.value.findIndex(c=>c.instance_id===e.card.instance_id)).filter(i=>i>=0).map(i=>Math.floor(i/7)))].filter(p=>p!==currentFanPage.value));
+            const defenseHandPages = computed(()=> [...new Set(defenseStepCandidates.value.map(e=>myHand.value.findIndex(c=>c.instance_id===e.card.instance_id)).filter(i=>i>=0).map(i=>Math.floor(i/fanSize.value)))].filter(p=>p!==currentFanPage.value));
             function defenseNames(ids) { return ids.map(id=>findVisibleCard(id)?.name||defenseCardById(id)?.name||'卡牌').join('、') || '未选'; }
             function defenseLocation(card) {
                 const host=ownBindings.value.find(entry=>entry.card.instance_id===card.instance_id)?.host;
                 return host ? '绑定于 '+host.name : '附属 / 绑定技能';
             }
             async function locateDefenseCards(page=null) {
-                const entries=defenseStepCandidates.value.filter(entry=>page===null || Math.floor(myHand.value.findIndex(c=>c.instance_id===entry.card.instance_id)/7)===page);
+                const entries=defenseStepCandidates.value.filter(entry=>page===null || Math.floor(myHand.value.findIndex(c=>c.instance_id===entry.card.instance_id)/fanSize.value)===page);
                 if (!entries.length) { defenseLocateMessage.value='当前步骤没有可定位的牌'; return; }
                 const previous=entries.findIndex(entry=>entry.card.instance_id===locatedDefenseID.value);
                 const card=entries[(previous+1)%entries.length].card, id=card.instance_id;
@@ -2446,7 +2492,7 @@
                 const skillPage=ArcaneBattlePresentation.cardPage(mySkillPages.value,id);
                 const equipmentPage=ArcaneBattlePresentation.cardPage(myEquipmentPages.value,id);
                 let location='战场';
-                if (handIndex>=0) {railTab.value='hand';fanPage.value=Math.floor(handIndex/7);location='手牌第 '+(fanPage.value+1)+' 页';}
+                if (handIndex>=0) {railTab.value='hand';fanPage.value=Math.floor(handIndex/fanSize.value);location='手牌第 '+(fanPage.value+1)+' 页';}
                 else if (skillPage>=0) {mySkillPageIndex.value=skillPage;location=mySkillPages.value[skillPage].label;}
                 else if (equipmentPage>=0) {myEquipmentPageIndex.value=equipmentPage;location=myEquipmentPages.value[equipmentPage].label;}
                 locatedDefenseID.value=id; previewCard(card);
@@ -3810,6 +3856,7 @@
                 if (typeof window !== 'undefined') {
                     window.addEventListener('error', onWindowError);
                     window.addEventListener('arcane-preferences', syncTriggerPreference);
+                    window.addEventListener('arcane-preferences', syncHandSettings);
                     window.addEventListener('unhandledrejection', onUnhandledRejection);
                     window.addEventListener('keydown', onMatchKeydown);
                     window.__arcaneDebug = {
@@ -3858,6 +3905,7 @@
                 if (typeof window !== 'undefined') {
                     window.removeEventListener('error', onWindowError);
                     window.removeEventListener('arcane-preferences', syncTriggerPreference);
+                    window.removeEventListener('arcane-preferences', syncHandSettings);
                     window.removeEventListener('unhandledrejection', onUnhandledRejection);
                     window.removeEventListener('keydown', onMatchKeydown);
                 }
@@ -3868,6 +3916,7 @@
                 tutorial, tutorialDefenseHint, tutorialAllows, tutorialPool, tutorialUnusedSkills, tutorialArchivedHand, continueTutorial, locateTutorial, restartTutorial,
                 crest: ArcaneUI.crest, artAttrs: ArcaneUI.artAttrs, showInspector, defenseReactionCard, resultDismissed, resultRevealTimer, revealResult, copyRoomLink, returnToLobby,
                 waitingHero, waitingCounts, playerName, resultKind, resultTitle, resultMotto, resultHero, resultSummary, slotStyle, squareAreaCells,
+                arenaElement, compactDock, fanRack, fanSize, fanPosition, poolPage, poolPages, poolCards, poolRack,
                 fanPage, fanSpread, fanLayout, fanPreviewID, fanPageCount, currentFanPage, fanCards, fanPreviewCard, showFanPreview, previewHand, changeFanPage, activateFanCard, navigateFan, selectedBattleCard,
                 publicEventLog, localLogOpen, resourceModes, skillNeedsTarget, castSpellWithoutTarget, railTab, mobileSection, openMobileSection, reloadMatch, allocationAmounts, imageFallback, actionDraft, actionBusy, decisionError, workspaceMode, decisionOwnerLabel, draftTitle, draftSummary, commitDraft, cancelDraft, guardInteraction, legacyURL, loadDistribution, setLoadDistribution, paymentAvailable, removePayment,
                 consumeSequence, canStartConsumeAll, toggleConsumeAll,
