@@ -26,6 +26,46 @@ test("public record distinguishes attack value, blocked and actual damage", () =
   assert.equal(render("seat_presence", {}), null);
 });
 
+test("public history identifies the committed spell combination, target and defense payment", () => {
+  const {coordinate} = require("./board-view.js");
+  const render = (type, data) => P.publicEvent({type, player:-1, data}, seat => "席" + seat, {coordinate});
+  const power_sources = [{card_name:"火球术", is_main:true}, {card_name:"焚烧", is_main:false}];
+  const target = {type:"unit", position:{col:0,row:2}};
+  const cast = render("spell_cast", {cast_player:0, skill:{name:"火球术"}, power_sources, target, power:6});
+  assert.equal(cast.text, "席0 · 火球术 · 强化 焚烧 · 威力 6 · → 1列3排");
+  const defense = render("defense_attempt", {
+    defender:1, attack_power:6, defense_power:4, overexerted:2,
+    power_sources:[{card_name:"冰墙", is_main:true}, {card_name:"水盾", is_main:false}],
+  });
+  assert.equal(defense.text, "席1 · 冰墙 + 水盾 · 防御 4 / 来袭 6 · 透支 ×2");
+  assert.equal(render("unit_moved", {card:{name:"火蝴蝶"}, from:target.position, to:{col:1,row:0}}).text,
+    "火蝴蝶 · 1列3排 → 2列1排");
+  const sorcery = render("spell_cast", {attacker:0, skill:{name:"治疗术"}, is_sorcery:true, power:0});
+  assert.equal(sorcery.label, "施放咒术");
+  assert.equal(sorcery.text, "席0 · 治疗术");
+});
+
+test("public history separates confirmed results and never names a hidden card", () => {
+  const source = {name:"冰雹", owner:0}, target = {name:"火蝴蝶", owner:1};
+  const secret = {name:"未揭示", is_set_counter:true};
+  const render = (type, data, player=-1) => P.publicEvent({type, player, data}, seat => "席" + seat,
+    {findCard:id => id === "secret" ? secret : target});
+  assert.equal(render("consume", {player:1, instance_id:"unit", gained:{火:2}}).text, "席1 · 火蝴蝶 · 火 +2");
+  assert.equal(render("consume", {player:1, instance_id:"secret"}).text, "席1");
+  assert.equal(render("set_counter", {player:0, card:{name:"未揭示"}, slot:0}).text, "席0 · 1 号位");
+  assert.equal(render("effect_trigger", {effect:"apply_status", source, target, status:"冻结", amount:2}).text,
+    "席0 · 冰雹 · 火蝴蝶 · 冻结 +2");
+  assert.equal(render("effect_trigger", {effect:"prayer", card:source}).label, "祈咒");
+  assert.equal(render("effect_trigger", {effect:"charge", source, amount:1}), null);
+  assert.equal(render("charge_change", {player:0, amount:1, total:3}).text, "席0 · +1，当前 3");
+  assert.equal(render("effect_trigger", {effect:"damage", source, target, amount:5}).text, "席0 · 冰雹 · → 火蝴蝶");
+  assert.equal(render("deck_reveal", {cards:[source, secret, {name:"隐藏", hidden:true}]}).text, "冰雹");
+  assert.equal(render("draw_card", {card:target}), null);
+  assert.equal(render("effect_trigger", {effect:"heal", target}, 0), null);
+  assert.equal(render("game_over", {winner:0}).text, "席0获胜");
+  assert.equal(render("game_over", null).label, "对局结束");
+});
+
 test("bound skills retain physical identity and their host on every visible field zone", () => {
   const host = id => ({instance_id:id, bound_skills:[{instance_id:"spell-" + id, number:"3111001"}]});
   const board = {

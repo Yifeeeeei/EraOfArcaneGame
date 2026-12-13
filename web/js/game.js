@@ -1281,7 +1281,6 @@
                     instance_id: req.card.instance_id,
                     gain: { ...consumeGainSelection.value },
                 });
-                addLog(`消耗 ${req.card.name}`);
                 consumeGainRequest.value = null;
                 consumeGainSelection.value = {};
             }
@@ -1910,9 +1909,7 @@
                     openConsumeGainChoice(unit);
                     return false;
                 }
-                const sent = sendAction('consume', { instance_id: unit.instance_id }, null, finalize);
-                if (sent) addLog(`消耗 ${unit.name}`);
-                return sent;
+                return sendAction('consume', { instance_id: unit.instance_id }, null, finalize);
             }
 
             function consumeAllCandidates() {
@@ -3498,7 +3495,7 @@
 
             function addLog(msg) {
                 actionLog.value.unshift(`[${new Date().toLocaleTimeString()}] ${msg}`);
-                if (actionLog.value.length > 50) actionLog.value.pop();
+                if (actionLog.value.length > 80) actionLog.value.pop();
             }
 
             async function postTestRoomTool(path, payload) {
@@ -3651,11 +3648,14 @@
                 try { window.ArcaneEffects?.event(evt, gameState.value, mySlot.value, isSpectator); }
                 catch (error) { sendClientLog('warn', 'presentation_event_failed', {error:String(error)}); }
                 if (evt.type === 'legendary_vfx') return;
-                const record = ArcaneBattlePresentation.publicEvent(evt, boardName);
+                const record = ArcaneBattlePresentation.publicEvent(evt, boardName, {
+                    coordinate: boardCoordinate, findCard: findVisibleCard, team: isTeamMatch.value,
+                });
                 if (record) {
-                    record.turn = d.turn_number ?? gameState.value?.turn_number;
+                    // Prayer and other turn-start effects can precede the next snapshot.
+                    record.turn = d.turn_number ?? Math.max(publicEventLog.value[0]?.turn || 0, gameState.value?.turn_number || 0);
                     publicEventLog.value.unshift(record);
-                    if (publicEventLog.value.length > 100) publicEventLog.value.pop();
+                    if (publicEventLog.value.length > 180) publicEventLog.value.pop();
                 }
                 switch (evt.type) {
                     case 'state_sync':
@@ -3721,6 +3721,7 @@
                     case 'draw_offer': addLog(`玩家${d.player+1} 请求和局`); break;
                     case 'draw_offer_declined': addLog(`玩家${d.player+1} 拒绝和局`); break;
                     case 'draw_card': addLog(`抽到 ${d.card.name}`); break;
+                    case 'opponent_draw': addLog(`对手抽取 ${d.count} 张牌`); break;
                     case 'effect_trigger':
                         if (d.effect === 'charge') addLog(`充能+${d.amount}`);
                         else if (d.effect === 'damage') addLog(`${d.source?.name} 造成${d.amount}伤害`);
@@ -3753,7 +3754,7 @@
                     case 'search_card': addLog(`检索 ${d.card.name}`); break;
                     case 'deck_reveal': addLog(`${d.source?.name || '牌库'}翻开：${(d.cards || []).map(card => card.name).join('、')}`); break;
                     case 'place_terrain': addLog(`放置地形 ${d.card.name}`); break;
-                    case 'consume': addLog('消耗 ' + (findVisibleCard(d.instance_id)?.name || '卡牌')); break;
+                    case 'consume': addLog('消耗 ' + (record?.text || '卡牌')); break;
                 }
             }
 

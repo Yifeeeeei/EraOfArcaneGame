@@ -136,26 +136,47 @@
   }
   const eventLabels = {
     game_setup:"对局准备", game_start:"对局开始", turn_start:"回合开始", turn_end:"回合结束", game_over:"对局结束",
-    summon:"召唤", equip:"装备", learn_skill:"学习技能", counter_set:"盖放反制", counter_revealed:"揭示反制",
+    summon:"召唤", equip:"装备", learn_skill:"学习技能", counter_set:"盖放反制", set_counter:"盖放反制", counter_revealed:"揭示反制",
     spell_cast:"声明法术", spell_reaction:"法术响应", spell_hit:"法术命中", spell_miss:"法术未命中",
     spell_cancelled:"法术取消", spell_hit_cancelled:"取消命中", defense_success:"防御成功", defense_attempt:"尝试防御",
     defense_delegated:"移交防御", damage:"受到伤害", damage_prevented:"阻止伤害", unit_attack:"直接攻击",
     unit_destroyed:"单位死亡", unit_returned:"返回手牌", unit_moved:"单位移动", ability_used:"发动能力",
     place_terrain:"放置地形", discard:"弃置", use_item:"使用道具", consume:"消耗", player_defeated:"败阵",
     draw_offer:"请求和局", draw_offer_declined:"拒绝和局", effect_trigger:"规则效果", load_loss:"失去负载",
-    blood_rose_contract_bind:"绑定技能", natural_communion_distribute:"分配卡牌",
+    blood_rose_contract_bind:"绑定技能", blood_rose_curse_bind:"绑定技能", natural_communion_distribute:"分配负载",
+    item_cancelled:"道具取消", boost_spell_cancelled:"取消强化", spell_power_reduced:"降低威力",
+    life_gain:"增加生命", charge_change:"充能变化", unit_transformed:"变形", deck_reveal:"翻开牌库",
+    cloud_top_trading_house_draw:"抽牌", skill_locked:"技能受限",
+    scarlet_wings_red_moon_damage:"伤害来源", punishment_rune_damage:"伤害来源",
   };
+  function visibleName(card) {
+    if (!card || card.hidden || card.is_hidden || card.is_set_counter) return "";
+    return card.name || card.card_name || "";
+  }
+  function spellSources(data, includeMain) {
+    const names = (data.power_sources || [])
+      .filter(source => source && (includeMain || !source.is_main))
+      .map(visibleName).filter(Boolean);
+    return names.join(" + ");
+  }
   // Only public messages belong here. A spell's attack value is measured
   // before shields and prevention. Only a damage event confirms life loss.
-  function publicEvent(evt, boardName) {
-    const {type, data: d = {}} = evt;
-    if (evt.player !== -1 || ["phase_change", "state_sync", "room_update", "seat_presence", "legendary_vfx"].includes(type)) return null;
+  function publicEvent(evt, boardName, {coordinate, findCard, team} = {}) {
+    const {type} = evt;
+    const d = evt.data || {};
+    if (evt.player !== -1 || ["phase_change", "state_sync", "room_update", "seat_presence", "legendary_vfx",
+      "draw_card", "search_card", "initial_draw", "mulligan_redraw", "pending_action"].includes(type)) return null;
+    const square = pos => Number.isInteger(pos?.col) && Number.isInteger(pos?.row)
+      ? coordinate?.(pos.col, pos.row) : "";
+    const join = (...parts) => parts.filter(Boolean).join(" · ");
+    const target = visibleName(d.target);
     let label = eventLabels[type] || "规则结算";
     let owner = d.player ?? d.attacker_player ?? d.cast_player ?? d.defender;
     let card = d.card || d.skill || d.source;
     let note = "", tone = "";
     if (type === "shield_block") {
       owner = d.owner;
+      card = d.target;
       label = d.broken ? "护盾破裂" : "护盾吸收";
       note = `−${d.prevented}，剩余 ${d.shield}`;
       tone = "shield";
@@ -165,30 +186,97 @@
       const loss = type === "damage";
       if (Number.isFinite(d.amount)) note = loss ? `生命 −${d.amount}` : `${d.amount} 点`;
       if (loss && Number.isFinite(d.remaining)) note += `，剩余 ${Math.max(0, d.remaining)}`;
+      if (!loss) note = join(visibleName(d.source), note);
       tone = loss ? "loss" : "shield";
+    } else if (type === "game_setup") {
+      note = "选择初始手牌";
+    } else if (type === "game_start") {
+      if (!team && Number.isInteger(d.first_player)) note = boardName(d.first_player) + "先手";
+    } else if (type === "game_over") {
+      if (d.winner === -2) note = d.reason === "draw_agreement" ? "双方同意和局" : "平局";
+      else if (d.winner >= 0) {
+        const winner = team ? (d.winner === 0 ? "甲队" : "乙队") : boardName(d.winner);
+        note = join(d.reason === "surrender" && Number.isInteger(d.actor) && boardName(d.actor) + "投降", winner + "获胜");
+      }
     } else if (type === "turn_start") {
       note = d.team == null ? boardName(d.current_player) : d.team === 0 ? "甲队" : "乙队";
       tone = "turn";
-    } else if (type === "unit_attack" || type === "spell_hit") {
-      if (type === "unit_attack") card = d.attacker;
-      else owner = d.attacker;
-      if (Number.isFinite(d.damage)) note = `攻击 ${d.damage}`;
+    } else if (type === "unit_attack") {
+      card = d.attacker;
+      note = join(target && "→ " + target, Number.isFinite(d.damage) && `攻击 ${d.damage}`);
+    } else if (type === "spell_cast" || type === "spell_hit" || type === "spell_miss") {
+      owner ??= d.attacker;
+      const pos = d.target?.type === "hero" ? "人物" : d.target?.type === "unit" && square(d.target.position);
+      const aim = pos && "→ " + pos;
+      if (type === "spell_cast") {
+        const boosts = spellSources(d, false);
+        const sorcery = d.is_sorcery || d.skill?.is_sorcery;
+        if (sorcery) label = "施放咒术";
+        note = join(boosts ? "强化 " + boosts : d.boost_count > 0 && `强化 ×${d.boost_count}`,
+          !sorcery && Number.isFinite(d.power) && `威力 ${d.power}`, aim);
+      } else {
+        note = join(aim, Number.isFinite(d.damage) && `攻击 ${d.damage}`, d.reason === "target_lost" && "目标失效");
+      }
     } else if (type === "defense_attempt") {
-      note = `防御 ${d.defense_power} / 来袭 ${d.attack_power}`;
+      note = join(spellSources(d, true), `防御 ${d.defense_power} / 来袭 ${d.attack_power}`,
+        d.overexerted > 0 && `透支 ×${d.overexerted}`);
     } else if (type === "defense_delegated") {
       owner = d.target_player;
       note = `由${boardName(d.defender)}代防`;
     } else if (type === "consume") {
+      card ??= findCard?.(d.instance_id);
       const amounts = {...d.gained};
       if (d.strict_arcane_gained > 0) amounts.无 = (amounts.无 || 0) + d.strict_arcane_gained;
       note = Object.entries(amounts).filter(([,n]) => n > 0)
         .map(([key,n]) => (key === "无" ? "奥术" : key) + " +" + n).join("  ");
+    } else if (type === "summon" || type === "place_terrain") {
+      note = square(d.position);
+    } else if (type === "unit_moved") {
+      note = [square(d.from), square(d.to)].filter(Boolean).join(" → ");
+    } else if (["equip", "learn_skill", "set_counter", "counter_set"].includes(type)) {
+      if (type === "counter_set" || type === "set_counter") card = null;
+      if (Number.isInteger(d.slot) && d.slot >= 0) note = `${d.slot + 1} 号位`;
+    } else if (type === "ability_used") {
+      note = abilityLabel(card, d.ability);
+    } else if (type === "scarlet_wings_red_moon_damage" || type === "punishment_rune_damage") {
+      note = target && "→ " + target;
+    } else if (type === "effect_trigger") {
+      owner ??= card?.owner;
+      // The engine already publishes the exact delta and total via charge_change.
+      if (d.effect === "charge") return null;
+      if (d.effect === "prayer") label = "祈咒";
+      else if (d.effect === "apply_status" || d.effect === "apply_status_self") {
+        label = "附加标记";
+        const status = aliases[d.status] || (!/[A-Za-z_]/.test(d.status) && d.status);
+        note = join(target, status && `${status} +${d.amount}`);
+      } else if (d.effect === "gain_element") {
+        label = "获得元素";
+        note = `${d.element === "无" ? "奥术" : d.element} +${d.amount}`;
+      } else if (d.effect === "heal") {
+        label = "治疗";
+        note = join(target, Number.isFinite(d.target?.current_life) && `当前生命 ${d.target.current_life}`);
+      } else if (d.effect === "damage") {
+        label = "伤害来源";
+        note = target && "→ " + target;
+      }
+    } else if (type === "load_loss") {
+      note = join(target, `${d.element === "无" ? "奥术" : d.element} −${d.amount}`);
+    } else if (type === "charge_change") {
+      note = `${d.amount > 0 ? "+" : ""}${d.amount}，当前 ${d.total}`;
+    } else if (type === "life_gain") {
+      card = d.target;
+      note = `生命 +${d.amount}`;
+    } else if (type === "blood_rose_contract_bind" || type === "blood_rose_curse_bind") {
+      note = join(visibleName(d.host), d.power_bonus > 0 && `威力 +${d.power_bonus}`);
+    } else if (type === "natural_communion_distribute" || type === "deck_reveal") {
+      note = (d.cards || []).map(visibleName).filter(Boolean).join("、");
+    } else if (type === "cloud_top_trading_house_draw") {
+      note = `从对手卡组抽取 ${d.count} 张`;
     } else if (Number.isFinite(d.power)) {
       note = `威力 ${d.power}`;
     }
-    const name = card && !card.is_hidden && !card.hidden && !card.is_set_counter && type !== "counter_set" ? card.name : "";
     const seat = Number.isInteger(owner) && owner >= 0 ? boardName(owner) : "";
-    return {label, text:[seat, name, note].filter(Boolean).join(" · "), tone};
+    return {label, text:join(seat, visibleName(card), note), tone};
   }
   const api = { lifePercent, activeStatus, statuses, slotPages, cardPage, needsTarget, combatStats, boundSkillEntries, consumeActionLabel, abilityLabel, publicEvent };
   if (typeof module !== "undefined") module.exports = api;
