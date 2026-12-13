@@ -65,6 +65,11 @@ and the live target positions. The image contains no third-party game assets.
 The legendary spell overlays in `vfx/` were generated with ImageGen for
 Era of Arcane using the project's original card art as visual references.
 
+## Music and sound effects
+
+The [audio credits](audio/NOTICE.md) list the seven original pieces and the
+source recordings used to produce the score and 47 sound effects.
+
 ## Fonts
 
 The proposal's font sources are Google Fonts
