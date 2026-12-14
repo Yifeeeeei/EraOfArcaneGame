@@ -25,6 +25,45 @@ function browser(blocked = false) {
   return {...window.ArcaneMatchSessions, history};
 }
 
+function joinFrame(tab, params) {
+  const socket = tab.openSocket(params);
+  socket.dispatchEvent(new Event("open"));
+  return socket.payload;
+}
+
+test("returning from the lobby only requests the saved seat, even after reload", () => {
+  for (const blocked of [false, true]) {
+    const tab = browser(blocked);
+    const seat = {room:"0421", player_id:"original", player_name:"观星", deck_code:"deck", seat:"2", resume:true};
+    const url = new URL(tab.url(seat), "http://localhost");
+    const expected = {type:"join", player_id:"original", player_name:"观星", resume:true};
+    assert.deepEqual(joinFrame(tab, tab.readEntry(url)), expected);
+    url.hash = "";
+    assert.deepEqual(joinFrame(tab, tab.readEntry(url)), expected);
+    tab.remove(seat.room, seat.player_id);
+    assert.equal(tab.readEntry(url).has("player_id"), false);
+  }
+});
+
+test("only a started match changes retries and refreshes to resume, observers stay read-only", () => {
+  for (const blocked of [false, true]) {
+    const tab = browser(blocked);
+    const seat = {room:"1030", player_id:"fresh", player_name:"星火", deck_code:"deck", seat:"1"};
+    const url = new URL(tab.url(seat), "http://localhost");
+    const params = tab.readEntry(url);
+    url.hash = "";
+    assert.equal(joinFrame(tab, params).seat, "1");
+    assert.equal(joinFrame(tab, tab.readEntry(url)).deck_code, "deck");
+    tab.markStarted(params);
+    const expected = {type:"join", player_id:"fresh", player_name:"星火", resume:true};
+    assert.deepEqual(joinFrame(tab, params), expected);
+    assert.deepEqual(joinFrame(tab, tab.readEntry(url)), expected);
+    const spectator = new URLSearchParams({...seat, role:"spectator"});
+    tab.markStarted(spectator);
+    assert.deepEqual(joinFrame(tab, spectator), {type:"join", player_id:"fresh", player_name:"星火", role:"spectator"});
+  }
+});
+
 test("tab-local seat survives refresh, without putting the deck or identity in the address", () => {
   const tab = browser();
   const seat = {room:"0421", player_id:tab.newPlayerID(), player_name:"月影 & 星火", deck_code:"123 // 456 // 789"};

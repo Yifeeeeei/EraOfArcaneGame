@@ -102,6 +102,7 @@ func NewRoomManager() *RoomManager {
 }
 
 var ErrRoomCapacity = errors.New("暂无可用房间号，请稍后重试")
+var ErrSeatExpired = errors.New("原席位已过期，请返回大厅重新加入。")
 
 // CreateRoom returns nil when all four-digit room numbers are in use.
 func (rm *RoomManager) CreateRoom() *Room {
@@ -280,6 +281,23 @@ func (r *Room) JoinRoom(playerID, name string, deck *model.Deck, sendFn func(gam
 	return r.JoinRoomAt(playerID, name, deck, -1, sendFn)
 }
 
+// ResumePlayer only replaces a connection to an existing human seat. Room
+// numbers are reusable, so lookup and replacement must share the same lock.
+func (r *Room) ResumePlayer(playerID string, sendFn func(game.GameEvent)) (PlayerSeat, error) {
+	r.seatMu.Lock()
+	defer r.seatMu.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if playerID == "" || r.closed || r.finishedAndEmptyLocked() {
+		return PlayerSeat{}, ErrSeatExpired
+	}
+	slot := r.playerSlotLocked(playerID)
+	if slot < 0 || r.Players[slot].IsBot {
+		return PlayerSeat{}, ErrSeatExpired
+	}
+	return r.reconnectPlayerLocked(slot, sendFn), nil
+}
+
 func (r *Room) JoinRoomAt(playerID, name string, deck *model.Deck, requested int, sendFn func(game.GameEvent)) (PlayerSeat, error) {
 	r.seatMu.Lock()
 	defer r.seatMu.Unlock()
@@ -303,25 +321,11 @@ func (r *Room) JoinRoomAt(playerID, name string, deck *model.Deck, requested int
 	if requested < -1 || requested >= r.Capacity() {
 		return PlayerSeat{}, fmt.Errorf("invalid room seat")
 	}
-	for slot, player := range r.Players[:r.Capacity()] {
-		if player == nil || player.ID != playerID {
-			continue
-		}
-		if player.IsBot {
+	if slot := r.playerSlotLocked(playerID); slot >= 0 {
+		if r.Players[slot].IsBot {
 			return PlayerSeat{}, fmt.Errorf("AI seat is reserved")
 		}
-		// The prior socket can close after the new one takes the same seat.
-		replaceConnection(&player.done)
-		connected := *player
-		connected.SendFn = sendFn
-		connected.IsConnected = true
-		r.Players[slot] = &connected
-		if timer := r.reconnectTimers[slot]; timer != nil {
-			timer.Stop()
-			r.reconnectTimers[slot] = nil
-		}
-		r.LogPlayerEvent("player_reconnected", slot, playerID, map[string]any{"name": name})
-		return r.playerSeatLocked(slot, r.IsStarted || r.isStarting), nil
+		return r.reconnectPlayerLocked(slot, sendFn), nil
 	}
 
 	if r.IsStarted || r.isStarting {
@@ -355,6 +359,22 @@ func (r *Room) JoinRoomAt(playerID, name string, deck *model.Deck, requested int
 	r.LogPlayerEvent("player_joined", slot, playerID, map[string]any{"name": name})
 
 	return r.playerSeatLocked(slot, false), nil
+}
+
+func (r *Room) reconnectPlayerLocked(slot int, sendFn func(game.GameEvent)) PlayerSeat {
+	// The prior socket can close after the new one takes the same seat.
+	player := r.Players[slot]
+	replaceConnection(&player.done)
+	connected := *player
+	connected.SendFn = sendFn
+	connected.IsConnected = true
+	r.Players[slot] = &connected
+	if timer := r.reconnectTimers[slot]; timer != nil {
+		timer.Stop()
+		r.reconnectTimers[slot] = nil
+	}
+	r.LogPlayerEvent("player_reconnected", slot, player.ID, map[string]any{"name": player.Name})
+	return r.playerSeatLocked(slot, r.IsStarted || r.isStarting)
 }
 
 func (r *Room) playerSeatLocked(slot int, reconnected bool) PlayerSeat {
@@ -493,6 +513,10 @@ func (r *Room) LeaveRoom(playerID string) {
 func (r *Room) GetPlayerSlot(playerID string) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.playerSlotLocked(playerID)
+}
+
+func (r *Room) playerSlotLocked(playerID string) int {
 	for i := 0; i < r.Capacity(); i++ {
 		if r.Players[i] != nil && r.Players[i].ID == playerID {
 			return i

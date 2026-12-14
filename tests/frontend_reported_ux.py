@@ -3,9 +3,29 @@ Run with the server running; ARCANE_CHROMIUM may select a local Chrome executabl
 """
 from frontend_match import *
 
+async def check_expired_seat(browser):
+ room = api('/api/room/create', dict(mode='1v1'))['room_id']
+ page = await browser.new_page(ignore_https_errors=True)
+ page.set_default_timeout(12000)
+ await page.goto(BASE + '/')
+ # A valid deck could join this empty room if the old seat was treated as a new arrival.
+ await page.evaluate("""seat => {
+   ArcaneMatchSessions.save({...seat, player_id:'another-seat'});
+   ArcaneMatchSessions.save({...seat, player_id:'expired-seat'});
+ }""", dict(room=room, deck_code=DECK))
+ await page.reload()
+ await page.get_by_role('button', name='返回对局', exact=True).click()
+ await page.get_by_role('alert').filter(has_text='原席位已过期').wait_for()
+ assert page.url == BASE + '/'
+ assert await page.evaluate('ArcaneMatchSessions.list().map(s=>s.player_id)') == ['another-seat']
+ assert api('/api/room/info?id=' + room)['players'] == []
+ await page.close()
+ print('PASS expired return clears only the original record and leaves the reused room empty', flush=True)
+
 async def run():
  async with async_playwright() as pw:
   browser = await pw.chromium.launch(executable_path=os.environ.get('ARCANE_CHROMIUM', '/usr/bin/chromium'), headless=True, args=['--no-sandbox'])
+  await check_expired_seat(browser)
   room, pages, errors = await start(browser)
   actor = (await state(pages[0]))['current_turn']; a = pages[actor]; b = pages[1-actor]
   original_url = a.url; original_slot = await a.evaluate('window.__arcaneDebug.mySlot.value')
@@ -26,6 +46,7 @@ async def run():
   assert await a.evaluate('window.__arcaneDebug.mySlot.value') == original_slot
   assert (await state(a))['you']['hero']['instance_id'] == original_hero
   assert (await state(a))['revision'] == revision
+  assert await a.evaluate('window.__sent.some(m=>m.type==="join" && m.resume===true && !m.deck_code)')
   assert await a.evaluate('window.__sent.filter(m=>m.type!=="join" && m.action!=="client_log").length') == 0
   print('PASS leave confirmation, cancel and lobby resume with original identity/no replay', flush=True)
 

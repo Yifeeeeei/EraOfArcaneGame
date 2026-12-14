@@ -52,6 +52,7 @@
       player_name: seat.player_name || "玩家",
     });
     if (seat.deck_code) privateFields.set("deck_code", seat.deck_code);
+    if (seat.resume) privateFields.set("resume", "1");
     try {
       // Back/forward must distinguish visits to the same room, even in the same role.
       // This public identifier is independent of the server's player credentials.
@@ -96,10 +97,18 @@
       }
       catch { return params; }
     }
-    for (const key of ["player_id", "player_name", "deck_code"]) {
+    for (const key of ["player_id", "player_name", "deck_code", "resume"]) {
       if (fields.has(key)) params.set(key, fields.get(key));
     }
     return params;
+  }
+  function markStarted(params) {
+    if (params.get("role") === "spectator" || params.get("resume") === "1") return;
+    // Before a match starts, leaving releases the seat. Once started, both
+    // reconnects and reloads of this visit must only reclaim the original seat.
+    params.set("resume", "1");
+    try { root.history.replaceState({...root.history.state, arcaneStarted:true}, ""); }
+    catch { /* In-page reconnects still use the updated params. */ }
   }
   function openSocket(params) {
     const protocol = root.location.protocol === "https:" ? "wss:" : "ws:";
@@ -112,6 +121,8 @@
     };
     if (params.get("role") === "spectator") {
       join.role = "spectator";
+    } else if (params.get("resume") === "1" || root.history?.state?.arcaneStarted) {
+      join.resume = true;
     } else {
       join.deck_code = params.get("deck_code");
       if (params.has("seat")) join.seat = params.get("seat");
@@ -119,5 +130,5 @@
     socket.addEventListener("open", () => socket.send(JSON.stringify(join)), {once: true});
     return socket;
   }
-  root.ArcaneMatchSessions = {KEY, list, save, remove, url, newPlayerID, readEntry, openSocket};
+  root.ArcaneMatchSessions = {KEY, list, save, remove, url, newPlayerID, readEntry, markStarted, openSocket};
 })(typeof window === "undefined" ? globalThis : window);

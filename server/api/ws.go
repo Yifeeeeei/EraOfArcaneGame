@@ -52,6 +52,14 @@ func (wsc *WSConnection) writeHandshake(v any) error {
 	return wsc.conn.WriteJSON(v)
 }
 
+func (wsc *WSConnection) rejectJoin(err error) {
+	msg := map[string]any{"type": "error", "message": err.Error()}
+	if errors.Is(err, match.ErrSeatExpired) {
+		msg["code"] = "seat_expired"
+	}
+	_ = wsc.writeHandshake(msg)
+}
+
 func (wsc *WSConnection) recordFailure(operation string, err error) {
 	if errors.Is(err, os.ErrDeadlineExceeded) {
 		operation += " timeout"
@@ -162,6 +170,7 @@ type wsJoin struct {
 	DeckCode   string `json:"deck_code"`
 	Role       string `json:"role"`
 	Seat       string `json:"seat"`
+	Resume     bool   `json:"resume"`
 
 	requestedSeat int
 	deck          *model.Deck
@@ -193,6 +202,14 @@ func (j *wsJoin) readFrame(conn *websocket.Conn) error {
 
 func (j *wsJoin) validate(rm *match.RoomManager, roomID string) (int, error) {
 	spectator := j.Role == "spectator"
+	if j.Resume {
+		// The room already holds the name, deck and current seat.
+		j.room = rm.GetRoom(roomID)
+		if spectator || j.room == nil || j.PlayerID == "" {
+			return http.StatusNotFound, match.ErrSeatExpired
+		}
+		return http.StatusOK, nil
+	}
 	j.requestedSeat = -1
 	if !spectator && j.Seat != "" {
 		seat, err := strconv.Atoi(j.Seat)
@@ -233,6 +250,14 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 				PlayerID: query.Get("player_id"), PlayerName: query.Get("player_name"),
 				DeckCode: query.Get("deck_code"), Role: query.Get("role"), Seat: query.Get("seat"),
 			}
+			if query.Has("resume") {
+				resume, err := strconv.ParseBool(query.Get("resume"))
+				if err != nil {
+					http.Error(w, "invalid resume", http.StatusBadRequest)
+					return
+				}
+				join.Resume = resume
+			}
 			if status, err := join.validate(rm, roomID); err != nil {
 				http.Error(w, err.Error(), status)
 				return
@@ -255,7 +280,7 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 				_, err = join.validate(rm, roomID)
 			}
 			if err != nil {
-				wsc.writeHandshake(map[string]any{"type": "error", "message": err.Error()})
+				wsc.rejectJoin(err)
 				return
 			}
 		}
@@ -303,7 +328,7 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 		if isSpectator {
 			viewer, err := room.ConnectSpectator(playerID, playerName, sendFn)
 			if err != nil {
-				wsc.writeHandshake(map[string]any{"type": "error", "message": err.Error()})
+				wsc.rejectJoin(err)
 				return
 			}
 			done = viewer.Done
@@ -314,9 +339,13 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 			}()
 			log.Printf("Spectator joined room %s", roomID)
 		} else {
-			seat, err = room.JoinRoomAt(playerID, playerName, join.deck, join.requestedSeat, sendFn)
+			if join.Resume {
+				seat, err = room.ResumePlayer(playerID, sendFn)
+			} else {
+				seat, err = room.JoinRoomAt(playerID, playerName, join.deck, join.requestedSeat, sendFn)
+			}
 			if err != nil {
-				wsc.writeHandshake(map[string]any{"type": "error", "message": err.Error()})
+				wsc.rejectJoin(err)
 				return
 			}
 			slot, isReconnect = seat.Slot, seat.Reconnected

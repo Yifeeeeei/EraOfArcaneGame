@@ -3947,6 +3947,11 @@
 
             function handleMessage(msg) {
                 if (!connected.value && msg.type === 'error') {
+                    if (msg.code === 'seat_expired' && !isSpectator) {
+                        ArcaneMatchSessions.remove(roomID, playerID);
+                        location.replace('/?notice=seat_expired');
+                        return;
+                    }
                     error.value = msg.message;
                     return;
                 }
@@ -3956,6 +3961,7 @@
                     sendClientLog('info', 'websocket_open');
                     mySlot.value = msg.data.slot;
                     roomInfo.value = msg.data.room;
+                    if (msg.data.reconnected || msg.data.room?.is_started) ArcaneMatchSessions.markStarted(params);
                     isTestRoom.value = !!msg.data.room?.test_mode;
                     if (isSpectator || msg.data.role === 'spectator') {
                         mySlot.value = -1;
@@ -3986,8 +3992,10 @@
                 switch (evt.type) {
                     case 'room_update':
                         roomInfo.value = d;
+                        if (d.is_started) ArcaneMatchSessions.markStarted(params);
                         break;
                     case 'state_sync':
+                        ArcaneMatchSessions.markStarted(params);
                         gameState.value = mergePendingActionState(d);
                         closeTransientOverlaysForDefenseWindow(gameState.value);
                         logPendingStateSync(gameState.value);

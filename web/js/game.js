@@ -703,7 +703,7 @@
             }
             function returnToLobby() {
                 if (riverSeat) { location.href = homeURL; return; }
-                if (isSpectator || !roomID || !playerID || !deckCode || gameState.value?.phase === 'game_over') { location.href = '/'; return; }
+                if (isSpectator || !gameState.value || gameState.value.phase === 'game_over') { location.href = '/'; return; }
                 const message = rememberMatch() ? '对局仍在继续。可在本浏览器的大厅使用原身份返回。' : '当前浏览器无法保存身份。请保留本页，离开后可能无法返回。';
                 ArcaneUI.dialog('暂离对局', '<p>'+message+'</p><div class="dialog-footer"><button class="btn btn-primary" data-stay>继续对局</button><button class="btn" data-leave>暂离到大厅</button></div>', (host, close) => {
                     host.querySelector('[data-stay]').onclick = close;
@@ -3743,6 +3743,12 @@
 
             function handleMessage(msg) {
                 if (!connected.value && msg.type === 'error') {
+                    if (msg.code === 'seat_expired' && !isSpectator) {
+                        transport.stop();
+                        ArcaneMatchSessions.remove(roomID, playerID);
+                        location.replace(riverSeat ? homeURL : '/?notice=seat_expired');
+                        return;
+                    }
                     error.value = msg.message;
                     return;
                 }
@@ -3752,9 +3758,9 @@
                     connected.value = !gameState.value;
                     connectionStatus.value = connected.value ? '已连接' : '正在同步战场';
                     sendClientLog('info', 'websocket_open');
-                    rememberMatch();
                     mySlot.value = msg.data.slot;
                     roomInfo.value = msg.data.room;
+                    if (msg.data.reconnected || msg.data.room?.is_started) ArcaneMatchSessions.markStarted(params);
                     seatPresence.value = [];
                     isTestRoom.value = !!msg.data.room?.test_mode;
                     if (isSpectator || msg.data.role === 'spectator') {
@@ -3793,6 +3799,7 @@
                 const d = evt.data || {};
                 if (evt.type === 'room_update') {
                     roomInfo.value = d;
+                    if (d.is_started) ArcaneMatchSessions.markStarted(params);
                     return;
                 }
                 if (evt.type === 'seat_presence') {
@@ -3818,6 +3825,7 @@
                 switch (evt.type) {
                     case 'state_sync': {
                         if (session.revision !== null && d.revision < session.revision) break;
+                        ArcaneMatchSessions.markStarted(params);
                         const previous = connected.value ? gameState.value : null;
                         acceptSnapshot(d);
                         try { window.ArcaneEffects?.snapshot(d, previous, mySlot.value, isSpectator); }

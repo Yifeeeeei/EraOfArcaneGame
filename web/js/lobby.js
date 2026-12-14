@@ -11,12 +11,17 @@
         return Object.hasOwn(modeNames, params.get('mode')) ? params.get('mode') : params.has('room') ? 'multiplayer' : '';
       }
       const mode = ref(modeFromURL());
+      const savedMatches = ref(ArcaneMatchSessions.list());
       const lessons = ArcaneTutorial.lessons;
       const completedLessons = ref([]);
       const lessonIndex = ref(0);
       const lesson = computed(() => lessons[lessonIndex.value]);
-      function refreshLessons(event) {
-        if (event && !event.persisted) return;
+      function onPageShow(event) {
+        if (!event.persisted) return;
+        savedMatches.value = ArcaneMatchSessions.list();
+        refreshLessons();
+      }
+      function refreshLessons() {
         completedLessons.value = lessons.filter(l => ArcaneTutorial.completed(l.id)).map(l => l.id);
         lessonIndex.value = Math.max(0, lessons.findIndex(l => !completedLessons.value.includes(l.id)));
       }
@@ -38,7 +43,6 @@
         window.scrollTo(0, 0);
       }
       function onPopState() { mode.value = modeFromURL(); error.value = ''; }
-      const savedMatches = ref(ArcaneMatchSessions.list());
       const soloOpponents = ArcaneBotProfiles;
       const selectedSoloId = ref(soloOpponents[0].id);
       const roomMode = ref("1v1");
@@ -49,18 +53,8 @@
         ArcaneMatchSessions.remove(seat.room, seat.player_id);
         savedMatches.value = ArcaneMatchSessions.list();
       }
-      async function resumeMatch(seat) {
-        error.value = '';
-        try {
-          const response = await fetch('/api/room/info?id=' + encodeURIComponent(seat.room));
-          if (response.status === 404) {
-            forgetMatch(seat);
-            error.value = '房间已不存在，服务器重启后对局无法恢复。';
-            return;
-          }
-          if (!response.ok) throw Error('无法确认房间状态，请稍后重试');
-          location.href = ArcaneMatchSessions.url(seat);
-        } catch (e) { error.value = e.message; }
+      function resumeMatch(seat) {
+        location.href = ArcaneMatchSessions.url({...seat, resume:true});
       }
       const playerName = ref(""),
         decks = ref([]),
@@ -77,6 +71,12 @@
         deckExpanded = ref(false),
         inspect = ref(null),
         showPreconstructed = ref(false);
+      const url = new URL(location.href);
+      if (url.searchParams.get('notice') === 'seat_expired') {
+        error.value = '原席位已过期，请重新加入房间。';
+        url.searchParams.delete('notice');
+        history.replaceState(history.state, '', url);
+      }
       let timer;
       let store;
       try {
@@ -263,7 +263,7 @@
         }
       }
       onMounted(async () => {
-        window.addEventListener('pageshow', refreshLessons);
+        window.addEventListener('pageshow', onPageShow);
         if (mode.value === 'multiplayer') refreshRooms();
         timer = setInterval(() => {
           if (mode.value === 'multiplayer' && !document.hidden) refreshRooms();
@@ -278,7 +278,7 @@
         }
       });
       onUnmounted(() => {
-        window.removeEventListener('pageshow', refreshLessons);
+        window.removeEventListener('pageshow', onPageShow);
         clearInterval(timer);
         document.removeEventListener("keydown", onKey);
         window.removeEventListener("storage", onStorage);
