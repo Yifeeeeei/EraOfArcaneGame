@@ -57,10 +57,14 @@ and players need no local image repository.
 
 ## Adventure
 
-The paintings in `adventure/` were generated with ImageGen for the first
+The river paintings in `adventure/` were generated with ImageGen for the first
 campaign. The epilogue uses the game's original illustration of 蕾曦娅
 (`4511003` in ArcaneImages) as a character reference. The portraits, sword,
 locations and relics are local WebP assets.
+
+The maps for 无冕长夜 and 杯中红月 were created with ImageGen for these
+campaigns. The covers use the original ArcaneImages paintings of 克兰
+(`4111102`) and 梅 (`4611103`) from 王权纷争.
 
 ## Battle effects
 
@@ -100,7 +104,7 @@ TTF files are not included in the web assets.
 <!-- font-subset-table:start -->
 | Font | WOFF2 bytes | Retained Unicode codepoints | Preserved weight axis |
 | --- | ---: | ---: | --- |
-| `fonts/noto-serif-sc.woff2` | 804,912 | 2,194 | 200–900 |
+| `fonts/noto-serif-sc.woff2` | 826,328 | 2,257 | 200–900 |
 | `fonts/cinzel.woff2` | 26,448 | 108 | 400–900 |
 <!-- font-subset-table:end -->
 

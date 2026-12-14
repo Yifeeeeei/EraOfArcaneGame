@@ -298,7 +298,7 @@ func (r *Room) JoinRoomAt(playerID, name string, deck *model.Deck, requested int
 		if playerID != r.adventure.owner {
 			return PlayerSeat{}, fmt.Errorf("请从自己的冒险地图进入")
 		}
-		deck, name = r.adventure.deck, "蕾曦娅"
+		deck, name = r.adventure.deck, r.adventure.heroName
 	}
 	if requested < -1 || requested >= r.Capacity() {
 		return PlayerSeat{}, fmt.Errorf("invalid room seat")

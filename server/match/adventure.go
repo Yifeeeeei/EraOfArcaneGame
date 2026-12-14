@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 
 	"eraofarcane/adventure"
+	"eraofarcane/adventure/content"
 	"eraofarcane/bot"
 	"eraofarcane/cards"
 	"eraofarcane/game"
@@ -15,6 +16,7 @@ import (
 // to the journal. All fields are fixed before the room becomes discoverable.
 type adventureSeat struct {
 	owner    string
+	heroName string
 	deck     *model.Deck
 	config   game.AdventureConfig
 	first    int
@@ -38,7 +40,7 @@ func (rm *RoomManager) CreateAdventureRoom(save *adventure.Save, complete func(s
 	var token [16]byte
 	rand.Read(token[:])
 	a := &adventureSeat{
-		owner: "adv_" + hex.EncodeToString(token[:]), deck: run.Deck(), first: save.First, seed: save.Seed,
+		heroName: content.ByNode(run.Node).Journey.HeroName, owner: "adv_" + hex.EncodeToString(token[:]), deck: run.Deck(), first: save.First, seed: save.Seed,
 		config:   game.AdventureConfig{Node: run.Node, Relics: run.Relics, Aid: run.Lamp == "aid", Hard: run.Hard},
 		complete: complete,
 	}

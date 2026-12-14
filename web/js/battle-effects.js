@@ -639,7 +639,14 @@
     const d = evt.data || {};
     switch (evt.type) {
       case "adventure":
-        if (d.kind === "aid") {
+        if (d.kind === "drum" || d.kind === "moon") {
+          const hero = playerBoard(state, 0, slot, spectator)?.hero;
+          const drum = d.kind === "drum";
+          if (hero) {
+            root.ArcaneSpellVFX.summon(spellScene(), cardPoint(hero), drum ? "火" : "暗");
+            pulse(hero, drum ? "fire" : "dark", drum ? "擂鼓" : "借月");
+          }
+        } else if (d.kind === "aid") {
           const cell = byID(state?.adventure?.target_id) || atPosition(0, 1, 1);
           root.ArcaneSpellVFX.riverBlade(spellScene(), point(cell), "aid", d.power);
         }

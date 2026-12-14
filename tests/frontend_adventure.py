@@ -1,4 +1,4 @@
-"""Start a real adventure, resume in a fresh browser and spend the lantern.
+"""Exercise three independent journeys and restore the original lantern save.
 Uses the normal API and room socket. Run against a local test save directory.
 """
 import asyncio
@@ -18,16 +18,22 @@ async def check(browser):
         page.on("pageerror", lambda error: errors.append(str(error)))
         await page.goto(BASE + "/", wait_until="domcontentloaded")
         await page.locator("[data-mode=adventure]").click()
+        await page.wait_for_selector("[data-adventure-journey=river]")
+        assert await page.locator("[data-adventure-journey]").count() == 3
+        await page.click("[data-adventure-journey=river]")
         await page.wait_for_selector("[data-adventure-start]")
         return page
 
-    async def enter(page):
+    async def enter(page, node="shoal", hero="4511003"):
+        code = await page.evaluate("ArcaneAdventure.code()")
+        assert len(code) == 48
         await page.click("[data-adventure-enter]")
         await page.wait_for_selector("[data-adventure-guide]")
         await page.wait_for_function("window.__arcaneDebug.gameState.value.phase === 'mulligan'")
         snapshot = await state(page)
-        assert snapshot["adventure"]["node"] == "shoal"
-        assert snapshot["opponent"]["hero"]["number"] == "adventure-shoal"
+        assert snapshot["adventure"]["node"] == node
+        assert snapshot["opponent"]["hero"]["number"] == "adventure-" + node
+        assert snapshot["you"]["hero"]["number"] == hero
         assert not await page.locator(".btn-match-action.draw").count()
         assert not await page.evaluate("ArcaneMatchSessions.list().some(s => s.player_id.startsWith('adv_'))")
         assert "player_id" not in page.url and code not in page.url
@@ -88,6 +94,48 @@ async def check(browser):
     await returning.wait_for_selector("[data-adventure-enter]")
     saved = await returning.evaluate("ArcaneAdventure.load()")
     assert saved["book"]["runs"] == 2 and saved["lamp"] == "lit"
+
+    # Keep the restarted river run and begin each new volume in the same browser.
+    codes = {"river": code}
+    for volume, node, hero in [
+        ("crown", "c_gate", "4111102"),
+        ("moon", "m_rose", "4611103"),
+    ]:
+        await returning.click(".home")
+        await returning.click(f"[data-adventure-journey={volume}]")
+        await returning.click("[data-adventure-camp]")
+        await returning.locator("#camp[open] .card-name").first.wait_for()
+        await returning.keyboard.press("Escape")
+        await returning.click("[data-adventure-start]")
+        await returning.wait_for_selector("[data-adventure-enter]")
+        assert await returning.locator("[data-adventure-node]").count() == 8
+        codes[volume] = await returning.evaluate("ArcaneAdventure.code()")
+        assert len(set(codes.values())) == len(codes)
+
+        # Recovery with a valid code for a different book must leave this run intact.
+        await returning.get_by_role("button", name="存档", exact=True).click()
+        await returning.fill("#restore", codes["river"])
+        await returning.get_by_role("button", name="恢复旅程").click()
+        await returning.wait_for_selector("#save[open] .alert")
+        await returning.keyboard.press("Escape")
+        assert await returning.evaluate("ArcaneAdventure.code()") == codes[volume]
+
+        hand = await enter(returning, node, hero)
+        await returning.click(".brand")
+        await returning.wait_for_selector(f"#adventure[data-journey={volume}][data-stage=battle]")
+        assert await enter(returning, node, hero) == hand
+        await lose(returning)
+        await returning.wait_for_selector(f"#adventure[data-journey={volume}][data-stage=lost]")
+
+    for volume, token in codes.items():
+        await returning.click(".home")
+        await returning.click(f"[data-adventure-journey={volume}]")
+        stage = "map" if volume == "river" else "lost"
+        await returning.wait_for_selector(f"#adventure[data-journey={volume}][data-stage={stage}]")
+        assert await returning.evaluate("ArcaneAdventure.code()") == token
+        saved = await returning.evaluate("ArcaneAdventure.load()")
+        assert saved["book"]["runs"] == (2 if volume == "river" else 1)
+        assert saved["journey"] == volume and saved["stage"] == stage
     assert not errors, errors
     await returning.close()
 
@@ -102,7 +150,7 @@ async def run():
             await check(browser)
         finally:
             await browser.close()
-    print("Adventure: mobile start, cross-browser recovery, retry and new run passed")
+    print("Adventure: three journeys, isolated saves, recovery, battle return and retry passed")
 
 
 if __name__ == "__main__":

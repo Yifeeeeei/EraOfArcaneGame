@@ -235,7 +235,7 @@ func (e *Engine) triggerAllFields(trigger EffectTrigger, first int, source *Card
 		}
 	}
 	if e.adventure != nil {
-		if entry := e.adventureTrigger(trigger, source, data); entry != nil {
+		for _, entry := range e.adventureTriggers(trigger, source, data) {
 			entry.run()
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 
+	"eraofarcane/adventure/content"
 	"eraofarcane/game"
 	"eraofarcane/model"
 )
@@ -11,7 +12,8 @@ import (
 // The first three pairs define an encounter's opening. The bot gets one
 // standard mulligan, never a fixed hand or knowledge of future draws.
 func (p *Policy) riverSignature(c *card) bool {
-	for _, id := range strings.Fields(riverEncounters[p.encounter].pairs)[:3] {
+	pairs := strings.Fields(content.Book.Foes[p.encounter].Pairs)
+	for _, id := range pairs[:min(3, len(pairs))] {
 		if c.Number == id {
 			return true
 		}
@@ -71,6 +73,10 @@ func (p *Policy) riverMain(s state, opts map[string]game.DecisionCard) Decision 
 		if s.Adventure.BladeTurn {
 			continue
 		}
+		// Blood Soul Slash costs life before the hit and heal are resolved.
+		if c.Number == "3621103" && s.You.Hero != nil && s.You.Hero.Life <= 1 {
+			continue
+		}
 		for _, target := range o.Targets {
 			if len(target.Impacts) == 0 {
 				continue
@@ -83,13 +89,30 @@ func (p *Policy) riverMain(s state, opts map[string]game.DecisionCard) Decision 
 				}
 				score += p.riverTarget(s, unit, hit.Damage+hit.EffectDamage+hit.Burn)
 				control := spellStatusLoss(unit, hit, false)
-				if p.encounter == "frost" {
+				if p.encounter == "frost" || p.encounter == "c_canal" || p.encounter == "m_pool" {
 					control *= 2
 				}
 				score += control
+				if c.Number == "3121002" && unit.Statuses[game.StatusBurn] > 0 {
+					score += 30
+				}
 			}
 			if c.Number == "3621008" && target.Power >= 4 || c.Number == "3621105" || c.Number == "3221005" {
 				score += 20
+			}
+			switch p.encounter {
+			case "m_feast":
+				if c.Number == "3621002" && s.You.Hero != nil && s.You.Hero.Life <= 3 {
+					score += 85
+				}
+			case "c_stairs":
+				if c.Number == "3121109" && target.Power > attack.enemyDefense {
+					score += 75 // refund enough fire to follow up
+				}
+			case "m_grave":
+				if c.Number == "3621109" && len(target.Impacts) >= 2 {
+					score += 50
+				}
 			}
 			// Boost only against visible, payable defense. Always retain the
 			// cheaper unboosted line as a fallback when load is tight.
@@ -117,7 +140,7 @@ func (p *Policy) riverMain(s state, opts map[string]game.DecisionCard) Decision 
 		}
 	}
 	if learned < min(s.You.SkillSlots, p.riverSkillLimit(s)) {
-		for rank, id := range strings.Fields(riverEncounters[p.encounter].skills) {
+		for rank, id := range strings.Fields(content.Book.Foes[p.encounter].Skills) {
 			c := dawnFind(s.You.Pool, id)
 			if c == nil || !opts[c.ID].CanLearn {
 				continue
@@ -142,8 +165,20 @@ func (p *Policy) riverMain(s state, opts map[string]game.DecisionCard) Decision 
 			add(action("equip", map[string]any{"instance_id": c.ID}), c.Cost, score, "装备"+c.Name)
 		} else if opts[c.ID].CanSummon {
 			pos, ok := p.riverPlacement(s, c)
+			data := map[string]any{"instance_id": c.ID, "col": pos.Col, "row": pos.Row}
+			if c.Number == "1621003" {
+				// The victim's spot can be used on a full front row.
+				victim := fearDemonOffering(s, opts[c.ID].DevourCandidates)
+				if victim == nil {
+					continue
+				}
+				data["devour_ids"] = []string{victim.ID}
+				if victim.Position != nil && victim.Position.Row == 0 {
+					data["col"], data["row"], ok = victim.Position.Col, 0, true
+				}
+			}
 			if ok {
-				add(action("summon", map[string]any{"instance_id": c.ID, "col": pos.Col, "row": pos.Row}), c.Cost, score, "部署"+c.Name)
+				add(action("summon", data), c.Cost, score, "部署"+c.Name)
 			}
 		}
 	}
@@ -178,6 +213,22 @@ func (p *Policy) riverLearnScore(attack dawnPosition, c *card, rank, learned int
 	} else if learned >= 3 {
 		score -= 55
 	}
+	// Secure a signature spell after a cheaper first turn. When the
+	// opponent is close to defeat, actual lethal attacks still win.
+	switch p.encounter {
+	case "c_armory", "m_pines", "m_crypt", "m_feast", "c_throne", "m_grave", "m_cup":
+		if rank == 0 && learned > 0 {
+			score += 220
+		}
+		if rank == 1 && (p.encounter == "c_throne" || p.encounter == "m_grave") && learned > 0 {
+			score += 245
+		}
+	}
+	// Spend the second skill slot on War Trample itself. Otherwise
+	// a second low-cost learn crowds out both the spell and its fuel.
+	if p.encounter == "c_armory" && learned > 0 && rank > 0 && dawnFind(s.You.Pool, "3121107") != nil && s.Adventure.EnemyTurn <= 4 {
+		return 0, false
+	}
 	if id == "3621010" && !hasOffering(s) && !cheapOfferingInHand(s) {
 		return 0, false
 	}
@@ -199,6 +250,10 @@ func (p *Policy) riverDeployScore(attack dawnPosition, c *card, boardSize, learn
 		switch p.encounter {
 		case "shoal":
 			if boardSize >= 4 {
+				return 0, false
+			}
+		case "m_rose":
+			if boardSize >= 4 && !s.Adventure.Hard {
 				return 0, false
 			}
 		case "bones", "bridge":
@@ -230,7 +285,7 @@ func (p *Policy) riverDeployScore(attack dawnPosition, c *card, boardSize, learn
 		score += 105
 	}
 	switch p.encounter {
-	case "gate":
+	case "gate", "c_cellar":
 		blast := dawnFind(s.You.Skills, "3621010")
 		if blast == nil || !attack.options[blast.ID].CanCast || !attack.payable(plus(c.Cost, attack.options[blast.ID].UseCost)) {
 			break
@@ -242,6 +297,52 @@ func (p *Policy) riverDeployScore(attack dawnPosition, c *card, boardSize, learn
 		}
 		if c.Type == "伙伴" && c.Category == model.ElementShadow && c.Gain[model.ElementShadow] < 2 && (!hasOffering(s) || c.Number == "1621008") {
 			score += 190 + 60*min(c.MaxLife, 3)
+		}
+	case "c_stairs", "c_throne":
+		if c.Number == "1121005" && attack.available[model.ElementEarth] == 0 {
+			score += 145
+			if p.encounter == "c_throne" && learned > 0 && dawnFind(s.You.Pool, "3121006") != nil {
+				// Establish earth before spending the turn's last fire.
+				score += 170
+			}
+		}
+		// Deploy the rider before a cast, not after spending the attack
+		// budget. Its bonus expires at the end of the opposing turn.
+		if c.Number == "1121109" {
+			for _, spell := range s.You.spells() {
+				if spell == nil || !attack.options[spell.ID].CanCast {
+					continue
+				}
+				for _, target := range attack.options[spell.ID].Targets {
+					if len(target.Impacts) > 0 && attack.payable(plus(c.Cost, target.Cost)) {
+						return 560, true
+					}
+				}
+			}
+			return 0, false
+		}
+	case "c_armory":
+		if c.Number == "2121013" || c.Number == "1121103" {
+			score += 100
+		}
+	case "m_pines":
+		if c.Attack > 0 {
+			score += 130
+			if boardSize == 1 && !c.Equipment {
+				score += 160
+			}
+		}
+	case "m_rose", "m_crypt":
+		if boardSize <= 2 && p.riverSignature(c) {
+			score += 95
+		}
+	case "m_mirror":
+		if c.Number == "2621012" {
+			score += 95
+		}
+	case "m_pool":
+		if c.Number == "1221008" && len(s.Opponent.units()) >= 3 {
+			score += 130
 		}
 	case "frost":
 		if c.Number == "1221003" {
@@ -280,6 +381,16 @@ func canCurseForTerror(d dawnPosition, cost map[string]int) bool {
 		cost = plus(cost, d.options[terror.ID].UseCost)
 	}
 	return d.payable(cost)
+}
+
+func fearDemonOffering(s state, candidates []string) *card {
+	for _, id := range candidates {
+		c := s.You.find(id)
+		if c != nil && c.Type == "伙伴" && c.Life >= 3 && c.Attack <= 0 && sum(c.Gain) == 0 {
+			return c
+		}
+	}
+	return nil
 }
 
 func hasOffering(s state) bool {
@@ -336,7 +447,17 @@ func (p *Policy) riverSkillLimit(s state) int {
 		if turn >= 6 {
 			return 5
 		}
-	case "shoal":
+	case "c_throne", "m_cup":
+		return min(5, turn+1)
+	case "m_rose":
+		if turn < 4 {
+			return 1
+		}
+		if turn < 7 {
+			return 2
+		}
+		return 3
+	case "shoal", "c_gate":
 		if turn < 6 {
 			return 2
 		}
@@ -344,7 +465,7 @@ func (p *Policy) riverSkillLimit(s state) int {
 			return 3
 		}
 		return 4
-	case "bones", "echo", "bridge":
+	case "bones", "echo", "bridge", "c_armory", "c_canal", "m_pool", "m_crypt":
 		if turn < 5 {
 			return 2
 		}
@@ -383,10 +504,13 @@ func (p *Policy) riverPlacement(s state, c *card) (game.Position, bool) {
 	// Save cheap walls and melee attacks for a real front-line vacancy.
 	wall := c.Attack > 0 || sum(c.Gain) == 0
 	fodder := c.Number == "1621011" || c.Number == "1621112"
-	if p.encounter == "gate" || p.encounter == "bones" {
+	switch p.encounter {
+	case "c_gate", "c_armory", "c_kiln", "m_pines":
+		fodder = c.Number == "1121014" || c.Number == "1121103"
+	case "gate", "bones", "m_rose", "m_crypt", "c_cellar":
 		fodder = fodder || c.Number == "1621001" || c.Number == "1621002" || c.Number == "1621113"
 	}
-	if p.encounter == "gate" && c.Category == model.ElementShadow && !hasOffering(s) && c.Gain[model.ElementShadow] < 2 {
+	if (p.encounter == "gate" || p.encounter == "c_cellar") && c.Category == model.ElementShadow && !hasOffering(s) && c.Gain[model.ElementShadow] < 2 {
 		fodder = true
 	}
 	if wall || fodder {
@@ -411,9 +535,13 @@ func (p *Policy) riverTarget(s state, c *card, damage int) int {
 			return 1000
 		}
 		v := 33 + 20*damage
-		if s.Adventure.Hard || p.encounter == "altar" || p.encounter == "pillars" || p.encounter == "gate" || p.encounter == "frost" {
-			v += 50 + 25*(damage-1)
+		switch p.encounter {
+		case "shoal", "bones", "echo", "bridge", "c_gate", "m_rose":
+			if !s.Adventure.Hard {
+				return v
+			}
 		}
+		v += 50 + 25*(damage-1)
 		return v
 	}
 	if c.Number == "1511003" && c.Statuses[game.StatusPetrify] == 0 {
@@ -453,8 +581,25 @@ func (p *Policy) riverDefend(s state, opts map[string]game.DecisionCard) Decisio
 			risk /= 2
 		}
 		switch p.encounter {
-		case "shoal":
+		case "shoal", "c_gate", "m_pines", "c_bell":
 			risk /= 2
+		case "c_stairs":
+			// The ward already buys time. Save ready spells for the
+			// next volley instead of protecting every fire source.
+			if hit == nil || s.You.Hero.Life > 3 && risk < 65 {
+				return decline
+			}
+		case "m_rose", "m_crypt", "c_cellar":
+			if hit == nil && !s.Adventure.Hard {
+				return decline
+			}
+			if p.encounter != "c_cellar" {
+				risk /= 2
+			}
+		case "m_mirror":
+			if hit != nil {
+				risk += 30
+			}
 		case "bones", "bridge":
 			// The knight and other expendable allies feed Fury. Spending a
 			// defensive spell on them also delays a counterattack.
@@ -464,7 +609,7 @@ func (p *Policy) riverDefend(s state, opts map[string]game.DecisionCard) Decisio
 			risk /= 2
 		case "echo", "frost", "pillars":
 			risk = risk * 2 / 3
-		case "gate", "altar":
+		case "gate", "altar", "c_throne", "m_cup":
 			// Near the end of an encounter, saving the next attack
 			// is usually worth more than blocking every glancing blow.
 			if s.Adventure.EnemyTurn >= 5 && risk < 70 {
@@ -480,6 +625,29 @@ func (p *Policy) riverDefend(s state, opts map[string]game.DecisionCard) Decisio
 
 func (p *Policy) riverChoice(s state, c *card, fallback int) int {
 	switch s.Pending.Type {
+	case "divine_fire_rider_spell_bonus":
+		if c.ID == "attack" && publicDefensePower(s) < 4 {
+			return 1000
+		}
+	case "bloodsuck_buff":
+		if c.Type == "人物" && s.You.Hero != nil && s.You.Hero.Life <= 3 {
+			return 1000
+		}
+		if known := s.You.find(c.ID); known != nil && known.Type == "伙伴" {
+			return 300 + 20*max(0, known.Attack) + 5*sum(known.Gain)
+		}
+	case "arsonist_burn", "firethorn_death_burn":
+		if known := s.Opponent.find(c.ID); known != nil {
+			return p.riverTarget(s, known, 1)
+		}
+		return -1000
+	case "ice_spike_fortress":
+		if known := s.Opponent.find(c.ID); known != nil {
+			if known.Statuses[game.StatusFreeze] > 0 {
+				return p.riverTarget(s, known, 1)
+			}
+			return 15*sum(known.Gain) + 10*max(known.Attack, 0)
+		}
 	case "western_chart_pierce_target":
 		if c.Number == "3221005" {
 			return 1000
@@ -516,4 +684,27 @@ func (p *Policy) riverChoice(s state, c *card, fallback int) int {
 		}
 	}
 	return fallback
+}
+
+// Keep the first volume's existing choices. New encounters also opt into
+// free triggers, with mixed-side burn candidates checked before selecting.
+func (p *Policy) adventureChoiceCount(s state, candidates []map[string]any) int {
+	pa := s.Pending
+	switch pa.Type {
+	case "word_spirit_weaken":
+		return 1
+	case "arsonist_burn":
+		if len(candidates) > 0 && s.Opponent.find(text(candidates[0]["instance_id"])) != nil {
+			return 1
+		}
+	case "moonshadow_reset", "dead_soul_bite_weaken":
+		switch p.encounter {
+		case "m_grave", "m_mirror", "m_cup", "c_bell":
+			if pa.Type == "dead_soul_bite_weaken" {
+				return 2 // split three layers across the two best targets
+			}
+			return 1
+		}
+	}
+	return pa.Min
 }

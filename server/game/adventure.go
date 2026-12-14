@@ -18,11 +18,14 @@ type AdventureConfig struct {
 
 type adventureBattle struct {
 	AdventureConfig
-	used                  []string
-	enemyTurn             int
-	warning, blade, aided int
-	aidEnabled            bool
-	defended              *SpellCast
+	used                       []string
+	enemyTurn                  int
+	warning, blade, aided      int
+	aidEnabled                 bool
+	defended                   *SpellCast
+	journey                    string
+	command, casts             int
+	invoked, summoned, learned bool
 }
 
 // SetupAdventureGame runs the regular duel pipeline. Only the opposing hero
@@ -35,7 +38,7 @@ func (e *Engine) SetupAdventureGame(seats [2]MatchSeat, firstPlayer int, cfg Adv
 		return fmt.Errorf("invalid adventure match setup")
 	}
 	for i, relic := range cfg.Relics {
-		if content.Book.Relics[relic].Name == "" || slices.Contains(cfg.Relics[:i], relic) {
+		if content.ByNode(cfg.Node).Relics[relic].Name == "" || slices.Contains(cfg.Relics[:i], relic) {
 			return fmt.Errorf("invalid adventure relic %q", relic)
 		}
 	}
@@ -45,8 +48,11 @@ func (e *Engine) SetupAdventureGame(seats [2]MatchSeat, firstPlayer int, cfg Adv
 	seats[1].Name, seats[1].IsBot = enc.Enemy, true
 	seats[0].DreamWaterChallenge, seats[1].DreamWaterChallenge = false, false
 	cfg.Relics = append([]string{}, cfg.Relics...)
-	cfg.Aid = cfg.Aid && cfg.Node == "altar"
-	e.adventure = &adventureBattle{AdventureConfig: cfg, used: []string{}}
+	journey := content.ByNode(cfg.Node).Journey.ID
+	if journey == "river" && cfg.Node != "altar" {
+		cfg.Aid = false
+	}
+	e.adventure = &adventureBattle{AdventureConfig: cfg, journey: journey, used: []string{}}
 	return e.setupDuelGame(seats, firstPlayer, false)
 }
 
@@ -61,7 +67,7 @@ func (a *adventureBattle) hero() *model.Card {
 		Attack: -1, Power: -1, Duration: -1, Description: enc.Description}
 }
 
-// AdventureAidIndex returns the intercepted blade, or zero. Meant for the
+// AdventureAidIndex reports which blade was intercepted or whether the upgraded power was used. Meant for the
 // synchronous game_over callback, which already holds the engine lock.
 func (e *Engine) AdventureAidIndex() int {
 	if e.adventure != nil {
@@ -91,38 +97,50 @@ func (e *Engine) useRelic(relic, message string) bool {
 	return true
 }
 
-// Present a relic to the existing ordering UI without putting it in a player's
-// cards or equipment. Recheck its charge when resolving a queued effect.
-func (e *Engine) adventureTrigger(t EffectTrigger, card *CardInstance, data map[string]any) *orderedTrigger {
-	if card == nil || card.Card == nil || card.OwnerID != 0 {
+// Collect first-entry bonuses together with the actual card triggers so manual
+// ordering can interleave the command, relic and the card's own abilities.
+func (e *Engine) adventureTriggers(t EffectTrigger, card *CardInstance, data map[string]any) []orderedTrigger {
+	a := e.adventure
+	if t != TriggerOnCardEnter || e.State.CurrentTurn != 0 || card == nil || card.Card == nil || card.OwnerID != 0 {
 		return nil
 	}
-	if t != TriggerOnCardEnter || e.State.CurrentTurn != 0 {
-		return nil
+	p := e.State.Players[0]
+	var out []orderedTrigger
+	add := func(id, name, label string, run func()) {
+		source := &CardInstance{OwnerID: 0, Card: &model.Card{Number: "adventure-" + id, Name: name, Description: label}}
+		out = append(out, orderedTrigger{source: source, label: label, run: run})
 	}
-	var relic, label string
-	switch {
-	case boolFromData(data, "from_hand") && card.Card.IsCompanion():
-		relic, label = "clasp", "召唤伙伴，获得 2 光"
-	case boolFromData(data, "learned_skill"):
-		relic, label = "book", "重置"+card.Card.Name
-	default:
-		return nil
-	}
-	if !e.relicAvailable(relic) {
-		return nil
-	}
-	source := &CardInstance{OwnerID: 0, Card: &model.Card{Number: "adventure-" + relic, Name: content.Book.Relics[relic].Name, Description: label}}
-	return &orderedTrigger{source: source, label: label, run: func() {
-		if !e.useRelic(relic, label) {
-			return
+	relic := func(id, label string, run func()) {
+		if e.relicAvailable(id) {
+			add(id, content.Book.Relics[id].Name, label, func() {
+				if e.useRelic(id, label) {
+					run()
+				}
+			})
 		}
-		if relic == "clasp" {
-			e.State.Players[0].Elements[model.ElementLight] += 2
-		} else if slices.Contains(e.State.Players[0].Skills[:], card) {
-			e.resetCard(card)
+	}
+	if !a.summoned && boolFromData(data, "from_hand") && card.Card.IsCompanion() {
+		a.summoned = true
+		if a.journey == "crown" {
+			add("command", "军令", "首次召唤，获得 1 军令", func() { a.command++; e.journeyEvent("command", "先锋入列 · 获得 1 军令") })
 		}
-	}}
+		relic("clasp", "召唤伙伴，获得 2 光", func() { p.Elements[model.ElementLight] += 2 })
+		relic("c_key", "获得 1 火，抽 1 张牌", func() { p.Elements[model.ElementFire]++; e.drawCards(0, 1) })
+		relic("m_bone", "获得 2 暗", func() { p.Elements[model.ElementShadow] += 2 })
+		relic("m_petal", "回复 1 生命", func() { e.healUnit(p.Hero, 1, nil) })
+	}
+	if !a.learned && boolFromData(data, "learned_skill") {
+		a.learned = true
+		for _, id := range []string{"book", "c_boot", "m_lace"} {
+			relic(id, "重置"+card.Card.Name, func() {
+				if slices.Contains(p.Skills[:], card) {
+					e.resetCard(card)
+				}
+			})
+		}
+		relic("m_quill", "抽 2 张牌", func() { e.drawCards(0, 2) })
+	}
+	return out
 }
 
 // Purify the whole group before observers see the changes. The two relics
@@ -184,7 +202,11 @@ func (e *Engine) adventureInfo(playerID int) map[string]any {
 			target = unit.InstanceID
 		}
 	}
-	return map[string]any{"node": a.Node, "hard": a.Hard, "relics": slices.Clone(a.Relics), "used": slices.Clone(a.used),
+	return map[string]any{
+		"journey": a.journey, "node": a.Node, "hard": a.Hard,
+		"relics": slices.Clone(a.Relics), "used": slices.Clone(a.used),
+		"can_power": e.canAdventurePower(playerID), "power_used": a.invoked,
+		"command": a.command, "cost": a.cost(), "casts": a.casts, "next": a.nextHazard(),
 		"enemy_turn": a.enemyTurn, "blade_turn": e.adventureBladeTurn(), "blade": a.blade,
 		"tide_round": e.State.TurnNumber, "tide": adventureTide(e.State.TurnNumber),
 		"warning": a.warning, "target_id": target, "aid": a.Aid, "aid_enabled": a.aidEnabled,
@@ -211,7 +233,7 @@ func (e *Engine) resolveAdventureTide() {
 	}
 	e.emit(GameEvent{Type: "adventure", Player: -1, Data: map[string]any{
 		"kind": "tide", "tide_round": round, "tide": loss,
-		"message": fmt.Sprintf("暗河涨潮 · 第 %d 轮结束，双方人物各流失 %d 点生命。", round, loss),
+		"message": fmt.Sprintf("%s · 第 %d 轮结束，双方人物各流失 %d 点生命。", content.ByNode(e.adventure.Node).Journey.Tide, round, loss),
 	}})
 	e.settleTurnDeaths()
 }
@@ -221,12 +243,13 @@ func (e *Engine) startAdventureTurn() {
 	// One activation per round, irrespective of which seat moved first.
 	// The opening hand was dealt before the first turn.
 	if e.State.CurrentTurn == e.State.FirstPlayer {
-		a.used = slices.DeleteFunc(a.used, func(id string) bool { return id != "rations" })
+		a.used = slices.DeleteFunc(a.used, func(id string) bool { return id != "rations" && id != "m_ink" && id != "c_flag" })
 	}
 	if e.State.CurrentTurn == 1 {
 		a.enemyTurn++
 		return
 	}
+	a.invoked, a.summoned, a.learned = false, false, false
 	if a.enemyTurn%2 == 1 && a.blade < content.Book.Nodes[a.Node].Blades {
 		a.warning = 5 + 2*a.blade
 		e.adventureBladeEvent("warning", a.blade+1, a.warning, fmt.Sprintf("归剑将至 · 下一敌方回合，%d 威、2 攻，指向我方中列最前的可选单位。", a.warning))
@@ -261,6 +284,10 @@ func (e *Engine) adventureBladeTarget(preview bool) *CardInstance {
 func (e *Engine) adventureMainPhase() {
 	a := e.adventure
 	if e.duelHasFallenHero() {
+		return
+	}
+	if a.journey != "river" {
+		e.journeyMainPhase()
 		return
 	}
 	if e.State.CurrentTurn == 0 {

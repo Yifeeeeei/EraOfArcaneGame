@@ -37,10 +37,15 @@ func registerAdventure(mux *http.ServeMux, rooms *match.RoomManager, dir string)
 		dir = "saves/adventure"
 	}
 	j := &adventureJournal{rooms: rooms, dir: dir}
-	mux.HandleFunc("GET /api/adventure/book", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /api/adventure/book", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
-		w.Write(content.BookJSON)
+		volume := content.Volume(r.URL.Query().Get("journey"))
+		if volume == nil {
+			jsonError(w, "找不到旅程", http.StatusNotFound)
+			return
+		}
+		w.Write(volume.Public())
 	})
 	mux.Handle("POST /api/adventure", j)
 }
@@ -88,6 +93,12 @@ func (j *adventureJournal) read(key saveKey) (*adventure.Save, error) {
 	var s adventure.Save
 	if err = json.Unmarshal(data, &s); err != nil {
 		return nil, err
+	}
+	if s.Run.Journey == "" {
+		s.Run.Journey = "river"
+	}
+	if content.Volume(s.Run.Journey) == nil {
+		return nil, errors.New("unknown adventure volume")
 	}
 	s.Run.ExpandLegacyPacks()
 	return &s, nil
@@ -146,6 +157,11 @@ func (j *adventureJournal) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "无法读取冒险指令", 400)
 		return
 	}
+	volume := content.Volume(req.Journey)
+	if volume == nil {
+		jsonError(w, "找不到旅程", http.StatusBadRequest)
+		return
+	}
 	create := req.Code == "" && req.Action.Action == "start" && req.Revision == 0
 	if create {
 		var raw [24]byte
@@ -164,6 +180,10 @@ func (j *adventureJournal) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s, err = j.read(key)
 		if errors.Is(err, os.ErrNotExist) {
 			jsonError(w, "未找到旅程，请确认恢复码和游戏服务器", 404)
+			return
+		}
+		if err == nil && s.Run.Journey != volume.Journey.ID {
+			jsonError(w, "这份存档属于《"+content.Volume(s.Run.Journey).Journey.Title+"》，请打开对应旅程。", http.StatusBadRequest)
 			return
 		}
 		if err == nil {

@@ -34,7 +34,8 @@ func reject(t *testing.T, s *Save, a Action) {
 	}
 }
 
-func newJourney(t *testing.T) *Save {
+func newJourney(t *testing.T) *Save { return startJourney(t, "river") }
+func startJourney(t *testing.T, id string) *Save {
 	t.Helper()
 	if cards.PlayableCardDB == nil {
 		if err := cards.LoadCards(); err != nil {
@@ -42,8 +43,8 @@ func newJourney(t *testing.T) *Save {
 		}
 	}
 	s := new(Save)
-	reject(t, s, Action{Action: "start", Hard: true})
-	apply(t, s, Action{Action: "start"})
+	reject(t, s, Action{Action: "start", Journey: id, Hard: true})
+	apply(t, s, Action{Action: "start", Journey: id})
 	return s
 }
 
@@ -147,15 +148,24 @@ func opening(t *testing.T, s *Save) []string {
 }
 
 func TestRoutesRewardsAndEndings(t *testing.T) {
-	s := newJourney(t)
+	for id, v := range content.Volumes {
+		t.Run(id, func(t *testing.T) { testJourneyRoutes(t, id, v) })
+	}
+}
+
+func testJourneyRoutes(t *testing.T, id string, v *content.Catalogue) {
+	s := startJourney(t, id)
+	path, groups := v.Journey.Path, v.Journey.PackGroups
+	normal := slices.Concat(groups[0], groups[2])
+	slices.Sort(normal)
 	for i, tc := range []struct {
 		branch, pass, ending string
 		aided                int
 	}{
-		{"bones", "frost", "safe", 0},
-		{"bones", "pillars", "spent", 0},
-		{"echo", "frost", "unused", 0},
-		{"echo", "pillars", "aid", 3},
+		{path[1][0], path[3][0], "safe", 0},
+		{path[1][0], path[3][1], "spent", 0},
+		{path[1][1], path[3][0], "unused", 0},
+		{path[1][1], path[3][1], "aid", 3},
 	} {
 		if i > 0 {
 			apply(t, s, Action{Action: "start", Hard: true})
@@ -164,7 +174,7 @@ func TestRoutesRewardsAndEndings(t *testing.T) {
 		if r.Hard != (i > 0) || r.Book.Runs != i+1 || r.Lamp != "lit" || len(r.Route)+len(r.Bag)+len(r.Packs)+len(r.Relics) > 0 {
 			t.Fatalf("dirty start: %+v", r)
 		}
-		route := []string{"shoal", tc.branch, "bridge", tc.pass, "gate", "altar"}
+		route := []string{path[0][0], tc.branch, path[2][0], tc.pass, path[4][0], path[5][0]}
 		var firstPacks []string
 		for n, node := range route {
 			if r.Stage != "map" || !slices.Contains(r.Choices, node) {
@@ -208,35 +218,35 @@ func TestRoutesRewardsAndEndings(t *testing.T) {
 			reject(t, s, Action{Action: "pick", ID: "invalid"})
 			id := r.Offers[0]
 			if n == 1 || n == 3 {
-				id = content.Book.Nodes[node].Gift
+				id = v.Nodes[node].Gift
 				if id == "" || !slices.Contains(r.Offers, id) {
 					t.Fatalf("%s missing route relic %q", node, id)
 				}
 				for _, offer := range r.Offers {
-					if _, ok := content.Book.Relics[offer]; !ok || slices.Contains(r.Relics, offer) {
+					if _, ok := v.Relics[offer]; !ok || slices.Contains(r.Relics, offer) {
 						t.Fatalf("invalid relic %s", offer)
 					}
 				}
 			} else {
 				for _, offer := range r.Offers {
-					if _, ok := content.Book.Packs[offer]; !ok || slices.Contains(r.Packs, offer) {
+					if _, ok := v.Packs[offer]; !ok || slices.Contains(r.Packs, offer) {
 						t.Fatalf("invalid pack %s", offer)
 					}
 				}
 				switch n {
 				case 0:
 					firstPacks = slices.Clone(r.Offers)
-					if i == 0 && !slices.Equal(firstPacks, []string{"march", "heal", "pursuit"}) {
+					if i == 0 && !slices.Equal(firstPacks, groups[0]) {
 						t.Fatal("first run lost its introductory packs")
 					}
 				case 2:
-					if !slices.Equal(r.Offers, []string{"dawn", "star", "pegasus"}) {
-						t.Fatal("missing bridge packs")
+					if !slices.Equal(r.Offers, groups[1]) {
+						t.Fatal("missing legendary packs")
 					}
 				case 4:
 					all := slices.Concat(firstPacks, r.Offers)
 					slices.Sort(all)
-					if !slices.Equal(all, []string{"cleanse", "heal", "march", "pursuit", "reinforce", "tome"}) {
+					if !slices.Equal(all, normal) {
 						t.Fatalf("repeated late pack: %v", all)
 					}
 				}
@@ -262,73 +272,83 @@ func TestRoutesRewardsAndEndings(t *testing.T) {
 }
 
 func TestExpandedPacksCanBeMixedFreely(t *testing.T) {
-	start := newJourney(t)
-	for id, pack := range content.Book.Packs {
-		if len(pack.Cards) != 6 {
-			t.Fatalf("%s: expected four main cards and two skills", id)
-		}
-		for i, n := range pack.Cards {
-			if card := cards.PlayableCardDB[n]; card == nil || card.IsSkill() != (i >= 4) {
-				t.Fatalf("%s: invalid reward %s at %d", id, n, i)
-			}
-		}
-		// Every subset can be equipped from the starter. The engine never
-		// chooses which cards a player gives up.
-		for mask := 0; mask < 64; mask++ {
-			s := *start
-			r := &s.Run
-			r.Stage, r.Offers = "reward", []string{id}
-			apply(t, &s, Action{Action: "pick", ID: id})
-			stock, deck := inventory(r), r.Deck()
-			for i, n := range pack.Cards {
-				if mask&(1<<i) == 0 {
-					continue
+	for id, v := range content.Volumes {
+		t.Run(id, func(t *testing.T) {
+			start := startJourney(t, id)
+
+			for id, pack := range v.Packs {
+				if len(pack.Cards) != 6 {
+					t.Fatalf("%s: expected four main cards and two skills", id)
 				}
-				if i < 4 {
-					deck.MainDeck[i] = n
-				} else {
-					deck.SkillPool[i-4] = n
+				for i, n := range pack.Cards {
+					if card := cards.PlayableCardDB[n]; card == nil || card.IsSkill() != (i >= 4) {
+						t.Fatalf("%s: invalid reward %s at %d", id, n, i)
+					}
+				}
+				// Every subset can be equipped from the starter. The engine never
+				// chooses which cards a player gives up.
+				for mask := 0; mask < 64; mask++ {
+					s := *start
+					r := &s.Run
+					r.Stage, r.Offers = "reward", []string{id}
+					apply(t, &s, Action{Action: "pick", ID: id})
+					stock, deck := inventory(r), r.Deck()
+					for i, n := range pack.Cards {
+						if mask&(1<<i) == 0 {
+							continue
+						}
+						if i < 4 {
+							deck.MainDeck[i] = n
+						} else {
+							deck.SkillPool[i-4] = n
+						}
+					}
+					apply(t, &s, Action{Action: "equip", Main: deck.MainDeck, Skills: deck.SkillPool})
+					if len(r.Bag) != 6 || !slices.Equal(stock, inventory(r)) {
+						t.Fatalf("changed inventory for %s mask %d", id, mask)
+					}
 				}
 			}
-			apply(t, &s, Action{Action: "equip", Main: deck.MainDeck, Skills: deck.SkillPool})
-			if len(r.Bag) != 6 || !slices.Equal(stock, inventory(r)) {
-				t.Fatalf("changed inventory for %s mask %d", id, mask)
-			}
-		}
+		})
 	}
 }
 
 func TestFullRunRewardInventory(t *testing.T) {
-	start := newJourney(t)
-	for swaps := 0; swaps < 8; swaps++ {
-		first, last := []string{"march", "heal", "pursuit"}, []string{"reinforce", "cleanse", "tome"}
-		for i := range first {
-			if swaps&(1<<i) != 0 {
-				first[i], last[i] = last[i], first[i]
-			}
-		}
-		for _, a := range first {
-			for _, b := range []string{"dawn", "star", "pegasus"} {
-				for _, c := range last {
-					s := *start
-					deck := s.Run.Deck()
-					for i, id := range []string{a, b, c} {
-						s.Run.Stage, s.Run.Offers = "reward", []string{id}
-						apply(t, &s, Action{Action: "pick", ID: id})
-						rewards := content.Book.Packs[id].Cards
-						copy(deck.MainDeck[4*i:], rewards[:4])
-						copy(deck.SkillPool[2*i:], rewards[4:])
+	for id, v := range content.Volumes {
+		t.Run(id, func(t *testing.T) {
+			start := startJourney(t, id)
+
+			for swaps := 0; swaps < 8; swaps++ {
+				first, last := slices.Clone(v.Journey.PackGroups[0]), slices.Clone(v.Journey.PackGroups[2])
+				for i := range first {
+					if swaps&(1<<i) != 0 {
+						first[i], last[i] = last[i], first[i]
 					}
-					stock := inventory(&s.Run)
-					apply(t, &s, Action{Action: "equip", Main: deck.MainDeck, Skills: deck.SkillPool})
-					original := start.Run.Deck()
-					apply(t, &s, Action{Action: "equip", Main: original.MainDeck, Skills: original.SkillPool})
-					if len(s.Run.Bag) != 18 || !slices.Equal(stock, inventory(&s.Run)) {
-						t.Fatalf("lost cards in %v", s.Run.Packs)
+				}
+				for _, a := range first {
+					for _, b := range v.Journey.PackGroups[1] {
+						for _, c := range last {
+							s := *start
+							deck := s.Run.Deck()
+							for i, id := range []string{a, b, c} {
+								s.Run.Stage, s.Run.Offers = "reward", []string{id}
+								apply(t, &s, Action{Action: "pick", ID: id})
+								rewards := v.Packs[id].Cards
+								copy(deck.MainDeck[4*i:], rewards[:4])
+								copy(deck.SkillPool[2*i:], rewards[4:])
+							}
+							stock := inventory(&s.Run)
+							apply(t, &s, Action{Action: "equip", Main: deck.MainDeck, Skills: deck.SkillPool})
+							original := start.Run.Deck()
+							apply(t, &s, Action{Action: "equip", Main: original.MainDeck, Skills: original.SkillPool})
+							if len(s.Run.Bag) != 18 || !slices.Equal(stock, inventory(&s.Run)) {
+								t.Fatalf("lost cards in %v", s.Run.Packs)
+							}
+						}
 					}
 				}
 			}
-		}
+		})
 	}
 }
 

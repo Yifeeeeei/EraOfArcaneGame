@@ -84,3 +84,12 @@ test("storage-denied fallback never sends private fields on the page request", (
   tab.remove(seat.room, seat.player_id);
   assert.equal(tab.readEntry(refreshed).has("player_id"), false);
 });
+
+test("adventure entries keep the volume across reloads and reject altered routes", () => {
+  const tab = browser();
+  const seat = {room:"4814", player_id:"adv_123", player_name:"梅", journey:"moon"};
+  const url = new URL(tab.url(seat), "http://localhost");
+  assert.deepEqual(Object.fromEntries(tab.readEntry(url)), seat);
+  url.searchParams.set("journey", "crown");
+  assert.equal(tab.readEntry(url).has("player_id"), false);
+});

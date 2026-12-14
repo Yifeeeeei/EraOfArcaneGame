@@ -3,9 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>暗河归途 · 奥术纪元</title>
+  <title>冒险旅程 · 奥术纪元</title>
   <link rel="icon" href="/favicon.ico">
-  <link rel="preload" href="assets/adventure/river.webp" as="image">
   <link rel="stylesheet" href="css/main.css">
   <link rel="stylesheet" href="css/card-keywords.css">
   <link rel="stylesheet" href="css/adventure.css">
@@ -23,42 +22,64 @@
 </head>
 <body>
 <div id="campaign" v-cloak>
-<div id="adventure" :data-stage="phase">
+<div id="adventure" :data-stage="phase" :data-journey="journeyId" :class="{'portrait-view':portraitView}" :style="scenery">
   <div class="shimmer" aria-hidden="true"><i v-for="i in 18" :key="i" :style="{'--i':i}"></i></div>
   <header class="river-header">
-    <a href="/" class="home"><span v-html="crest"></span>返回大厅</a>
-    <span class="volume" tabindex="-1" ref="title">冒险 · 第一卷<span v-if="s">　暗河归途</span></span>
+    <a :href="journeyId?'/adventure.html':'/'" class="home"><span v-html="crest"></span>{{ journeyId?'选择旅程':'返回大厅' }}</a>
+    <span class="volume" tabindex="-1" ref="title">冒险<span v-if="journey.volume"> · {{ journey.volume }}　{{ journey.title }}</span></span>
     <nav aria-label="旅途菜单">
       <button v-if="s" @click="openArchive">旅途图鉴</button>
-      <button @click="panel('guide')">玩法</button>
-      <button @click="openSave">存档</button>
+      <button v-if="ready" @click="panel('guide')">玩法</button>
+      <button v-if="journeyId" @click="openSave">存档</button>
       <button data-open-settings aria-label="界面设置">⚙</button>
     </nav>
   </header>
   <div role="alert" class="alert" v-if="error">
     {{ error }} <button class="mini-btn" @click="load" :disabled="busy">重新载入</button>
-    <button class="mini-btn" @click="openSave">恢复存档</button>
+    <button v-if="journeyId" class="mini-btn" @click="openSave">恢复存档</button>
   </div>
   <main v-if="!ready" class="loading">
-    <span v-if="busy">正在展开暗河地图…</span>
+    <span v-if="busy">正在翻开旅卷…</span>
     <button v-else-if="!error" class="btn" @click="load">重新读取旅程</button>
+  </main>
+
+  <main v-else-if="!journeyId" class="library arrival">
+    <h1>选择旅程</h1>
+    <div class="volumes">
+      <a v-for="{id,journey:volume,saved} in library" :key="id" :href="'/adventure.html?journey='+id"
+        :data-adventure-journey="id" class="book">
+        <illustration :scene="volume.cover"></illustration>
+        <span class="inscription">{{ volume.volume }}</span>
+        <div class="book-copy">
+          <div class="hero-line">{{ volume.heroTitle }}　·　{{ volume.heroName }}</div>
+          <h2>{{ volume.title }}</h2>
+          <p>{{ volume.opening }}</p>
+        </div>
+        <span class="book-action">{{ saved?'读取存档':'翻开旅卷' }}　→</span>
+      </a>
+    </div>
+    <p class="caption">每卷独立存档，可随时切换旅程。</p>
   </main>
 
   <main v-else-if="!s" class="cover arrival">
     <div class="prelude">
-      <div class="inscription">光辉骑士　·　神殿下层</div>
-      <h1>暗河归途</h1>
-      <p>讷什的剑刺穿了蕾曦娅的胸膛。<br>她坠入暗河，醒来时，伤口已被光缝合。</p>
-      <p>头顶传来长剑敲击石桥的声音。<br>三声，又三声。还有人活着。</p>
-      <button class="btn btn-primary bright" data-adventure-start @click="act('start',{hard:false},'departure')" :disabled="busy">提起引路灯</button>
-      <div class="caption">扮演蕾曦娅，穿过六场战斗，重返祭坛。</div>
+      <div class="inscription">{{ journey.heroTitle }}　·　{{ journey.heroName }}</div>
+      <h1>{{ journey.title }}</h1>
+      <p>{{ journey.prologue }}</p>
+      <p v-if="journey.departure">{{ journey.departure }}</p>
+      <div class="departure">
+        <button class="btn btn-primary bright" data-adventure-start @click="act('start',{hard:false},'departure')" :disabled="busy">
+          {{ ({river:'提起引路灯',crown:'带上回营符',moon:'系好还魂线'})[journeyId] || '启程' }}
+        </button>
+        <button class="plain" data-adventure-camp @click="openCamp">查看初始牌组</button>
+      </div>
     </div>
   </main>
 
   <main v-else-if="mapOpen" class="journey">
-    <section class="chart" aria-label="神殿路径">
+    <section class="chart" :aria-label="journey.title+'路径'">
       <div class="chart-title">
-        <small>{{ s.hard ? '余 烬' : '神殿下层' }}</small>
+        <small>{{ s.hard ? '余 烬' : journey.title }}</small>
         <span>胜 {{ s.route.length }} / 6</span>
       </div>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
@@ -66,28 +87,29 @@
           :class="{crossed:s.route.includes(p.from) && (s.route.includes(p.to) || p.to===spot),
             open:s.route.includes(p.from) && choices.includes(p.to)}"></path>
       </svg>
-      <button v-for="(point,id) in places" :key="id" :data-adventure-node="id" class="waypoint"
-        :class="[nodeStatus(id),id]" :style="{left:point.x+'%',top:point.y+'%'}"
+      <button v-for="(point,id) in nodes" :key="id" :data-adventure-node="id" class="waypoint"
+        :class="[nodeStatus(id),{finale:point.step===6}]" :style="{left:point.x+'%',top:point.y+'%'}"
         :aria-label="nodeLabel(id)" :aria-pressed="id===spot" @click="goTo(id)">
-        <illustration :scene="sceneArt[id]" :number="nodes[id].art"></illustration>
-        <span class="place-name">{{ nodes[id].name }}</span>
+        <illustration :scene="point.scene" :number="point.art"></illustration>
+        <span class="place-name">{{ point.name }}</span>
       </button>
     </section>
     <article id="encounter" :key="spot" class="encounter arrival">
       <header class="vista">
-        <illustration :number="current.art" :scene="sceneArt[spot]"></illustration>
+        <illustration :number="current.art" :scene="current.scene"></illustration>
         <div class="inscription">{{ stepName(spot) }}<template v-if="phase==='battle'">　·　交战中</template></div>
         <h1>{{ current.name }}</h1>
       </header>
       <div class="encounter-body">
-        <p class="story">{{ place.story }}</p>
+        <p class="story">{{ current.story }}</p>
         <button class="enemy-brief" data-adventure-detail @click="detail(spot)">
           <span class="enemy">
             <img :src="elementIcon(current.element)" :alt="current.element">
             <b>{{ current.enemy }}</b>
             <span>生命 {{ current.hp+(s.hard?1:0) }}　负载 {{ enemyLoad(current) }}</span>
           </span>
-          <span class="tactic"><b>战法</b>{{ place.threat }}</span>
+          <span class="tactic"><b>战法</b>{{ current.threat }}</span>
+          <span class="tactic" v-if="current.hazardText"><b>战场</b>{{ hazard(current) }}</span>
           <span class="green" v-if="spot==='altar' && s.lamp==='aid'">艾尔文可援护一次。</span>
           <span class="brief-link">查阅敌情　›</span>
         </button>
@@ -101,13 +123,13 @@
     <footer class="party">
       <button class="portrait" @click="inspect(s.hero)">
         <illustration :number="s.hero"></illustration>
-        <span>蕾曦娅<small>光辉骑士</small></span>
+        <span>{{ journey.heroName }}<small>{{ journey.heroTitle }}</small></span>
       </button>
       <button class="lantern" :class="s.lamp" @click="panel('guide')">{{ lamp }}</button>
       <div class="relics">
         <span v-if="!s.relics.length" class="caption">尚未获得遗物</span>
         <button class="relic" v-for="id in s.relics" :key="id" @click="preview(id)" :title="relics[id].text">
-          <illustration :number="relicArt[id]" :scene="id"></illustration>{{ relics[id].name }}
+          <illustration :number="relicArt(id)" :scene="relicScene(id)"></illustration>{{ relics[id].name }}
         </button>
       </div>
       <button class="plain" @click="openCamp">行囊 · {{ s.bag.length }} 张</button>
@@ -118,11 +140,11 @@
     <header>
       <div class="inscription">{{ nodes[s.node].name }}　·　告捷<span v-if="last">　／　{{ last.turns }} 回合　余 {{ last.life }} 血</span></div>
       <h1>{{ rewardPacks ? '选取一份卡包' : '带走一件遗物' }}</h1>
-      <p class="story">{{ places[s.node].victory }}</p>
+      <p class="story">{{ nodes[s.node].victory }}</p>
     </header>
     <div class="offer-list">
       <button class="offer" v-for="id in s.offers" :key="id" :data-adventure-offer="id" @click="preview(id,true)">
-        <illustration :number="rewardPacks?packArt[id]:relicArt[id]" :scene="rewardPacks?'':id"></illustration>
+        <illustration :number="rewardPacks?packArt(id):relicArt(id)" :scene="rewardPacks?'':relicScene(id)"></illustration>
         <span class="offer-text">
           <strong>{{ (packs[id]||relics[id]).name }}</strong>
           <span>{{ (packs[id]||relics[id]).text }}</span>
@@ -143,49 +165,49 @@
 
   <main v-else-if="phase==='light'" class="cover arrival">
     <section class="prelude">
-      <div class="inscription">断桥　·　灯火</div>
-      <h1>白线又动了</h1>
-      <p>三下。隔了一会儿，又是三下。<br>下游有人正摸黑涉水。桥头的灯钩还空着。</p>
+      <div class="inscription">{{ nodes[s.node].name }}　·　{{ journey.token }}</div>
+      <h1>{{ journey.choiceTitle }}</h1>
+      <p>{{ journey.choiceStory }}</p>
       <div class="lantern-choices">
         <button data-adventure-light="lit" :aria-pressed="aid===false" @click="aid=false">
-          <b>带灯上路</b>保留一次战败后原地再战的机会。
+          <b>{{ journey.keepTitle }}</b>{{ journey.keepText }}
         </button>
         <button data-adventure-light="aid" :aria-pressed="aid===true" @click="aid=true">
-          <b>把灯挂在桥头</b>放弃重试。艾尔文将循光赶到祭坛，在决战中替你拦下一次指定的归剑。
+          <b>{{ journey.aidTitle }}</b><template v-if="!river">放弃重试。</template>{{ journey.aidText }}
         </button>
       </div>
       <button class="btn btn-primary" data-adventure-commit-light :disabled="busy||aid===null" @click="chooseLight">
-        {{ aid===null?'选定灯的去留':aid?'留灯，向上游进发':'提灯，向上游进发' }}
+        {{ aid===null?'做出抉择':aid?journey.aidTitle:journey.keepTitle }}
       </button>
     </section>
   </main>
 
   <main class="cover arrival" v-else-if="phase==='lost' || ended">
     <article class="prelude">
-      <div class="inscription">{{ s.hard?'余烬':'暗河归途' }}　·　{{ phase==='won'?'归来':phase==='lost'?'战败':'旅程结束' }}　／　胜 {{ s.route.length }} 场</div>
+      <div class="inscription">{{ s.hard?'余烬':journey.title }}　·　{{ phase==='won'?'归来':phase==='lost'?'战败':'旅程结束' }}　／　胜 {{ s.route.length }} 场</div>
       <template v-if="phase==='won'">
         <h1>{{ endings[ending].title }}</h1>
-        <p>祭坛倾塌，珀伽索斯展开双翼，将最后一队骑士送出神殿。</p>
+        <p>{{ nodes[s.node].victory }}{{ journey.victory }}</p>
         <p>{{ endings[ending].story }}</p>
-        <p>天亮时，骑士们在她面前齐齐拄剑。<br>「团长，接下来的路，由你带我们走吧。」</p>
+        <p v-if="river">天亮时，骑士们在她面前齐齐拄剑。<br>「团长，接下来的路，由你带我们走吧。」</p>
         <button class="plain" @click="epilogue(ending)">读一段后记　→</button>
       </template>
       <template v-else>
-        <h1>{{ phase==='lost'?'灯还亮着':'暗河重归寂静' }}</h1>
-        <p v-if="last?.result==='loss'">蕾曦娅倒在{{ nodes[s.node].name }}。</p>
+        <h1>{{ phase==='lost'?journey.token+'尚在':journey.title }}</h1>
+        <p v-if="last?.result==='loss'">{{ journey.heroName }}倒在{{ nodes[s.node].name }}。</p>
         <button v-if="last?.result==='loss'" class="plain" @click="detail(s.node)">查阅{{ nodes[s.node].enemy }}的战法　›</button>
-        <p v-if="phase==='lost'">燃尽最后一点灯油，即可带上原有的牌与遗物，回到这场战斗前重新整备。</p>
-        <p v-else>只剩白线在水面上打转。再度出发时，你将从浅滩重新起步。图鉴仍会留存。</p>
+        <p v-if="phase==='lost'">使用{{ journey.token }}，即可带上原有的牌与遗物，回到这场战斗前重新整备。</p>
+        <p v-else>{{ journey.defeat }}</p>
       </template>
       <div class="report">
         <p v-if="lineup">{{ lineup }}</p>
-        <p v-if="last">{{ nodes[last.node].name }} · {{ last.turns }} 回合<span v-if="last.aided">　艾尔文拦下了第 {{ last.aided }} 剑</span></p>
+        <p v-if="last">{{ nodes[last.node].name }} · {{ last.turns }} 回合<span v-if="river&&last.aided">　艾尔文拦下了第 {{ last.aided }} 剑</span></p>
         <p v-if="s.relics.length">遗物　{{ s.relics.map(id=>relics[id].name).join('、') }}</p>
         <button class="plain" @click="openCamp">回看牌组与行囊　→</button>
       </div>
       <div v-if="phase==='lost'" class="actions">
         <button class="btn" @click="confirm('abandon')">结束旅程</button>
-        <button class="btn btn-primary" data-adventure-retry :disabled="busy" @click="act('retry',{},'learn')">燃灯再战</button>
+        <button class="btn btn-primary" data-adventure-retry :disabled="busy" @click="act('retry',{},'learn')">{{ river?'燃灯再战':'重新挑战' }}</button>
       </div>
       <template v-else>
         <label v-if="book.wins" class="difficulty">
@@ -202,38 +224,52 @@
   <dialog id="guide" aria-label="冒险玩法">
     <header><h2>冒险手册</h2><button @click="dismiss('guide')" aria-label="关闭">×</button></header>
     <div class="dialog-body prose">
-      <h3>循河而上</h3>
+      <h3>六场战斗</h3>
       <p>地图上点选地点可查看守敌。两处岔路各选其一，进入战斗时确定路线。</p>
       <h3>在篝火旁整备</h3>
       <p>第一、三、五战后各选一包卡牌，整包收入行囊。战前可自由换牌，主卡保持 30 张，技能保持 10 张。第二、四战后各选一件遗物，持续至旅程结束。</p>
-      <h3>暗河涨潮</h3>
-      <p>第 13 轮起，每轮结束双方人物同时流失 1 生命。第 16 轮起改为 2，第 20 轮起改为 3，此后每 4 轮再增加 1。平局可原地再战，不消耗引路灯。</p>
-      <h3>引路灯</h3>
-      <p>战败时可以燃尽灯油，在同一地点重新整备与再战。若到断桥时还亮着，也可以把灯留给失散的骑士，换取决战中的一次援护。没有灯再战败，本次旅程就此结束。</p>
-      <h3>骑士团长</h3>
-      <p>蕾曦娅会把技能池中的「希望呼唤」替换为「团结的希望」。</p>
-      <p v-if="ready"><button class="mini-btn" @click="inspect('4511003')">蕾曦娅</button>
-        <button class="mini-btn" @click="inspect('3501001')" v-if="cards['3501001']">团结的希望</button></p>
+      <h3>{{ journey.tide || '终局' }}</h3>
+      <p>第 13 轮起，每轮结束双方人物同时流失 1 生命。第 16 轮起改为 2，第 20 轮起改为 3，此后每 4 轮再增加 1。平局可原地再战，不消耗重试机会。</p>
+      <h3>{{ journey.token || '重试与抉择' }}</h3>
+      <p>每次启程可在战败后重试一次。第三战后，若仍有重试机会，可将它换成战斗中的助力。</p>
+      <template v-if="journeyId">
+        <p>{{ journey.aidTitle }}　{{ journey.aidText }}</p>
+        <h3>{{ journey.heroTitle }} · {{ journey.heroName }}</h3>
+        <p v-if="river">蕾曦娅会把技能池中的「希望呼唤」替换为「团结的希望」。</p>
+        <p>{{ journey.mechanic }}</p>
+        <p v-if="ready">
+          <button class="mini-btn" v-if="deck" @click="inspect(deck.hero)">{{ journey.heroName }}</button>
+          <button class="mini-btn" @click="inspect('3501001')" v-if="river&&cards['3501001']">团结的希望</button>
+        </p>
+      </template>
+      <template v-else>
+        <h3>独立存档</h3>
+        <p>每卷的进度、图鉴与恢复码分别保存。换设备后，进入对应旅程，在「存档」中输入该卷的恢复码。</p>
+      </template>
     </div>
   </dialog>
 
-  <dialog id="placeDetail" :class="{sanctum:chart==='altar'}" aria-label="地点情报">
+  <dialog id="placeDetail" :class="{sanctum:nodes[chart]?.step===6}" aria-label="地点情报">
     <template v-if="chart && s">
       <header><h2>{{ stepName(chart) }} · {{ nodes[chart].name }}</h2><button @click="dismiss('placeDetail')" aria-label="关闭">×</button></header>
       <div class="dialog-body narrative">
         <div class="tableau">
-          <illustration :number="nodes[chart].art" :scene="sceneArt[chart]"></illustration>
+          <illustration :number="nodes[chart].art" :scene="nodes[chart].scene"></illustration>
           <h3>{{ nodes[chart].enemy }}</h3>
           <small>{{ nodes[chart].element }} · 生命 {{ nodes[chart].hp + (s.hard?1:0) }} · 负载 {{ enemyLoad(nodes[chart]) }}</small>
         </div>
         <section class="prose">
           <p v-if="chart==='altar' && !ink(chart) && !choices.includes(chart)" class="story">「你总是在犹豫。」那一剑落下时，讷什就站在这里。如今石桥已断，圣剑正从河底回应他的召唤。</p>
-          <p v-else class="story">{{ places[chart].story }}</p>
-          <p v-if="s.route.includes(chart) && places[chart].victory" class="story">{{ places[chart].victory }}</p>
+          <p v-else class="story">{{ nodes[chart].story }}</p>
+          <p v-if="s.route.includes(chart) && nodes[chart].victory" class="story">{{ nodes[chart].victory }}</p>
         </section>
         <section class="enemy-dossier">
           <h4>敌方战法</h4>
-          <p>{{ places[chart].threat }}</p>
+          <p>{{ nodes[chart].threat }}</p>
+          <template v-if="nodes[chart].hazardText">
+            <h4>战场规则</h4>
+            <p>{{ hazard(nodes[chart]) }}</p>
+          </template>
           <div class="blade" v-if="chart==='bridge'||chart==='altar'">
             <illustration scene="blade"></illustration>
             <div>
@@ -243,7 +279,7 @@
             </div>
           </div>
           <nav class="tactic-cards" aria-label="查阅敌方卡牌">
-            <button v-for="num in places[chart].cards" :key="num" @click="inspect(num)" :data-adventure-card="num">
+            <button v-for="num in nodes[chart].cards" :key="num" @click="inspect(num)" :data-adventure-card="num">
               <illustration :number="num"></illustration>{{ cards[num].name }}　›
             </button>
           </nav>
@@ -259,7 +295,7 @@
       <header><h2>{{ shownPack?'卡包':'遗物' }} · {{ (shownPack||shownRelic).name }}</h2>
         <button @click="dismiss('reward')" aria-label="关闭">×</button></header>
       <div class="dialog-body">
-        <illustration v-if="shownRelic" class="banner" :number="relicArt[offer]" :scene="offer"></illustration>
+        <illustration v-if="shownRelic" class="banner" :number="relicArt(offer)" :scene="relicScene(offer)"></illustration>
         <p v-if="shownRelic" class="relic-rule">{{ shownRelic.text }}</p>
         <div v-else class="pack-spread">
           <button v-for="(num,i) in shownPack.cards" :key="i" @click="inspect(num)" :data-adventure-card="num">
@@ -286,9 +322,9 @@
     </nav>
     <div class="dialog-body" :key="archiveTab">
       <template v-if="archiveTab==='journal'">
-        <p class="story">讷什的剑刺穿了蕾曦娅的胸膛。她坠入暗河，醒来时，伤口已被光缝合。头顶传来长剑敲击石桥的声音。三声，又三声。还有人活着。</p>
-        <button class="pack-line" v-for="(p,id) in places" :key="id" :disabled="!ink(id)" @click="detail(id)">
-          <illustration v-if="ink(id)" :number="nodes[id].art" :scene="sceneArt[id]"></illustration>
+        <p class="story">{{ journey.prologue }}{{ journey.departure }}</p>
+        <button class="pack-line" v-for="(p,id) in nodes" :key="id" :disabled="!ink(id)" @click="detail(id)">
+          <illustration v-if="ink(id)" :number="p.art" :scene="p.scene"></illustration>
           <span v-else class="unseen">◇</span>
           <span>{{ stepName(id) }} · {{ ink(id)?nodes[id].name:'尚未抵达' }}<small v-if="ink(id)">{{ nodes[id].enemy }}</small></span>
           <small v-if="ink(id)">回望　→</small>
@@ -299,7 +335,7 @@
         <button class="pack-line" v-for="(p,id) in endings" :key="id" :disabled="!known('endings',id)" @click="epilogue(id)">
           <illustration v-if="known('endings',id)" :scene="p.scene"></illustration>
           <span v-else class="unseen">◇</span>
-          <span>{{ known('endings',id)?p.title:'未竟的归途' }}<small>{{ p.hint }}</small></span>
+          <span>{{ known('endings',id)?p.title:'尚未解锁' }}<small>{{ p.hint }}</small></span>
           <small v-if="known('endings',id)">重读　→</small>
         </button>
       </template>
@@ -307,7 +343,7 @@
         <p class="caption">已收集 {{ book[archiveTab]?.length||0 }} / {{ Object.keys(archiveTab==='packs'?packs:relics).length }}</p>
         <button class="pack-line" v-for="(item,id) in (archiveTab==='packs'?packs:relics)" :key="id"
           :disabled="!known(archiveTab,id)" @click="preview(id)">
-          <illustration v-if="known(archiveTab,id)" :scene="archiveTab==='relics'?id:''" :number="(archiveTab==='packs'?packArt:relicArt)[id]"></illustration>
+          <illustration v-if="known(archiveTab,id)" :scene="archiveTab==='relics'?relicScene(id):''" :number="archiveTab==='packs'?packArt(id):relicArt(id)"></illustration>
           <span v-else class="unseen">◇</span>
           <span>{{ known(archiveTab,id)?item.name:'尚未收集' }}</span>
           <small v-if="known(archiveTab,id)">查看　→</small>
@@ -318,7 +354,7 @@
 
   <dialog id="epilogue" class="sanctum" aria-label="结局后记">
     <template v-if="memory">
-      <header><h2>暗河归途 · 后记</h2><button @click="dismiss('epilogue')" aria-label="关闭">×</button></header>
+      <header><h2>{{ journey.title }} · 后记</h2><button @click="dismiss('epilogue')" aria-label="关闭">×</button></header>
       <div class="dialog-body narrative">
         <div class="tableau">
           <illustration :scene="memory.scene"></illustration>
@@ -348,6 +384,11 @@
             <span v-for="(label,id) in {life:'生命',duration:'持续',power:'威力',attack:'攻击'}" :key="id" v-show="inspected[id]>=0">{{ label }} {{ inspected[id] }}</span>
           </div>
           <p v-if="inspected.description" class="card-rules">{{ description(inspected.description) }}</p>
+          <template v-if="!river && inspected.number===deck.hero">
+            <h3>旅程能力</h3>
+            <p>{{ journey.mechanic }}</p>
+            <p v-if="s?.lamp==='aid'" class="green">{{ journey.aidText }}</p>
+          </template>
           <p v-if="inspected.quote" class="caption">{{ inspected.quote }}</p>
           <keyword-notes :card="inspected"></keyword-notes>
           <template v-for="number in inspected.spawns" :key="number">
@@ -359,18 +400,18 @@
   </dialog>
 
   <dialog id="camp" aria-label="牌组整备" @cancel.prevent="closeCamp">
-    <template v-if="team && s">
-      <header><h2>{{ editable?'牌组整备':'旅途牌组' }}</h2>
-        <button class="mini-btn" @click="inspect(s.hero)">蕾曦娅</button>
+    <template v-if="team && deck">
+      <header><h2>{{ editable?'牌组整备':s?'旅途牌组':'初始牌组' }}</h2>
+        <button class="mini-btn" @click="inspect(deck.hero)">{{ journey.heroName }}</button>
         <button @click="closeCamp" aria-label="关闭">×</button></header>
       <div class="dialog-body">
         <aside class="saddle">
           <h3>行囊 · {{ team.bag.length }}</h3>
           <div class="companion" v-if="!team.bag.length">
-            <illustration :number="s.hero"></illustration>
-            <h4>蕾曦娅 · 光辉骑士</h4>
-            <p>生命 6　光负载 4</p>
-            <p class="caption">「希望呼唤」入场时将化为「团结的希望」。</p>
+            <illustration :number="deck.hero"></illustration>
+            <h4>{{ journey.heroName }} · {{ journey.heroTitle }}</h4>
+            <p>生命 {{ cards[deck.hero].life }}　负载 {{ cost(cards[deck.hero].elements_gain) }}</p>
+            <p class="caption">{{ river?'「希望呼唤」入场时将化为「团结的希望」。':journey.mechanic }}</p>
           </div>
           <nav v-else class="tabs" aria-label="筛选行囊">
             <button v-for="(label,kind) in {all:'全部',main:'主卡',skills:'技能'}" :key="kind"
@@ -435,10 +476,10 @@
   </dialog>
 
   <dialog id="save" aria-label="旅程存档" @close="secret='';restoreCode='';reveal=false">
-    <header><h2>旅程存档</h2><button @click="dismiss('save')" aria-label="关闭">×</button></header>
+    <header><h2>{{ journey.title }} · 存档</h2><button @click="dismiss('save')" aria-label="关闭">×</button></header>
     <div class="dialog-body prose">
       <h3>恢复码</h3>
-      <p>进度自动保存。换设备时可用恢复码继续。</p>
+      <p>本卷进度自动保存。换设备时可用本卷的恢复码继续。</p>
       <p v-if="secret" class="warning">恢复码可操作此存档，请妥善保管。</p>
       <template v-if="secret">
         <textarea id="secret" v-if="reveal" readonly aria-label="恢复码" :value="secret"></textarea>
@@ -450,7 +491,7 @@
       <form @submit.prevent="restore">
         <label for="restore">从恢复码继续</label>
         <input id="restore" placeholder="粘贴 48 位恢复码" type="password" v-model.trim="restoreCode" autocomplete="off" spellcheck="false">
-        <p v-if="secret" class="caption">恢复后将切换本机存档。</p>
+        <p v-if="secret" class="caption">恢复后将切换本机上的本卷存档。</p>
         <button class="btn" :disabled="busy||!restoreCode">恢复旅程</button>
       </form>
       <p class="alert" v-if="error" role="alert">{{ error }}</p>
@@ -478,7 +519,7 @@
   </dialog>
 </div>
 </div>
-<noscript>请启用 JavaScript 以载入暗河归途。</noscript>
+<noscript>请启用 JavaScript 以载入冒险旅程。</noscript>
 <script src="js/adventure.js"></script>
 </body>
 </html>

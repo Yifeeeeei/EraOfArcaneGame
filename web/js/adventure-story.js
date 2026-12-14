@@ -96,7 +96,18 @@
     clasp: "1521107", flask: "2521003", book: "3521007", rations: "2521001",
     mantle: "3221004", shield: "2521105", bell: "3521108", scabbard: "3521006",
   };
-  const river = { places, endings, packArt, relicArt };
+  const journey = {
+    choiceTitle: "白线又动了",
+    choiceStory: "三下。隔了一会儿，又是三下。下游有人正摸黑涉水。桥头的灯钩还空着。",
+    keepTitle: "带灯上路",
+    keepText: "保留一次战败后原地再战的机会。",
+    aidTitle: "把灯挂在桥头",
+    aidText: "放弃重试。艾尔文将循光赶到祭坛，在决战中替你拦下一次指定的归剑。",
+    victory: "祭坛倾塌，珀伽索斯展开双翼，将最后一队骑士送出神殿。",
+    defeat: "只剩白线在水面上打转。再度出发时，你将从浅滩重新起步。图鉴仍会留存。",
+    endings,
+  };
+  const river = { journey, places, endings, packArt, relicArt };
   if (typeof module !== "undefined") module.exports = river;
   else root.ArcaneRiver = river;
 })(typeof window === "undefined" ? globalThis : window);

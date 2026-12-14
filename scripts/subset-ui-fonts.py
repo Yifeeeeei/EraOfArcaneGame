@@ -51,8 +51,8 @@ def collect_text(story_root: Path) -> tuple[set[int], list[dict[str, str]]]:
         if path.is_file() and path.suffix.lower() in {".html", ".js", ".css"}
     )
     paths.append(REPO / "data" / "supported_card_infos.json")
-    paths.append(REPO / "server" / "adventure" / "content" / "book.json")
-    paths.append(REPO / "server" / "game" / "adventure.go")
+    paths.extend((REPO / "server" / "adventure" / "content").glob("*.json"))
+    paths.extend((REPO / "server" / "game").glob("adventure*.go"))
     paths.extend(sorted(
         path for path in (REPO / "server" / "game").glob("tutorial*.go")
         if not path.name.endswith("_test.go")

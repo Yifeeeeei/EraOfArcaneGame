@@ -157,12 +157,28 @@
             const gameState = ref(null);
             const adventure = computed(() => gameState.value?.adventure || null);
             const riverBook = ref(null);
-            const riverTitle = computed(() => riverBook.value?.nodes[adventure.value?.node]?.name || '暗河归途');
-            const riverPlace = computed(() => window.ArcaneRiver.places[adventure.value?.node] || {});
+            const riverPlace = computed(() => riverBook.value?.nodes[adventure.value?.node] || {});
+            const riverTitle = computed(() => riverPlace.value.name || riverBook.value?.journey.title || '旅程');
+            const powerReady = computed(() => adventure.value?.can_power && !actionBusy.value &&
+                !actionDraft.value && !paymentRequest.value && !consumeSequence.value);
+            function invokePower() {
+                if (powerReady.value) sendAction('adventure_power', {}, null, true);
+            }
+            function journeyArtwork(card) {
+                if (!riverSeat || card?.hidden || card?.is_hidden || !String(card?.number).startsWith('adventure-')) return null;
+                const id = card.number.slice(10), book = riverBook.value;
+                if (book?.journey.id === 'river') return null;
+                return book?.nodes[id]?.art || book?.relics[id]?.art;
+            }
+            function matchArt(card) {
+                const number = journeyArtwork(card);
+                return ArcaneUI.artAttrs(number ? {number} : card);
+            }
             const riverReturn = computed(() => {
                 if (gameState.value?.bot_error || resultKind.value === 'draw') return '返回整备';
                 if (resultKind.value !== 'win') return '查看旅程';
-                return adventure.value?.node === 'altar' ? '走出暗河' : '领取战利品';
+                if (adventure.value?.node === 'altar') return '走出暗河';
+                return riverPlace.value.step === 6 ? '查看结局' : '领取战利品';
             });
             function toggleRiverAid() {
                 if (adventure.value?.can_aid && !paymentRequest.value && !consumeSequence.value) {
@@ -567,11 +583,14 @@
                 if (state.mulligan_done) mulliganSubmitted.value = !!state.mulligan_done[mySlot.value];
             }
 
-            const CLIENT_BUILD = 'arcane-river-20261213.1';
+            const CLIENT_BUILD = 'arcane-journeys-20261214.1';
             const ELEMENT_ICON_BASE = '/assets/elements/';
 
             function imageFallback(event) { ArcaneUI.imageError(event); }
-            function getCardImage(card) { return ArcaneUI.image(card); }
+            function getCardImage(card) {
+                const number = journeyArtwork(card);
+                return number ? ArcaneUI.artwork({number}) : ArcaneUI.image(card);
+            }
 
             const ELEM_FULL = { '火':'火焰','水':'水纹','地':'地脉','气':'大气','光':'光辉','暗':'暗影','无':'奥术','血':'生命' };
             const ELEMENT_ORDER = ['火','水','气','地','光','暗','无'];
@@ -645,13 +664,14 @@
             const deckCode = params.get('deck_code');
             const isSpectator = params.get('role') === 'spectator';
             const riverSeat = !!playerID?.startsWith('adv_');
-            const homeURL = riverSeat ? '/adventure.html' : '/';
+            const homeURL = riverSeat ? '/adventure.html?journey=' + encodeURIComponent(params.get('journey') || 'river') : '/';
             if (riverSeat) {
                 document.body.classList.add('river-battle');
                 window.ArcaneAdventure.catalog().then(book => { riverBook.value = book; }).catch(err => ArcaneUI.toast(err.message));
                 watch(adventure, battle => {
                     if (!battle) return;
                     document.body.dataset.river = battle.node;
+                    document.body.dataset.journey = battle.journey;
                     if (gameState.value?.phase === 'game_over') document.querySelector('.river-notes[open]')?.close();
                 });
             }
@@ -4055,8 +4075,8 @@
 
             return {
                 tutorial, currentLesson, nextLesson, openLesson, openingLesson, lessonError, tutorialDefenseHint, tutorialBoost, tutorialAllows, continueTutorial, locateTutorial, restartTutorial,
-                crest: ArcaneUI.crest, artAttrs: ArcaneUI.artAttrs, showInspector, defenseReactionCard, resultDismissed, resultRevealTimer, revealResult, copyRoomLink, returnToLobby,
-                adventure, riverBook, riverTitle, riverPlace, riverSeat, homeURL, riverReturn, toggleRiverAid,
+                crest: ArcaneUI.crest, artAttrs: matchArt, showInspector, defenseReactionCard, resultDismissed, resultRevealTimer, revealResult, copyRoomLink, returnToLobby,
+                adventure, riverBook, riverTitle, riverPlace, riverSeat, homeURL, riverReturn, toggleRiverAid, powerReady, invokePower,
                 waitingHero, waitingCounts, playerName, resultKind, resultTitle, resultMotto, resultHero, resultSummary, slotStyle, squareAreaCells,
                 arenaElement, compactDock, fanRack, fanSize, fanPosition, poolPage, poolPages, poolCards, poolRack,
                 fanPage, fanSpread, fanLayout, fanPreviewID, fanPageCount, currentFanPage, fanCards, fanPreviewCard, showFanPreview, previewHand, changeFanPage, activateFanCard, navigateFan, selectedBattleCard,

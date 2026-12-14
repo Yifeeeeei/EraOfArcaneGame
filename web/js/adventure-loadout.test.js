@@ -17,6 +17,44 @@ test("each encounter has separate story, tactics and playable card references", 
   for (const id of Object.keys(relics)) assert.ok(cards[relicArt[id]], id);
 });
 
+test("volume routes, enemy dossiers, art and epilogues can all be opened", () => {
+  const { existsSync } = require("node:fs");
+  const { join } = require("node:path");
+  const foes = require("../../server/adventure/content/foes.json");
+  const river = require("./adventure-story.js");
+  const locations = [];
+  for (const file of ["book", "crown", "moon"]) {
+    const book = require("../../server/adventure/content/" + file + ".json");
+    const j = file === "book" ? {...river.journey, ...book.journey} : book.journey;
+    const asset = id => assert.ok(existsSync(join(__dirname, "../assets/adventure", id + ".webp")), id);
+    asset(j.map);
+    asset(j.cover);
+    assert.equal(j.path.length, 6);
+    for (const [order, step] of j.path.entries()) {
+      for (const id of step) {
+        locations.push(id);
+        const place = {...places[id], ...book.nodes[id]};
+        assert.equal(place.step, order + 1, id);
+        assert.ok(place.x > 0 && place.x < 100 && place.y > 0 && place.y < 100, id);
+        assert.ok(place.story && foes[id].threat && foes[id].cards.every(card => cards[card]), id);
+        if (file !== "book") assert.ok(place.victory && cards[place.art] && place.hazardText, id);
+        if (place.gift) assert.ok(j.relicGroups[(order - 1) / 2].includes(place.gift), id);
+      }
+    }
+    for (const id of j.packGroups.flat()) {
+      const pack = book.packs[id];
+      assert.ok(pack.cards.includes(pack.art || packArt[id]), id);
+    }
+    for (const id of j.relicGroups.flat()) assert.ok(cards[book.relics[id].art || relicArt[id]], id);
+    for (const ending of ["aid","unused","safe","spent"]) {
+      const epilogue = j.endings[ending];
+      asset(epilogue.scene);
+      assert.ok(epilogue.title && epilogue.hint && epilogue.story && epilogue.after);
+    }
+  }
+  assert.deepEqual(locations.sort(), Object.keys(foes).sort());
+});
+
 function inventory(deck) {
   return [...deck.main, ...deck.skills, ...deck.bag].sort();
 }

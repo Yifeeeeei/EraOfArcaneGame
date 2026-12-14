@@ -1,7 +1,11 @@
-/* Light falls on the central river. Keep the enclosing stone and type quiet. */
+/* The three journeys share a gilt frame. Light and stone pick up the scene's palette. */
 #adventure {
   --river: url("../assets/adventure/river.webp");
   --ink: #111514;
+  --wash: #091416bd;
+  --haze: #0615115e;
+  --spark: #e7b156c4;
+  --embers: #e89d3d99;
   --vellum: #f9ebcf;
   --gutter: clamp(16px, 3.5vw, 64px);
   --page: min(1280px, 100% - 2 * var(--gutter));
@@ -14,6 +18,24 @@
   display: flex;
   flex-direction: column;
 }
+#adventure[data-journey="crown"] {
+  --focus: 9%;
+  --ink: #1e100a;
+  --wash: #230f09b8;
+  --haze: #310e0952;
+  --spark: #fa5d24;
+  --embers: #fe571990;
+  --panel-finish: linear-gradient(145deg, #30211bf7, #171111fb 68%, #261814fa);
+}
+#adventure[data-journey="moon"] {
+  --focus: 33%;
+  --ink: #100e1a;
+  --wash: #0d0c20bc;
+  --haze: #0b122952;
+  --spark: #c997eb;
+  --embers: #bd396ad4;
+  --panel-finish: linear-gradient(145deg, #292330f7, #14131dfb 68%, #221623fa);
+}
 #adventure::before,
 #adventure::after {
   position: fixed;
@@ -22,23 +44,33 @@
   z-index: -2;
   pointer-events: none;
 }
-#adventure::before { background: var(--river) 56% 42%/cover; }
+#adventure::before { background: var(--view, var(--river)) 56% 42%/cover; }
 #adventure::after {
   z-index: -1;
-  background: linear-gradient(#091416bd, #11181694 44%, #110e0edd),
+  background: linear-gradient(var(--wash), #11101494 44%, #110e0edd),
     radial-gradient(ellipse at 50% 40%, transparent, #0c0a09ab);
 }
 #adventure:is([data-stage="intro"], [data-stage="light"], [data-stage="lost"], [data-stage="failed"], [data-stage="won"])::after {
   background: linear-gradient(90deg, #0d0e0bf7, #12100cc4 25%, #0d130f4a 51%, transparent 77%),
     linear-gradient(0deg, #0e0c09d9, transparent 20% 83%, #0b0a0978);
 }
-#adventure[data-stage="light"]::before { --river: url("../assets/adventure/bridge.webp"); }
 #adventure[data-stage="lost"]::before, #adventure[data-stage="failed"]::before { filter: saturate(.4) brightness(.6); }
-#adventure[data-stage="won"]::before { --river: url("../assets/adventure/dawn.webp"); background-position: 44% 12%; }
+#adventure[data-stage="won"]::before { background-position: 44% 12%; }
 #adventure[data-stage="won"]::after {
   background: linear-gradient(90deg,#14100dfc 2%, #181009e0 28%, #130e0bbe 40%, transparent 56%);
 }
 #adventure[data-stage="won"] .prelude { width: min(470px, 36vw); }
+/* Keep tall character paintings to the right of the prologue. */
+@media (min-width: 781px) {
+  #adventure.portrait-view {
+    background: var(--river) center/cover;
+  }
+  #adventure.portrait-view::before {
+    left: 36%;
+    background-position: 50% var(--focus);
+    mask-image: linear-gradient(90deg, transparent, black 35%);
+  }
+}
 .shimmer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: -1; }
 .shimmer i {
   position: absolute;
@@ -47,7 +79,7 @@
   width: 3px;
   height: 3px;
   background: #fff6c2;
-  box-shadow: 0 0 6px 2px #e7b156c4;
+  box-shadow: 0 0 6px 2px var(--spark);
   border-radius: 50%;
   opacity: 0;
   animation: drift calc(8s + var(--i) * .8s) calc(-3.9s * var(--i)) infinite ease-out;
@@ -125,6 +157,71 @@ dialog footer,
   color: var(--gold-bright);
   outline: none;
 }
+/* A single, full-bleed painting for each book, with its own place in the save list. */
+#adventure[data-stage="library"]::after {
+  background: radial-gradient(ellipse, #13131170, #100d0df5 95%), #19100dc7;
+}
+.library {
+  width: var(--page);
+  margin: auto;
+  padding-block: clamp(18px, 4vh / var(--river-scale), 52px);
+  text-align: center;
+}
+.library h1 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .8em;
+  margin-bottom: clamp(18px, 3.6vh / var(--river-scale), 40px);
+  font-size: clamp(28px, 3vw, 44px);
+  letter-spacing: .15em;
+  text-indent: .15em;
+  color: var(--vellum);
+}
+.library h1::before, .library h1::after {
+  content: "";
+  width: min(16vw, 146px);
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--arcane-line-strong));
+}
+.library h1::after { transform: scaleX(-1); }
+.volumes { display: grid; grid-template-columns: repeat(3, 1fr); gap: clamp(12px, 1.7vw, 28px); }
+.book {
+  --edge: clamp(17px, 2vw, 32px);
+  min-height: clamp(430px, 65vh / var(--river-scale), 660px);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  isolation: isolate;
+  padding: var(--edge);
+  border: 1px solid var(--arcane-line-strong);
+  box-shadow: 0 10px 32px #0009;
+  color: var(--vellum);
+  text-align: left;
+  text-shadow: 0 2px 6px #080606;
+  transition: transform .28s, border-color .28s;
+}
+.book:is(:hover, :focus-visible) { transform: translateY(-5px); border-color: var(--gold-bright); }
+.book .illustration, .book::before { position: absolute; inset: 0; z-index: -2; }
+.book .illustration img { object-position: 68% center; transition: transform .65s; }
+.book:is(:hover, :focus-visible) img { transform: scale(1.04); }
+.book::before {
+  content: "";
+  z-index: -1;
+  background: linear-gradient(0deg, #0b0909fc, #110c0bc7 28%, transparent 61%, #0807069c);
+}
+.book .inscription { margin-bottom: auto; }
+.book-copy { margin-block: 28px 18px; }
+.hero-line { font: 500 15px var(--font-display); color: var(--gold-bright); }
+.book h2 { color: var(--vellum); font-size: clamp(30px, 3.1vw, 46px); letter-spacing: .08em; margin: 4px 0 9px; }
+.book p { font: 500 15px/1.7 var(--font-display); margin: 0; min-height: 3.4em; }
+.book-action {
+  color: var(--gold-bright);
+  border-top: 1px solid var(--arcane-line-strong);
+  padding-top: 14px;
+  font: 600 16px var(--font-display);
+}
+.library .caption { margin: clamp(16px, 3vh / var(--river-scale), 30px) 0 0; }
 .cover {
   margin: auto;
   width: min(1550px, 100% - 2 * var(--gutter));
@@ -153,6 +250,7 @@ dialog footer,
 }
 .prelude > p, .story { color: var(--vellum); font: 500 16px/1.95 var(--font-display); }
 .prelude > p { margin: 1.1em 0; }
+.departure { display: flex; align-items: baseline; gap: 20px; flex-wrap: wrap; }
 #adventure[data-stage="intro"] .prelude p { font-size: clamp(16px, 1.25vw, 22px); }
 #adventure .bright { margin: 24px 0 16px; min-height: 54px; width: 230px; font-size: 18px; letter-spacing: .2em; }
 .prelude .caption { color: #d9d3bf; }
@@ -189,7 +287,7 @@ dialog footer,
   --disc: clamp(48px, 6.3vh / var(--river-scale), 77px);
   position: relative;
   min-height: clamp(555px, 70vh / var(--river-scale), 810px);
-  background: radial-gradient(ellipse at 50% 45%, #0615115e, #080a0bd9), var(--river) 52% center/cover;
+  background: radial-gradient(ellipse at 50% 45%, var(--haze), #080a0bd9), var(--river) 52% center/cover;
   box-shadow: inset 0 0 60px #050906cf;
 }
 .chart svg {
@@ -199,10 +297,10 @@ dialog footer,
   height: 100%;
   pointer-events: none;
   fill: none;
-  stroke: #ddd7b7bc;
-  stroke-width: 1.8;
-  stroke-dasharray: 4 6;
-  filter: drop-shadow(0 1px 2px #0f0b05);
+  stroke: #fff3c4d9;
+  stroke-width: 2;
+  stroke-dasharray: 4 5;
+  filter: drop-shadow(0 1px 1px #050403);
 }
 .chart .open { stroke: #ffdb95; stroke-width: 2.4; }
 .chart .crossed { stroke: #fcd280; stroke-width: 2.6; stroke-dasharray: none; }
@@ -226,9 +324,9 @@ dialog footer,
 }
 .waypoint.available, .waypoint.chosen { --ring: #ffe3a0; }
 .waypoint.future .illustration, .waypoint.skipped .illustration { filter: brightness(.76) saturate(.55); }
-.waypoint.altar { --ring: #d79775; }
+.waypoint.finale { --ring: #d79775; }
 .waypoint.skipped { opacity: .55; }
-.waypoint.chosen .illustration { box-shadow: 0 0 0 3px #18140f, 0 0 0 5px var(--ring), 0 0 30px 10px #e89d3d99; }
+.waypoint.chosen .illustration { box-shadow: 0 0 0 3px #18140f, 0 0 0 5px var(--ring), 0 0 30px 10px var(--embers); }
 .waypoint.chosen::before {
   content: "";
   position: absolute;
@@ -311,6 +409,7 @@ dialog footer,
 .enemy span { margin-left: auto; color: #edc19f; font: 14px var(--font-body); }
 .enemy img { width: 24px; height: 24px; }
 .tactic { display: flex; gap: 12px; line-height: 1.7; }
+.tactic + .tactic { margin-top: 6px; }
 .tactic b { flex: none; color: var(--arcane-gold); font-weight: 500; }
 .enemy-brief .green { display: block; padding-left: 40px; }
 .actions { margin-top: 18px; }
@@ -441,6 +540,7 @@ dialog footer { border-top: 1px solid var(--arcane-line); border-bottom: none; j
 .tactic-cards .illustration { width: 38px; height: 38px; border: 1px solid var(--arcane-line); }
 .enemy-dossier > .plain { margin-top: 10px; }
 #epilogue .tableau { align-items: center; }
+#epilogue .tableau img[src$="-cover.webp"] { object-position: 50% var(--focus); }
 #epilogue .story { margin: 0 auto; max-width: 39em; }
 #epilogue .story p:last-child { text-align: center; color: var(--gold); margin-bottom: 0; }
 .blade { display: flex; gap: 16px; margin: 12px 0; align-items: center; padding: 12px 0; border-block: 1px solid var(--arcane-line); }
@@ -515,7 +615,7 @@ dialog footer { border-top: 1px solid var(--arcane-line); border-bottom: none; j
 #camp footer .caption { margin-right: auto; }
 @media (max-width: 1070px) {
   .roster-cards.choosing { grid-template-columns: 1fr; }
-  .volume { left: 43%; }
+  #adventure:not([data-stage="library"]) .volume { left: 43%; }
   .party { padding-inline: 16px; }
 }
 @media (max-width: 925px) {
@@ -557,6 +657,25 @@ dialog footer { border-top: 1px solid var(--arcane-line); border-bottom: none; j
   .home { gap: 5px; }
   .home svg { width: 28px; }
   .volume { display: none; }
+  .library { padding-block: 18px; }
+  .library h1 { font-size: 24px; margin-bottom: 14px; }
+  .volumes { grid-template-columns: 1fr; }
+  .book { min-height: clamp(174px, 24dvh, 234px); --edge: 16px; }
+  .book::before { background: linear-gradient(90deg, #0d0b0bf5, #110c0bc5 45%, #130d0d33 77%); }
+  .book .illustration img { object-position: 68% 39%; }
+  .book:not([data-adventure-journey="river"]) .illustration img {
+    margin-left: auto;
+    width: 68%;
+    mask-image: linear-gradient(90deg, transparent, black 35%);
+    object-position: 50% 21%;
+  }
+  .book[data-adventure-journey="crown"] .illustration img { object-position: 50% 4%; }
+  .book-copy { margin-block: 5px 10px; width: 68%; }
+  .book .inscription, .hero-line { font-size: 12px; }
+  .book h2 { font-size: 26px; margin: 0 0 2px; }
+  .book p { font-size: 13px; min-height: 0; }
+  .book-action { border: 0; padding: 0; font-size: 14px; }
+  .library .caption { margin-top: 15px; }
   #adventure::before { background-position: 64% 30%; }
   #adventure:is([data-stage="intro"], [data-stage="light"], [data-stage="lost"], [data-stage="failed"], [data-stage="won"])::after {
     background: linear-gradient(0deg, #0d0d0b, #10100fde 38%, #0e100d97 66%, #090b090c 90%);
@@ -572,7 +691,7 @@ dialog footer { border-top: 1px solid var(--arcane-line); border-bottom: none; j
   #adventure[data-stage="intro"] h1 { font-size: clamp(47px, 13vw, 65px); margin-bottom: 10px; }
   .prelude h1 { margin-bottom: 14px; }
   .journey { grid-template-columns: 100%; width: var(--page); }
-  .chart { --disc: 40px; min-height: 425px; }
+  .chart { --disc: 40px; min-height: 460px; }
   .place-name { font-size: 13px; padding: 2px 8px; }
   .vista { min-height: 148px; }
   .enemy-brief, .enemy-dossier { padding: 12px; }
@@ -624,11 +743,25 @@ dialog footer { border-top: 1px solid var(--arcane-line); border-bottom: none; j
   #camp footer .plain:nth-child(2) { margin-right: auto; }
   .cover { padding-inline: 5px; }
   .inscription { font-size: 13px; }
+  .departure { gap: 12px; }
+  #adventure .bright { width: min(49vw, 190px); font-size: 16px; }
   .management { flex-wrap: wrap; }
   #archive h2 small { display: block; margin-top: 4px; }
   .blade { gap: 9px; }
   .blade .illustration { width: 25%; aspect-ratio: .75; }
   .deck-line .mini-btn { max-width: 64px; }
+}
+@media (max-width: 420px) and (max-height: 740px) {
+  .library { padding-block: 10px; }
+  .library h1 { font-size: 21px; margin-bottom: 9px; }
+  .volumes { gap: 8px; }
+  .book { min-height: 154px; --edge: 10px; }
+  .book .inscription { line-height: 1.2; }
+  .book-copy { margin-block: 3px 5px; }
+  .book h2 { font-size: 22px; }
+  .book p { font-size: 12px; line-height: 1.45; }
+  .book-action { font-size: 13px; }
+  .library .caption { margin-top: 9px; }
 }
 @media (max-height: 540px) and (orientation: landscape) {
   .cover { padding-block: 32px; }
@@ -636,5 +769,5 @@ dialog footer { border-top: 1px solid var(--arcane-line); border-bottom: none; j
 }
 @media (prefers-reduced-motion: reduce) {
   .arrival, .waypoint.chosen::before, dialog[open], .shimmer i { animation: none; }
-  .offer, .waypoint, .pack-spread img { transition: none; }
+  .offer, .waypoint, .pack-spread img, .book, .book .illustration img { transition: none; }
 }

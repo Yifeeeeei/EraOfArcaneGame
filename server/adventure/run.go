@@ -14,10 +14,6 @@ import (
 	"eraofarcane/model"
 )
 
-const Starter = "4511003 // 1521001 1521001 1521003 1521003 1521004 1521004 1521005 1521005 1521006 1521006 1521008 1521008 1521009 1521009 1521010 1521010 1521012 1521012 1521016 1521016 2521001 2521001 2521003 2521003 2521006 2521006 2521008 2521008 2521013 2521013 // 3521001 3521003 3521004 3521006 3521007 3521008 3521011 3521013 3521014 3521015"
-
-var path = [][]string{{"shoal"}, {"bones", "echo"}, {"bridge"}, {"frost", "pillars"}, {"gate"}, {"altar"}}
-
 type Progress struct {
 	Runs    int      `json:"runs"`
 	Wins    int      `json:"wins"`
@@ -36,6 +32,7 @@ type Result struct {
 }
 
 type Run struct {
+	Journey  string   `json:"journey"`
 	Revision uint64   `json:"revision"`
 	Stage    string   `json:"stage"`
 	Hard     bool     `json:"hard"`
@@ -64,6 +61,7 @@ type Save struct {
 }
 
 type Action struct {
+	Journey  string   `json:"journey"`
 	Action   string   `json:"action"`
 	Revision uint64   `json:"revision"`
 	Hard     bool     `json:"hard"`
@@ -80,8 +78,8 @@ func randomSeed() int64 {
 	return int64(binary.LittleEndian.Uint64(data[:]))
 }
 
-func (s *Save) start(hard bool) error {
-	deck, err := model.ParseDeckCode(Starter)
+func (s *Save) start(j content.Journey, hard bool) error {
+	deck, err := model.ParseDeckCode(j.Starter)
 	if err != nil {
 		return err
 	}
@@ -95,7 +93,7 @@ func (s *Save) start(hard bool) error {
 	book.Runs++
 	s.Run = Run{
 		Revision: s.Run.Revision, Stage: "map", Hard: hard, Lamp: "lit", Book: book,
-		Choices: path[0], Route: []string{},
+		Journey: j.ID, Choices: slices.Clone(j.Path[0]), Route: []string{},
 		Hero: deck.HeroID, Main: deck.MainDeck, Skills: deck.SkillPool,
 		Bag: []string{}, Relics: []string{}, Packs: []string{}, Offers: []string{},
 	}
@@ -109,7 +107,7 @@ func (s *Save) start(hard bool) error {
 // cards is a one-for-one swap, so the bag size identifies old journals even
 // when some of the original rewards have already entered the player's deck.
 func (r *Run) ExpandLegacyPacks() {
-	if r.Stage == "won" || r.Stage == "failed" || len(r.Packs) == 0 || len(r.Bag) != 3*len(r.Packs) {
+	if (r.Journey != "" && r.Journey != "river") || r.Stage == "won" || r.Stage == "failed" || len(r.Packs) == 0 || len(r.Bag) != 3*len(r.Packs) {
 		return
 	}
 	var additions []string
@@ -159,13 +157,16 @@ func (s *Save) Pick(id string) error {
 	if !slices.Contains(r.Offers, id) {
 		return errors.New("请选择眼前的一份奖励")
 	}
-	if p, ok := content.Book.Packs[id]; ok {
+	v := content.Volume(r.Journey)
+	if p, ok := v.Packs[id]; ok {
 		r.Bag = append(r.Bag, p.Cards...)
 		r.Packs = append(r.Packs, id)
 		r.Book.Packs = addUnique(r.Book.Packs, id)
-	} else {
+	} else if _, ok := v.Relics[id]; ok {
 		r.Relics = append(r.Relics, id)
 		r.Book.Relics = addUnique(r.Book.Relics, id)
+	} else {
+		return errors.New("这份奖励不属于当前旅程")
 	}
 	r.Offers = []string{}
 	r.Stage = "map"
@@ -177,13 +178,20 @@ func (s *Save) Pick(id string) error {
 
 func (s *Save) Apply(a Action) error {
 	r := &s.Run
+	volume := content.Volume(r.Journey)
+	if r.Stage == "" {
+		volume = content.Volume(a.Journey)
+	}
+	if volume == nil || (a.Journey != "" && volume.Journey.ID != a.Journey) {
+		return errors.New("旅程与存档不符")
+	}
 	switch a.Action {
 	case "start":
 		if r.Stage == "" || r.Stage == "failed" || r.Stage == "won" {
 			if a.Hard && r.Book.Wins == 0 {
 				return errors.New("首次通关后才可挑战余烬难度")
 			}
-			return s.start(a.Hard)
+			return s.start(volume.Journey, a.Hard)
 		}
 	case "enter":
 		if r.Stage == "map" && slices.Contains(r.Choices, a.Node) {
@@ -237,10 +245,11 @@ func (s *Save) Apply(a Action) error {
 
 func (s *Save) rewards() []string {
 	r := &s.Run
+	j := content.Volume(r.Journey).Journey
 	switch len(r.Route) {
 	case 1:
-		first := []string{"march", "heal", "pursuit"}
-		s.Later = []string{"reinforce", "cleanse", "tome"}
+		first := slices.Clone(j.PackGroups[0])
+		s.Later = slices.Clone(j.PackGroups[2])
 		if r.Book.Runs > 1 {
 			for i := range first {
 				if randomSeed()&1 != 0 {
@@ -250,14 +259,11 @@ func (s *Save) rewards() []string {
 		}
 		return first
 	case 3:
-		return []string{"dawn", "star", "pegasus"}
+		return slices.Clone(j.PackGroups[1])
 	case 5:
 		return s.Later
 	}
-	pool := []string{"clasp", "flask", "book", "rations"}
-	if len(r.Route) == 4 {
-		pool = []string{"mantle", "shield", "bell", "scabbard"}
-	}
+	pool := slices.Clone(j.RelicGroups[len(r.Route)/2-1])
 	gift := content.Book.Nodes[r.Node].Gift
 	i := slices.Index(pool, gift)
 	pool[0], pool[i] = pool[i], pool[0]
@@ -277,6 +283,7 @@ func (s *Save) Finish(res Result) {
 	switch res.Result {
 	case "win":
 		r.Route = append(r.Route, r.Node)
+		path := content.Volume(r.Journey).Journey.Path
 		if len(r.Route) == len(path) {
 			r.Stage = "won"
 			r.Choices = []string{}
@@ -290,7 +297,7 @@ func (s *Save) Finish(res Result) {
 			r.Book.Endings = addUnique(r.Book.Endings, ending)
 		} else {
 			r.Stage = "reward"
-			r.Choices = path[len(r.Route)]
+			r.Choices = slices.Clone(path[len(r.Route)])
 			r.Offers = s.rewards()
 		}
 	case "loss":

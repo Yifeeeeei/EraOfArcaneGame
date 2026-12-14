@@ -108,7 +108,13 @@ func (e *Engine) finishEndTurn(ps *PlayerState) {
 	e.runResolution("end turn",
 		func() { e.resetCardOrientations(ps) },
 		func() { e.processEndOfTurnStatuses(ps) },
-		func() { e.HandleShieldDecay(ps); e.settleTurnDeaths() },
+		func() {
+			e.HandleShieldDecay(ps)
+			if ps.PlayerID == 0 && ps.Shield == 0 && !ps.CannotGainShield && e.useRelic("c_plate", "护盾衰减后获得 1 护盾") {
+				e.gainPlayerShield(0, 1)
+			}
+			e.settleTurnDeaths()
+		},
 		func() {
 			// Collect the same batch as before; a choice pauses the next step,
 			// not collection of other triggers from this turn-end event.

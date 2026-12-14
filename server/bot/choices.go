@@ -71,8 +71,8 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 	}
 	sort.SliceStable(candidates, func(i, j int) bool { return value(candidates[i]) > value(candidates[j]) })
 	count := pa.Min
-	if p.encounter == "echo" && pa.Type == "word_spirit_weaken" {
-		count = 1
+	if p.encounter != "" {
+		count = p.adventureChoiceCount(s, candidates)
 	}
 	if p.isThunderlight() && pa.Type == "thunderlight_warrior_rewards" {
 		return p.thunderWarriorChoice(s)

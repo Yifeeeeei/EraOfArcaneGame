@@ -44,7 +44,7 @@
   }
   function url(seat) {
     const params = new URLSearchParams({room:seat.room});
-    for (const key of ["role", "seat", "test_mode"]) {
+    for (const key of ["role", "seat", "test_mode", "journey"]) {
       if (seat[key] != null) params.set(key, seat[key]);
     }
     const privateFields = new URLSearchParams({

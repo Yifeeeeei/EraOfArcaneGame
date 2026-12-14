@@ -144,9 +144,16 @@ func (e *Engine) initialHandSizeForPlayer(ps *PlayerState) int {
 		return 4
 	}
 	size := 4
-	if ps.PlayerID == 0 && e.adventure != nil && e.adventure.has("rations") {
-		size += 2
-		e.useRelic("rations", "起始手牌增加 2 张")
+	if ps.PlayerID == 0 && e.adventure != nil {
+		for _, id := range []string{"rations", "m_ink"} {
+			if e.adventure.has(id) {
+				size += 2
+				e.useRelic(id, "起始手牌增加 2 张")
+			}
+		}
+		if e.useRelic("c_flag", "获得 2 军令") {
+			e.adventure.command += 2
+		}
 	}
 	if b, ok := cardBehavior(ps.Hero).(OpeningHandBehavior); ok && b.HasActiveOpeningHand(ps.Hero) {
 		size += b.OpeningHandBonus(ps.Hero)

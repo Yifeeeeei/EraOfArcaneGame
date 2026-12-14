@@ -194,3 +194,61 @@ func TestAdventureDurableReward(t *testing.T) {
 	}
 	expedition(t, srv, a.Code, "load", 0, 503)
 }
+
+func TestAdventureLegacyAndVolumeSeparation(t *testing.T) {
+	dir := t.TempDir()
+	srv, _ := expeditionServer(t, dir)
+	h := srv.Config.Handler
+	r := expedition(t, srv, "", "start", 0, 200)
+	key := sha256.Sum256([]byte(r.Code))
+	j := adventureJournal{dir: dir}
+	// Old journals omitted the journey field. Only river can claim them.
+	data, err := os.ReadFile(j.path(key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = bytes.Replace(data, []byte(`"journey":"river",`), nil, 1)
+	if bytes.Contains(data, []byte("journey")) {
+		t.Fatal("invalid legacy fixture")
+	}
+	if err = os.WriteFile(j.path(key), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"load", "abandon", "enter"} {
+		for _, id := range []string{"moon", "crown", "unknown"} {
+			w := adventurePost(h, adventureRequest{Code: r.Code, Action: adventure.Action{Journey: id, Action: action, Revision: 1, Node: "shoal"}})
+			if w.Code != http.StatusBadRequest || bytes.Contains(w.Body.Bytes(), []byte(`"state"`)) {
+				t.Fatalf("cross-volume %s/%s returned %d", id, action, w.Code)
+			}
+		}
+	}
+	got := expedition(t, srv, r.Code, "load", 0, 200)
+	if got.State.Journey != "river" || got.State.Revision != 1 || got.State.Stage != "map" {
+		t.Fatalf("legacy state lost: %+v", got.State)
+	}
+	for _, id := range []string{"river", "crown", "moon", "missing"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/api/adventure/book?journey="+id, nil))
+		if id == "missing" {
+			if w.Code != http.StatusNotFound {
+				t.Fatalf("unexpected status: %d", w.Code)
+			}
+			continue
+		}
+		var page struct {
+			Journey struct{ ID string }
+			Nodes   map[string]struct {
+				Threat string
+				Cards  []string
+			}
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || page.Journey.ID != id || len(page.Nodes) != 8 || bytes.Contains(w.Body.Bytes(), []byte(`"pairs"`)) {
+			t.Fatalf("invalid public content for %s", id)
+		}
+		for node, f := range page.Nodes {
+			if f.Threat == "" || len(f.Cards) == 0 {
+				t.Fatalf("missing briefing for %s", node)
+			}
+		}
+	}
+}

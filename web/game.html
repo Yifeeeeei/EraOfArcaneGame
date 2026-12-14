@@ -36,11 +36,11 @@
 <body class="match-page">
     <div id="app" v-cloak>
         <header class="match-status">
-            <a :href="homeURL" class="brand" @click.prevent="returnToLobby"><span v-html="crest"></span><span><strong>{{ riverSeat ? '返回暗河' : '奥术纪元' }}</strong><small>{{ riverSeat ? 'THE UNDERGROUND RIVER' : 'ERA OF ARCANE' }}</small></span></a>
+            <a :href="homeURL" class="brand" @click.prevent="returnToLobby"><span v-html="crest"></span><span><strong>{{ riverSeat ? '返回旅程' : '奥术纪元' }}</strong><small>{{ riverSeat ? riverBook?.journey.title || 'ADVENTURE' : 'ERA OF ARCANE' }}</small></span></a>
             <button v-if="adventure" type="button" data-adventure-guide class="match-room river-guide" @click="$refs.riverNotes.showModal()">
                 {{ riverTitle }} · 战情与遗物 {{ adventure.relics.length || '' }} <span aria-hidden="true">◇</span>
             </button>
-            <span v-else-if="riverSeat" class="match-room">暗河归途</span>
+            <span v-else-if="riverSeat" class="match-room">冒险模式</span>
             <span v-else class="match-room">房间 {{ roomID }}<template v-if="gameState"> · <template v-if="gameState.phase === 'mulligan'">起手准备</template><template v-else>第 {{ gameState.turn_number }} 回合</template></template></span>
             <span class="match-turn" v-if="gameState && gameState.phase !== 'game_over' && gameState.phase !== 'mulligan'">{{ isTeamMatch ? (gameState.active_team === 0 ? '甲队回合' : '乙队回合') : '回合：' + (isSpectator ? '玩家' + ((gameState.current_turn || 0) + 1) : isMyTurn ? '己方' : '对方') }}</span>
             <strong aria-live="polite"><template v-if="gameState">决策：</template>{{ decisionOwnerLabel }}</strong>
@@ -67,7 +67,7 @@
                 <p v-if="gameState">战场仍在此处。<br>重新连接后，将同步最新状态。</p>
                 <p v-else-if="!error && connectionStatus !== '此席位已在其他页面连接'">正在为你打开这场对决。</p>
                 <div v-if="error" class="error-msg">{{ error }}</div>
-                <div class="scene-actions"><button v-if="gameState" data-reconnect class="btn btn-primary" @click="reloadMatch">重连并同步</button><a :href="homeURL" class="btn">{{ riverSeat ? '返回暗河' : '返回大厅' }}</a></div>
+                <div class="scene-actions"><button v-if="gameState" data-reconnect class="btn btn-primary" @click="reloadMatch">重连并同步</button><a :href="homeURL" class="btn">{{ riverSeat ? '返回旅程' : '返回大厅' }}</a></div>
                 <p v-if="gameState" class="connection-footnote">刚才的行动不会自动重发。<br>连接恢复后，请先核对战场与当前决策。</p>
             </div>
         </div>
@@ -80,7 +80,7 @@
                         <p v-if="roomRequiresReady">{{ isTeamMatch ? '四名玩家准备后进入起手阶段。' : '双方准备后进入起手阶段。' }}</p>
                         <p v-else>席位就绪后进入起手阶段。</p>
                     </div>
-                    <a :href="homeURL" class="btn">{{ riverSeat ? '返回暗河' : '离开房间' }}</a>
+                    <a :href="homeURL" class="btn">{{ riverSeat ? '返回旅程' : '离开房间' }}</a>
                 </header>
                 <div class="waiting-seats">
                     <template v-for="(seats, group) in roomGroups" :key="group">
@@ -151,14 +151,20 @@
             <article>
                 <h2 id="river-note-title">{{ riverTitle }} <small v-if="adventure.hard">余烬</small></h2>
                 <p>{{ riverPlace.threat }}</p>
-                <p v-if="adventure.aid">归剑预告时，可请求艾尔文截下一剑。结束回合前可撤回。</p>
-                <p v-if="adventure.aided">艾尔文已经拦下第 {{ adventure.aided }} 剑。</p>
+                <template v-if="adventure.next">
+                    <h3>{{ riverPlace.enemy }} <small>下次 · 敌方第 {{ adventure.next }} 回合</small></h3>
+                    <p>敌方第 {{ riverPlace.from }} 回合起，每 {{ riverPlace.every }} 回合出牌阶段开始时，{{ riverPlace.hazardText }}</p>
+                    <h3>{{ adventure.journey === 'crown' ? '擂鼓' : '借月' }} <small>{{ adventure.power_used ? '本回合已用' : '本场已用 ' + adventure.casts + ' 次' }}</small></h3>
+                    <p>{{ riverBook?.journey.mechanic }} <strong v-if="adventure.aid">{{ riverBook?.journey.aidText }}</strong></p>
+                </template>
+                <p v-else-if="adventure.aid">归剑预告时，可请求艾尔文截下一剑。结束回合前可撤回。</p>
+                <p v-if="!adventure.next && adventure.aided">艾尔文已经拦下第 {{ adventure.aided }} 剑。</p>
                 <section v-for="id in adventure.relics" :key="id" :class="{spent:adventure.used.includes(id)}">
-                    <img :src="'/assets/adventure/' + id + '.webp'" alt="">
-                    <h3>{{ riverBook?.relics[id]?.name || '遗物' }} <small>{{ id === 'rations' ? '开局生效' : adventure.used.includes(id) ? '本轮已触发' : '本轮可用' }}</small></h3>
+                    <img v-bind="artAttrs({number:'adventure-' + id})" @error="imageFallback" alt="">
+                    <h3>{{ riverBook?.relics[id]?.name || '遗物' }} <small>{{ ['rations','c_flag','m_ink'].includes(id) ? '开局生效' : id==='c_horn' ? '每次防御成功' : adventure.used.includes(id) ? '本轮已触发' : '本轮可用' }}</small></h3>
                     <p>{{ riverBook?.relics[id]?.text }}</p>
                 </section>
-                <h3>暗河涨潮 · 第 {{ adventure.tide_round || 1 }} 轮</h3>
+                <h3>{{ riverBook?.journey.tide }} · 第 {{ adventure.tide_round || 1 }} 轮</h3>
                 <p>第 13 轮起，轮末双方人物各流失 1 生命。第 16 轮起改为 2，此后每 4 轮再加 1。平局原地重战。</p>
                 <button class="btn btn-primary" autofocus @click="$refs.riverNotes.close()">回到战场</button>
             </article>
@@ -276,6 +282,11 @@
             <a v-if="isSpectator" href="#battle-log" :aria-current="mobileSection === 'battle-log' ? 'location' : null" @click.prevent="openMobileSection('battle-log')">记录</a>
             <a v-else href="#match-dock" :aria-current="mobileSection === 'match-dock' ? 'location' : null" @click.prevent="openMobileSection('match-dock', 'skills')">技能池</a>
             <a v-if="!isSpectator" href="#decision" :aria-current="mobileSection === 'decision' ? 'location' : null" :class="{ 'decision-needed': !!decisionCue }" @click.prevent="openMobileSection('decision')">决策</a>
+            <button v-if="adventure?.next && gameState.phase !== 'game_over'" type="button"
+                    class="journey-quick" :disabled="!powerReady || !connected" @click="invokePower">
+                {{ adventure.journey === 'crown' ? '擂鼓' : '借月' }}
+                <small>{{ adventure.power_used ? '已用' : adventure.journey === 'crown' ? adventure.command+'/'+adventure.cost : adventure.cost ? '−1 生命' : '免费' }}</small>
+            </button>
             <a v-if="!isTeamMatch || !isSpectator" href="#players" :aria-current="mobileSection === 'players' ? 'location' : null" @click.prevent="openMobileSection('players')">状态</a>
         </nav>
         <div v-if="gameState" class="game-layout" :class="{'is-team-match':isTeamMatch,'is-team-spectator':isTeamMatch && isSpectator, 'compact-dock':compactDock}" :data-mode="workspaceMode" :inert="!connected || (gameState.phase === 'game_over' && !resultDismissed)" @click.capture="guardInteraction" @keydown.capture="defenseKeydown">
@@ -628,7 +639,19 @@
 
                     <!-- Divider -->
                     <div class="battlefield-divider vfx-moon-anchor">
-                        <span v-if="adventure?.warning" class="river-omen" role="status">
+                        <span v-if="adventure?.next" class="journey-tools">
+                            <span class="journey-turn">{{ gameState.turn_number }} · {{ isMyTurn ? '你的回合' : '对手回合' }}</span>
+                            <button type="button" class="journey-forecast" @click="$refs.riverNotes.showModal()"
+                                    :class="{imminent:adventure.next === adventure.enemy_turn + 1}"
+                                    :title="riverPlace.hazardText">{{ adventure.tide ? '轮末双方 −' + adventure.tide : '敌方第 ' + adventure.next + ' 回合' }} ◇</button>
+                            <button data-adventure-power type="button" :disabled="!powerReady" class="journey-power"
+                                    @click="invokePower" :title="riverBook?.journey.mechanic">
+                                <template v-if="adventure.journey === 'crown'">擂鼓 · {{ adventure.command }}/{{ adventure.cost }} 军令</template>
+                                <template v-else>借月 · {{ adventure.cost ? '−1 生命' : '免费' }}</template>
+                                <small v-if="adventure.power_used">已用</small>
+                            </button>
+                        </span>
+                        <span v-else-if="adventure?.warning" class="river-omen" role="status">
                             <span>中列归剑 · {{ adventure.warning }} 威 2 攻</span>
                             <button v-if="adventure.aid" type="button" :disabled="!adventure.can_aid || actionBusy || !!actionDraft || !!paymentRequest"
                                     data-adventure-aid :aria-pressed="adventure.aid_enabled" @click="toggleRiverAid">{{ adventure.aid_enabled ? '已请求 · 撤回' : '请求援护' }}</button>

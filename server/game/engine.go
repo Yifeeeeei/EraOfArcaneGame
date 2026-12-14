@@ -96,6 +96,10 @@ func (e *Engine) HandleActionWithRevision(playerID int, action ActionMessage) (r
 		if e.adventure != nil {
 			return 0, false, fmt.Errorf("冒险对局中无法执行此操作")
 		}
+	case "adventure_power":
+		if !e.canAdventurePower(playerID) {
+			return 0, false, fmt.Errorf("当前不能使用旅程能力")
+		}
 	case "adventure_aid":
 		if _, ok := action.Data["enabled"].(bool); !ok || !e.canAdventureAid(playerID) {
 			return 0, false, fmt.Errorf("仅能在归剑预告期间的己方出牌阶段调整援护")
@@ -153,6 +157,9 @@ func (e *Engine) HandleActionWithRevision(playerID int, action ActionMessage) (r
 
 	actionErr = func() error {
 		switch action.Action {
+		case "adventure_power":
+			e.useAdventurePower()
+			return nil
 		case "adventure_aid":
 			e.adventure.aidEnabled = action.Data["enabled"].(bool)
 			return nil

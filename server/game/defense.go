@@ -484,6 +484,10 @@ func (e *Engine) finishDefenseResult(playerID int, defenseSuccess bool) {
 		// Keep the public impact point available even if the pending spell
 		// has already cleared on the client. A teammate may have defended.
 		spell := e.State.PendingSpell
+		if playerID == 0 && e.adventure != nil && e.adventure.has("c_horn") {
+			e.adventure.command += 2
+			e.journeyEvent("command", "集结角 · 防御成功，获得 2 军令")
+		}
 		if playerID == 0 && e.relicAvailable("shield") {
 			e.adventure.defended = spell
 		}

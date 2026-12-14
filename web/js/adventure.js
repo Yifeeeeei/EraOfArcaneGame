@@ -4,16 +4,21 @@
   "use strict";
   const { createApp, ref, shallowRef, computed, onMounted, onUnmounted, nextTick } = Vue;
   const A = ArcaneAdventure, UI = ArcaneUI, L = ArcaneLoadout;
-  const { places, endings, packArt, relicArt } = ArcaneRiver;
+  const journeyId = A.id, river = journeyId === "river";
   const groups = ArcaneDecks.groups;
   const numbers = ["零", "一", "二", "三", "四", "五", "六"];
-  const paths = Object.entries(places).flatMap(([from, a]) =>
-    Object.entries(places).filter(([, b]) => b.step === a.step + 1).map(([to, b]) => {
+  const routePaths = points => points.flatMap(([from, a]) =>
+    points.filter(([, b]) => b.step === a.step + 1).map(([to, b]) => {
       const midY = (a.y + b.y) / 2;
       return { from, to, d: `M${a.x} ${a.y} C${a.x} ${midY} ${b.x} ${midY} ${b.x} ${b.y}` };
     }),
   );
-  const sceneArt = Object.fromEntries(Object.keys(places).map(id => [id, id === "bridge" ? "shadow" : id]));
+  const backdrop = scene => `url("/assets/adventure/${scene}.webp")`;
+  const relicScene = id => river ? id : "";
+  // The API returns maps keyed by id. The path and reward tiers set their reading order.
+  function ordered(groups, entries) {
+    return Object.fromEntries(groups.flat().map(id => [id, entries[id]]));
+  }
   const description = text => String(text || "").replace(/\\(火|水|气|地|光|暗|无|血|攻|威|持)/g, "$1");
   const play = (id, volume = 0.68) => window.ArcaneAudio?.play(id, { volume });
   function signal() {
@@ -36,31 +41,50 @@
     components: { Illustration, KeywordNotes: ArcaneCardKeywords.component },
     setup() {
       const s = shallowRef(null), ready = ref(false), busy = ref(false);
+      const library = shallowRef([]), journey = shallowRef({});
       const nodes = shallowRef({}), packs = shallowRef({}), relics = shallowRef({});
+      const paths = computed(() => routePaths(Object.entries(nodes.value)));
+      const endings = computed(() => journey.value.endings);
+      const packArt = id => river ? ArcaneRiver.packArt[id] : packs.value[id].art;
+      const relicArt = id => river ? ArcaneRiver.relicArt[id] : relics.value[id].art;
       const error = ref(""), hard = ref(false), title = ref(null);
-      const phase = computed(() => s.value?.stage || "intro");
+      const phase = computed(() => journeyId ? s.value?.stage || "intro" : "library");
       const ended = computed(() => ["failed", "won"].includes(phase.value));
       const book = computed(() => s.value?.book || {});
       const mapOpen = computed(() => ["map", "battle"].includes(phase.value));
-      const spot = ref("shoal"), place = computed(() => places[spot.value]);
+      const spot = ref("");
       const current = computed(() => nodes.value[spot.value]);
       const enemyLoad = node => (node.load || 4) + (s.value?.hard ? node.emberLoad || 0 : 0);
+      const hazard = node => `敌方第 ${node.from} 回合起，每 ${node.every} 回合触发一次。${node.hazardText}`;
       const choices = computed(() => phase.value === "battle" ? [s.value.node] : s.value?.choices || []);
       const last = computed(() => s.value?.last);
       const lamp = computed(() => ({
-        lit: "引路灯 · 可重试一次", spent: "引路灯已熄灭", aid: "断桥留灯 · 骑士援护",
+        lit: journey.value.token + " · 可重试一次",
+        spent: journey.value.token + "已用尽",
+        aid: river ? "断桥留灯 · 骑士援护" : journey.value.aidTitle,
       })[s.value?.lamp]);
       const ending = computed(() => {
         if (s.value?.lamp === "aid") return last.value?.aided ? "aid" : "unused";
         return s.value?.lamp === "lit" ? "safe" : "spent";
       });
+      const scene = computed(() => {
+        const { cover, map } = journey.value;
+        if (phase.value === "intro") return cover;
+        if (phase.value === "light") return river ? "bridge" : nodes.value[s.value.node].scene || cover;
+        if (phase.value === "won") return river ? "dawn" : endings.value[ending.value].scene || cover;
+        return map;
+      });
+      const scenery = computed(() => scene.value && {
+        "--river": backdrop(journey.value.map), "--view": backdrop(scene.value),
+      });
+      const portraitView = computed(() => !river && !!scene.value && journey.value.cover === scene.value);
       const nodeStatus = id => {
         if (id === spot.value) return "chosen";
         if (choices.value.includes(id)) return "available";
         if (s.value.route.includes(id)) return "passed";
-        return places[id].step <= s.value.route.length ? "skipped" : "future";
+        return nodes.value[id].step <= s.value.route.length ? "skipped" : "future";
       };
-      const stepName = id => "第" + numbers[places[id].step] + "战";
+      const stepName = id => "第" + numbers[nodes.value[id].step] + "战";
       function nodeLabel(id) {
         const status = { chosen: "当前", available: "可选", passed: "已通过", skipped: "已错过", future: "前方" };
         return [stepName(id), nodes.value[id].name, status[nodeStatus(id)]].join("，");
@@ -106,11 +130,11 @@
       }
       function detail(id) {
         chart.value = id;
-        if (id === "altar") play("dark-cast", 0.44);
+        if (nodes.value[id].step === 6) play("dark-cast", 0.44);
         panel("placeDetail");
       }
       function epilogue(id) {
-        memory.value = endings[id];
+        memory.value = endings.value[id];
         play("river-answer", 0.8);
         panel("epilogue");
       }
@@ -142,9 +166,19 @@
         inspected.value = chart.value = memory.value = team.value = null;
         history.value = [];
         s.value = snapshot;
-        nodes.value = A.nodes;
-        packs.value = A.packs;
-        relics.value = A.relics;
+        if (!journey.value.id) {
+          journey.value = river ? { ...ArcaneRiver.journey, ...A.journey } : A.journey;
+          document.title = journey.value.title + " · 奥术纪元";
+          const route = ordered(A.journey.path, A.nodes);
+          if (river) {
+            for (const id in route) {
+              route[id] = { ...ArcaneRiver.places[id], ...route[id], scene: id === "bridge" ? "shadow" : id };
+            }
+          }
+          nodes.value = route;
+          packs.value = ordered(A.journey.packGroups, A.packs);
+          relics.value = ordered(A.journey.relicGroups, A.relics);
+        }
         hard.value = !!snapshot?.hard;
         ready.value = true;
         aid.value = null;
@@ -175,6 +209,11 @@
       }
       async function load() {
         await sync(async () => {
+          if (!journeyId) {
+            library.value = await A.library();
+            ready.value = true;
+            return;
+          }
           const [catalog, current] = await Promise.all([UI.request("/api/cards"), A.load()]);
           cards.value = catalog;
           return current;
@@ -211,7 +250,8 @@
           UI.toast("已保存出战牌组");
         }
       }
-      const deckCode = computed(() => s.value && ArcaneDecks.encode(s.value));
+      const deck = computed(() => s.value || (journey.value.starter && ArcaneDecks.parse(journey.value.starter)));
+      const deckCode = computed(() => deck.value && ArcaneDecks.encode(deck.value));
       async function copy(text, mode) {
         try {
           await navigator.clipboard.writeText(text);
@@ -251,7 +291,7 @@
       const bagFilter = ref("all");
       const sortedBag = computed(() => {
         if (!team.value) return [];
-        const recent = packs.value[s.value.packs?.at(-1)]?.cards || [];
+        const recent = packs.value[s.value?.packs?.at(-1)]?.cards || [];
         return groups(team.value.bag)
           .filter(row => bagFilter.value === "all" || bagFilter.value === L.zone(cards.value[row.number]))
           .sort((a, b) => Number(recent.includes(b.number)) - Number(recent.includes(a.number)));
@@ -261,7 +301,7 @@
         if (kind !== "all") setZone(kind);
       }
       function openCamp() {
-        team.value = L.draft(s.value);
+        team.value = L.draft(deck.value);
         bagFilter.value = "all";
         history.value = [];
         incoming.value = "";
@@ -328,15 +368,16 @@
       const extra = computed(() => last.value && s.value?.node === spot.value ? ({
         draw: "上场平局 · 可再次挑战",
         interrupted: "战斗中断 · 已回到战前",
-        loss: "灯焰照亮了来路。",
+        loss: river ? "灯焰照亮了来路。" : "已使用" + journey.value.token + "，可重新整备。",
       })[last.value.result] : "");
       return {
         s, phase, ready, busy, error, hard, title, ended, last, lamp, ending, book, numbers, choices,
-        nodes, packs, relics, places, endings, paths, packArt, relicArt, sceneArt, cards, spot, place,
+        journeyId, journey, library, river, scenery, portraitView, relicScene, hazard,
+        nodes, packs, relics, endings, paths, packArt, relicArt, cards, spot,
         current, enemyLoad, mapOpen, nodeStatus, nodeLabel, stepName, goTo, chart, extra, aid, chooseLight,
         inspected, inspect, preview, offer, shownPack, shownRelic, rewardPacks, claim, groups, quantity,
         load, act, panel, dismiss, consequence, confirm, openSave, restore, restoreCode, forget, secret,
-        reveal, copyText, copy, deckCode, openArchive, archiveTab, ink, known, lineup, packList,
+        reveal, copyText, copy, deck, deckCode, openArchive, archiveTab, ink, known, lineup, packList,
         detail, memory, epilogue, claiming, added, bagFilter, filterBag, cardLine,
         team, history, editable, swapped, zone, incoming, unavailable, clearChoice, sortedBag, openCamp, closeCamp,
         setZone, select, swapError, swap, undo, equip, cost: UI.cost, elementIcon: UI.elementIcon,

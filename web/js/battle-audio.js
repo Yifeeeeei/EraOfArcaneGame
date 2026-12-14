@@ -88,6 +88,9 @@
       case "adventure":
         if (d.kind === "warning") play("river-knock");
         else if (d.kind === "aid") play("river-answer");
+        else if (d.kind === "drum") play("fire-hit", { volume: .78 });
+        else if (d.kind === "moon") play("dark-cast", { volume: .75 });
+        else if (d.kind === "hazard") play("counter", { volume: .65 });
         else if (d.kind === "relic") play("equip", { volume: .65 });
         else if (d.kind === "tide" || d.kind === "miss") play("water-hit", { volume: .72 });
         break;
