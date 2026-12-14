@@ -10,21 +10,16 @@ import (
 
 // AdventureConfig is supplied by the run manager, never by a match action.
 type AdventureConfig struct {
-	Node    string
-	Relics  []string
-	Aid     bool
-	Hard    bool
-	Oath    string
-	Rank    int
-	Lessons []string
+	Node   string
+	Relics []string
+	Aid    bool
+	Hard   bool
 }
 
 type adventureBattle struct {
 	AdventureConfig
-	riverGrowth
 	used                  []string
 	playerTurn, enemyTurn int
-	encounterTurn         int
 	warning, blade, aided int
 	aidEnabled            bool
 	defended              *SpellCast
@@ -52,7 +47,6 @@ func (e *Engine) SetupAdventureGame(seats [2]MatchSeat, firstPlayer int, cfg Adv
 	cfg.Relics = append([]string{}, cfg.Relics...)
 	cfg.Aid = cfg.Aid && cfg.Node == "altar"
 	e.adventure = &adventureBattle{AdventureConfig: cfg, used: []string{}}
-	e.initGrowth()
 	return e.setupDuelGame(seats, firstPlayer, false)
 }
 
@@ -157,10 +151,6 @@ func (e *Engine) adventureBladeTurn() bool {
 	return a != nil && e.State.CurrentTurn == 1 && a.enemyTurn > 0 && a.enemyTurn%2 == 0 && a.enemyTurn <= content.Book.Nodes[a.Node].Blades*2
 }
 
-func (a *adventureBattle) hasNextBlade() bool {
-	return a.blade < content.Book.Nodes[a.Node].Blades
-}
-
 func (e *Engine) adventureInfo(playerID int) map[string]any {
 	a := e.adventure
 	target := ""
@@ -170,7 +160,6 @@ func (e *Engine) adventureInfo(playerID int) map[string]any {
 		}
 	}
 	return map[string]any{"node": a.Node, "hard": a.Hard, "relics": slices.Clone(a.Relics), "used": slices.Clone(a.used),
-		"intent": e.adventureIntent(), "growth": e.growthInfo(playerID),
 		"enemy_turn": a.enemyTurn, "blade_turn": e.adventureBladeTurn(), "blade": a.blade,
 		"tide_round": e.State.TurnNumber, "tide": adventureTide(e.State.TurnNumber),
 		"warning": a.warning, "target_id": target, "aid": a.Aid, "aid_enabled": a.aidEnabled,
@@ -209,9 +198,8 @@ func (e *Engine) startAdventureTurn() {
 		return
 	}
 	a.playerTurn++
-	e.beginGrowthTurn()
-	if a.enemyTurn%2 == 1 && a.hasNextBlade() {
-		a.warning = a.nextBladePower()
+	if a.enemyTurn%2 == 1 && a.blade < content.Book.Nodes[a.Node].Blades {
+		a.warning = 5 + 2*a.blade
 		e.adventureBladeEvent("warning", a.blade+1, a.warning, fmt.Sprintf("归剑将至 · 下一敌方回合，%d 威、2 攻，指向我方中列最前的可选单位。", a.warning))
 	}
 }
@@ -247,15 +235,12 @@ func (e *Engine) adventureMainPhase() {
 		return
 	}
 	if e.State.CurrentTurn == 0 {
-		e.runResolution("adventure player main", e.growthMainPhase, func() {
-			if a.playerTurn == 3 && e.useRelic("mantle", "未受冻结，抽一张牌") {
-				e.drawCards(0, 1)
-			}
-		})
+		if a.playerTurn == 3 && e.useRelic("mantle", "未受冻结，抽一张牌") {
+			e.drawCards(0, 1)
+		}
 		return
 	}
 	if a.warning == 0 || !e.adventureBladeTurn() {
-		e.resolveAdventureEncounter()
 		return
 	}
 	power, aid := a.warning, a.aidEnabled && a.Aid

@@ -11,7 +11,6 @@ import (
 var BookJSON []byte
 
 type Node struct {
-	Style, Rule, HardRule                        string
 	Name, Enemy, Element, Gift, Art, Description string
 	HP, Blades                                   int
 }
@@ -22,10 +21,6 @@ type Pack struct {
 }
 
 type Catalogue struct {
-	Oaths map[string]struct {
-		Name, Ally    string
-		Levels, Packs []string
-	}
 	Nodes  map[string]Node
 	Packs  map[string]Pack
 	Relics map[string]struct{ Name, Text string }

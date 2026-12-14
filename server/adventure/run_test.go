@@ -2,7 +2,6 @@ package adventure
 
 import (
 	"encoding/json"
-	"reflect"
 	"slices"
 	"testing"
 
@@ -62,7 +61,7 @@ func finish(t *testing.T, s *Save, outcome string, aided int) {
 	s.Room, s.Owner = "current match", "current owner"
 	res := Result{Node: s.Run.Node, Result: outcome, Turns: 7, Life: 3, Aided: aided}
 	s.Finish(res)
-	if s.Room != "" || s.Owner != "" || !reflect.DeepEqual(s.Run.Last, &res) {
+	if s.Room != "" || s.Owner != "" || s.Run.Last == nil || *s.Run.Last != res {
 		t.Fatalf("match cleanup failed: %+v", s)
 	}
 	before := saved(t, s)
@@ -90,46 +89,6 @@ func TestFinishIgnoresAnotherNodeAndAbandonedRoom(t *testing.T) {
 	apply(t, s, Action{Action: "start"})
 	if s.Seed != 0 || s.First != 0 || s.Room != "" || s.Owner != "" || len(s.Later) > 0 {
 		t.Fatal("stale battle state after restart")
-	}
-}
-
-func TestOathLocksAcrossRetryAndLegacySave(t *testing.T) {
-	for id, oath := range content.Book.Oaths {
-		s := newJourney(t)
-		if ally := cards.PlayableCardDB[oath.Ally]; ally == nil || !ally.IsCompanion() || len(oath.Levels) != 3 {
-			t.Fatalf("incomplete oath %q", id)
-		}
-		for _, p := range oath.Packs {
-			if content.Book.Packs[p].Name == "" {
-				t.Fatalf("unknown oath recommendation %s", p)
-			}
-		}
-		reject(t, s, Action{Action: "enter", Node: "shoal", Oath: "unknown"})
-		apply(t, s, Action{Action: "enter", Node: "shoal", Oath: id})
-		finish(t, s, "loss", 0)
-		apply(t, s, Action{Action: "retry"})
-		for other := range content.Book.Oaths {
-			if other != id {
-				reject(t, s, Action{Action: "enter", Node: "shoal", Oath: other})
-			}
-		}
-		apply(t, s, Action{Action: "enter", Node: "shoal"})
-		if s.Run.Oath != id || s.Run.Rank != 1 {
-			t.Fatal("oath did not survive retry")
-		}
-		apply(t, s, Action{Action: "abandon"})
-		apply(t, s, Action{Action: "start"})
-		if s.Run.Oath != "" || s.Run.Rank != 1 {
-			t.Fatal("oath carried into a new journey")
-		}
-	}
-	// An old map may have earned packs and victories before oaths existed.
-	s := newJourney(t)
-	s.Run.Route = []string{"shoal", "echo", "bridge", "pillars"}
-	s.Run.Rank, s.Run.Choices = 0, []string{"gate"}
-	apply(t, s, Action{Action: "enter", Node: "gate", Oath: "mercy"})
-	if s.Run.Oath != "mercy" || s.Run.Rank != 3 {
-		t.Fatal("legacy save did not receive its earned ranks")
 	}
 }
 
@@ -207,9 +166,6 @@ func TestRoutesRewardsAndEndings(t *testing.T) {
 		route := []string{"shoal", tc.branch, "bridge", tc.pass, "gate", "altar"}
 		var firstPacks []string
 		for n, node := range route {
-			if r.Rank != 1+n/2 {
-				t.Fatalf("rank %d after %d wins", r.Rank, n)
-			}
 			if r.Stage != "map" || !slices.Contains(r.Choices, node) {
 				t.Fatalf("missing node %s in %v", node, r.Choices)
 			}
@@ -364,54 +320,17 @@ func TestAllRecommendedPackCombinations(t *testing.T) {
 					swapPack(t, &s, a)
 					swapPack(t, &s, b)
 					swapPack(t, &s, c)
-					expected := []string{content.Book.Packs[a].Cards[2], content.Book.Packs[b].Cards[2], content.Book.Packs[c].Cards[2]}
-					if !slices.Equal(s.Run.Lessons(), expected) {
-						t.Fatalf("lesson order %v, want %v", s.Run.Lessons(), expected)
-					}
 					if len(s.Run.Bag) != 9 {
 						t.Fatalf("unexpected reserve after %v", s.Run.Packs)
 					}
 					original := start.Run.Deck()
 					apply(t, &s, Action{Action: "equip", Main: original.MainDeck, Skills: original.SkillPool})
-					if len(s.Run.Lessons()) != 0 {
-						t.Fatal("unequipped pack left a free lesson")
-					}
 					if len(s.Run.Bag) != 9 {
 						t.Fatal("could not restore the starter deck")
 					}
 				}
 			}
 		}
-	}
-}
-
-func TestStudyOrderUsesOnlyEquippedRewards(t *testing.T) {
-	s := newJourney(t)
-	swapPack(t, s, "heal")
-	swapPack(t, s, "dawn")
-	r := &s.Run
-	heal, dawn := "3521108", "3511010"
-	edit := func(ids ...string) Action {
-		return Action{Action: "equip", Main: slices.Clone(r.Main), Skills: slices.Clone(r.Skills), Order: ids}
-	}
-	for _, invalid := range [][]string{{}, {heal}, {heal, heal}, {dawn, "3521003"}, {dawn, heal, heal}} {
-		reject(t, s, edit(invalid...))
-	}
-	apply(t, s, edit(dawn, heal))
-	if !slices.Equal(r.Lessons(), []string{dawn, heal}) {
-		t.Fatal("failed to prioritize dawn")
-	}
-	swapPack(t, s, "tome")
-	if !slices.Equal(r.Lessons(), []string{dawn, heal, "3521102"}) {
-		t.Fatal("new reward displaced an existing priority")
-	}
-	drop := edit(dawn, heal, "3521102")
-	drop.Skills[slices.Index(drop.Skills, heal)] = content.Book.Packs["heal"].Out[2]
-	reject(t, s, drop)
-	drop.Order = []string{dawn, "3521102"}
-	apply(t, s, drop)
-	if !slices.Equal(r.Lessons(), drop.Order) {
-		t.Fatal("removed reward stayed in the study order")
 	}
 }
 

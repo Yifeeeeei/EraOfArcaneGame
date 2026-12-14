@@ -39,8 +39,7 @@ func (rm *RoomManager) CreateAdventureRoom(save *adventure.Save, complete func(s
 	rand.Read(token[:])
 	a := &adventureSeat{
 		owner: "adv_" + hex.EncodeToString(token[:]), deck: run.Deck(), first: save.First, seed: save.Seed,
-		config: game.AdventureConfig{Node: run.Node, Relics: run.Relics, Aid: run.Lamp == "aid", Hard: run.Hard,
-			Oath: run.Oath, Rank: run.Rank, Lessons: run.Lessons()},
+		config:   game.AdventureConfig{Node: run.Node, Relics: run.Relics, Aid: run.Lamp == "aid", Hard: run.Hard},
 		complete: complete,
 	}
 	room := rm.reserveRoom(game.ModeDuel, false, "", &RoomPlayer{
@@ -81,7 +80,6 @@ func (r *Room) newRoomEngine() *game.Engine {
 				Node: a.config.Node, Turns: st.TurnNumber,
 				Life: max(0, st.Players[0].Hero.CurrentLife), Aided: engine.AdventureAidIndex(),
 			}
-			res.OathUses, res.Learned = engine.AdventureGrowthResult()
 			switch st.Winner {
 			case 0:
 				res.Result = "win"

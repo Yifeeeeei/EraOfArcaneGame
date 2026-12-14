@@ -65,7 +65,7 @@
 }
 :where(#adventure) :where(button:not(.btn, .mini-btn)):hover:not(:disabled) { color: #fff2c3; }
 #adventure .btn { min-height: 44px; padding-inline: clamp(15px, 1.9vw, 34px); }
-#adventure .plain { color: var(--gold-bright); text-decoration: underline; text-underline-offset: 5px; text-decoration-color: var(--arcane-line-strong); }
+#adventure :is(.plain, .fork button) { color: var(--gold-bright); text-decoration: underline; text-underline-offset: 5px; text-decoration-color: var(--arcane-line-strong); }
 #adventure .plain { min-height: 35px; }
 #adventure .warning { color: #f3c592; }
 #adventure .green { color: var(--arcane-green); }
@@ -90,10 +90,8 @@
 .relics,
 .portrait,
 .relic,
-.enemy-title,
-.spoils-note,
-.swear,
-.fit-pack,
+.enemy,
+.fork,
 .difficulty,
 dialog header,
 dialog footer,
@@ -269,7 +267,6 @@ dialog footer,
 .chosen .place-name { background: #f6d69a; color: #352213; font-weight: 700; }
 .available .place-name { color: var(--gold-bright); }
 .available .place-name::before { content: "◇ "; }
-.route-jump { display: none; }
 .encounter { display: flex; flex-direction: column; min-width: 0; }
 .vista {
   position: relative;
@@ -285,46 +282,20 @@ dialog footer,
 .vista::after { content: ""; background: linear-gradient(0deg, #1f211ffa, #1014146b 48%, transparent 72%), linear-gradient(80deg, #1619188f, transparent 58%); }
 .vista h1 { margin: 0; color: var(--vellum); font-size: clamp(26px, 2.2vw, 40px); letter-spacing: .08em; }
 .encounter-body { padding: 6px clamp(20px, 2.2vw, 35px) 24px; }
-.vista img { object-position: 50% 36%; }
-.vista.altar img { object-position: 50% 30%; }
-.story, .voices span, .reply, .prelude > p { text-wrap: balance; }
 .encounter-body .story { margin: 0 0 14px; line-height: 1.8; }
-.voices, .reply { color: var(--vellum); font: 500 16px/1.72 var(--font-display); }
-.voices { margin: 10px 0 16px; }
-.voices p { display: grid; grid-template-columns: 3.2em auto; margin: 5px 0; gap: .45em; }
-.voices b, .reply b { color: var(--gold); font-size: .92em; letter-spacing: .06em; }
-.reply b { margin-right: .45em; }
-.voices p:last-child b { color: #add7c9; }
 .enemy {
-  display: block;
-  width: 100%;
-  text-align: left;
-  padding: 12px 0;
-  border-block: 1px solid var(--arcane-line);
+  padding: 11px 0 5px;
+  border-top: 1px solid var(--arcane-line);
+  color: var(--gold-bright);
+  font: 500 16px/1.45 var(--font-display);
+  gap: 7px;
 }
-.enemy-title { gap: 7px; color: var(--gold-bright); font: 500 16px/1.45 var(--font-display); }
-.enemy-title span { color: #edb99f; font-size: 13px; }
-.enemy-title img { width: 24px; height: 24px; }
-.enemy-title small, .swear strong, .fit-pack b { margin-left: auto; color: var(--gold-bright); white-space: nowrap; }
-.enemy .warning, .enemy .green { display: block; margin-top: 3px; }
-.enemy-rule { display: block; margin-top: 6px; color: #d8d1c3; }
-.enemy:hover, .advice summary:hover { border-color: var(--gold); }
-.enemy:hover small, .swear:hover strong, .fit-pack:hover b { color: #fff2c3; text-decoration: underline; text-underline-offset: 4px; }
-.spoils-note { justify-content: space-between; flex-wrap: wrap; gap: 0 8px; min-height: 38px; }
+.enemy span { margin-left: auto; color: #edb99f; font-size: 14px; }
+.enemy img { width: 24px; height: 24px; }
 .bounty { font-size: 13px; color: var(--gold); }
 .bounty::before { content: "✦　"; }
-.swear, .fit-pack {
-  text-align: left;
-  width: 100%;
-  background: linear-gradient(90deg, #ac854221, #8265430e);
-  border-block: 1px solid var(--arcane-line);
-  padding: 10px 12px;
-  margin-top: 8px;
-}
-.swear .illustration { width: 49px; height: 49px; flex: none; border: 1px solid var(--arcane-line-strong); }
-.swear b { font: 600 16px var(--font-display); color: var(--gold-bright); }
-.swear small { display: block; margin-top: 3px; color: #d6cec1; }
-.fit-pack { background: #72ac9912; border-color: #85c9b547; color: #a5dbcb; }
+.fork { color: var(--arcane-muted); }
+.fork button { min-height: 35px; }
 .actions { margin-top: 18px; }
 .encounter .actions button { flex: 1; }
 .party {
@@ -335,10 +306,7 @@ dialog footer,
   font-family: var(--font-display);
 }
 .portrait { color: var(--gold-bright); text-align: left; font-weight: 600; }
-.party small { display: block; font-weight: 400; font-size: 12px; margin-top: 2px; }
-.oath-status, .lessons { text-align: left; color: var(--gold-bright); }
-.oath-status small { color: var(--arcane-green); }
-.relics:empty { display: none; }
+.portrait small { display: block; font-weight: 400; }
 .portrait .illustration, .relic .illustration { width: 43px; height: 46px; border: 1px solid var(--arcane-line-strong); }
 .relic .illustration { width: 35px; height: 35px; border-radius: 50%; }
 .relics { gap: 22px; }
@@ -351,29 +319,10 @@ dialog footer,
   padding: 38px 0;
   text-align: center;
 }
-.spoils h1 { font-size: clamp(26px, 2.3vw, 38px); margin: .5em 0 0; color: var(--vellum); letter-spacing: .08em; }
-.spoils header { padding-bottom: 10px; border-bottom: 1px solid var(--arcane-line); }
-.spoils header p { margin: .3em 0; }
-.spoils .reply { font-size: clamp(16px, 1.35vw, 21px); }
-.awaken {
-  display: inline-flex;
-  justify-content: center;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 20px;
-  width: 100%;
-  padding: 12px;
-  border-bottom: 1px solid var(--arcane-line);
-  background: linear-gradient(90deg, transparent, #bf90372b, transparent);
-}
-.awaken b { color: #fee0a3; font: 600 18px var(--font-display); }
-.awaken span { color: var(--vellum); }
-.awaken small { color: var(--gold-bright); }
-
+.spoils h1 { font-size: clamp(28px, 3vw, 46px); margin: .25em 0; color: var(--vellum); letter-spacing: .08em; }
 .spoils > header { text-shadow: 0 3px 9px #0b0d09; }
 .offer-list { display: grid; grid-template-columns: repeat(3,1fr); gap: clamp(12px, 2vw, 30px); margin: 28px auto 18px; }
 .offer {
-  position: relative;
   text-align: left;
   display: flex;
   flex-direction: column;
@@ -385,17 +334,7 @@ dialog footer,
 .offer-text strong { font: 600 24px var(--font-display); color: var(--gold-bright); }
 .offer-text .pack-cards { color: var(--arcane-green); }
 .offer-text small { color: var(--gold); margin-top: auto; padding-top: 6px; font-size: 13px; }
-.affinity {
-  position: absolute;
-  top: 12px;
-  left: -4px;
-  padding: 4px 14px 5px;
-  color: #f8dfa8;
-  font: 600 14px var(--font-display);
-  border-block: 1px solid var(--gold);
-  box-shadow: 1px 3px 11px #0007;
-  background: #244d45f5;
-}
+.spoils > button { margin-top: 5px; }
 
 /* Native modal stacking lets the card reader return to the same spot in camp. */
 html:has(#adventure dialog[open]) { overflow: hidden; }
@@ -470,49 +409,6 @@ dialog footer { border-top: 1px solid var(--arcane-line); border-bottom: none; j
 .blade p { font-size: 13px; line-height: 1.55; margin: 4px 0; }
 .card-copy .stats { display: flex; gap: 3px 18px; flex-wrap: wrap; color: var(--gold-bright); }
 .card-rules { padding-top: 10px; border-top: 1px solid var(--arcane-line); font-size: 16px; line-height: 1.75; }
-.related { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-.related .mini-btn { min-height: 34px; }
-.advice { border-block: 1px solid var(--arcane-line); margin: 12px auto; }
-.advice summary { cursor: pointer; padding: 10px 0; color: var(--gold-bright); }
-#oaths { width: min(1070px, 100vw - 24px); }
-#oaths:has(.settled) { width: min(520px, 100vw - 24px); }
-.oath-choices { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
-.oath-choices.settled { grid-template-columns: 1fr; }
-.oath-choices section {
-  display: flex;
-  flex-direction: column;
-  padding: 0 14px 14px;
-  border: 1px solid var(--arcane-line);
-  background: #090b0b40;
-}
-.oath-choices .selected { border-color: var(--gold); }
-.oath-ally { position: relative; margin-inline: -14px; }
-.oath-ally .illustration { width: 100%; height: clamp(90px,18vh,210px); }
-.oath-ally > span:last-child {
-  position: absolute;
-  inset: auto 0 0;
-  padding: 32px 12px 8px;
-  color: var(--vellum);
-  background: linear-gradient(transparent, #0b0d0dde);
-  text-align: left;
-}
-.oath-choices h3 { color: var(--gold-bright); font-size: 22px; margin: 10px 0 0; }
-.oath-choices h3 small { margin-left: 12px; font-size: 14px; font-weight: 400; }
-.oath-choices .story { font-size: 14px; line-height: 1.6; margin: 6px 0 9px; }
-.oath-choices ol { margin: 0 0 auto; padding: 0; }
-.oath-choices li { color: var(--arcane-muted); display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid var(--arcane-line); }
-.oath-choices li b { flex: none; }
-.oath-choices .advice { margin: 4px 0 0; }
-.oath-choices .advice summary { padding-block: 7px; }
-.oath-choices .gained { color: var(--vellum); }
-.oath-choices .gained b { color: var(--arcane-green); }
-.camp-lessons { border-bottom: 1px solid var(--arcane-line); margin-bottom: 12px; padding-bottom: 9px; }
-.lesson-row { display: flex; align-items: center; gap: 5px; min-height: 40px; }
-.lesson-row button:first-child { flex: 1; text-align: left; min-height: 36px; line-height: 1.4; }
-.lesson-row .mini-btn { padding: 5px 8px; min-height: 34px; }
-.company + .company { padding-top: 14px; margin-top: 14px; border-top: 1px solid var(--arcane-line); }
-.company h3, .pairing b { color: var(--gold-bright); }
-.company .story { text-wrap: pretty; font-size: 15px; }
 #save form { margin-top: 18px; padding-block: 16px; border-block: 1px solid var(--arcane-line); }
 #save label { font: 600 16px var(--font-display); }
 #save input, dialog textarea {
@@ -555,49 +451,25 @@ dialog footer { border-top: 1px solid var(--arcane-line); border-bottom: none; j
 @media (max-width: 1070px) {
   .roster-cards.choosing { grid-template-columns: 1fr; }
   .volume { left: 43%; }
-  .party { padding-inline: 16px; font-size: 13px; }
-  .relics { flex-wrap: wrap; gap: 8px; }
-  .lessons { max-width: 170px; }
+  .party { padding-inline: 16px; }
 }
 @media (max-width: 925px) {
   #adventure { --gutter: 16px; }
   .roster-cards { grid-template-columns: 1fr; }
-  .volume { display: none; }
-  .party { gap: 8px; padding-inline: 12px; }
-  .portrait, .oath-status, .lantern { flex: none; }
-  .portrait { gap: 8px; }
-  .relics { gap: 6px; }
-  .relics .illustration { width: 26px; height: 26px; }
-  .relics .relic { white-space: nowrap; }
-  .lessons { max-width: 147px; }
+  .relics { gap: 10px; }
   .relic { gap: 6px; }
   .chart-note { display: none; }
   .chart-title { top: 12px; left: 12px; }
   .offer .illustration { aspect-ratio: 1.3; }
 }
-@media (min-width: 781px) and (max-height: 970px) {
-  #adventure[data-stage="won"] .cover { padding-block: 20px 26px; }
-  #adventure[data-stage="won"] .prelude > p { margin-block: 12px; line-height: 1.75; }
-  #adventure[data-stage="won"] .report { margin-block: 12px; }
-}
 @media (min-width: 781px) and (max-height: 820px) {
   .river-header { min-height: 54px; padding-block: 5px; }
   .journey { padding-block: 12px; gap: 12px; }
   .party { min-height: 62px; padding-block: 7px; }
-  #adventure[data-stage="won"] .cover { padding-block: 12px; }
-  #adventure[data-stage="won"] .prelude > p { margin-block: 9px; }
-  #adventure[data-stage="won"] .report { margin-block: 8px; }
   .chart { min-height: clamp(511px, 100vh - 155px, 620px); }
   .encounter-body { padding-bottom: 14px; }
   .encounter-body .story { margin-bottom: 10px; font-size: 15px; }
   .encounter-body .actions { margin-top: 10px; }
-  .voices { font-size: 15px; margin: 8px 0 10px; }
-  .enemy { padding-block: 8px; }
-  .swear, .fit-pack { margin-top: 4px; padding-block: 7px; }
-  .spoils h1 { margin-top: .3em; }
-  .spoils .caption { margin-block: 3px; }
-  .spoils header { padding-bottom: 5px; }
-  .awaken { padding-block: 8px; }
   .vista { min-height: 137px; }
   .spoils { padding-block: 16px; }
   .offer-list { margin-block: 18px 10px; }
@@ -611,15 +483,13 @@ dialog footer { border-top: 1px solid var(--arcane-line); border-bottom: none; j
   .report { margin: 10px 0; padding: 0; }
   .report p { margin: 5px 0; }
 }
-@media (min-width: 781px) and (max-width: 925px) and (max-height: 820px) {
-  .chart { min-height: clamp(505px,100vh - 180px,615px); }
-}
 @media (max-width: 780px) {
   #adventure { --gutter: 13px; }
   .river-header { min-height: 54px; padding-block: 4px; }
   .river-header nav { gap: 16px; }
   .home { gap: 5px; }
   .home svg { width: 28px; }
+  .volume { display: none; }
   #adventure::before { background-position: 64% 30%; }
   #adventure:is([data-stage="intro"], [data-stage="light"], [data-stage="lost"], [data-stage="failed"], [data-stage="won"])::after {
     background: linear-gradient(0deg, #0d0d0b, #10100fde 38%, #0e100d97 66%, #090b090c 90%);
@@ -634,42 +504,14 @@ dialog footer { border-top: 1px solid var(--arcane-line); border-bottom: none; j
   #adventure .bright { margin-top: 14px; }
   #adventure[data-stage="intro"] h1 { font-size: clamp(47px, 13vw, 65px); margin-bottom: 10px; }
   .prelude h1 { margin-bottom: 14px; }
-  .journey { grid-template-columns: 100%; width: var(--page); padding-block: 12px; }
-  .journey .chart { order: 1; }
-  .vista .route-jump {
-    display: block;
-    position: absolute;
-    right: 12px;
-    bottom: 10px;
-    min-height: 36px;
-    font-family: var(--font-display);
-    color: var(--gold-bright);
-    text-shadow: 0 2px 6px #080705;
-  }
+  .journey { grid-template-columns: 100%; width: var(--page); }
   .chart { --disc: 40px; min-height: 425px; }
   .place-name { font-size: 13px; padding: 2px 8px; }
   .vista { min-height: 148px; }
   .party { display: grid; grid-template-columns: 1fr auto; gap: 9px; padding: 12px; }
   .party .relics { flex-wrap: wrap; font-size: 12px; }
   .relic .illustration { width: 26px; height: 26px; }
-  .party .lessons { max-width: none; grid-column: 1 / -1; border-top: 1px solid var(--arcane-line); padding-top: 9px; }
-  .party .lessons small { display: inline; margin-left: 8px; }
-  .party .relics { grid-column: 1 / -1; }
-  .party .lantern { text-align: left; grid-column: 1 / -1; }
-  .oath-choices { grid-template-columns: 1fr; }
-  #oaths .dialog-body { padding: 12px; }
-  .voices { font-size: 15px; }
-  .swear { padding: 9px; gap: 9px; }
-  .swear b { font-size: 15px; }
-  .swear span { font-size: 13px; }
-  .swear .illustration { height: 42px; width: 42px; }
-  .spoils-note, .fit-pack { font-size: 13px; }
-  .swear strong { font-size: 13px; }
-  .awaken { flex-direction: column; }
-  .awaken b { font-size: 16px; }
-  .affinity { font-size: 12px; padding-inline: 6px; }
-  #reward footer { padding: 10px; gap: 6px; }
-  #adventure #reward footer .btn { padding-inline: 10px; }
+  .party .plain { justify-self: end; }
   .offer-list { grid-template-columns: 1fr; gap: 14px; margin-block: 18px; }
   .offer { flex-direction: row; min-height: 172px; }
   .offer .illustration { width: 31%; aspect-ratio: auto; border: none; border-right: 1px solid var(--arcane-line); }
@@ -703,16 +545,6 @@ dialog footer { border-top: 1px solid var(--arcane-line); border-bottom: none; j
   .cover { padding-inline: 5px; }
   .inscription { font-size: 13px; }
   .management { flex-wrap: wrap; }
-  .enemy-title { font-size: 15px; gap: 5px; flex-wrap: wrap; }
-  .enemy-title img { width: 20px; height: 20px; }
-  .enemy-title small { font-size: 12px; }
-  .swear .illustration { display: none; }
-  .swear small { font-size: 12px; }
-  .swear { padding-inline: 6px; }
-  .fit-pack { padding-inline: 3px; gap: 3px; }
-  #reward footer, #camp footer { flex-wrap: wrap; }
-  #camp header { gap: 6px; padding-inline: 10px; }
-  #camp header h2 { font-size: 16px; }
   #archive h2 small { display: block; margin-top: 4px; }
   .blade { flex-direction: column; }
   .blade .illustration { aspect-ratio: 3; width: 100%; }

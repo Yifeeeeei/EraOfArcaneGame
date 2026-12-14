@@ -238,9 +238,6 @@ func (e *Engine) triggerAllFields(trigger EffectTrigger, first int, source *Card
 		if entry := e.adventureTrigger(trigger, source, data); entry != nil {
 			entry.run()
 		}
-		if entry := e.bannerTrigger(trigger, source, data); entry != nil {
-			e.runResolution("adventure banner", entry.run)
-		}
 	}
 }
 

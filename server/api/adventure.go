@@ -89,7 +89,6 @@ func (j *adventureJournal) read(key saveKey) (*adventure.Save, error) {
 	if err = json.Unmarshal(data, &s); err != nil {
 		return nil, err
 	}
-	s.Run.RefreshRank()
 	return &s, nil
 }
 

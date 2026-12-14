@@ -37,8 +37,8 @@
     <div id="app" v-cloak>
         <header class="match-status">
             <a :href="homeURL" class="brand" @click.prevent="returnToLobby"><span v-html="crest"></span><span><strong>{{ riverSeat ? '返回暗河' : '奥术纪元' }}</strong><small>{{ riverSeat ? 'THE UNDERGROUND RIVER' : 'ERA OF ARCANE' }}</small></span></a>
-            <button v-if="adventure" type="button" data-adventure-guide class="match-room river-guide" @click="showRiverNotes">
-                {{ riverTitle }} · 战情与誓约 <span aria-hidden="true">◇</span>
+            <button v-if="adventure" type="button" data-adventure-guide class="match-room river-guide" @click="$refs.riverNotes.showModal()">
+                {{ riverTitle }} · 战情与遗物 {{ adventure.relics.length || '' }} <span aria-hidden="true">◇</span>
             </button>
             <span v-else-if="riverSeat" class="match-room">暗河归途</span>
             <span v-else class="match-room">房间 {{ roomID }}<template v-if="gameState"> · <template v-if="gameState.phase === 'mulligan'">起手准备</template><template v-else>第 {{ gameState.turn_number }} 回合</template></template></span>
@@ -133,9 +133,9 @@
                 <h2 id="result-title" :class="resultKind">{{ resultTitle }}</h2>
                 <div class="result-motto">{{ adventure ? riverTitle : resultMotto }}</div>
                 <p v-if="gameState.bot_error" class="notice-error" role="alert">{{ gameState.bot_error }}</p>
-                <div class="result-stats"><div><strong>{{ String(gameState.turn_number || 0).padStart(2,'0') }}</strong><small>结束回合</small></div><div v-if="resultHero"><strong>{{ resultHero.current_life }} / {{ resultHero.max_life ?? resultHero.life }}</strong><small>{{ isSpectator ? (gameState.winner === -2 ? '玩家1人物生命' : '获胜人物生命') : '人物剩余生命' }}</small></div><div v-if="riverOath"><strong>{{ riverGrowth.uses }} 次</strong><small>{{ riverOath.name }} {{ riverRank }} · 誓约触发</small></div><div v-else><strong>{{ roomID }}</strong><small>对局房间</small></div></div>
+                <div class="result-stats"><div><strong>{{ String(gameState.turn_number || 0).padStart(2,'0') }}</strong><small>结束回合</small></div><div v-if="resultHero"><strong>{{ resultHero.current_life }} / {{ resultHero.max_life ?? resultHero.life }}</strong><small>{{ isSpectator ? (gameState.winner === -2 ? '玩家1人物生命' : '获胜人物生命') : '人物剩余生命' }}</small></div><div><strong>{{ roomID }}</strong><small>对局房间</small></div></div>
                 <div v-if="tutorial?.completed" class="tutorial-complete"><h3>教程完成</h3><p>你已亲手召唤、装备、学习技能、完成法术攻防与弃牌，并击败敌方人物。可以回到大厅，用预组开始单人练习。</p><button class="btn" @click="restartTutorial">再练一次</button></div>
-                <p class="result-summary" v-if="riverGrowth?.learned.length">战前研习 · {{ riverGrowth.learned.map(riverName).join('、') }}</p><p class="result-summary">{{ resultSummary }}</p><p class="result-hero-name">{{ resultHero?.name }}</p>
+                <p class="result-summary">{{ resultSummary }}</p><p class="result-hero-name">{{ resultHero?.name }}</p>
                 <div class="scene-actions"><button class="btn" @click="resultDismissed=true; localLogOpen=false; openMobileSection('battle-log')">查看战场与记录</button><a :href="homeURL" class="btn btn-primary" data-result-return>{{ riverSeat ? riverReturn : '返回大厅' }} →</a></div>
             </div>
         </div>
@@ -143,39 +143,9 @@
         <dialog v-if="adventure" ref="riverNotes" class="river-notes" aria-labelledby="river-note-title" @click.self="$refs.riverNotes.close()">
             <article>
                 <h2 id="river-note-title">{{ riverTitle }} <small v-if="adventure.hard">余烬</small></h2>
-                <blockquote v-if="riverPlace.line"><b>{{ riverPlace.line.speaker }}</b>「{{ riverPlace.line.text }}」</blockquote>
-                <section class="river-forecast" v-if="riverIntent">
-                    <h3>敌方第 {{ riverIntent.turn }} 回合 · {{ riverIntent.title }}</h3>
-                    <p>{{ riverIntent.text }}</p>
-                    <p v-if="riverTargets.length">当前目标 · {{ riverTargets.join('、') }}　随阵形变化</p>
-                    <details v-if="riverCards[riverIntent.card]" :key="riverIntent.card">
-                        <summary>查看「{{ riverCards[riverIntent.card].name }}」卡文</summary>
-                        <div class="card-desc" v-html="descriptionHTML(riverCards[riverIntent.card].description)"></div>
-                    </details>
-                </section>
-                <h3>{{ riverBook?.nodes[adventure.node]?.style || '关卡规则' }}</h3>
-                <details class="river-rules">
-                    <summary>查看整场敌方行动</summary>
-                    <p>{{ riverBook?.nodes[adventure.node]?.rule }}
-                    <template v-if="adventure.hard">{{ riverBook?.nodes[adventure.node]?.hardRule }}</template>
-                    </p>
-                </details>
-                <p>{{ riverPlace.threat }} <template v-if="adventure.hard">{{ riverPlace.hardThreat }}</template></p>
+                <p>{{ riverPlace.threat }}</p>
                 <p v-if="adventure.aid">援护仍可用。归剑预告时，点击「请求援护」让艾尔文截下一剑。可在结束回合前更改，整场仅一次。</p>
                 <p v-if="adventure.aided">艾尔文已经拦下第 {{ adventure.aided }} 剑。</p>
-                <section v-if="riverOath">
-                    <h3>{{ riverOath.name }} {{ riverRank }} <small>本战已触发 {{ riverGrowth.uses }} 次</small></h3>
-                    <p>{{ riverOath.levels.slice(0, riverGrowth.rank).join('') }}</p>
-                    <details class="river-combo">
-                        <summary>查看{{ riverOath.name }}连招</summary>
-                        <p>{{ riverCombo }}</p>
-                    </details>
-                    <template v-if="riverGrowth.upcoming.length || riverGrowth.learned.length">
-                        <h3>战前研习</h3>
-                        <p v-if="riverGrowth.learned.length">已学会 · {{ riverGrowth.learned.map(riverName).join('、') }}</p>
-                        <p v-if="riverNext">待研习 · {{ riverGrowth.upcoming.map(riverName).join(' → ') }}<br>每个己方出牌阶段开始时，免费学会一项。若技能区已满，研习顺延。</p>
-                    </template>
-                </section>
                 <section v-for="id in adventure.relics" :key="id" :class="{spent:adventure.used.includes(id)}">
                     <img :src="'/assets/adventure/' + id + '.webp'" alt="">
                     <h3>{{ riverBook?.relics[id]?.name || '遗物' }} <small>{{ adventure.used.includes(id) ? '本战已触发' : '尚未触发' }}</small></h3>
@@ -397,14 +367,8 @@
             <div class="battlefield-center" id="arena" ref="arenaElement">
                 <span class="vfx-weather" aria-hidden="true"><span class="vfx-moonlight"></span></span>
                 <div class="action-guide" :class="{ danger: showDefenseWindow, waiting: !isMyTurn && gameState.phase === 'main' }">
-                    <template v-if="riverPlace.line && gameState.phase==='mulligan' && !mulliganSubmitted">
-                        <div class="guide-kicker">{{ riverPlace.line.speaker }}</div>
-                        <div class="guide-text river-quote">「{{ riverPlace.line.text }}」</div>
-                    </template>
-                    <template v-else>
-                        <div class="guide-kicker">{{ guideKicker }}</div>
-                        <div class="guide-text"><strong v-if="!compactDock && attackPowerPreview">{{ attackPowerPreview.pending ? '已知威力' : '预计总威力' }} {{ attackPowerPreview.total }} · </strong>{{ currentHint }}</div>
-                    </template>
+                    <div class="guide-kicker">{{ guideKicker }}</div>
+                    <div class="guide-text"><strong v-if="!compactDock && attackPowerPreview">{{ attackPowerPreview.pending ? '已知威力' : '预计总威力' }} {{ attackPowerPreview.total }} · </strong>{{ currentHint }}</div>
                     <button v-if="selectedHandCard || selectedAttacker || selectedSkill"
                             class="guide-clear"
                             @click="clearSelection">取消选择</button>
@@ -545,10 +509,7 @@
                     <div class="player-board opponent-board">
                         <div class="board-title">
                             <span>{{ opponent.player_name || (isSpectator ? '玩家2' : '对手') }}</span>
-                            <button v-if="riverIntent" type="button" data-inspect data-river-intent class="river-tag" @click.stop="showRiverNotes" :title="riverIntent.text">
-                                敌方第 {{ riverIntent.turn }} 回合 · {{ riverIntent.title }} ›
-                            </button>
-                            <small v-else>战场 ↓</small>
+                            <small>战场 ↓</small>
                         </div>
                         <!-- Opponent Grid (row 2 at top = back, row 0 at bottom = front) -->
                         <div class="unit-grid board-grid">
@@ -677,11 +638,7 @@
                     <div class="player-board my-board">
                         <div class="board-title">
                             <span>{{ myState.player_name || (isSpectator ? '玩家1' : '你') }}</span>
-                            <button v-if="riverOath" type="button" data-inspect data-river-oath class="river-tag" @click.stop="showRiverNotes"
-                                    :key="riverGrowth.uses" :class="{fulfilled:riverGrowth.triggered}" :title="riverOath.levels.slice(0,riverGrowth.rank).join('')">
-                                {{ riverOath.name }} {{ riverRank }} · {{ riverOathCue }}<span v-if="riverNext">　研习 {{ riverNext }}</span> ›
-                            </button>
-                            <small v-else>↑ 战场</small>
+                            <small>↑ 战场</small>
                         </div>
                         <!-- My Grid (row 0 = front) -->
                         <div class="unit-grid board-grid">
@@ -698,7 +655,6 @@
                                      'river-line': col === 1 && adventure?.warning > 0,
                                      'river-mark': adventure?.target_id && adventure.target_id === getMyUnit(col,row)?.instance_id,
                                      'river-protected': adventure?.aid_enabled,
-                                     'river-risk': riverIntent?.title !== '归剑' && riverIntent?.targets.includes(getMyUnit(col,row)?.instance_id),
                                      stealthed: getMyUnit(col,row)?.has_stealth,
                                      'has-terrain': getMyTerrain(col, row),
                                      'front-row': row === myFrontRow,
@@ -752,7 +708,7 @@
                                         </nav></div>
                                     <div class="slots" :style="slotStyle(mySkillSlotCount)">
                                         <div v-for="entry in mySkillPage.entries" :key="'ms'+mySkillPage.kind+entry.index" class="slot"
-                                             :data-instance-id="entry.card?.instance_id" :data-slot-index="entry.kind === 'normal' ? entry.index : null" v-bind="defenseCardAttrs(entry.card)" :class="{'river-risk': riverIntent?.targets.includes(entry.card?.instance_id), occupied: entry.card, 'defense-only': entry.card?.is_defense_only, 'boost-selected': selectedBoostSkills.includes(entry.card?.instance_id), castable: canCastSkill(entry.card)}"
+                                             :data-instance-id="entry.card?.instance_id" :data-slot-index="entry.kind === 'normal' ? entry.index : null" v-bind="defenseCardAttrs(entry.card)" :class="{occupied: entry.card, 'defense-only': entry.card?.is_defense_only, 'boost-selected': selectedBoostSkills.includes(entry.card?.instance_id), castable: canCastSkill(entry.card)}"
                                              @mouseenter="entry.card && previewCard(entry.card)"
                                              @click="entry.card && showCardContextMenu($event,entry.card,'skill')" tabindex="0" @keydown.enter.prevent="$event.currentTarget.click()">
                                             <template v-if="entry.card"><span class="slot-card-name">{{ entry.card.is_hidden ? '盖放' : entry.card.name }}</span>

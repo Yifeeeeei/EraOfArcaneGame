@@ -5,23 +5,6 @@ const { packs } = require("../../server/adventure/content/book.json");
 const rows = require("../../data/supported_card_infos.json");
 const cards = Object.fromEntries(rows.map(card => [card.number, card]));
 
-test("study order follows equipped rewards across new packs and legacy saves", () => {
-  const window = {};
-  require("node:vm").runInNewContext(
-    require("node:fs").readFileSync(require.resolve("./adventure-client.js"), "utf8"), { window }
-  );
-  const client = window.ArcaneAdventure;
-  Object.assign(client.packs, packs);
-  const [heal, dawn, tome] = [packs.heal, packs.dawn, packs.tome].map(p => p.cards[2]);
-  const run = { packs: ["heal", "dawn", "tome"], skills: [tome, dawn, heal] };
-  assert.deepEqual([...client.lessons(run)], [heal, dawn, tome]);
-  run.order = [dawn, heal];
-  assert.deepEqual([...client.lessons(run)], [dawn, heal, tome]);
-  run.skills = [tome, heal];
-  assert.deepEqual([...client.lessons(run)], [heal, tome]);
-  assert.deepEqual(run.order, [dawn, heal]);
-});
-
 function inventory(deck) {
   return [...deck.main, ...deck.skills, ...deck.bag].sort();
 }

@@ -50,10 +50,6 @@ func (e *Engine) healUnit(card *CardInstance, amount int, source *CardInstance) 
 	if e == nil || card == nil || amount <= 0 {
 		return 0
 	}
-	if e.adventure != nil {
-		// Resolve the printed heal first, including effects for full-health units.
-		defer e.pledgeHeal(card)
-	}
 	before := card.CurrentLife
 	// Check the state before the heal. Healing up to full does not qualify.
 	if limit := maxLife(card); limit > 0 && before >= limit {
@@ -88,11 +84,6 @@ func (e *Engine) notifyLifeGain(card *CardInstance, source *CardInstance, before
 	gained := card.CurrentLife - before
 	if gained <= 0 {
 		return 0
-	}
-	if e.adventure != nil {
-		// A printed life bonus also qualifies. spendPledge consumes the
-		// once-per-turn trigger before it increases the target's life.
-		defer e.pledgeHeal(card)
 	}
 	data := map[string]any{
 		"life_gain_player": card.OwnerID,

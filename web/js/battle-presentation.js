@@ -219,8 +219,7 @@
     let card = d.card || d.skill || d.source;
     let note = "", tone = "";
     if (type === "adventure") {
-      label = ({warning:"预兆", relic:"遗物", aid:"援护", miss:"归剑", tide:"涨潮",
-        ally:"同行", lesson:"研习", defer:"研习", oath:"誓约", encounter:"敌策"})[d.kind] || "暗河";
+      label = ({warning:"预兆", relic:"遗物", aid:"援护", miss:"归剑", tide:"涨潮"})[d.kind] || "暗河";
       note = d.message;
       tone = d.kind === "aid" ? "shield" : "";
     } else if (type === "shield_block") {

@@ -3,11 +3,7 @@
   "use strict";
   const key = "eraofarcane.river.v1";
   let loaded, activeCode;
-  const api = { nodes: {}, packs: {}, relics: {}, oaths: {}, lessons, load, act, restore, code, clear, catalog };
-  function lessons(run) {
-    const equipped = (run?.packs || []).map(id => api.packs[id]?.cards[2]).filter(n => n && run.skills.includes(n));
-    return [...new Set([...(run?.order || []), ...equipped])].filter(n => equipped.includes(n));
-  }
+  const api = { nodes: {}, packs: {}, relics: {}, load, act, restore, code, clear, catalog };
   function code() {
     try { return localStorage.getItem(key) || ""; } catch { return ""; }
   }
@@ -25,8 +21,7 @@
     if (!loaded) {
       loaded = fetch("/api/adventure/book").then(async res => {
         if (!res.ok) throw new Error();
-        const {nodes, packs, relics, oaths} = await res.json();
-        Object.assign(api.oaths,oaths);
+        const {nodes, packs, relics} = await res.json();
         Object.assign(api.nodes,nodes);
         Object.assign(api.packs,packs);
         Object.assign(api.relics,relics);
