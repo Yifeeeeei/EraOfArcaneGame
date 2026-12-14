@@ -739,9 +739,11 @@
             const ownBindings = computed(() => ArcaneBattlePresentation.boundSkillEntries(myState.value));
             const allMyBoundSkills = computed(() => ownBindings.value.map(entry => entry.card));
             const allMySkills = computed(() => [...mySkills.value.filter(Boolean), ...allMyBoundSkills.value]);
+            const canOpenCardActions = computed(() => !isSpectator && connected.value && isMyTurn.value &&
+                gameState.value?.phase === 'main' && !actionBusy.value && !consumeSequence.value && workspaceMode.value === 'idle');
             const canActWithDetail = computed(() => {
                 const id = detailCard.value?.instance_id;
-                if (!id || !isMyTurn.value || gameState.value?.phase !== 'main' || pileView.value) return false;
+                if (!id || !canOpenCardActions.value || selectedMainSpell.value || selectedAttacker.value || pileView.value) return false;
                 return [...allMyFieldCards(), ...allMySkills.value, ...(myState.value.terrain || []).flat()]
                     .some(card => card?.instance_id === id);
             });
@@ -831,7 +833,28 @@
                 return spell.attacker_id;
             }
 
-            const showInspector = computed(() => workspaceMode.value === 'idle' && !selectedHandCard.value && !selectedItemSpellScroll.value && !selectedSkill.value && !selectedAttacker.value && !decisionError.value);
+            const decisionLabels = {
+                mulligan: '选择起手', review: '确认行动', draw: '回应求和', payment: '支付费用',
+                devour: '选择吞噬', consume: '选择元素', skill: '替换技能', equipment: '替换装备',
+                square: '选择范围', scroll_consume: '选择消耗',
+            };
+            // Only draw attention to input needed in the panel. Choosing a board
+            // target, viewing a teammate's defense and waiting for receipts are quiet.
+            const decisionCue = computed(() => {
+                if (isSpectator || !connected.value || !gameState.value || gameState.value.phase === 'game_over' ||
+                    actionBusy.value || consumeSequence.value || tutorial.value?.reading || tutorial.value?.waiting) return '';
+                const mode = workspaceMode.value;
+                if (mode === 'defense') return ownsDefenseWindow.value ? '选择防御' : '';
+                if (mode === 'scroll_consume' && selectedSpellScrollConsumeId.value) return '';
+                if (mode === 'pending') return pendingAction.value?.ui?.kind === 'trigger_order' ? '排列顺序' : '请做选择';
+                if (mode === 'idle') {
+                    if (teamReactions.value.length) return '可响应';
+                    if (selectedMainSpell.value && !skillNeedsTarget(selectedMainSpell.value)) return '准备施放';
+                    return '';
+                }
+                return decisionLabels[mode] || '';
+            });
+            const showInspector = computed(() => workspaceMode.value === 'idle' && !decisionCue.value && !selectedHandCard.value && !selectedItemSpellScroll.value && !selectedSkill.value && !selectedAttacker.value && !decisionError.value);
             const activePreviewCard = computed(() =>
                 recentDiscardCard.value ||
                 hoverCard.value ||
@@ -1330,7 +1353,13 @@
                 const c = contextMenu.value.card, source = contextMenu.value.source;
                 if (!c || c.is_hidden || c.hidden) return [];
                 const items = [{id:'detail', label:'放大查看'}];
-                if (isSpectator || actionBusy.value || actionDraft.value || paymentRequest.value || !isMyTurn.value || gameState.value?.phase !== 'main') return items;
+                if (source === 'interaction' || !canOpenCardActions.value) return items;
+                if (selectedMainSpell.value || selectedAttacker.value) {
+                    if ((source === 'skill' || source === 'hand') && canBoostWith(c)) {
+                        items.push({id:'boost', label:selectedBoostSkills.value.includes(c.instance_id) ? '取消强化' : '强化'});
+                    }
+                    return items;
+                }
                 if (source === 'hand') { if (canPlayHandCard(c)) items.push({id:'use',label:c.type === '伙伴' ? '选择召唤位置' : '使用 / 装备'}); }
                 if (source === 'skill_pool' && canLearnSkill(c)) items.push({id:'learn',label:'学习技能'});
                 if (source === 'field' || source === 'skill') {
@@ -1343,8 +1372,12 @@
                 return items;
             });
             let menuAnchor = null;
+            function openBoardCardMenu(event, owner, card, source) {
+                if (isSpectator || owner !== mySlot.value || card?.is_terrain) showCardDetail(card);
+                else showCardContextMenu(event, card, source);
+            }
             async function showCardContextMenu(event, card, source) {
-                if (!card || card.is_hidden || card.hidden || hasActiveTargeting.value && source !== 'interaction') return;
+                if (!card || card.is_hidden || card.hidden) return;
                 previewCard(card);
                 menuAnchor = event?.currentTarget || document.activeElement;
                 const rect = menuAnchor?.getBoundingClientRect?.();
@@ -1399,6 +1432,7 @@
                     case 'consume': consumeCard(card); break;
                     case 'attack': selectAttacker(card); break;
                     case 'cast': selectSkillToCast(card); break;
+                    case 'boost': toggleBoostSkill(card); break;
                     case 'per_turn': useAbility(card, 'per_turn'); break;
                     case 'ultimate': useAbility(card, 'ultimate'); break;
                     case 'detail':
@@ -2432,7 +2466,9 @@
                 (myState.value.units || []).flat().filter(canConsumeForFlameArray));
 
             function selectFlameArrayCompanion(unit) {
-                if (canConsumeForFlameArray(unit)) selectedSpellScrollConsumeId.value = unit.instance_id;
+                if (!canConsumeForFlameArray(unit)) return;
+                selectedSpellScrollConsumeId.value = unit.instance_id;
+                if (mobileViewport.matches) openMobileSection('arena');
             }
 
             function canConsumeForHellRoar(unit) {
@@ -3915,9 +3951,17 @@
                 const section = spell && !skillNeedsTarget(spell) ? 'decision' : 'arena';
                 if (mobileSection.value !== section) openMobileSection(section);
             });
+            // Work in CSS pixels so operating-system display scaling is already
+            // accounted for. Cap ultrawide tables by the usable height.
+            function fitDesktopTable() {
+                const scale = Math.max(1, Math.min(innerWidth / 1920, innerHeight / 990));
+                document.body.style.setProperty('--table-scale', String(scale));
+            }
             onMounted(() => {
                 loadWaitingDeckCounts();
                 if (typeof window !== 'undefined') {
+                    fitDesktopTable();
+                    window.addEventListener('resize', fitDesktopTable);
                     window.addEventListener('error', onWindowError);
                     window.addEventListener('arcane-preferences', syncTriggerPreference);
                     window.addEventListener('arcane-preferences', syncHandSettings);
@@ -3969,6 +4013,7 @@
                 if (typeof window !== 'undefined') {
                     window.ArcaneBattleAudio?.reset();
                     window.ArcaneAudio?.reset();
+                    window.removeEventListener('resize', fitDesktopTable);
                     window.removeEventListener('error', onWindowError);
                     window.removeEventListener('arcane-preferences', syncTriggerPreference);
                     window.removeEventListener('arcane-preferences', syncHandSettings);
@@ -4044,7 +4089,7 @@
                 defenseIsSelected, defenseStep, defensePickMode, defenseStepCandidates, defenseFallback, defenseHandPages, defenseCardAttrs, defenseNames, defenseLocation, locateDefenseCards, goDefenseStep, pickDefenseCard, defenseKeydown,
                 defenseLocateMessage,
                 menuItems, menuKeydown, previewMetadata, defensePaymentPlan, defensePaymentValid, defenseQuote, adjustDefensePayment, resetDefenseDraft, ELEMENT_ORDER,
-                contextMenu, showCardContextMenu, hideContextMenu, contextMenuAction
+                contextMenu, openBoardCardMenu, showCardContextMenu, hideContextMenu, contextMenuAction, decisionCue
             };
         }
     }).mount('#app');
