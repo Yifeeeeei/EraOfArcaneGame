@@ -158,7 +158,11 @@
                     <h3>{{ riverPlace.enemy }} <small>下次 · 敌方第 {{ adventure.next }} 回合</small></h3>
                     <p>敌方第 {{ riverPlace.from }} 回合起，每 {{ riverPlace.every }} 回合出牌阶段开始时，{{ riverPlace.hazardText }}</p>
                     <h3>{{ adventure.journey === 'crown' ? '擂鼓' : '借月' }} <small>{{ adventure.power_used ? '本回合已用' : '本场已用 ' + adventure.casts + ' 次' }}</small></h3>
-                    <p>{{ riverBook?.journey.mechanic }} <strong v-if="adventure.aid">{{ riverBook?.journey.aidText }}</strong></p>
+                    <template v-if="riverBook?.journey.power">
+                        <p class="forecast"><b>{{ adventure.aid ? riverBook.journey.power.upgradedCost : riverBook.journey.power.cost }}</b>　→　{{ riverBook.journey.power.gain }}</p>
+                        <p>每个己方出牌阶段限一次。{{ riverBook.journey.power.rule }} <strong v-if="adventure.aid">{{ riverBook.journey.power.upgrade }}</strong></p>
+                    </template>
+                    <p v-else>{{ riverBook?.journey.mechanic }}</p>
                 </template>
                 <p v-else-if="adventure.aid">归剑预告时，可请求艾尔文截下一剑。结束回合前可撤回。</p>
                 <p v-if="!adventure.next && adventure.aided">艾尔文已经拦下第 {{ adventure.aided }} 剑。</p>

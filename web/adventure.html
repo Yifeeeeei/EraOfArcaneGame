@@ -68,6 +68,9 @@
       <h1>{{ journey.title }}</h1>
       <p>{{ journey.prologue }}</p>
       <p v-if="journey.departure">{{ journey.departure }}</p>
+      <journey-power v-if="journey.power" :power="journey.power">
+        <button type="button" class="plain" data-hero-info @click="inspect(deck.hero)">人物详情　›</button>
+      </journey-power>
       <fieldset v-if="book.wins" class="difficulty" :disabled="busy">
         <legend>挑战难度</legend>
         <label><input type="radio" name="difficulty" value="normal" v-model="difficulty">普通</label>
@@ -249,7 +252,8 @@
         <p>{{ journey.aidTitle }}　{{ journey.aidText }}</p>
         <h3>{{ journey.heroTitle }} · {{ journey.heroName }}</h3>
         <p v-if="river">蕾曦娅会把技能池中的「希望呼唤」替换为「团结的希望」。</p>
-        <p>{{ journey.mechanic }}</p>
+        <journey-power v-if="journey.power" :power="journey.power" :aided="s?.lamp==='aid'"></journey-power>
+        <p v-else>{{ journey.mechanic }}</p>
         <p v-if="ready">
           <button class="mini-btn" v-if="deck" @click="inspect(deck.hero)">{{ journey.heroName }}</button>
           <button class="mini-btn" @click="inspect('3501001')" v-if="river&&cards['3501001']">团结的希望</button>
@@ -272,7 +276,7 @@
           <small>{{ nodes[chart].element }} · 生命 {{ nodes[chart].hp }} · 负载 {{ enemyLoad(nodes[chart]) }}</small>
         </div>
         <section class="prose">
-          <p v-if="chart==='altar' && !ink(chart) && !choices.includes(chart)" class="story">「你总是在犹豫。」那一剑落下时，讷什就站在这里。如今石桥已断，圣剑正从河底回应他的召唤。</p>
+          <p v-if="chart==='altar' && !ink(chart) && !choices.includes(chart)" class="story">门缝里透出血色的光。长矛在她手中轻轻震了一下，仿佛有一双翅膀正要展开。</p>
           <p v-else class="story">{{ nodes[chart].story }}</p>
           <p v-if="s.route.includes(chart) && nodes[chart].victory" class="story">{{ nodes[chart].victory }}</p>
         </section>
@@ -397,23 +401,33 @@
   <dialog id="inspect" aria-label="卡牌详情">
     <template v-if="inspected">
       <header><h2>{{ inspected.name }}</h2><button @click="dismiss('inspect')" aria-label="关闭">×</button></header>
-      <div class="dialog-body card-copy">
+      <div class="dialog-body card-copy" :class="{'hero-reader':inspected.number===deck?.hero}">
         <img class="reader-card" :src="image(inspected)" alt="" @error="imageError">
         <section>
-          <p>{{ inspected.category }} · {{ inspected.type }} {{ inspected.tag }}　<small>{{ inspected.number }}</small></p>
+          <div class="card-identity">
+            <img :src="elementIcon(inspected.category)" alt="" width="20" height="20">
+            {{ inspected.category }} · {{ inspected.type }} {{ inspected.tag }}<small>{{ inspected.number }}</small>
+          </div>
           <div class="stats">
             <span v-if="inspected.type!=='人物'">{{ inspected.type==='技能'?'学习':'费用' }} {{ cost(inspected.elements_cost) }}</span>
             <span v-if="inspected.type==='技能'||Object.keys(inspected.elements_expense||{}).length">使用 {{ cost(inspected.elements_expense) }}</span>
             <span v-if="Object.keys(inspected.elements_gain||{}).length">负载 {{ cost(inspected.elements_gain) }}</span>
             <span v-for="(label,id) in {life:'生命',duration:'持续',power:'威力',attack:'攻击'}" :key="id" v-show="inspected[id]>=0">{{ label }} {{ inspected[id] }}</span>
           </div>
-          <p v-if="inspected.description" class="card-rules">{{ description(inspected.description) }}</p>
-          <template v-if="!river && inspected.number===deck.hero">
-            <h3>旅程能力</h3>
-            <p>{{ journey.mechanic }}</p>
-            <p v-if="s?.lamp==='aid'" class="green">{{ journey.aidText }}</p>
+          <div v-if="inspected.description" class="card-rules">
+            <h3 v-if="inspected.type==='人物'">人物技能</h3>
+            <p>{{ description(inspected.description) }}</p>
+          </div>
+          <template v-if="inspected.number===deck?.hero">
+            <journey-power v-if="journey.power" :power="journey.power" :aided="s?.lamp==='aid'"></journey-power>
+            <div v-else-if="river" class="card-rules">
+              <h3>断桥留灯</h3>
+              <p v-if="s?.lamp==='aid'">已在断桥留灯。祭坛决战时可请艾尔文截下一道归剑。</p>
+              <p v-else-if="s?.lamp==='spent'">引路灯已用于重试，本次旅程无法请求援护。</p>
+              <p v-else>在断桥留下引路灯，祭坛决战时可请艾尔文截下一道归剑。</p>
+            </div>
           </template>
-          <p v-if="inspected.quote" class="caption">{{ inspected.quote }}</p>
+          <blockquote v-if="inspected.quote" class="card-quote">{{ inspected.quote }}</blockquote>
           <keyword-notes :card="inspected"></keyword-notes>
           <template v-for="number in inspected.spawns" :key="number">
             <p v-if="cards[number]"><b>衍生 · {{ cards[number].name }}</b>　{{ description(cards[number].description) }}</p>
@@ -435,7 +449,8 @@
             <illustration :number="deck.hero"></illustration>
             <h4>{{ journey.heroName }} · {{ journey.heroTitle }}</h4>
             <p>生命 {{ cards[deck.hero].life }}　负载 {{ cost(cards[deck.hero].elements_gain) }}</p>
-            <p class="caption">{{ river?'「希望呼唤」入场时将化为「团结的希望」。':journey.mechanic }}</p>
+            <p v-if="river" class="caption">蕾曦娅入场时，将技能池中的「希望呼唤」替换为「团结的希望」。</p>
+            <button v-else class="plain" @click="inspect(deck.hero)">旅程能力 · {{ journey.power?.name }}　›</button>
           </div>
           <nav v-else class="tabs" aria-label="筛选行囊">
             <button v-for="(label,kind) in {all:'全部',main:'主卡',skills:'技能'}" :key="kind"

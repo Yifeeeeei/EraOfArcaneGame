@@ -30,8 +30,34 @@
     </span>`,
   };
 
+  // Shared between the opening page and the hero reader. Only a confirmed
+  // token exchange changes the cost shown on the current journey.
+  const JourneyPower = {
+    props: { power: Object, aided: Boolean },
+    template: `<section class="travel-power" :aria-label="'旅程能力 · ' + power.name">
+      <div class="power-head">
+        <svg viewBox="0 0 40 40" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+          <g v-if="power.id==='drum'">
+            <ellipse cx="20" cy="17" rx="15" ry="5.5"/>
+            <path d="M5 17v13a15 5.5 0 0 0 30 0V17M6 20l6 14 8-11.5L28 34l6-14M4 3l13 12M36 3 23 15"/>
+            <circle cx="17" cy="15" r="1.7"/><circle cx="23" cy="15" r="1.7"/>
+          </g>
+          <g v-else>
+            <path d="M25 4a16 16 0 1 0 11 21A15 15 0 0 1 25 4Z"/>
+            <path d="M28 8q0 8-6 8 6 0 6 7 0-7 6-7-6 0-6-8ZM11 15q-4 10 6 15"/>
+          </g>
+        </svg>
+        <div><small>旅程能力</small><h3>{{ power.name }}</h3></div>
+        <slot></slot>
+      </div>
+      <div class="power-trade"><b>{{ aided ? power.upgradedCost : power.cost }}</b><i aria-hidden="true">→</i><strong>{{ power.gain }}</strong></div>
+      <div class="power-rule">每个己方出牌阶段限一次。{{ power.rule }}</div>
+      <div v-if="aided" class="power-aid">{{ power.upgrade }}</div>
+    </section>`,
+  };
+
   createApp({
-    components: { Illustration, KeywordNotes: ArcaneCardKeywords.component },
+    components: { Illustration, JourneyPower, KeywordNotes: ArcaneCardKeywords.component },
     setup() {
       const s = shallowRef(null), ready = ref(false), busy = ref(false);
       const library = shallowRef([]), journey = shallowRef({});

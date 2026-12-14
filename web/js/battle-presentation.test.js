@@ -20,6 +20,24 @@ test("adventure warnings enter the public log once and keep the stated power", (
   assert.equal(P.publicEvent({...d, player:0}, String), null);
 });
 
+test("冒险记录区分旅程能力、关卡事件和三卷各自的轮末效果", () => {
+  for (const [kind, label, message] of [
+    ["command", "军令", "先锋入列 · 获得 1 军令"],
+    ["drum", "旅程能力", "擂鼓 · 消耗 3 军令"],
+    ["moon", "旅程能力", "借月 · 支付 1 生命"],
+    ["hazard", "关卡", "黑松林 · 伙伴获得1层点燃"],
+    ["tide", "轮末", "暗河涨潮 · 第 13 轮结束"],
+    ["tide", "轮末", "长夜将尽 · 第 13 轮结束"],
+    ["tide", "轮末", "月蚀 · 第 13 轮结束"],
+    ["miss", "归剑", "中列没有可选目标，剑光消散。"],
+    ["unknown", "冒险", "新的旅程"],
+  ]) {
+    const entry = P.publicEvent({type:"adventure", player:-1, data:{kind, message}}, String);
+    assert.equal(entry.label, label, kind);
+    assert.equal(entry.text, message);
+  }
+});
+
 test("attack previews use paired boosts, including zero power, and keep damage separate", () => {
   const main = {instance_id:"m", attack:99, power:1, effective_attack_power:3};
   const boost = {instance_id:"b", effective_attack_boost_power:3, effective_attack_boost_power_by_main:{m:5}};

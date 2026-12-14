@@ -361,5 +361,5 @@ func (e *Engine) resolveEncounter() {
 			return
 		}
 	}
-	e.adventureBladeEvent("miss", a.blade, power, "中列没有可选目标，归剑沉入暗河。")
+	e.adventureBladeEvent("miss", a.blade, power, "中列没有可选目标，剑光消散。")
 }

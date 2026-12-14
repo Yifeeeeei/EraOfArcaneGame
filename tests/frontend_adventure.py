@@ -88,7 +88,11 @@ async def check(browser):
         assert not await page.evaluate("ArcaneMatchSessions.list().some(s => s.player_id.startsWith('adv_'))")
         assert "player_id" not in page.url and code not in page.url
         await page.click("[data-adventure-guide]")
-        await page.locator(".river-notes[open]").wait_for()
+        notes = page.locator(".river-notes[open]")
+        await notes.wait_for()
+        if node in ("c_gate", "m_rose"):
+            cost = "消耗 3 军令" if node == "c_gate" else "支付 1 生命"
+            assert cost in await notes.inner_text()
         await page.keyboard.press("Escape")
         return [card["number"] for card in snapshot["you"]["hand"]]
 
@@ -99,6 +103,7 @@ async def check(browser):
         await page.click("[data-result-return]")
 
     page = await client(390, 844)
+    assert not await page.locator(".prelude .travel-power").count()
     await page.click("[data-adventure-start]")
     await page.wait_for_selector("[data-adventure-enter]")
     encounter = page.locator("#encounter")
@@ -163,12 +168,34 @@ async def check(browser):
     ]:
         await returning.click(".home")
         await returning.click(f"[data-adventure-journey={volume}]")
+        name, cost, gain = {
+            "crown": ("擂鼓", "消耗 3 军令", "获得 2 火、2 护盾，抽 1 张牌"),
+            "moon": ("借月", "支付 1 生命", "获得 2 暗，抽 1 张牌"),
+        }[volume]
+        preview = returning.locator(".prelude .travel-power")
+        assert await preview.locator("h3").inner_text() == name
+        assert await preview.locator(".power-trade b").inner_text() == cost
+        assert await preview.locator(".power-trade strong").inner_text() == gain
+        rule = await preview.locator(".power-rule").inner_text()
+        assert "每个己方出牌阶段限一次" in rule
+        assert ("从手牌召唤" if volume == "crown" else "至少保留 1 生命") in rule
+        await returning.click("[data-hero-info]")
+        reader = returning.locator("#inspect[open] .hero-reader")
+        assert hero in await reader.locator(".card-identity").inner_text()
+        assert await reader.locator(".card-rules h3").inner_text() == "人物技能"
+        assert await reader.locator(".card-rules p").inner_text()
+        assert await reader.locator(".travel-power h3").inner_text() == name
+        assert await reader.locator(".power-rule").inner_text() == rule
+        await returning.keyboard.press("Escape")
         await returning.click("[data-adventure-camp]")
         await returning.locator("#camp[open] .card-name").first.wait_for()
         await returning.keyboard.press("Escape")
         await returning.click("[data-adventure-start]")
         await returning.wait_for_selector("[data-adventure-enter]")
         assert await returning.locator("[data-adventure-node]").count() == 8
+        await returning.click(".party .portrait")
+        assert await reader.locator(".power-trade b").inner_text() == cost
+        await returning.keyboard.press("Escape")
         codes[volume] = await returning.evaluate("ArcaneAdventure.code()")
         assert len(set(codes.values())) == len(codes)
 
