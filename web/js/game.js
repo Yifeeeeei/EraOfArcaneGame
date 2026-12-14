@@ -171,27 +171,45 @@
             }
             const tutorial = computed(() => gameState.value?.tutorial || null);
             function tutorialAllows(action, card = null) { return ArcaneTutorial.permits(tutorial.value, action, card?.instance_id); }
-            const tutorialPool = computed(() => (myState.value.skill_pool || []).filter(card => !tutorial.value || tutorial.value.lesson_skill_ids?.includes(card.instance_id)));
-            const tutorialArchivedHand = computed(() => !tutorial.value ? [] : myHand.value.filter(card => card.instance_id !== tutorial.value.card_id));
-            const tutorialUnusedSkills = computed(() => !tutorial.value ? [] : (myState.value.skill_pool || []).filter(card => !tutorial.value.lesson_skill_ids?.includes(card.instance_id)));
-            async function restartTutorial() {
-                if (actionBusy.value) return;
+            const currentLesson = computed(() => ArcaneTutorial.lessons.find(l => l.id === tutorial.value?.lesson_id));
+            const nextLesson = computed(() => currentLesson.value &&
+                ArcaneTutorial.lessons[ArcaneTutorial.lessons.indexOf(currentLesson.value) + 1]);
+            const openingLesson = ref(false);
+            const lessonError = ref('');
+            function restartTutorial() { return openLesson(tutorial.value.lesson_id); }
+            async function openLesson(id) {
+                if (openingLesson.value || actionBusy.value) return;
+                openingLesson.value = true;
+                lessonError.value = '';
                 try {
-                    const room = await ArcaneUI.request('/api/tutorial/create', {method:'POST'});
+                    const room = await ArcaneUI.request(ArcaneTutorial.lessonURL(id), {method:'POST'});
                     ArcaneMatchSessions.remove(roomID, playerID);
                     location.href = ArcaneMatchSessions.url({room:room.room_id,player_id:room.player_id,player_name:playerName || '新旅法师',deck_code:room.deck_code});
-                } catch (error) { decisionError.value = error.message; }
+                } catch (error) {
+                    lessonError.value = error.message;
+                    openingLesson.value = false;
+                }
             }
             function continueTutorial() { sendAction('tutorial_continue', {}, null, true); }
             async function locateTutorial(scroll = true) {
                 const course = tutorial.value;
                 if (!course) return;
-                if (course.focus === 'skills') railTab.value = 'skills';
+                if (course.focus === 'skills' || course.allowed?.action === 'learn_skill') railTab.value = 'skills';
                 else if (course.focus === 'hand' || ['summon','equip'].includes(course.allowed?.action)) railTab.value = 'hand';
-                const card = findVisibleCard(tutorialDefenseHint.value?.cardId || course.card_id);
+                const id = tutorialDefenseHint.value?.cardId || tutorialBoost.value?.instance_id || course.card_id;
+                const card = findVisibleCard(id);
+                const inHand = myHand.value.findIndex(c => c.instance_id === id);
+                const inPool = skillPool.value.findIndex(c => c.instance_id === id);
+                if (inHand >= 0) {
+                    railTab.value = 'hand';
+                    fanPage.value = Math.floor(inHand / fanSize.value);
+                } else if (inPool >= 0) {
+                    railTab.value = 'skills';
+                    poolPage.value = Math.floor(inPool / poolSize.value);
+                }
                 if (card) previewCard(card);
                 await nextTick();
-                ArcaneTutorial.highlight(course, tutorialDefenseHint.value);
+                ArcaneTutorial.highlight(course, tutorialDefenseHint.value, tutorialBoost.value?.instance_id);
                 const focus = (tutorialDefenseHint.value?.selector && document.querySelector(tutorialDefenseHint.value.selector)) || [...document.querySelectorAll('.tutorial-focus')].find(node => node.getClientRects().length);
                 if (scroll) focus?.scrollIntoView({block:'nearest',inline:'nearest'});
             }
@@ -665,14 +683,14 @@
             const fanRack = computed(() => ArcaneBoardView.rack(rackWidth.value, fanCards.value.length, fanLayout.value, fanSpread.value));
             const fanSize = computed(() => compactDock.value
                 ? ArcaneBoardView.rack(rackWidth.value, myHand.value.length, fanLayout.value, fanSpread.value).size : 7);
-            const fanPageCount = computed(() => tutorial.value ? 1 : Math.max(1, Math.ceil(myHand.value.length / fanSize.value)));
+            const fanPageCount = computed(() => Math.max(1, Math.ceil(myHand.value.length / fanSize.value)));
             const currentFanPage = computed(() => Math.min(fanPage.value, fanPageCount.value - 1));
-            const fanCards = computed(() => tutorial.value ? myHand.value.filter(card => card.instance_id === tutorial.value.card_id)
-                : myHand.value.slice(currentFanPage.value * fanSize.value, (currentFanPage.value + 1) * fanSize.value));
-            const poolSize = computed(() => compactDock.value ? ArcaneBoardView.rack(rackWidth.value, tutorialPool.value.length, 'pool').size
-                : Math.max(1, tutorialPool.value.length));
-            const poolPages = computed(() => Math.max(1, Math.ceil(tutorialPool.value.length / poolSize.value)));
-            const poolCards = computed(() => tutorialPool.value.slice(poolPage.value * poolSize.value, (poolPage.value + 1) * poolSize.value));
+            const fanCards = computed(() => myHand.value.slice(currentFanPage.value * fanSize.value, (currentFanPage.value + 1) * fanSize.value));
+            const skillPool = computed(() => myState.value.skill_pool || []);
+            const poolSize = computed(() => compactDock.value ? ArcaneBoardView.rack(rackWidth.value, skillPool.value.length, 'pool').size
+                : Math.max(1, skillPool.value.length));
+            const poolPages = computed(() => Math.max(1, Math.ceil(skillPool.value.length / poolSize.value)));
+            const poolCards = computed(() => skillPool.value.slice(poolPage.value * poolSize.value, (poolPage.value + 1) * poolSize.value));
             const poolRack = computed(() => ArcaneBoardView.rack(rackWidth.value, poolCards.value.length, 'pool'));
             watch(poolPages, count => { poolPage.value = Math.min(poolPage.value, count - 1); });
             watch(fanSize, (size, previous) => {
@@ -696,7 +714,6 @@
                 if (event.key === 'Escape') { fanPreviewID.value = ''; return; }
                 if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
                 event.preventDefault();
-                if (tutorial.value) return;
                 const index = myHand.value.findIndex(c => c.instance_id === card.instance_id);
                 const target = event.key === 'Home' ? 0 : event.key === 'End' ? myHand.value.length - 1 : Math.max(0, Math.min(myHand.value.length - 1, index + (event.key === 'ArrowRight' ? 1 : -1)));
                 fanPage.value = Math.floor(target / fanSize.value);
@@ -1689,7 +1706,7 @@
                 }
                 if (tutorial.value && activeTargetSpell()) {
                     const d = tutorial.value.allowed?.data || {};
-                    if (ownerSlot !== d.target_owner || col !== d.target_col || row !== d.target_row) return;
+                    if (tutorialBoost.value || ownerSlot !== d.target_owner || col !== d.target_col || row !== d.target_row) return;
                 }
                 if (ownerSlot === mySlot.value && selectedHandCard.value && isHandCompanionCard(selectedHandCard.value) && canSummonAt(col, row)) {
                     summonCard(selectedHandCard.value, col, row);
@@ -2226,8 +2243,17 @@
             });
             const pendingExtraTargetCast = ref(null);
 
+            const tutorialBoost = computed(() => {
+                if (!tutorial.value || !selectedMainSpell.value) return null;
+                const ids = tutorial.value.allowed?.data?.boost_ids || [];
+                return findVisibleCard(ids.find(id => !selectedBoostSkills.value.includes(id)));
+            });
+            watch(tutorialBoost, async () => {
+                await nextTick();
+                ArcaneTutorial.highlight(tutorial.value, tutorialDefenseHint.value, tutorialBoost.value?.instance_id);
+            });
             function canBoostWith(skill) {
-                if (tutorial.value) return false;
+                if (tutorial.value && !tutorial.value.allowed?.data?.boost_ids?.includes(skill?.instance_id)) return false;
                 const main = selectedMainSpell.value;
                 if (!main || !skill || !isMyTurn.value || gameState.value?.phase !== 'main') return false;
                 if (main.can_be_boosted === false || skill.instance_id === main.instance_id) return false;
@@ -2500,10 +2526,12 @@
 
             const defenseReactionCard = ref(null);
             const defenseStep = ref(0);
-            const tutorialDefenseHint = computed(() => ArcaneTutorial.defenseHint(tutorial.value, defenseStep.value, defenseSelected.value, defenseOverexertSelected.value));
+            const tutorialDefenseHint = computed(() => ArcaneTutorial.defenseHint(tutorial.value, defenseStep.value,
+                defenseSelected.value, defenseOverexertSelected.value, defenseBoostSelected.value,
+                id => findVisibleCard(id)?.name || '高亮卡牌'));
             watch(tutorialDefenseHint, async (hint, previous) => {
                 await nextTick();
-                ArcaneTutorial.highlight(tutorial.value, tutorialDefenseHint.value);
+                ArcaneTutorial.highlight(tutorial.value, tutorialDefenseHint.value, tutorialBoost.value?.instance_id);
                 if (hint && hint.step !== previous?.step) {
                     const panel = document.querySelector('.defense-panel .decision-scroll');
                     if (panel) panel.scrollTop = 0;
@@ -2593,6 +2621,7 @@
             function goDefenseStep(step) {
                 if (actionBusy.value || (step>0 && !hasDefenseSource() && !defenseReactionCard.value)) return;
                 if (step === 1 && defenseReactionCard.value) return;
+                if (tutorialDefenseHint.value && step >= 2 && !tutorialDefenseHint.value.canAdvance) return;
                 if (tutorialDefenseHint.value && step === 3 && !tutorialDefenseHint.value.canReview) return;
                 defensePickMode.value='normal'; defenseStep.value=step; revalidateDefenseDraft();
                 locatedDefenseID.value=''; defenseLocateMessage.value='';
@@ -2824,7 +2853,7 @@
             }
 
             function canUseSkillAsDefenseBoost(skill) {
-                if (tutorial.value) return false;
+                if (tutorial.value && !tutorial.value.allowed?.data?.boost_ids?.includes(skill?.instance_id)) return false;
                 if (!isSkillReady(skill)) return false;
 
                 return !!skill.can_defense_boost;
@@ -3399,7 +3428,7 @@
             }
 
             function canUseUltimate(unit) {
-                if (tutorial.value) return false;
+                if (tutorial.value && (!tutorialAllows('use_ability', unit) || tutorial.value.allowed.data.ability_type !== 'ultimate')) return false;
                 if (!unit || !unit.has_ultimate) return false;
                 if (activeStatus(unit, '石化')) return false;
                 if (unit.ultimate_requires_tap && (unit.is_horizontal || activeStatus(unit, '眩晕') || unit.statuses?.['冷却'] > 0)) return false;
@@ -3936,15 +3965,16 @@
                 if (!tutorial.value) return;
                 hideContextMenu();
                 if (tutorial.value.completed) {
-                    try { localStorage.setItem('eraofarcane.tutorial.first-duel-v1', 'complete'); } catch {}
+                    ArcaneTutorial.finish(tutorial.value.lesson_id);
                     return;
                 }
                 await locateTutorial(innerWidth >= 1100);
+                if (tutorial.value?.reading && mobileViewport.matches) openMobileSection('tutorial-guide');
             });
             watch(workspaceMode, (mode) => {
                 if (!mobileViewport.matches || isSpectator) return;
                 if (mode !== 'idle') openMobileSection('decision');
-                else if (mobileSection.value === 'decision') openMobileSection('arena');
+                else if (mobileSection.value === 'decision' && !tutorial.value?.reading) openMobileSection('arena');
             });
             watch([selectedHandCard, selectedAttacker, selectedMainSpell], ([card, attacker, spell]) => {
                 if (!mobileViewport.matches || workspaceMode.value !== 'idle' || !(card || attacker || spell)) return;
@@ -4024,7 +4054,7 @@
             });
 
             return {
-                tutorial, tutorialDefenseHint, tutorialAllows, tutorialPool, tutorialUnusedSkills, tutorialArchivedHand, continueTutorial, locateTutorial, restartTutorial,
+                tutorial, currentLesson, nextLesson, openLesson, openingLesson, lessonError, tutorialDefenseHint, tutorialBoost, tutorialAllows, continueTutorial, locateTutorial, restartTutorial,
                 crest: ArcaneUI.crest, artAttrs: ArcaneUI.artAttrs, showInspector, defenseReactionCard, resultDismissed, resultRevealTimer, revealResult, copyRoomLink, returnToLobby,
                 adventure, riverBook, riverTitle, riverPlace, riverSeat, homeURL, riverReturn, toggleRiverAid,
                 waitingHero, waitingCounts, playerName, resultKind, resultTitle, resultMotto, resultHero, resultSummary, slotStyle, squareAreaCells,

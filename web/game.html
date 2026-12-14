@@ -68,7 +68,6 @@
                 <p v-else-if="!error && connectionStatus !== '此席位已在其他页面连接'">正在为你打开这场对决。</p>
                 <div v-if="error" class="error-msg">{{ error }}</div>
                 <div class="scene-actions"><button v-if="gameState" data-reconnect class="btn btn-primary" @click="reloadMatch">重连并同步</button><a :href="homeURL" class="btn">{{ riverSeat ? '返回暗河' : '返回大厅' }}</a></div>
-                <details v-if="tutorialUnusedSkills.length" class="tutorial-unused"><summary>本教程暂不用的技能（{{ tutorialUnusedSkills.length }} 张）</summary><button v-for="card in tutorialUnusedSkills" :key="card.instance_id" class="mini-btn" data-inspect @click="showCardDetail(card)">{{ card.name }} · 查看</button></details>
                 <p v-if="gameState" class="connection-footnote">刚才的行动不会自动重发。<br>连接恢复后，请先核对战场与当前决策。</p>
             </div>
         </div>
@@ -134,8 +133,16 @@
                 <div class="result-motto">{{ adventure ? riverTitle : resultMotto }}</div>
                 <p v-if="gameState.bot_error" class="notice-error" role="alert">{{ gameState.bot_error }}</p>
                 <div class="result-stats"><div><strong>{{ String(gameState.turn_number || 0).padStart(2,'0') }}</strong><small>结束回合</small></div><div v-if="resultHero"><strong>{{ resultHero.current_life }} / {{ resultHero.max_life ?? resultHero.life }}</strong><small>{{ isSpectator ? (gameState.winner === -2 ? '玩家1人物生命' : '获胜人物生命') : '人物剩余生命' }}</small></div><div><strong>{{ roomID }}</strong><small>对局房间</small></div></div>
-                <div v-if="tutorial?.completed" class="tutorial-complete"><h3>教程完成</h3><p>你已亲手召唤、装备、学习技能、完成法术攻防与弃牌，并击败敌方人物。可以回到大厅，用预组开始单人练习。</p><button class="btn" @click="restartTutorial">再练一次</button></div>
-                <p class="result-summary">{{ resultSummary }}</p><p class="result-hero-name">{{ resultHero?.name }}</p>
+                <div v-if="tutorial?.completed" class="tutorial-complete">
+                    <h3>{{ currentLesson?.title }} · 已完成</h3><p>{{ currentLesson?.recap }}</p>
+                    <p role="alert" v-if="lessonError">{{ lessonError }}</p>
+                    <nav>
+                        <a class="btn" href="/?mode=tutorial">课程目录</a>
+                        <button class="btn" :disabled="openingLesson" @click="restartTutorial">再练一次</button>
+                        <button v-if="nextLesson" data-tutorial-next class="btn btn-primary" :disabled="openingLesson" @click="openLesson(nextLesson.id)">下一课 · {{ nextLesson.title }}</button>
+                        <a v-else class="btn btn-primary" href="/?mode=solo">单人练习</a>
+                    </nav>
+                </div>
                 <div class="scene-actions"><button class="btn" @click="resultDismissed=true; localLogOpen=false; openMobileSection('battle-log')">查看战场与记录</button><a :href="homeURL" class="btn btn-primary" data-result-return>{{ riverSeat ? riverReturn : '返回大厅' }} →</a></div>
             </div>
         </div>
@@ -275,7 +282,7 @@
 
             <!-- ── LEFT SIDEBAR ── -->
             <div class="sidebar-left" id="players">
-                <tutorial-guide v-if="tutorial && gameState.phase !== 'game_over'" :course="tutorial" :defense="tutorialDefenseHint" :busy="actionBusy" @continue="continueTutorial" @locate="locateTutorial" @restart="restartTutorial" @exit="returnToLobby"></tutorial-guide>
+                <tutorial-guide v-if="tutorial && gameState.phase !== 'game_over'" :course="tutorial" :defense="tutorialDefenseHint" :busy="actionBusy || openingLesson" :error="lessonError" @continue="continueTutorial" @locate="locateTutorial" @restart="restartTutorial" @exit="returnToLobby"></tutorial-guide>
 
                 <!-- Opponent Panel -->
                 <div v-if="!isTeamMatch" class="player-panel is-opponent">
@@ -821,7 +828,7 @@
                                 <div class="sp-cost" v-html="costHTML(learnCost(card))"></div>
                             </div>
                             <button class="mini-btn" @click.stop="showCardDetail(card)">查看</button>
-                            <button class="mini-btn" @click.stop="learnSkill(card)" :disabled="!canLearnSkill(card)">学习</button><div class="sp-learn-hint">{{ canLearnSkill(card) ? '可以学习' : missingCostText(learnCost(card)) }}</div>
+                            <button class="mini-btn" @click.stop="learnSkill(card)" :disabled="!canLearnSkill(card)">学习</button><div class="sp-learn-hint">{{ canLearnSkill(card) ? '可以学习' : tutorial ? '查看技能' : missingCostText(learnCost(card)) }}</div>
                         </div>
                     </div>
                 </div>
@@ -986,7 +993,7 @@
                     </div>
                 </div>
                 <nav class="defense-steps" aria-label="防御步骤">
-                    <button v-for="(label,index) in ['主防','强化','透支','付款']" :aria-current="defenseStep===index?'step':null" :disabled="(index>0 && !defenseSelected.length && !defenseScrollSelected.length && !defenseReactionCard) || (index===1 && !!defenseReactionCard) || (tutorialDefenseHint && index===3 && !tutorialDefenseHint.canReview)" @click="goDefenseStep(index)">{{ index+1 }} · {{ label }}</button>
+                    <button v-for="(label,index) in ['主防','强化','透支','付款']" :aria-current="defenseStep===index?'step':null" :disabled="(index>0 && !defenseSelected.length && !defenseScrollSelected.length && !defenseReactionCard) || (index===1 && !!defenseReactionCard) || (tutorialDefenseHint && index>=2 && !tutorialDefenseHint.canAdvance) || (tutorialDefenseHint && index===3 && !tutorialDefenseHint.canReview)" @click="goDefenseStep(index)">{{ index+1 }} · {{ label }}</button>
                 </nav>
                 <div class="decision-scroll">
                 <section v-if="tutorialDefenseHint" class="tutorial-defense-coach" aria-live="polite"><small>本教程 · 当前操作</small><h3>{{ tutorialDefenseHint.title }}</h3><p>{{ tutorialDefenseHint.text }}</p><button v-if="tutorialDefenseHint.cardId" class="btn tutorial-defense-choice" :disabled="actionBusy" @click="pickDefenseCard(tutorialDefenseHint.cardId)">{{ tutorialDefenseHint.choiceLabel }}</button></section>
@@ -1013,7 +1020,7 @@
                 <div class="defense-step-actions">
                     <button v-if="defenseStep===0 && availableReactionSkills.length" @click="defensePickMode=defensePickMode==='reaction'?'normal':'reaction'">选择响应牌</button>
                     <button v-if="defenseStep===1 && defensePowerConsumeCandidates.length" @click="defensePickMode='consume'">可选消耗</button>
-                    <button class="btn btn-primary step-advance" v-if="defenseStep===1" @click="goDefenseStep(2)">{{ defenseBoostSelected.length?'完成强化':'跳过强化' }} → 透支</button>
+                    <button class="btn btn-primary step-advance" v-if="defenseStep===1" :disabled="tutorialDefenseHint && !tutorialDefenseHint.canAdvance" @click="goDefenseStep(2)">{{ defenseBoostSelected.length?'完成强化':'跳过强化' }} → 透支</button>
                     <button class="btn btn-primary step-advance" v-if="defenseStep===2" :disabled="tutorialDefenseHint && !tutorialDefenseHint.canReview" @click="goDefenseStep(3)">核对付款 →</button>
                     <button class="mini-btn step-back" v-if="defenseStep>0" @click="goDefenseStep(defenseStep===2 && defenseReactionCard ? 0 : defenseStep-1)">{{ defenseStep===1?'← 换主防':'← 返回' }}</button>
                 </div>
@@ -1328,7 +1335,8 @@
                     <div v-if="selectedMainSpell" class="local-selection">
                         <strong data-attack-summary="main">{{ selectedMainSpell.is_sorcery ? '咒术' : '主攻' }} · {{ selectedMainSpell.name }}</strong>
                         <p>当前费用 {{ costLabel(attackActionCost(selectedMainSpell, selectedBoostSkills)) }}</p>
-                        <p v-if="tutorial">本教程只使用这张主法术，当前不添加强化。</p>
+                        <button v-if="tutorialBoost" class="btn btn-primary tutorial-add-boost" @click="toggleBoostSkill(tutorialBoost)">强化 · {{ tutorialBoost.name }}</button>
+                        <p v-else-if="tutorial && !attackBoostCards.length">单独施放，点击战场上的高亮落点。</p>
                         <template v-else-if="selectedMainSpell.can_be_boosted">
                             <div class="attack-boost-list" aria-live="polite">
                                 <span>强化 · {{ attackBoostCards.length }} 张</span>
@@ -1366,7 +1374,6 @@
                     <span>{{ currentFanPage+1 }} / {{ fanPageCount }}</span>
                     <button data-inspect @click="changeFanPage(1)" :disabled="currentFanPage+1 >= fanPageCount" aria-label="下一页手牌">›</button>
                 </div>
-                <details v-if="tutorialArchivedHand.length" class="tutorial-unused"><summary>本教程暂不用的手牌（{{ tutorialArchivedHand.length }} 张）· 仍计入手牌数量</summary><button v-for="card in tutorialArchivedHand" :key="card.instance_id" class="mini-btn" data-inspect @click="showCardDetail(card)">{{ card.name }} · 查看</button></details>
                 <div v-if="isSpectator" class="waiting">观战：手牌不可见</div>
                 <div v-else-if="!myHand.length" class="empty-hand">暂无手牌</div>
                 <div v-else class="hand-cards card-rack" :style="fanRack.style" :class="{'dense-fan':fanRack.dense}">

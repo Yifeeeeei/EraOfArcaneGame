@@ -11,6 +11,7 @@
     <script src="assets/card-art-index.js"></script>
     <script src="js/arcane-ui.js"></script>
     <script src="js/arcane-audio.js" data-music="throne"></script>
+    <script src="js/tutorial.js"></script>
     <script src="js/deck-store.js"></script>
     <script src="js/match-sessions.js"></script>
     <script src="js/preconstructed-picker.js"></script>
@@ -57,16 +58,16 @@
             <span class="mode-number" aria-hidden="true">II</span>
             <span class="mode-copy"><small>PRACTICE</small><strong>单人模式</strong><span>挑选对手，磨炼卡组</span></span>
           </button>
-          <button class="mode-choice" data-mode="tutorial" @click="openMode('tutorial')">
-            <img class="mode-art" src="assets/hall/4511103.webp" alt="" fetchpriority="high">
-            <span class="mode-number" aria-hidden="true">III</span>
-            <span class="mode-copy"><small>FIRST STEPS</small><strong>新手教程</strong><span>跟随指引，完成第一场对局</span></span>
-          </button>
           <a class="mode-choice" data-mode="adventure" href="/adventure.html">
             <img class="mode-art" src="assets/adventure/bridge.webp" alt="">
-            <span class="mode-number" aria-hidden="true">IV</span>
+            <span class="mode-number" aria-hidden="true">III</span>
             <span class="mode-copy"><small>ADVENTURE</small><strong>冒险模式</strong><span>暗河归途 · 单人战役</span></span>
           </a>
+          <button class="mode-choice" data-mode="tutorial" @click="openMode('tutorial')">
+            <img class="mode-art" src="assets/hall/4511103.webp" alt="" fetchpriority="high">
+            <span class="mode-number" aria-hidden="true">IV</span>
+            <span class="mode-copy"><small>FIRST STEPS</small><strong>新手教程</strong><span>四堂实战课 · 从入门到进阶</span></span>
+          </button>
         </nav>
       </main>
       <main v-else class="lobby-layout" :class="{'lobby-layout--tutorial':mode==='tutorial'}">
@@ -200,13 +201,27 @@
             </div>
           </div>
           <section v-else class="tutorial-entry surface" data-tutorial-menu>
-            <div class="eyebrow">YOUR FIRST DUEL</div>
-            <h2>认识你的第一场对局</h2>
-            <p>从牌面、元素和负载开始，亲手召唤伙伴、学习技能、进行法术攻防，直到击败敌方人物。</p>
-            <ol class="tutorial-outline"><li>认识战场与卡牌</li><li>取得元素，建立自己的场面</li><li>学习法术，完成进攻与防御</li><li>掌握回合流程，赢得对局</li></ol>
-            <p class="muted">按提示逐步操作，无需准备卡组。</p>
-            <div v-if="error" class="notice-error" role="alert">{{ error }}</div>
-            <button class="btn btn-primary enter-match" data-tutorial-start @click="startTutorial" :disabled="busy">{{ busy ? '正在准备…' : '开始教程' }}</button>
+            <div class="lesson-list">
+              <div class="lesson-heading">实战课程 <span>已完成 {{ completedLessons.length }} / {{ lessons.length }}</span></div>
+              <button v-for="(item,index) in lessons" :key="item.id" class="lesson-row" :disabled="busy"
+                :data-tutorial-lesson="item.id" :aria-pressed="lesson.id===item.id" @click="chooseLesson(index)">
+                <span class="lesson-number">{{ item.numeral }}</span>
+                <span><strong>{{ item.title }}</strong><small>{{ item.topics }}</small></span>
+                <span class="lesson-mark" v-if="completedLessons.includes(item.id)" aria-label="已完成">✓</span>
+              </button>
+            </div>
+            <article class="lesson-preview" :key="lesson.id">
+              <div class="lesson-scene">
+                <img v-if="cards[lesson.art]" v-bind="artAttrs(cards[lesson.art])" alt="" @error="imageError">
+                <div><small>第{{ ['一','二','三','四'][lessonIndex] }}课　·　{{ lesson.hero }}</small>
+                  <h2>{{ lesson.title }}</h2></div>
+              </div>
+              <p>{{ lesson.intro }}</p>
+              <div v-if="error" class="notice-error" role="alert">{{ error }}</div>
+              <footer><span>使用教学牌组</span>
+                <button class="btn btn-primary" data-tutorial-start @click="startTutorial" :disabled="busy">{{ busy ? '正在准备…' : completedLessons.includes(lesson.id) ? '再练一次' : '开始练习' }}</button>
+              </footer>
+            </article>
           </section>
         </section>
         <section v-if="mode==='multiplayer'" class="room-browser surface">

@@ -29,3 +29,40 @@ test('defense guidance follows the selected card, skip, tap and final payment', 
   assert.equal(defenseHint({ ...course, reading: true }, 0), null);
   assert.equal(defenseHint(null, 0), null);
 });
+
+test('reserve the main, boost, and all three distinct tap sources before review', () => {
+  const course = { allowed: { action: 'defend', data: {
+    skill_ids: ['retort'], boost_ids: ['shield'], overexert_ids: ['left','right','mask'],
+  } } };
+  const hint = (step, taps, boosts) => defenseHint(course, step, ['retort'], taps, boosts, id => id);
+  assert.equal(hint(1, [], []).cardId, 'shield');
+  assert.equal(hint(1, [], []).canAdvance, false);
+  assert.equal(hint(1, [], ['shield']).canAdvance, true);
+  assert.equal(hint(2, ['right'], ['shield']).cardId, 'left');
+  assert.equal(hint(2, ['right','left'], ['shield']).canReview, false);
+  assert.equal(hint(2, ['right','left','mask'], []).canReview, false);
+  assert.equal(hint(2, ['mask','left','right'], ['shield']).canReview, true);
+  assert(!permits(course, 'defend', 'wrong'));
+});
+
+test('progress is per lesson, preserves the original key, and tolerates blocked storage', () => {
+  const { lessons, completed, finish } = require('./tutorial.js');
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const store = new Map([['eraofarcane.tutorial.first-duel-v1','complete']]);
+  try {
+    Object.defineProperty(globalThis, 'localStorage', { configurable:true, value:{
+      getItem: id => store.get(id), setItem: (id, value) => store.set(id, value),
+    } });
+    assert.deepEqual(lessons.map(l => completed(l.id)), [true,false,false,false]);
+    finish('timing-v1');
+    finish('invalid');
+    assert.equal(store.size, 2);
+    assert.deepEqual(lessons.map(l => completed(l.id)), [true,false,false,true]);
+    Object.defineProperty(globalThis, 'localStorage', { configurable:true, get() {throw Error('blocked');} });
+    assert.doesNotThrow(() => finish('power-v1'));
+    assert.equal(completed('power-v1'),false);
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original);
+    else delete globalThis.localStorage;
+  }
+});

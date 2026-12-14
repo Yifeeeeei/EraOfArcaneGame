@@ -120,8 +120,6 @@
   background: var(--panel-finish);
 }
 .compact-dock .skill-pool-panel { height: 100%; }
-.compact-dock .tutorial-unused { position: absolute; right: 0; top: 5px; width: 115px; z-index: 4; }
-.compact-dock .tutorial-unused[open] { width: min(300px, 68%); }
 
 /* Only the face moves. Each card keeps its own hit strip while the cursor
    sweeps through the overlapping artwork, even during a lift animation. */

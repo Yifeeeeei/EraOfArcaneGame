@@ -259,11 +259,49 @@
   object-fit: cover;
 }
 .solo-description { min-height: 52px; font-size: 14px; line-height: 1.8; margin: 16px 0; color: #c6bc9f; }
-.lobby-layout--tutorial { grid-template-columns: minmax(390px,640px); }
-.tutorial-entry { padding: 28px; }
-.tutorial-entry h2 { font: 25px/1.5 var(--font-display); color: var(--arcane-gold-bright); margin: 12px 0 20px; }
-.tutorial-entry p { line-height: 1.9; font-size: 14px; }
-.tutorial-outline { margin: 26px 0; padding: 18px 18px 18px 40px; border-block: 1px solid var(--arcane-line); color: #d6c69f; font: 15px/2.3 var(--font-display); }
+.lobby-layout--tutorial { grid-template-columns: minmax(0, clamp(960px, 63vw, 1260px)); }
+.tutorial-entry { display: grid; grid-template-columns: 36% 1fr; padding: 0; }
+.lesson-list { padding: 20px; display: grid; grid-template-rows: auto repeat(4,1fr); }
+.lesson-heading, .lesson-preview footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.lesson-heading { padding: 4px 6px 16px; font: 17px var(--font-display); color: #e4c388; }
+.lesson-heading span, .lesson-preview footer span { font: 13px var(--font-body); color: #c3b493; }
+.lesson-row {
+  display: grid; grid-template-columns: 36px 1fr auto; align-items: center; gap: 12px;
+  background: transparent; text-align: left; color: #e5dbc6; cursor: pointer;
+  border: 0; border-top: 1px solid #d1af6d35; padding: 17px 12px;
+}
+.lesson-row[aria-pressed=true] {
+  background: linear-gradient(90deg,#c29a552a,#c29a5507);
+  box-shadow: inset 2px 0 #e5c188; color: #ffdf9e;
+}
+.lesson-row:hover { background-color: #b6904a1c; }
+.lesson-row strong { font: 19px/1.5 var(--font-display); }
+.lesson-row small { display: block; font-size: 13px; color: #bdb196; margin-top: 5px; }
+.lesson-number { font: 21px var(--font-display); text-align: center; color: #bc9d63; }
+.lesson-mark { color: #b8d3ac; }
+.lesson-preview { display: flex; flex-direction: column; border-left: 1px solid var(--arcane-line); min-width: 0; background: #12100e; }
+.lesson-scene { position: relative; isolation: isolate; min-height: clamp(222px,32vh,390px); display: flex; align-items: end; flex: 1; }
+.lesson-scene img, .lesson-scene::before { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lesson-scene img { z-index: -2; object-fit: cover; object-position: var(--art-position,50% 36%); }
+.lesson-scene::before { content: ""; background: linear-gradient(180deg,transparent 20%,#12100e2b 45%,#12100ef2 96%,#12100e); z-index: -1; }
+.lesson-scene > div { margin: 0 5%; text-shadow: 0 2px 6px #000; }
+.lesson-scene small { color: #f3ce8e; letter-spacing: .12em; }
+.lesson-scene h2 { font: clamp(28px,2vw,38px)/1.4 var(--font-display); color: #fff0d5; margin: 8px 0; }
+.lesson-preview > p { line-height: 1.9; color: #e4d8be; font-size: 15px; margin: 5px 5% 20px; }
+.lesson-preview footer { border-top: 1px solid #d1af6d41; padding: 18px 0 22px; margin: 0 5%; }
+.lesson-preview footer .btn { min-width: min(46%, 200px); }
+@media (max-width: 999px) {
+  .lobby-layout--tutorial .tutorial-entry { padding: 0; grid-template-columns: minmax(0,1fr); }
+  .lesson-list { padding: 10px; grid-template-rows: auto 1fr 1fr; grid-template-columns: 1fr 1fr; }
+  .lesson-heading { grid-column: 1/-1; padding: 2px 4px 10px; }
+  .lesson-row { grid-template-columns: auto 1fr auto; gap: 6px; padding: 10px 6px; }
+  .lesson-row strong, .lesson-number { font-size: 15px; }
+  .lesson-row small { display: none; }
+  .lesson-preview { border: 0; border-top: 1px solid var(--arcane-line); }
+  .lesson-scene { min-height: clamp(144px,24svh,250px); }
+  .lesson-preview > p { font-size: 14px; margin-bottom: 12px; }
+  .lesson-preview footer { padding: 12px 0; }
+}
 @media (max-width: 999px) {
   .lobby-page { min-width: 0; }
   .lobby-layout, .lobby-layout--tutorial { grid-template-columns: minmax(0, 1fr); max-width: 700px; gap: 24px; }
@@ -499,4 +537,11 @@
   .mode-copy small::before { display: none; }
   .mode-copy strong { padding: 0; font-size: 23px; }
   .mode-copy > span { font-size: 11px; }
+}
+
+@media (max-width: 640px) {
+  .lobby-layout--tutorial { padding-block: 10px; }
+  .lobby-layout--tutorial .lobby-welcome > :is(.eyebrow,.welcome-rule,.release-label) { display: none; }
+  .lobby-layout--tutorial .mode-back { margin-bottom: 4px; }
+  .lobby-layout--tutorial .lobby-welcome > h1 { font-size: 27px; margin-bottom: 12px; }
 }

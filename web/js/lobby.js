@@ -11,6 +11,20 @@
         return Object.hasOwn(modeNames, params.get('mode')) ? params.get('mode') : params.has('room') ? 'multiplayer' : '';
       }
       const mode = ref(modeFromURL());
+      const lessons = ArcaneTutorial.lessons;
+      const completedLessons = ref([]);
+      const lessonIndex = ref(0);
+      const lesson = computed(() => lessons[lessonIndex.value]);
+      function refreshLessons(event) {
+        if (event && !event.persisted) return;
+        completedLessons.value = lessons.filter(l => ArcaneTutorial.completed(l.id)).map(l => l.id);
+        lessonIndex.value = Math.max(0, lessons.findIndex(l => !completedLessons.value.includes(l.id)));
+      }
+      function chooseLesson(index) {
+        lessonIndex.value = index;
+        error.value = '';
+      }
+      refreshLessons();
       const modeTitle = computed(() => modeNames[mode.value]);
       function openMode(next) {
         if (busy.value || next && !Object.hasOwn(modeNames, next)) return;
@@ -215,7 +229,7 @@
         error.value = '';
         try {
           saveName();
-          const room = await UI.request('/api/tutorial/create', {method:'POST'});
+          const room = await UI.request(ArcaneTutorial.lessonURL(lesson.value.id), {method:'POST'});
           location.href = ArcaneMatchSessions.url({room:room.room_id,player_id:room.player_id,player_name:playerName.value || '新旅法师',deck_code:room.deck_code});
         } catch (e) { error.value = e.message; }
         finally { busy.value = false; }
@@ -249,6 +263,7 @@
         }
       }
       onMounted(async () => {
+        window.addEventListener('pageshow', refreshLessons);
         if (mode.value === 'multiplayer') refreshRooms();
         timer = setInterval(() => {
           if (mode.value === 'multiplayer' && !document.hidden) refreshRooms();
@@ -263,14 +278,18 @@
         }
       });
       onUnmounted(() => {
+        window.removeEventListener('pageshow', refreshLessons);
         clearInterval(timer);
         document.removeEventListener("keydown", onKey);
         window.removeEventListener("storage", onStorage);
         window.removeEventListener('popstate', onPopState);
       });
-      watch(mode, value => { if (value === 'multiplayer') refreshRooms(); });
+      watch(mode, value => {
+        if (value === 'multiplayer') refreshRooms();
+        if (value === 'tutorial') refreshLessons();
+      });
       return {
-        mode, modeTitle, openMode,
+        mode, modeTitle, openMode, lessons, lesson, lessonIndex, chooseLesson, completedLessons,
         savedMatches, resumeMatch, forgetMatch,
         crest: UI.crest,
         image: UI.image,
