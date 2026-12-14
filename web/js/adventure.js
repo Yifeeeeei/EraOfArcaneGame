@@ -2,7 +2,7 @@
    Fork previews and the loadout editor use a separate, disposable draft. */
 (function () {
   "use strict";
-  const { createApp, ref, shallowRef, computed, onMounted, nextTick } = Vue;
+  const { createApp, ref, shallowRef, computed, onMounted, onUnmounted, nextTick } = Vue;
   const A = ArcaneAdventure, UI = ArcaneUI, L = ArcaneLoadout;
   const { places, endings, packArt, relicArt } = ArcaneRiver;
   const groups = ArcaneDecks.groups;
@@ -44,6 +44,7 @@
       const mapOpen = computed(() => ["map", "battle"].includes(phase.value));
       const spot = ref("shoal"), place = computed(() => places[spot.value]);
       const current = computed(() => nodes.value[spot.value]);
+      const enemyLoad = node => (node.load || 4) + (s.value?.hard ? node.emberLoad || 0 : 0);
       const choices = computed(() => phase.value === "battle" ? [s.value.node] : s.value?.choices || []);
       const last = computed(() => s.value?.last);
       const lamp = computed(() => ({
@@ -60,13 +61,6 @@
         return places[id].step <= s.value.route.length ? "skipped" : "future";
       };
       const stepName = id => "第" + numbers[places[id].step] + "战";
-      function gift(id) {
-        const relic = relics.value[nodes.value[id]?.gift];
-        if (relic) return "遗物三选一 · 必有「" + relic.name + "」";
-        if (id === "bridge") return s.value.lamp === "lit" ? "传奇卡包三选一 · 灯的去留" : "传奇卡包三选一";
-        if (id === "altar") return "终章 · 晨光中的誓言";
-        return "卡包三选一 · 两张主卡与一张技能";
-      }
       function nodeLabel(id) {
         const status = { chosen: "当前", available: "可选", passed: "已通过", skipped: "已错过", future: "前方" };
         return [stepName(id), nodes.value[id].name, status[nodeStatus(id)]].join("，");
@@ -232,13 +226,21 @@
           copyText.value = "请手动复制选中的内容";
         }
       }
+      // Scale the authored desktop composition only when both axes have room.
+      function fitViewport() {
+        const scale = Math.max(1, Math.min(innerWidth / 1920, innerHeight / 990));
+        document.getElementById("adventure").style.setProperty("--river-scale", scale);
+      }
       onMounted(() => {
+        fitViewport();
+        window.addEventListener("resize", fitViewport);
         window.history.scrollRestoration = "manual";
         load();
         window.addEventListener("pageshow", event => {
           if (event.persisted) load();
         });
       });
+      onUnmounted(() => window.removeEventListener("resize", fitViewport));
       // Camp edits remain reversible until the entire draft is saved.
       const team = shallowRef(null), history = ref([]), incoming = ref(""), zone = ref("main");
       const editable = computed(() => phase.value === "map");
@@ -246,22 +248,21 @@
         ? L.difference(s.value.bag || [], team.value.bag) : []);
       const added = computed(() => team.value && s.value
         ? L.difference(team.value.bag, s.value.bag || []) : []);
-      const suggestions = computed(() => {
-        if (!team.value || !editable.value) return [];
-        const ids = [...(s.value.packs || [])].reverse();
-        const collected = ids.map(id => packs.value[id]);
-        return ids.map(id => ({
-          id, pairs: L.suggestions(team.value, cards.value, packs.value[id], collected),
-        })).filter(({ pairs }) => pairs.length);
-      });
+      const bagFilter = ref("all");
       const sortedBag = computed(() => {
         if (!team.value) return [];
-        const recent = packs.value[newest.value]?.cards || [];
-        return groups(team.value.bag).sort((a, b) =>
-          Number(recent.includes(b.number)) - Number(recent.includes(a.number)));
+        const recent = packs.value[s.value.packs?.at(-1)]?.cards || [];
+        return groups(team.value.bag)
+          .filter(row => bagFilter.value === "all" || bagFilter.value === L.zone(cards.value[row.number]))
+          .sort((a, b) => Number(recent.includes(b.number)) - Number(recent.includes(a.number)));
       });
+      function filterBag(kind) {
+        bagFilter.value = kind;
+        if (kind !== "all") setZone(kind);
+      }
       function openCamp() {
         team.value = L.draft(s.value);
+        bagFilter.value = "all";
         history.value = [];
         incoming.value = "";
         zone.value = "main";
@@ -275,31 +276,34 @@
         if (incoming.value && L.zone(cards.value[incoming.value]) !== next) incoming.value = "";
         zone.value = next;
       }
+      const unavailable = add => L.unavailable(team.value, cards.value, add);
+      const swapError = remove => L.problem(team.value, cards.value, incoming.value, remove);
       function select(id) {
-        if (!editable.value) return inspect(id);
+        if (!editable.value || unavailable(id)) return;
         setZone(L.zone(cards.value[id]));
-        incoming.value = incoming.value === id ? "" : id;
-        if (incoming.value && matchMedia("(max-width: 780px)").matches) {
-          document.getElementById("roster").scrollIntoView({ block: "start" });
+        if (incoming.value === id) return clearChoice();
+        incoming.value = id;
+        if (matchMedia("(max-width: 780px)").matches) {
+          nextTick(() => document.getElementById("roster").scrollIntoView({ block: "start" }));
         }
       }
-      function swapError(remove) {
-        if (!incoming.value) return "";
-        return L.problem(team.value, cards.value, incoming.value, remove);
-      }
-      function preferred(remove) {
-        return suggestions.value.some(row =>
-          row.pairs.some(pair => pair.add === incoming.value && pair.remove === remove));
-      }
-      function swap(pairs) {
-        let next = team.value;
-        for (const { add, remove } of pairs) {
-          next = L.swap(next, cards.value, add, remove);
-          if (!next) return;
+      function clearChoice() {
+        const id = incoming.value;
+        incoming.value = "";
+        if (matchMedia("(max-width: 780px)").matches) {
+          nextTick(() => {
+            const button = document.querySelector('[data-adventure-in="' + id + '"]');
+            const target = button?.closest(".deck-line") || document.querySelector("#camp .saddle");
+            target?.scrollIntoView({ block: button ? "center" : "start" });
+          });
         }
+      }
+      function swap(remove) {
+        const next = L.swap(team.value, cards.value, incoming.value, remove);
+        if (!next) return;
         history.value.push(team.value);
         team.value = next;
-        incoming.value = "";
+        clearChoice();
         play("draw");
       }
       function undo(all) {
@@ -314,27 +318,29 @@
       const lineup = computed(() => s.value?.route?.map(id => nodes.value[id].name).join(" · "));
       const ink = id => (book.value.visited || []).includes(id);
       const known = (list, id) => (book.value[list] || []).includes(id);
-      const newest = computed(() => {
-        const id = s.value?.packs?.at(-1);
-        if (!s.value?.route.length || s.value.route.length % 2 === 0) return "";
-        return id && s.value.bag?.some(card => packs.value[id].cards.includes(card)) ? id : "";
-      });
+      const packList = (pack, zone) => groups(pack.cards.filter(id => L.zone(cards.value[id]) === zone));
+      function cardLine(num) {
+        const card = cards.value[num];
+        const cost = UI.cost(card.elements_cost);
+        return card.type === "技能" ? "学习 " + cost + " · 使用 " + UI.cost(card.elements_expense)
+                                    : card.type + " · " + cost;
+      }
       const extra = computed(() => last.value && s.value?.node === spot.value ? ({
-        draw: "上场平局。未消耗引路灯，整备后可以再战。",
-        interrupted: "战斗中断，已回到战前。没有消耗引路灯。",
-        loss: "灯焰替你点亮来路。再次出发前，可以重新整备。",
+        draw: "上场平局 · 可再次挑战",
+        interrupted: "战斗中断 · 已回到战前",
+        loss: "灯焰照亮了来路。",
       })[last.value.result] : "");
       return {
         s, phase, ready, busy, error, hard, title, ended, last, lamp, ending, book, numbers, choices,
         nodes, packs, relics, places, endings, paths, packArt, relicArt, sceneArt, cards, spot, place,
-        current, mapOpen, nodeStatus, nodeLabel, stepName, gift, goTo, chart, extra, aid, chooseLight,
+        current, enemyLoad, mapOpen, nodeStatus, nodeLabel, stepName, goTo, chart, extra, aid, chooseLight,
         inspected, inspect, preview, offer, shownPack, shownRelic, rewardPacks, claim, groups, quantity,
         load, act, panel, dismiss, consequence, confirm, openSave, restore, restoreCode, forget, secret,
-        reveal, copyText, copy, deckCode, openArchive, archiveTab, ink, known, lineup, newest,
-        detail, memory, epilogue, claiming, added, preferred,
-        team, history, editable, swapped, zone, incoming, suggestions, sortedBag, openCamp, closeCamp,
+        reveal, copyText, copy, deckCode, openArchive, archiveTab, ink, known, lineup, packList,
+        detail, memory, epilogue, claiming, added, bagFilter, filterBag, cardLine,
+        team, history, editable, swapped, zone, incoming, unavailable, clearChoice, sortedBag, openCamp, closeCamp,
         setZone, select, swapError, swap, undo, equip, cost: UI.cost, elementIcon: UI.elementIcon,
-        crest: UI.crest, description,
+        crest: UI.crest, description, image: UI.image, imageError: UI.imageError,
       };
     },
   }).mount("#campaign");

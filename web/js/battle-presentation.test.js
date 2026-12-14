@@ -2,7 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const P = require("./battle-presentation.js");
 
-test("缺口剑鞘仅提高本战首次无强化的主攻，先加威再结算倍率与虚弱", () => {
+test("缺口剑鞘提高每个己方回合首次无强化的主攻，先加威再结算倍率与虚弱", () => {
   const main = { instance_id:"m", power:5, statuses:{"虚弱":1},
     attack_power_plan:{main:5,scales:[[3,2]]} };
   const adventure = {relics:["scabbard"],used:[]};
@@ -11,6 +11,7 @@ test("缺口剑鞘仅提高本战首次无强化的主攻，先加威再结算�
   assert.equal(P.attackPower({...main, is_sorcery:true}, [], [], {}, adventure), null);
   adventure.used.push("scabbard");
   assert.equal(P.attackPower(main, [], [], {}, adventure).total, 7);
+  assert.equal(P.attackPower(main, [], [], {}, {...adventure, used:[]}).total, 10);
 });
 
 test("adventure warnings enter the public log once and keep the stated power", () => {

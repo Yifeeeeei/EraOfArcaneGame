@@ -57,17 +57,17 @@ func TestAdventureIsolatedEnemyAndRations(t *testing.T) {
 			card := b.Hero.Card
 			enc := content.Book.Nodes[node]
 			if !b.IsBot || card.Number != "adventure-"+node || card.Name != enc.Enemy || card.Category != enc.Element ||
-				b.Hero.CurrentLife != enc.HP+1 || len(card.ElementsGain) != 1 || card.ElementsGain[enc.Element] != 4 ||
+				b.Hero.CurrentLife != enc.HP+1 || len(card.ElementsGain) != 1 || card.ElementsGain[enc.Element] != enc.Load+enc.EmberLoad ||
 				p.Hero.Card.Number != "hero_air" || b.DeckDef.HeroID != "hero_air" || getCardDB()[card.Number] != nil {
 				t.Fatalf("unexpected enemy setup: %+v", card)
 			}
 			v := adventureView(t, e, 0)
 			v["relics"].([]string)[0] = "shield"
-			if len(p.Hand) != 5 || len(b.Hand) != 4 || e.State.HandLimit != 5 || v["aid"] != (node == "altar") {
+			if len(p.Hand) != 6 || len(b.Hand) != 4 || e.State.HandLimit != 5 || v["aid"] != (node == "altar") {
 				t.Fatalf("opening view %+v", v)
 			}
 			adventureAction(t, e, 0, "mulligan", map[string]any{"keep": false})
-			if len(p.Hand) != 5 || !slices.Equal(e.adventure.used, []string{"rations"}) || len(p.Deck) != 25 {
+			if len(p.Hand) != 6 || !slices.Equal(e.adventure.used, []string{"rations"}) || len(p.Deck) != 24 {
 				t.Fatal("mulligan changed the opening charge")
 			}
 			for _, action := range []string{"offer_draw", "respond_draw_offer", "adventure_aid", "delegate_defense", "resume_turn", "surrender_team"} {
@@ -214,7 +214,7 @@ func TestAdventureBladeIgnoresOtherColumnsAndResolvesShelterRune(t *testing.T) {
 		adventureAction(t, e, i, "mulligan", map[string]any{"keep": true})
 	}
 	adventureAction(t, e, 1, "consume", map[string]any{"instance_id": b.Hero.InstanceID})
-	if b.Elements[model.ElementShadow] != 2 {
+	if b.Elements[model.ElementShadow] != (content.Book.Nodes["bridge"].Load+1)/2 {
 		t.Fatal("boss did not receive half its printed load on the opening turn")
 	}
 	adventureAction(t, e, 1, "end_turn", nil)
@@ -336,15 +336,15 @@ func TestAdventureClaspHandEntryAndManualOrdering(t *testing.T) {
 				t.Fatalf("clasp was not included in manual ordering: %+v", choice)
 			}
 			adventureAction(t, e, 0, "resolve_action", map[string]any{"selected": []any{choice.Candidates[1]["instance_id"], choice.Candidates[0]["instance_id"]}})
-			if unit.Statuses["entry_light"] != 1 {
+			if unit.Statuses["entry_light"] != 2 {
 				t.Fatal("on-enter did not observe the reordered clasp")
 			}
 		}
-		if e.State.PendingAction != nil || p.Elements[model.ElementLight] != 1 || e.relicAvailable("clasp") {
+		if e.State.PendingAction != nil || p.Elements[model.ElementLight] != 2 || e.relicAvailable("clasp") {
 			t.Fatal("clasp did not resolve once")
 		}
 		adventureAction(t, e, 0, "summon", map[string]any{"instance_id": p.Hand[0].InstanceID, "col": float64(2), "row": float64(0)})
-		if p.Elements[model.ElementLight] != 1 || e.State.PendingAction != nil {
+		if p.Elements[model.ElementLight] != 2 || e.State.PendingAction != nil {
 			t.Fatal("clasp repeated")
 		}
 	}
@@ -362,49 +362,66 @@ func TestAdventureBookOnlyAfterLearning(t *testing.T) {
 	}
 	p.Elements[model.ElementLight]++
 	adventureAction(t, e, 0, learn.Action, learn.Data)
-	if p.Elements[model.ElementLight] != 1 || !skill.IsHorizontal || e.relicAvailable("book") {
+	if p.Elements[model.ElementLight] != 0 || skill.IsHorizontal || e.relicAvailable("book") {
 		t.Fatalf("unexpected result after learning: elements=%v, used=%v", p.Elements, e.adventure.used)
 	}
 }
 
-func TestAdventureStatusRelicsAndMantleFallback(t *testing.T) {
-	for _, freeze := range []bool{true, false} {
-		e := adventureStart(t, 0, AdventureConfig{Node: "frost", Relics: []string{"flask", "mantle"}})
+func TestAdventureSupplyRelics(t *testing.T) {
+	for _, first := range []int{0, 1} {
+		e := adventureStart(t, first, AdventureConfig{Node: "frost", Relics: []string{"flask", "mantle"}})
 		p, b := e.State.Players[0], e.State.Players[1]
-		p.Skills[0] = e.newCardInstance(getCardDB()["spell_attack"], 0, 0)
-		b.Skills[0] = e.newCardInstance(getCardDB()["spell_attack"], 1, 0)
-		e.addStatus(b.Skills[0], StatusWeaken, 1)
-		e.addStatus(p.Skills[0], StatusWeaken, 2)
-		e.addStatus(p.Skills[0], StatusWeaken, 1)
-		if b.Skills[0].Statuses[StatusWeaken] != 1 || p.Skills[0].Statuses[StatusWeaken] != 2 || e.relicAvailable("flask") {
-			t.Fatal("flask did not remove exactly one friendly layer")
+		if first == 1 {
+			adventureAction(t, e, 1, "end_turn", nil)
 		}
+		if p.Elements[model.ElementLight] != 1 {
+			t.Fatal("flask did not supply light on turn one")
+		}
+		for i := 0; i < 2; i++ {
+			p.Skills[i] = e.newCardInstance(getCardDB()["spell_attack"], 0, 0)
+		}
+		b.Skills[0] = e.newCardInstance(getCardDB()["spell_attack"], 1, 0)
 		unit := e.newCardInstance(getCardDB()["unit_basic"], 0, 0)
 		e.commitCompanionEntry(0, unit, Position{0, 0}, true, nil)
-		e.addStatus(p.Hero, StatusFreeze, 2)
-		if !e.relicAvailable("mantle") {
-			t.Fatal("frozen hero consumed the mantle")
-		}
-		if freeze {
+		for round := 0; round < 2; round++ {
+			before := len(p.Hand)
+			adventureAction(t, e, 0, "end_turn", nil)
+			e.addStatus(b.Skills[0], StatusWeaken, 3)
+			e.addStatus(p.Skills[0], StatusWeaken, 2)
+			e.addStatus(p.Skills[1], StatusWeaken, 1)
+			e.addStatus(p.Hero, StatusFreeze, 2)
 			e.addStatus(unit, StatusFreeze, 2)
-			if unit.Statuses[StatusFreeze] != 1 || e.relicAvailable("mantle") {
-				t.Fatal("mantle failed to remove one freeze")
+			adventureAction(t, e, 1, "end_turn", nil)
+			if p.Skills[0].Statuses[StatusWeaken] != 0 || p.Skills[1].Statuses[StatusWeaken] != 0 || unit.Statuses[StatusFreeze] != 0 ||
+				p.Hero.Statuses[StatusFreeze] == 0 || b.Skills[0].Statuses[StatusWeaken] == 0 {
+				t.Fatal("purification did not respect the specified targets")
+			}
+			if len(p.Hand) != before+2 || p.Elements[model.ElementLight] != 1 {
+				t.Fatalf("hand %d before %d, light %d", len(p.Hand), before, p.Elements[model.ElementLight])
+			}
+			e.adventureSupplies()
+			if len(p.Hand) != before+2 || p.Elements[model.ElementLight] != 1 {
+				t.Fatal("duplicate benefit")
 			}
 		}
-		before := len(p.Hand)
-		for i := 0; i < 4; i++ {
-			adventureAction(t, e, i%2, "end_turn", nil)
-		}
-		want := before + 2
-		if !freeze {
-			want++
-		}
-		if len(p.Hand) != want || e.relicAvailable("mantle") {
-			t.Fatalf("third main phase hand=%d want %d", len(p.Hand), want)
-		}
-		e.addStatus(unit, StatusFreeze, 1)
-		if unit.Statuses[StatusFreeze] != 1 {
-			t.Fatal("mantle proc after third main phase")
+	}
+}
+
+func TestAdventureRoundRefresh(t *testing.T) {
+	for _, first := range []int{0, 1} {
+		for _, relic := range []string{"book", "bell", "clasp", "scabbard", "shield"} {
+			e := adventureStart(t, first, AdventureConfig{Node: "gate", Relics: []string{relic, "rations"}})
+			if !e.useRelic(relic, "test") {
+				t.Fatal(relic)
+			}
+			adventureAction(t, e, first, "end_turn", nil)
+			if e.relicAvailable(relic) {
+				t.Fatal("recharged on seat change", relic)
+			}
+			adventureAction(t, e, 1-first, "end_turn", nil)
+			if !e.relicAvailable(relic) || e.relicAvailable("rations") {
+				t.Fatal("incorrect refresh", relic)
+			}
 		}
 	}
 }
@@ -425,8 +442,8 @@ func TestAdventureBellOnlyCompletesOneHeal(t *testing.T) {
 	e.healUnit(unit, 2, p.Hero)
 	unit.CurrentLife--
 	e.healUnit(unit, 1, p.Hero)
-	if e.relicAvailable("bell") || len(p.Hand) != before+1 {
-		t.Fatal("full heals did not draw exactly one card")
+	if e.relicAvailable("bell") || len(p.Hand) != before+2 {
+		t.Fatal("full heals did not draw exactly two cards")
 	}
 }
 

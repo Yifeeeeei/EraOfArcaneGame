@@ -126,8 +126,9 @@ func opening(t *testing.T, s *Save) []string {
 	hp := enc.HP
 	if r.Hard {
 		hp++
+		enc.Load += enc.EmberLoad
 	}
-	if boss.Card.Name != enc.Enemy || boss.CurrentLife != hp || boss.Card.Number != "adventure-"+r.Node || boss.Card.ElementsGain[boss.Card.Category] != 4 {
+	if boss.Card.Name != enc.Enemy || boss.CurrentLife != hp || boss.Card.Number != "adventure-"+r.Node || boss.Card.ElementsGain[boss.Card.Category] != enc.Load || enc.Load < 4 {
 		t.Fatalf("map disagrees with encounter: %s %+v", r.Node, boss.Card)
 	}
 	var order []string
@@ -250,7 +251,7 @@ func TestRoutesRewardsAndEndings(t *testing.T) {
 				apply(t, s, Action{Action: "light", Aid: tc.ending != "safe"})
 			}
 		}
-		if r.Stage != "won" || len(r.Choices)+len(r.Offers) > 0 || len(r.Packs) != 3 || len(r.Relics) != 2 || len(r.Bag) != 9 ||
+		if r.Stage != "won" || len(r.Choices)+len(r.Offers) > 0 || len(r.Packs) != 3 || len(r.Relics) != 2 || len(r.Bag) != 18 ||
 			r.Book.Wins != i+1 || len(r.Book.Endings) != i+1 || r.Book.Endings[i] != tc.ending || r.Last.Aided != tc.aided {
 			t.Fatalf("wrong ending %s: %+v", tc.ending, r)
 		}
@@ -260,52 +261,45 @@ func TestRoutesRewardsAndEndings(t *testing.T) {
 	}
 }
 
-// Use the printed card DB for both zones. Preview every subset of a suggested
-// swap, then take the whole pack and carry it into the next recommendation.
-func swapPack(t *testing.T, s *Save, id string) {
-	t.Helper()
-	pack := content.Book.Packs[id]
-	if len(pack.Cards) != 3 || len(pack.Out) != 3 {
-		t.Fatalf("incomplete pack %s", id)
-	}
-	s.Run.Stage, s.Run.Offers = "reward", []string{id}
-	apply(t, s, Action{Action: "pick", ID: id})
-	stock := inventory(&s.Run)
-	for mask := 0; mask < 8; mask++ {
-		copy := *s
-		deck := copy.Run.Deck()
-		for i, in := range pack.Cards {
-			if mask&(1<<i) == 0 {
-				continue
-			}
-			card, old := cards.PlayableCardDB[in], cards.PlayableCardDB[pack.Out[i]]
-			if card == nil || old == nil || card.IsSkill() != old.IsSkill() {
-				t.Fatalf("%s invalid exchange %s -> %s", id, pack.Out[i], in)
-			}
-			zone := deck.MainDeck
-			if card.IsSkill() {
-				zone = deck.SkillPool
-			}
-			j := slices.Index(zone, pack.Out[i])
-			if j < 0 {
-				t.Fatalf("packs %v, missing recommended removal %s", copy.Run.Packs, pack.Out[i])
-			}
-			zone[j] = in
+func TestExpandedPacksCanBeMixedFreely(t *testing.T) {
+	start := newJourney(t)
+	for id, pack := range content.Book.Packs {
+		if len(pack.Cards) != 6 {
+			t.Fatalf("%s: expected four main cards and two skills", id)
 		}
-		apply(t, &copy, Action{Action: "equip", Main: deck.MainDeck, Skills: deck.SkillPool})
-		if !slices.Equal(stock, inventory(&copy.Run)) || len(copy.Run.Main) != 30 || len(copy.Run.Skills) != 10 ||
-			!slices.IsSorted(copy.Run.Main) || !slices.IsSorted(copy.Run.Skills) {
-			t.Fatalf("changed inventory %v mask %d", copy.Run.Packs, mask)
+		for i, n := range pack.Cards {
+			if card := cards.PlayableCardDB[n]; card == nil || card.IsSkill() != (i >= 4) {
+				t.Fatalf("%s: invalid reward %s at %d", id, n, i)
+			}
 		}
-		if mask == 7 {
-			*s = copy
+		// Every subset can be equipped from the starter. The engine never
+		// chooses which cards a player gives up.
+		for mask := 0; mask < 64; mask++ {
+			s := *start
+			r := &s.Run
+			r.Stage, r.Offers = "reward", []string{id}
+			apply(t, &s, Action{Action: "pick", ID: id})
+			stock, deck := inventory(r), r.Deck()
+			for i, n := range pack.Cards {
+				if mask&(1<<i) == 0 {
+					continue
+				}
+				if i < 4 {
+					deck.MainDeck[i] = n
+				} else {
+					deck.SkillPool[i-4] = n
+				}
+			}
+			apply(t, &s, Action{Action: "equip", Main: deck.MainDeck, Skills: deck.SkillPool})
+			if len(r.Bag) != 6 || !slices.Equal(stock, inventory(r)) {
+				t.Fatalf("changed inventory for %s mask %d", id, mask)
+			}
 		}
 	}
 }
 
-func TestAllRecommendedPackCombinations(t *testing.T) {
+func TestFullRunRewardInventory(t *testing.T) {
 	start := newJourney(t)
-	// There are three independent early/late swaps on repeat runs.
 	for swaps := 0; swaps < 8; swaps++ {
 		first, last := []string{"march", "heal", "pursuit"}, []string{"reinforce", "cleanse", "tome"}
 		for i := range first {
@@ -317,18 +311,47 @@ func TestAllRecommendedPackCombinations(t *testing.T) {
 			for _, b := range []string{"dawn", "star", "pegasus"} {
 				for _, c := range last {
 					s := *start
-					swapPack(t, &s, a)
-					swapPack(t, &s, b)
-					swapPack(t, &s, c)
-					if len(s.Run.Bag) != 9 {
-						t.Fatalf("unexpected reserve after %v", s.Run.Packs)
+					deck := s.Run.Deck()
+					for i, id := range []string{a, b, c} {
+						s.Run.Stage, s.Run.Offers = "reward", []string{id}
+						apply(t, &s, Action{Action: "pick", ID: id})
+						rewards := content.Book.Packs[id].Cards
+						copy(deck.MainDeck[4*i:], rewards[:4])
+						copy(deck.SkillPool[2*i:], rewards[4:])
 					}
+					stock := inventory(&s.Run)
+					apply(t, &s, Action{Action: "equip", Main: deck.MainDeck, Skills: deck.SkillPool})
 					original := start.Run.Deck()
 					apply(t, &s, Action{Action: "equip", Main: original.MainDeck, Skills: original.SkillPool})
-					if len(s.Run.Bag) != 9 {
-						t.Fatal("could not restore the starter deck")
+					if len(s.Run.Bag) != 18 || !slices.Equal(stock, inventory(&s.Run)) {
+						t.Fatalf("lost cards in %v", s.Run.Packs)
 					}
 				}
+			}
+		}
+	}
+}
+
+func TestLegacyPacksTopUpOnceAfterSwaps(t *testing.T) {
+	s := newJourney(t)
+	r := &s.Run
+	r.Packs = []string{"heal", "dawn"}
+	for _, id := range r.Packs {
+		c := content.Book.Packs[id].Cards
+		r.Bag = append(r.Bag, c[0], c[1], c[4])
+	}
+	r.Main[0], r.Bag[0] = r.Bag[0], r.Main[0]
+	r.Skills[0], r.Bag[5] = r.Bag[5], r.Skills[0]
+	deck := r.Deck()
+	r.ExpandLegacyPacks()
+	r.ExpandLegacyPacks()
+	if len(r.Bag) != 12 || !slices.Equal(r.Main, deck.MainDeck) || !slices.Equal(r.Skills, deck.SkillPool) {
+		t.Fatal("upgrading rewards altered the current deck or duplicated a grant")
+	}
+	for _, id := range r.Packs {
+		for _, number := range content.Book.Packs[id].Cards {
+			if !slices.Contains(inventory(r), number) {
+				t.Fatalf("missing %s", number)
 			}
 		}
 	}

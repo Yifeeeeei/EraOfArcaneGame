@@ -34,6 +34,12 @@
   box-shadow: 0 16px 72px #000b;
 }
 .river-notes::backdrop { background: #050708b5; }
+@media (min-width: 1921px) {
+  .river-notes {
+    zoom: var(--table-scale);
+    max-height: calc(86dvh / var(--table-scale));
+  }
+}
 .river-notes article { padding: 24px; }
 .river-notes :is(h2,h3) { color: #f2cf8e; font-family: var(--font-display); margin: 0 0 8px; }
 .river-notes small { font: 13px var(--font-body); margin-left: 8px; }

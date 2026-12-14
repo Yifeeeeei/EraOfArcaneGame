@@ -12,12 +12,12 @@ var BookJSON []byte
 
 type Node struct {
 	Name, Enemy, Element, Gift, Art, Description string
-	HP, Blades                                   int
+	HP, Blades, Load, EmberLoad                  int
 }
 
 type Pack struct {
 	Name, Text string
-	Cards, Out []string
+	Cards      []string
 }
 
 type Catalogue struct {

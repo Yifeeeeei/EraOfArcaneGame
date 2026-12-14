@@ -100,7 +100,7 @@ TTF files are not included in the web assets.
 <!-- font-subset-table:start -->
 | Font | WOFF2 bytes | Retained Unicode codepoints | Preserved weight axis |
 | --- | ---: | ---: | --- |
-| `fonts/noto-serif-sc.woff2` | 805,188 | 2,196 | 200–900 |
+| `fonts/noto-serif-sc.woff2` | 803,216 | 2,189 | 200–900 |
 | `fonts/cinzel.woff2` | 26,448 | 108 | 400–900 |
 <!-- font-subset-table:end -->
 

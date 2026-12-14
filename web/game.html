@@ -144,15 +144,15 @@
             <article>
                 <h2 id="river-note-title">{{ riverTitle }} <small v-if="adventure.hard">余烬</small></h2>
                 <p>{{ riverPlace.threat }}</p>
-                <p v-if="adventure.aid">援护仍可用。归剑预告时，点击「请求援护」让艾尔文截下一剑。可在结束回合前更改，整场仅一次。</p>
+                <p v-if="adventure.aid">归剑预告时，可请求艾尔文截下一剑。结束回合前可撤回。</p>
                 <p v-if="adventure.aided">艾尔文已经拦下第 {{ adventure.aided }} 剑。</p>
                 <section v-for="id in adventure.relics" :key="id" :class="{spent:adventure.used.includes(id)}">
                     <img :src="'/assets/adventure/' + id + '.webp'" alt="">
-                    <h3>{{ riverBook?.relics[id]?.name || '遗物' }} <small>{{ adventure.used.includes(id) ? '本战已触发' : '尚未触发' }}</small></h3>
+                    <h3>{{ riverBook?.relics[id]?.name || '遗物' }} <small>{{ id === 'rations' ? '开局生效' : adventure.used.includes(id) ? '本轮已触发' : '本轮可用' }}</small></h3>
                     <p>{{ riverBook?.relics[id]?.text }}</p>
                 </section>
                 <h3>暗河涨潮 · 第 {{ adventure.tide_round || 1 }} 轮</h3>
-                <p>第 13 轮起，每轮结束时双方人物同时流失 1 生命，护盾不能阻挡。第 16 轮起改为 2，之后每 4 轮再加 1。平局可免费重赛。</p>
+                <p>第 13 轮起，轮末双方人物各流失 1 生命。第 16 轮起改为 2，此后每 4 轮再加 1。平局原地重战。</p>
                 <button class="btn btn-primary" autofocus @click="$refs.riverNotes.close()">回到战场</button>
             </article>
         </dialog>

@@ -19,7 +19,7 @@ type AdventureConfig struct {
 type adventureBattle struct {
 	AdventureConfig
 	used                  []string
-	playerTurn, enemyTurn int
+	enemyTurn             int
 	warning, blade, aided int
 	aidEnabled            bool
 	defended              *SpellCast
@@ -54,9 +54,10 @@ func (a *adventureBattle) hero() *model.Card {
 	enc := content.Book.Nodes[a.Node]
 	if a.Hard {
 		enc.HP++
+		enc.Load += enc.EmberLoad
 	}
 	return &model.Card{Number: "adventure-" + a.Node, Type: model.CardTypeHero, Name: enc.Enemy,
-		Category: enc.Element, ElementsGain: map[string]int{enc.Element: 4}, Life: enc.HP,
+		Category: enc.Element, ElementsGain: map[string]int{enc.Element: enc.Load}, Life: enc.HP,
 		Attack: -1, Power: -1, Duration: -1, Description: enc.Description}
 }
 
@@ -96,48 +97,72 @@ func (e *Engine) adventureTrigger(t EffectTrigger, card *CardInstance, data map[
 	if card == nil || card.Card == nil || card.OwnerID != 0 {
 		return nil
 	}
-	var relic, label, status string
-	switch t {
-	case TriggerOnCardEnter:
-		switch {
-		case boolFromData(data, "from_hand") && card.Card.IsCompanion() &&
-			card.Card.ElementsGain[model.ElementLight] > 0 && !hasCardTag(card.Card, "衍生"):
-			relic, label = "clasp", "召唤光负载伙伴，获得 1 光"
-		case boolFromData(data, "learned_skill") && card.Card.TotalCost() >= 4:
-			relic, label = "book", "学会高费技能，获得 1 光"
-		}
-	case TriggerOnStatusGain:
-		status, _ = data["status"].(string)
-		switch {
-		case status == StatusWeaken && isCombatSpellCard(card.Card):
-			relic, label = "flask", "移除 1 层虚弱"
-		case status == StatusFreeze && card.Card.IsCompanion():
-			relic, label = "mantle", "移除 1 层冻结"
-		}
+	if t != TriggerOnCardEnter || e.State.CurrentTurn != 0 {
+		return nil
 	}
-	if relic == "" || !e.relicAvailable(relic) {
+	var relic, label string
+	switch {
+	case boolFromData(data, "from_hand") && card.Card.IsCompanion():
+		relic, label = "clasp", "召唤伙伴，获得 2 光"
+	case boolFromData(data, "learned_skill"):
+		relic, label = "book", "重置"+card.Card.Name
+	default:
+		return nil
+	}
+	if !e.relicAvailable(relic) {
 		return nil
 	}
 	source := &CardInstance{OwnerID: 0, Card: &model.Card{Number: "adventure-" + relic, Name: content.Book.Relics[relic].Name, Description: label}}
 	return &orderedTrigger{source: source, label: label, run: func() {
-		if status != "" && card.Statuses[status] <= 0 {
-			return
-		}
 		if !e.useRelic(relic, label) {
 			return
 		}
-		if status == "" {
-			e.State.Players[0].Elements[model.ElementLight]++
+		if relic == "clasp" {
+			e.State.Players[0].Elements[model.ElementLight] += 2
+		} else if slices.Contains(e.State.Players[0].Skills[:], card) {
+			e.resetCard(card)
+		}
+	}}
+}
+
+// Purify the whole group before observers see the changes. The two relics
+// occupy separate resolution steps so any intervening choice runs first.
+func (e *Engine) adventureSupplies() {
+	p := e.State.Players[0]
+	e.runResolution("adventure supplies", func() {
+		if !e.useRelic("flask", "获得 1 光，清除法术的虚弱") {
 			return
 		}
-		before := card.Statuses[status]
-		if before == 1 {
-			delete(card.Statuses, status)
-		} else {
-			card.Statuses[status]--
+		p.Elements[model.ElementLight]++
+		var changes []CardStateChange
+		for _, skill := range p.Skills {
+			if skill != nil && isCombatSpellCard(skill.Card) && skill.Statuses[StatusWeaken] > 0 {
+				changes = append(changes, CardStateChange{Card: skill, Status: StatusWeaken, Before: skill.Statuses[StatusWeaken]})
+				delete(skill.Statuses, StatusWeaken)
+			}
 		}
-		e.notifyCardStateChanges(CardStateChange{Card: card, Status: status, Before: before, After: before - 1})
-	}}
+		if len(changes) > 0 {
+			e.notifyCardStateChanges(changes...)
+		}
+	}, func() {
+		if !e.useRelic("mantle", "解除伙伴的冻结，抽 1 张牌") {
+			return
+		}
+		var changes []CardStateChange
+		for _, col := range p.Units {
+			for _, unit := range col {
+				if unit != nil && unit.Card.IsCompanion() && unit.Statuses[StatusFreeze] > 0 {
+					changes = append(changes, CardStateChange{Card: unit, Status: StatusFreeze, Before: unit.Statuses[StatusFreeze]})
+					delete(unit.Statuses, StatusFreeze)
+				}
+			}
+		}
+		e.runResolution("mantle", func() {
+			if len(changes) > 0 {
+				e.notifyCardStateChanges(changes...)
+			}
+		}, func() { e.drawCards(0, 1) })
+	})
 }
 
 func (e *Engine) canAdventureAid(playerID int) bool {
@@ -193,11 +218,15 @@ func (e *Engine) resolveAdventureTide() {
 
 func (e *Engine) startAdventureTurn() {
 	a := e.adventure
+	// One activation per round, irrespective of which seat moved first.
+	// The opening hand was dealt before the first turn.
+	if e.State.CurrentTurn == e.State.FirstPlayer {
+		a.used = slices.DeleteFunc(a.used, func(id string) bool { return id != "rations" })
+	}
 	if e.State.CurrentTurn == 1 {
 		a.enemyTurn++
 		return
 	}
-	a.playerTurn++
 	if a.enemyTurn%2 == 1 && a.blade < content.Book.Nodes[a.Node].Blades {
 		a.warning = 5 + 2*a.blade
 		e.adventureBladeEvent("warning", a.blade+1, a.warning, fmt.Sprintf("归剑将至 · 下一敌方回合，%d 威、2 攻，指向我方中列最前的可选单位。", a.warning))
@@ -235,8 +264,8 @@ func (e *Engine) adventureMainPhase() {
 		return
 	}
 	if e.State.CurrentTurn == 0 {
-		if a.playerTurn == 3 && e.useRelic("mantle", "未受冻结，抽一张牌") {
-			e.drawCards(0, 1)
+		if a.has("flask") || a.has("mantle") {
+			e.adventureSupplies()
 		}
 		return
 	}

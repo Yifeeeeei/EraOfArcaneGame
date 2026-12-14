@@ -104,6 +104,25 @@ func (s *Save) start(hard bool) error {
 	return nil
 }
 
+// ExpandLegacyPacks upgrades an in-progress journey without changing its deck.
+// The original three cards were kept at positions 0, 1 and 4. Equipping
+// cards is a one-for-one swap, so the bag size identifies old journals even
+// when some of the original rewards have already entered the player's deck.
+func (r *Run) ExpandLegacyPacks() {
+	if r.Stage == "won" || r.Stage == "failed" || len(r.Packs) == 0 || len(r.Bag) != 3*len(r.Packs) {
+		return
+	}
+	var additions []string
+	for _, id := range r.Packs {
+		cards := content.Book.Packs[id].Cards
+		if len(cards) != 6 {
+			return
+		}
+		additions = append(additions, cards[2], cards[3], cards[5])
+	}
+	r.Bag = append(r.Bag, additions...)
+}
+
 func (r *Run) Deck() *model.Deck {
 	return &model.Deck{HeroID: r.Hero, MainDeck: slices.Clone(r.Main), SkillPool: slices.Clone(r.Skills)}
 }

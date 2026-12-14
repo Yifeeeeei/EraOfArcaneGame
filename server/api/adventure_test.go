@@ -186,7 +186,7 @@ func TestAdventureDurableReward(t *testing.T) {
 		t.Fatal("bad claim replay")
 	}
 	after := expedition(t, srv, a.Code, "load", 0, 200)
-	if len(after.State.Bag) != 3 || len(after.State.Packs) != 1 {
+	if len(after.State.Bag) != 6 || len(after.State.Packs) != 1 {
 		t.Fatal("claim not applied exactly once")
 	}
 	if err := os.WriteFile(j.path(key), []byte("{"), 0600); err != nil {
