@@ -5,10 +5,11 @@ import "encoding/json"
 // BattleLog belongs only to Save, never to the public Run. Retain the original
 // engine id for deterministic card instance ids across transport room changes.
 type BattleLog struct {
-	Version   int
-	GameID    string
-	EnemyDeck string
-	Steps     []BattleStep
+	Version      int
+	RulesVersion int
+	GameID       string
+	EnemyDeck    string
+	Steps        []BattleStep
 }
 
 // BattleStep is durable before the engine may process its command. Both seats

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 
 	"eraofarcane/adventure"
 	"eraofarcane/adventure/content"
@@ -24,7 +25,22 @@ type AdventureHooks struct {
 	Complete func(string, adventure.Result)
 }
 
-const battleLogVersion = 1
+const (
+	legacyBattleLogVersion = 1 // hashed both player views, no rules version
+	battleLogVersion       = 2 // change when the digest or command encoding changes
+	battleRulesVersion     = 1 // bump for incompatible gameplay changes, never for copy edits
+)
+
+func supportedBattleLog(b *adventure.BattleLog) bool {
+	switch b.Version {
+	case legacyBattleLogVersion:
+		return b.RulesVersion == 0 && battleRulesVersion == 1
+	case battleLogVersion:
+		return b.RulesVersion == battleRulesVersion
+	default:
+		return false
+	}
+}
 
 var errBattleWrite = errors.New("战斗进度未能保存，操作尚未执行，请稍后重试")
 var ErrAdventureReplay = errors.New("无法还原这场战斗，原记录已保留。请检查游戏版本与存档。")
@@ -56,7 +72,7 @@ func (rm *RoomManager) CreateAdventureRoom(save *adventure.Save, hooks Adventure
 	}
 	deckCode := profile.DeckCode
 	if b := save.Battle; b != nil {
-		if b.Version != battleLogVersion || b.GameID == "" {
+		if !supportedBattleLog(b) || b.GameID == "" {
 			return nil, nil, ErrAdventureReplay
 		}
 		deckCode = b.EnemyDeck
@@ -87,7 +103,10 @@ func (rm *RoomManager) CreateAdventureRoom(save *adventure.Save, hooks Adventure
 		return nil, nil, ErrRoomCapacity
 	}
 	if save.Battle == nil {
-		save.Battle = &adventure.BattleLog{Version: battleLogVersion, GameID: room.ID, EnemyDeck: deckCode}
+		save.Battle = &adventure.BattleLog{
+			Version: battleLogVersion, RulesVersion: battleRulesVersion,
+			GameID: room.ID, EnemyDeck: deckCode,
+		}
 	} else {
 		result, err := room.restoreBattle(save.Battle, enemy)
 		if err != nil || result != nil {
@@ -160,11 +179,21 @@ func (r *Room) adventureEngine(gameID string, replay *playback) *game.Engine {
 	return engine
 }
 
-// Compare the two private views, including pending decisions, revisions,
-// trigger ordering, hands and encounter counters. Bind the command too: the
-// last recorded action has no subsequent state hash to catch a damaged entry.
+// Bind the command too: the last entry has no subsequent state check.
 func battleFingerprint(engine *game.Engine, step adventure.BattleStep) (string, error) {
-	d, err := json.Marshal([]any{step.Slot, step.Action, engine.GetStateForPlayer(0), engine.GetStateForPlayer(1)})
+	state, err := engine.AdventureReplayDigest()
+	if err != nil {
+		return "", err
+	}
+	return battleHash(battleLogVersion, battleRulesVersion, step.Slot, step.Action, state)
+}
+
+func legacyBattleFingerprint(engine *game.Engine, step adventure.BattleStep) (string, error) {
+	return battleHash(step.Slot, step.Action, engine.GetStateForPlayer(0), engine.GetStateForPlayer(1))
+}
+
+func battleHash(parts ...any) (string, error) {
+	d, err := json.Marshal(parts)
 	if err != nil {
 		return "", err
 	}
@@ -205,10 +234,25 @@ func (r *Room) restoreBattle(b *adventure.BattleLog, enemy *model.Deck) (*advent
 	if err := engine.SetupAdventureGame(seats, a.first, a.config); err != nil {
 		return nil, err
 	}
+	// Verify v1 with its original algorithm. Only publish the upgraded log
+	// after every step has passed, so a later mismatch keeps the original intact.
+	fingerprint := battleFingerprint
+	legacy := b.Version == legacyBattleLogVersion
+	var upgraded []adventure.BattleStep
+	if legacy {
+		fingerprint = legacyBattleFingerprint
+		upgraded = slices.Clone(b.Steps)
+	}
 	for i, step := range b.Steps {
-		check, err := battleFingerprint(engine, step)
+		check, err := fingerprint(engine, step)
 		if err != nil || check != step.Check || step.Slot < 0 || step.Slot > 1 || play.result != nil {
 			return nil, fmt.Errorf("%w (command %d)", ErrAdventureReplay, i)
+		}
+		if legacy {
+			upgraded[i].Check, err = battleFingerprint(engine, step)
+			if err != nil {
+				return nil, err
+			}
 		}
 		var action game.ActionMessage
 		if err := json.Unmarshal(step.Action, &action); err != nil {
@@ -236,6 +280,9 @@ func (r *Room) restoreBattle(b *adventure.BattleLog, enemy *model.Deck) (*advent
 	}
 	if play.result != nil {
 		return play.result, nil
+	}
+	if legacy {
+		b.Steps, b.Version, b.RulesVersion = upgraded, battleLogVersion, battleRulesVersion
 	}
 	play.active = false
 	r.mu.Lock()
