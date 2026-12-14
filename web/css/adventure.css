@@ -266,8 +266,19 @@ dialog footer,
 .lantern-choices b::before { content: "◇　"; }
 .lantern-choices [aria-pressed="true"] b::before { content: "◆　"; }
 .report { border-block: 1px solid var(--arcane-line); padding-block: 6px; margin: 22px 0; }
-.difficulty { margin: 12px 0; gap: 6px; cursor: pointer; }
-.difficulty input { accent-color: var(--gold); width: 18px; height: 18px; }
+.difficulty {
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 20px 0 0;
+  padding: 4px 0 0;
+  border: 0;
+  border-top: 1px solid var(--arcane-line);
+}
+.difficulty legend { padding: 0 12px 0 0; color: var(--gold-bright); font: 500 14px var(--font-display); }
+.difficulty label { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
+.difficulty label:has(:checked) { color: var(--gold-bright); }
+.difficulty input { accent-color: var(--gold); margin: 0; width: 17px; height: 17px; }
+.difficulty small { flex-basis: 100%; color: #d9d3bf; font-size: 13px; }
 
 /* Route buttons sit on a shared SVG coordinate system. */
 .journey {

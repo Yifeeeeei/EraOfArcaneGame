@@ -186,8 +186,18 @@ func (s *Save) Apply(a Action) error {
 		return errors.New("旅程与存档不符")
 	}
 	switch a.Action {
+	case "prepare":
+		if r.Stage == "failed" || r.Stage == "won" {
+			// Returning to the prologue is a saved stop, not a new run.
+			// Keep unlocks and the last difficulty until the player sets out.
+			*s = Save{Run: Run{
+				Journey: volume.Journey.ID, Revision: r.Revision, Stage: "intro",
+				Book: r.Book, Hard: r.Hard, Route: []string{},
+			}}
+			return nil
+		}
 	case "start":
-		if r.Stage == "" || r.Stage == "failed" || r.Stage == "won" {
+		if r.Stage == "" || r.Stage == "intro" || r.Stage == "failed" || r.Stage == "won" {
 			if a.Hard && r.Book.Wins == 0 {
 				return errors.New("首次通关后才可挑战余烬难度")
 			}
@@ -231,7 +241,7 @@ func (s *Save) Apply(a Action) error {
 			return nil
 		}
 	case "abandon":
-		if r.Stage != "" && r.Stage != "failed" && r.Stage != "won" {
+		if r.Stage != "" && r.Stage != "intro" && r.Stage != "failed" && r.Stage != "won" {
 			r.Stage = "failed"
 			r.Offers = []string{}
 			r.Choices = []string{}

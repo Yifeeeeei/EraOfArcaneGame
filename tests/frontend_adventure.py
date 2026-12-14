@@ -1,10 +1,60 @@
 """Exercise three independent journeys and restore the original lantern save.
-Uses the normal API and room socket. Run against a local test save directory.
+Only the unlocked difficulty fixture substitutes a completed run. All other
+checks use the normal API and socket. Run against a local test save directory.
 """
 import asyncio
 import os
 from playwright.async_api import async_playwright
 from frontend_match import BASE, state, commit
+
+
+async def check_unlocked_difficulty(page, failed, intro, started):
+    """Replay a victory locally, without unlocking or modifying a server save."""
+    path = await page.evaluate("ArcaneAdventure.journey.path.map(row => row[0])")
+    progress = {**failed["book"], "wins": 1, "endings": ["spent"], "visited": path}
+    won = {
+        **failed, "stage": "won", "node": path[-1], "route": path, "choices": [],
+        "last": {**failed["last"], "node": path[-1], "result": "win", "life": 2},
+    }
+    actions = []
+    starts = []
+
+    async def replay(route):
+        data = route.request.post_data_json
+        action = data["action"]
+        actions.append(action)
+        if action == "start":
+            starts.append(data.get("hard"))
+        snapshot = {"load": won, "prepare": intro, "start": started}[action]
+        await route.fulfill(json={"state": {
+            **snapshot, "book": {**progress, "runs": snapshot["book"]["runs"]},
+            "hard": data["hard"] if action == "start" else previous_hard,
+        }})
+
+    await page.route("**/api/adventure", replay)
+    try:
+        normal = page.locator(".difficulty input[value=normal]")
+        ember = page.locator(".difficulty input[value=ember]")
+        for previous_hard in (False, True):
+            actions.clear()
+            starts.clear()
+            await page.reload(wait_until="domcontentloaded")
+            await page.click("[data-adventure-restart]")
+            await page.wait_for_selector("[data-adventure-start]")
+            assert await (ember if previous_hard else normal).is_checked()
+            # Repeated changes must stay in the prologue until explicit departure.
+            await ember.check()
+            await normal.check()
+            assert await normal.is_checked() and not await ember.is_checked()
+            if not previous_hard:
+                await ember.check()
+            assert actions == ["load", "prepare"]
+            await page.click("[data-adventure-start]")
+            await page.wait_for_selector("[data-adventure-enter]")
+            assert actions == ["load", "prepare", "start"]
+            assert starts == [not previous_hard]
+    finally:
+        await page.unroute("**/api/adventure", replay)
 
 
 async def check(browser):
@@ -86,14 +136,24 @@ async def check(browser):
     await returning.click("[data-adventure-retry]")
     assert first == await enter(returning)
     await lose(returning)
+    await returning.wait_for_selector("[data-adventure-restart]")
+    failed = await returning.evaluate("ArcaneAdventure.load()")
+    assert failed["stage"] == "failed" and failed["lamp"] == "spent"
+    assert failed["book"]["visited"] == ["shoal"] and failed["book"]["wins"] == 0
+    assert failed["book"]["runs"] == 1
+    await returning.click("[data-adventure-restart]")
     await returning.wait_for_selector("[data-adventure-start]")
-    saved = await returning.evaluate("ArcaneAdventure.load()")
-    assert saved["stage"] == "failed" and saved["lamp"] == "spent"
-    assert saved["book"]["visited"] == ["shoal"] and saved["book"]["wins"] == 0
+    await returning.reload(wait_until="domcontentloaded")
+    await returning.wait_for_selector("[data-stage=intro] [data-adventure-start]")
+    assert not await returning.locator(".difficulty input[value=ember]:enabled").count()
+    intro = await returning.evaluate("ArcaneAdventure.load()")
+    assert intro["stage"] == "intro" and intro["book"] == failed["book"]
     await returning.click("[data-adventure-start]")
     await returning.wait_for_selector("[data-adventure-enter]")
-    saved = await returning.evaluate("ArcaneAdventure.load()")
-    assert saved["book"]["runs"] == 2 and saved["lamp"] == "lit"
+    started = await returning.evaluate("ArcaneAdventure.load()")
+    assert started["stage"] == "map" and started["lamp"] == "lit"
+    assert started["book"]["runs"] == intro["book"]["runs"] + 1 and not started["hard"]
+    await check_unlocked_difficulty(returning, failed, intro, started)
 
     # Keep the restarted river run and begin each new volume in the same browser.
     codes = {"river": code}
@@ -150,7 +210,7 @@ async def run():
             await check(browser)
         finally:
             await browser.close()
-    print("Adventure: three journeys, isolated saves, recovery, battle return and retry passed")
+    print("Adventure: three journeys, isolated saves, recovery, retry and difficulty selection passed")
 
 
 if __name__ == "__main__":

@@ -47,14 +47,17 @@
       const endings = computed(() => journey.value.endings);
       const packArt = id => river ? ArcaneRiver.packArt[id] : packs.value[id].art;
       const relicArt = id => river ? ArcaneRiver.relicArt[id] : relics.value[id].art;
-      const error = ref(""), hard = ref(false), title = ref(null);
+      const error = ref(""), difficulty = ref("normal"), title = ref(null);
       const phase = computed(() => journeyId ? s.value?.stage || "intro" : "library");
       const ended = computed(() => ["failed", "won"].includes(phase.value));
       const book = computed(() => s.value?.book || {});
+      const hard = computed(() => phase.value === "intro"
+        ? book.value.wins > 0 && difficulty.value === "ember"
+        : !!s.value?.hard);
       const mapOpen = computed(() => ["map", "battle"].includes(phase.value));
       const spot = ref("");
       const current = computed(() => nodes.value[spot.value]);
-      const enemyLoad = node => (node.load || 4) + (s.value?.hard ? node.emberLoad || 0 : 0);
+      const enemyLoad = node => (node.load || 4) + (hard.value ? node.emberLoad || 0 : 0);
       const hazard = node => `敌方第 ${node.from} 回合起，每 ${node.every} 回合触发一次。${node.hazardText}`;
       const choices = computed(() => phase.value === "battle" ? [s.value.node] : s.value?.choices || []);
       const last = computed(() => s.value?.last);
@@ -179,7 +182,7 @@
           packs.value = ordered(A.journey.packGroups, A.packs);
           relics.value = ordered(A.journey.relicGroups, A.relics);
         }
-        hard.value = !!snapshot?.hard;
+        difficulty.value = snapshot?.hard ? "ember" : "normal";
         ready.value = true;
         aid.value = null;
         offer.value = "";
@@ -250,7 +253,9 @@
           UI.toast("已保存出战牌组");
         }
       }
-      const deck = computed(() => s.value || (journey.value.starter && ArcaneDecks.parse(journey.value.starter)));
+      const deck = computed(() => phase.value === "intro"
+        ? journey.value.starter && ArcaneDecks.parse(journey.value.starter)
+        : s.value);
       const deckCode = computed(() => deck.value && ArcaneDecks.encode(deck.value));
       async function copy(text, mode) {
         try {
@@ -371,7 +376,7 @@
         loss: river ? "灯焰照亮了来路。" : "已使用" + journey.value.token + "，可重新整备。",
       })[last.value.result] : "");
       return {
-        s, phase, ready, busy, error, hard, title, ended, last, lamp, ending, book, numbers, choices,
+        s, phase, ready, busy, error, difficulty, hard, title, ended, last, lamp, ending, book, numbers, choices,
         journeyId, journey, library, river, scenery, portraitView, relicScene, hazard,
         nodes, packs, relics, endings, paths, packArt, relicArt, cards, spot,
         current, enemyLoad, mapOpen, nodeStatus, nodeLabel, stepName, goTo, chart, extra, aid, chooseLight,

@@ -61,14 +61,20 @@
     <p class="caption">每卷独立存档，可随时切换旅程。</p>
   </main>
 
-  <main v-else-if="!s" class="cover arrival">
+  <main v-else-if="phase==='intro'" class="cover arrival">
     <div class="prelude">
       <div class="inscription">{{ journey.heroTitle }}　·　{{ journey.heroName }}</div>
       <h1>{{ journey.title }}</h1>
       <p>{{ journey.prologue }}</p>
       <p v-if="journey.departure">{{ journey.departure }}</p>
+      <fieldset v-if="book.wins" class="difficulty" :disabled="busy">
+        <legend>挑战难度</legend>
+        <label><input type="radio" name="difficulty" value="normal" v-model="difficulty">普通</label>
+        <label><input type="radio" name="difficulty" value="ember" v-model="difficulty">余烬</label>
+        <small>余烬下敌方生命 +1，第四战起负载 +1。</small>
+      </fieldset>
       <div class="departure">
-        <button class="btn btn-primary bright" data-adventure-start @click="act('start',{hard:false},'departure')" :disabled="busy">
+        <button class="btn btn-primary bright" data-adventure-start @click="act('start',{hard},'departure')" :disabled="busy">
           {{ ({river:'提起引路灯',crown:'带上回营符',moon:'系好还魂线'})[journeyId] || '启程' }}
         </button>
         <button class="plain" data-adventure-camp @click="openCamp">查看初始牌组</button>
@@ -209,15 +215,10 @@
         <button class="btn" @click="confirm('abandon')">结束旅程</button>
         <button class="btn btn-primary" data-adventure-retry :disabled="busy" @click="act('retry',{},'learn')">{{ river?'燃灯再战':'重新挑战' }}</button>
       </div>
-      <template v-else>
-        <label v-if="book.wins" class="difficulty">
-          <input type="checkbox" v-model="hard"> 挑战余烬　敌方生命 +1，第四战起负载 +1
-        </label>
-        <div class="actions">
-          <button class="btn" @click="openArchive">旅途图鉴</button>
-          <button class="btn btn-primary" data-adventure-start :disabled="busy" @click="act('start',{hard},'departure')">再度出发</button>
-        </div>
-      </template>
+      <div v-else class="actions">
+        <button class="btn" @click="openArchive">旅途图鉴</button>
+        <button class="btn btn-primary" data-adventure-restart :disabled="busy" @click="act('prepare',{},'turn')">再度出发</button>
+      </div>
     </article>
   </main>
 
@@ -226,6 +227,7 @@
     <div class="dialog-body prose">
       <h3>六场战斗</h3>
       <p>地图上点选地点可查看守敌。两处岔路各选其一，进入战斗时确定路线。</p>
+      <p>首次通关本卷后，再度出发时可在序章选择普通或余烬难度。</p>
       <h3>在篝火旁整备</h3>
       <p>第一、三、五战后各选一包卡牌，整包收入行囊。战前可自由换牌，主卡保持 30 张，技能保持 10 张。第二、四战后各选一件遗物，持续至旅程结束。</p>
       <h3>{{ journey.tide || '终局' }}</h3>
@@ -256,7 +258,7 @@
         <div class="tableau">
           <illustration :number="nodes[chart].art" :scene="nodes[chart].scene"></illustration>
           <h3>{{ nodes[chart].enemy }}</h3>
-          <small>{{ nodes[chart].element }} · 生命 {{ nodes[chart].hp + (s.hard?1:0) }} · 负载 {{ enemyLoad(nodes[chart]) }}</small>
+          <small>{{ nodes[chart].element }} · 生命 {{ nodes[chart].hp + (hard?1:0) }} · 负载 {{ enemyLoad(nodes[chart]) }}</small>
         </div>
         <section class="prose">
           <p v-if="chart==='altar' && !ink(chart) && !choices.includes(chart)" class="story">「你总是在犹豫。」那一剑落下时，讷什就站在这里。如今石桥已断，圣剑正从河底回应他的召唤。</p>
@@ -401,7 +403,7 @@
 
   <dialog id="camp" aria-label="牌组整备" @cancel.prevent="closeCamp">
     <template v-if="team && deck">
-      <header><h2>{{ editable?'牌组整备':s?'旅途牌组':'初始牌组' }}</h2>
+      <header><h2>{{ editable?'牌组整备':phase==='intro'?'初始牌组':'旅途牌组' }}</h2>
         <button class="mini-btn" @click="inspect(deck.hero)">{{ journey.heroName }}</button>
         <button @click="closeCamp" aria-label="关闭">×</button></header>
       <div class="dialog-body">
@@ -496,7 +498,7 @@
       </form>
       <p class="alert" v-if="error" role="alert">{{ error }}</p>
       <div class="management">
-        <button v-if="s&&!ended" class="plain" @click="confirm('abandon')">放弃本次旅程</button>
+        <button v-if="s&&!ended&&phase!=='intro'" class="plain" @click="confirm('abandon')">放弃本次旅程</button>
         <button v-if="secret" class="plain" @click="confirm('forget')">忘记本机恢复码</button>
       </div>
     </div>

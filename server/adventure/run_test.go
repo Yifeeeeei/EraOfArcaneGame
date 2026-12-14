@@ -168,10 +168,18 @@ func testJourneyRoutes(t *testing.T, id string, v *content.Catalogue) {
 		{path[1][1], path[3][1], "aid", 3},
 	} {
 		if i > 0 {
-			apply(t, s, Action{Action: "start", Hard: true})
+			previous := s.Run.Hard
+			apply(t, s, Action{Action: "prepare"})
+			if s.Run.Stage != "intro" || s.Run.Hard != previous || s.Run.Book.Runs != i || s.Run.Book.Wins != i ||
+				len(s.Run.Book.Endings) != i || len(s.Run.Bag)+len(s.Run.Route)+len(s.Run.Relics) != 0 {
+				t.Fatalf("wrong progress in prologue: %+v", s.Run)
+			}
+			reject(t, s, Action{Action: "abandon"})
+			reject(t, s, Action{Action: "enter", Node: path[0][0]})
+			apply(t, s, Action{Action: "start", Hard: i%2 == 1})
 		}
 		r := &s.Run
-		if r.Hard != (i > 0) || r.Book.Runs != i+1 || r.Lamp != "lit" || len(r.Route)+len(r.Bag)+len(r.Packs)+len(r.Relics) > 0 {
+		if r.Hard != (i%2 == 1) || r.Book.Runs != i+1 || r.Lamp != "lit" || len(r.Route)+len(r.Bag)+len(r.Packs)+len(r.Relics) > 0 {
 			t.Fatalf("dirty start: %+v", r)
 		}
 		route := []string{path[0][0], tc.branch, path[2][0], tc.pass, path[4][0], path[5][0]}
@@ -181,7 +189,9 @@ func testJourneyRoutes(t *testing.T, id string, v *content.Catalogue) {
 				t.Fatalf("missing node %s in %v", node, r.Choices)
 			}
 			reject(t, s, Action{Action: "start"})
+			reject(t, s, Action{Action: "prepare"})
 			apply(t, s, Action{Action: "enter", Node: node})
+			reject(t, s, Action{Action: "prepare"})
 			opening(t, s)
 			if r.Node != node || !slices.Equal(r.Choices, []string{node}) || !slices.Contains(r.Book.Visited, node) {
 				t.Fatal("route not locked or missing visit")
@@ -392,6 +402,7 @@ func TestRetryLocksPathDrawAndLamp(t *testing.T) {
 			if s.Run.Stage != "lost" {
 				t.Fatal("lamp did not offer retry")
 			}
+			reject(t, s, Action{Action: "prepare"})
 			reject(t, s, Action{Action: "enter", Node: "echo"})
 			apply(t, s, Action{Action: "retry"})
 		} else if s.Run.Lamp != "lit" {
@@ -413,6 +424,7 @@ func TestRetryLocksPathDrawAndLamp(t *testing.T) {
 		t.Fatal("second loss after retry was not terminal")
 	}
 	reject(t, s, Action{Action: "retry"})
+	apply(t, s, Action{Action: "prepare"})
 	reject(t, s, Action{Action: "start", Hard: true})
 	apply(t, s, Action{Action: "start"})
 	apply(t, s, Action{Action: "enter", Node: "shoal"})
