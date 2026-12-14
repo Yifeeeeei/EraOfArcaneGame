@@ -61,8 +61,9 @@ func (e *Engine) healUnit(card *CardInstance, amount int, source *CardInstance) 
 	healUnit(card, amount)
 	healed := card.CurrentLife - before
 	if e.adventure != nil && card.OwnerID == 0 && card.Card.IsCompanion() && before > 0 &&
-		healed > 0 && card.CurrentLife == maxLife(card) && e.useRelic("bell", "伙伴恢复至满血，抽 2 张牌") {
-		e.drawCards(0, 2)
+		healed > 0 && card.CurrentLife == maxLife(card) && e.useRelic("bell", "伙伴恢复至满血，抽 1 张牌并获得 2 光") {
+		e.State.Players[0].Elements[model.ElementLight] += 2
+		e.drawCards(0, 1)
 	}
 	return healed
 }

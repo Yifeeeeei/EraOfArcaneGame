@@ -316,6 +316,8 @@ dialog footer,
 .chart .open { stroke: #ffdb95; stroke-width: 2.4; }
 .chart .crossed { stroke: #fcd280; stroke-width: 2.6; stroke-dasharray: none; }
 .chart-title { position: absolute; left: 20px; top: 20px; font-family: var(--font-display); text-shadow: 0 1px 4px #000; }
+.chart[data-route="banquet"] .chart-title { left: auto; right: 16px; text-align: right; }
+.chart[data-route] .chart-title { pointer-events: none; }
 .chart-title small { display: block; color: var(--gold-bright); font-size: 14px; letter-spacing: .12em; }
 .waypoint {
   --ring: #b1a489;
@@ -420,6 +422,11 @@ dialog footer,
 .enemy span { margin-left: auto; color: #edc19f; font: 14px var(--font-body); }
 .enemy img { width: 24px; height: 24px; }
 .tactic { display: flex; gap: 12px; line-height: 1.7; }
+.route-note { color: #d8cfba; margin-top: 14px; font-size: 14px; line-height: 1.55; }
+.route-note p { margin: 3px 0; }
+.route-note .plain + .plain, .enemy-dossier .plain + .plain { margin-left: 16px; }
+.route-note p:first-child { color: var(--gold-bright); }
+.tactic.ember b { color: #ffae83; }
 .tactic + .tactic { margin-top: 6px; }
 .tactic b { flex: none; color: var(--arcane-gold); font-weight: 500; }
 .enemy-brief .green { display: block; padding-left: 40px; }
@@ -561,6 +568,10 @@ dialog footer { border-top: 1px solid var(--arcane-line); border-bottom: none; j
 .unsealed { width: min(680px, 100vw - 24px); }
 .relic-rule { font-size: 16px; line-height: 1.8; }
 .pack-spread { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 16px 12px; }
+.pack-note { margin: 0 0 14px; color: var(--gold-bright); text-align: center; font-size: 14px; }
+@media (min-width: 660px) {
+  .pack-spread.pool { grid-template-columns: repeat(5, minmax(0,1fr)); }
+}
 .pack-spread button { display: flex; flex-direction: column; align-items: center; gap: 3px; }
 .pack-spread img {
   display: block;

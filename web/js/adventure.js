@@ -6,13 +6,6 @@
   const A = ArcaneAdventure, UI = ArcaneUI, L = ArcaneLoadout;
   const journeyId = A.id, river = journeyId === "river";
   const groups = ArcaneDecks.groups;
-  const numbers = ["零", "一", "二", "三", "四", "五", "六"];
-  const routePaths = points => points.flatMap(([from, a]) =>
-    points.filter(([, b]) => b.step === a.step + 1).map(([to, b]) => {
-      const midY = (a.y + b.y) / 2;
-      return { from, to, d: `M${a.x} ${a.y} C${a.x} ${midY} ${b.x} ${midY} ${b.x} ${b.y}` };
-    }),
-  );
   const backdrop = scene => `url("/assets/adventure/${scene}.webp")`;
   const relicScene = id => river ? id : "";
   // The API returns maps keyed by id. The path and reward tiers set their reading order.
@@ -42,10 +35,19 @@
     setup() {
       const s = shallowRef(null), ready = ref(false), busy = ref(false);
       const library = shallowRef([]), journey = shallowRef({});
-      const nodes = shallowRef({}), packs = shallowRef({}), relics = shallowRef({});
-      const paths = computed(() => routePaths(Object.entries(nodes.value)));
+      const points = shallowRef({}), packs = shallowRef({}), relics = shallowRef({});
+      const variant = computed(() => (!s.value || s.value.stage === "intro" ? journey.value.variant : s.value.variant) || "");
+      const classic = computed(() => !!journey.value.variant && !variant.value);
+      const nodes = computed(() => {
+        if (!classic.value) return points.value;
+        // A journal in progress on the former map keeps its original six rows.
+        return Object.fromEntries(Object.entries(points.value).map(([id,n]) => {
+          const row = journey.value.path[n.step - 1];
+          return [id, {...n, x:row.length === 1 ? 50 : row[0] === id ? 24 : 76, y:90 - (n.step-1)*16.2}];
+        }));
+      });
       const endings = computed(() => journey.value.endings);
-      const packArt = id => river ? ArcaneRiver.packArt[id] : packs.value[id].art;
+      const packArt = id => packs.value[id].art;
       const relicArt = id => river ? ArcaneRiver.relicArt[id] : relics.value[id].art;
       const error = ref(""), difficulty = ref("normal"), title = ref(null);
       const phase = computed(() => journeyId ? s.value?.stage || "intro" : "library");
@@ -57,7 +59,7 @@
       const mapOpen = computed(() => ["map", "battle"].includes(phase.value));
       const spot = ref("");
       const current = computed(() => nodes.value[spot.value]);
-      const enemyLoad = node => (node.load || 4) + (hard.value ? node.emberLoad || 0 : 0);
+      const enemyLoad = node => node.load || 4;
       const hazard = node => `敌方第 ${node.from} 回合起，每 ${node.every} 回合触发一次。${node.hazardText}`;
       const choices = computed(() => phase.value === "battle" ? [s.value.node] : s.value?.choices || []);
       const last = computed(() => s.value?.last);
@@ -81,13 +83,18 @@
         "--river": backdrop(journey.value.map), "--view": backdrop(scene.value),
       });
       const portraitView = computed(() => !river && !!scene.value && journey.value.cover === scene.value);
-      const nodeStatus = id => {
-        if (id === spot.value) return "chosen";
-        if (choices.value.includes(id)) return "available";
-        if (s.value.route.includes(id)) return "passed";
-        return nodes.value[id].step <= s.value.route.length ? "skipped" : "future";
-      };
-      const stepName = id => "第" + numbers[nodes.value[id].step] + "战";
+      const map = computed(() => ArcaneRouteChart(journey.value, nodes.value, {...s.value, variant:variant.value}, spot.value));
+      const nodeStatus = id => map.value.status(id);
+      const stepName = id => map.value.title(id);
+      function giftLabel(id,i) {
+        if (map.value.gifts(id).length === 2) return i ? "后攻可选" : "先攻可选";
+        return "可选遗物";
+      }
+      const routeHint = computed(() => {
+        if (variant.value === "siege" && s.value.route.length < 3) return "攻下四处城区中的两处，余下两处支援王座。";
+        if (variant.value === "banquet" && !s.value.route.includes("m_grave")) return "赴宴后可直达无名碑，也可绕行，以终战印记换取遗物。";
+        return "";
+      });
       function nodeLabel(id) {
         const status = { chosen: "当前", available: "可选", passed: "已通过", skipped: "已错过", future: "前方" };
         return [stepName(id), nodes.value[id].name, status[nodeStatus(id)]].join("，");
@@ -141,7 +148,9 @@
         play("river-answer", 0.8);
         panel("epilogue");
       }
+      const dealt = id => s.value?.rolls?.[id] || packs.value[id]?.cards.slice(0,6) || [];
       const shownPack = computed(() => packs.value[offer.value]);
+      const packCards = computed(() => claiming.value ? dealt(offer.value) : shownPack.value?.cards || []);
       const shownRelic = computed(() => relics.value[offer.value]);
       const rewardPacks = computed(() => !!packs.value[s.value?.offers?.[0]]);
       function preview(id, choose = false) {
@@ -178,7 +187,7 @@
               route[id] = { ...ArcaneRiver.places[id], ...route[id], scene: id === "bridge" ? "shadow" : id };
             }
           }
-          nodes.value = route;
+          points.value = route;
           packs.value = ordered(A.journey.packGroups, A.packs);
           relics.value = ordered(A.journey.relicGroups, A.relics);
         }
@@ -296,7 +305,7 @@
       const bagFilter = ref("all");
       const sortedBag = computed(() => {
         if (!team.value) return [];
-        const recent = packs.value[s.value?.packs?.at(-1)]?.cards || [];
+        const recent = dealt(s.value?.packs?.at(-1));
         return groups(team.value.bag)
           .filter(row => bagFilter.value === "all" || bagFilter.value === L.zone(cards.value[row.number]))
           .sort((a, b) => Number(recent.includes(b.number)) - Number(recent.includes(a.number)));
@@ -363,22 +372,21 @@
       const lineup = computed(() => s.value?.route?.map(id => nodes.value[id].name).join(" · "));
       const ink = id => (book.value.visited || []).includes(id);
       const known = (list, id) => (book.value[list] || []).includes(id);
-      const packList = (pack, zone) => groups(pack.cards.filter(id => L.zone(cards.value[id]) === zone));
+      const packList = (key, zone) => groups(dealt(key).filter(id => L.zone(cards.value[id]) === zone));
       function cardLine(num) {
         const card = cards.value[num];
         const cost = UI.cost(card.elements_cost);
         return card.type === "技能" ? "学习 " + cost + " · 使用 " + UI.cost(card.elements_expense)
                                     : card.type + " · " + cost;
       }
-      const extra = computed(() => last.value && s.value?.node === spot.value ? ({
+      const extra = computed(() => phase.value === "map" && last.value && s.value?.node === spot.value ? ({
         draw: "上场平局 · 可再次挑战",
-        interrupted: "战斗中断 · 已回到战前",
         loss: river ? "灯焰照亮了来路。" : "已使用" + journey.value.token + "，可重新整备。",
       })[last.value.result] : "");
       return {
-        s, phase, ready, busy, error, difficulty, hard, title, ended, last, lamp, ending, book, numbers, choices,
+        s, phase, ready, busy, error, difficulty, hard, title, ended, last, lamp, ending, book, choices, variant, classic, map, routeHint, giftLabel,
         journeyId, journey, library, river, scenery, portraitView, relicScene, hazard,
-        nodes, packs, relics, endings, paths, packArt, relicArt, cards, spot,
+        nodes, packs, relics, endings, packCards, packArt, relicArt, cards, spot,
         current, enemyLoad, mapOpen, nodeStatus, nodeLabel, stepName, goTo, chart, extra, aid, chooseLight,
         inspected, inspect, preview, offer, shownPack, shownRelic, rewardPacks, claim, groups, quantity,
         load, act, panel, dismiss, consequence, confirm, openSave, restore, restoreCode, forget, secret,

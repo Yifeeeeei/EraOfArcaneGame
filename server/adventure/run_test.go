@@ -8,6 +8,7 @@ import (
 	"eraofarcane/adventure/content"
 	"eraofarcane/cards"
 	"eraofarcane/game"
+	"eraofarcane/model"
 )
 
 func apply(t *testing.T, s *Save, a Action) {
@@ -125,10 +126,6 @@ func opening(t *testing.T, s *Save) []string {
 	enc := content.Book.Nodes[r.Node]
 	boss := e.State.Players[1].Hero
 	hp := enc.HP
-	if r.Hard {
-		hp++
-		enc.Load += enc.EmberLoad
-	}
 	if boss.Card.Name != enc.Enemy || boss.CurrentLife != hp || boss.Card.Number != "adventure-"+r.Node || boss.Card.ElementsGain[boss.Card.Category] != enc.Load || enc.Load < 4 {
 		t.Fatalf("map disagrees with encounter: %s %+v", r.Node, boss.Card)
 	}
@@ -179,6 +176,8 @@ func testJourneyRoutes(t *testing.T, id string, v *content.Catalogue) {
 			apply(t, s, Action{Action: "start", Hard: i%2 == 1})
 		}
 		r := &s.Run
+		// Six-step journals created before the new maps must remain playable.
+		r.Variant = ""
 		if r.Hard != (i%2 == 1) || r.Book.Runs != i+1 || r.Lamp != "lit" || len(r.Route)+len(r.Bag)+len(r.Packs)+len(r.Relics) > 0 {
 			t.Fatalf("dirty start: %+v", r)
 		}
@@ -287,12 +286,46 @@ func TestExpandedPacksCanBeMixedFreely(t *testing.T) {
 			start := startJourney(t, id)
 
 			for id, pack := range v.Packs {
-				if len(pack.Cards) != 6 {
-					t.Fatalf("%s: expected four main cards and two skills", id)
+				if len(pack.Cards) != 10 || len(pack.Guaranteed) == 0 || !slices.Contains(pack.Cards, pack.Art) {
+					t.Fatalf("%s: malformed pool", id)
 				}
-				for i, n := range pack.Cards {
-					if card := cards.PlayableCardDB[n]; card == nil || card.IsSkill() != (i >= 4) {
-						t.Fatalf("%s: invalid reward %s at %d", id, n, i)
+				element := cards.PlayableCardDB[start.Run.Hero].Category
+
+				for i, num := range pack.Cards {
+					card := cards.PlayableCardDB[num]
+					if card == nil || (card.Category != element && card.Category != model.ElementArcane) || slices.Contains(pack.Cards[:i], num) {
+						t.Fatalf("%s: invalid candidate %s for %s", id, num, element)
+					}
+					for _, costs := range []map[string]int{card.ElementsCost, card.ElementsExpense, card.ElementsGain} {
+						for cost, n := range costs {
+							if n > 0 && cost != element && cost != model.ElementArcane {
+								t.Fatalf("%s: %s uses %v", id, num, costs)
+							}
+						}
+					}
+				}
+				draw := start.Run.dealPack(pack)
+				for sample := 0; sample < 10; sample++ {
+					for i, num := range draw {
+						if !slices.Contains(pack.Cards, num) || slices.Contains(draw[:i], num) || cards.PlayableCardDB[num].IsSkill() != (i >= 4) {
+							t.Fatalf("%s: invalid roll %v", id, draw)
+						}
+					}
+					for _, fixed := range pack.Guaranteed {
+						if !slices.Contains(draw, fixed) {
+							t.Fatalf("%s: missing core %s in %v", id, fixed, draw)
+						}
+					}
+					draw = start.Run.dealPack(pack)
+				}
+				// Give the player all optional skills but one. The last one should
+				// always be the random skill, even when the others are in the bag.
+				choices := slices.DeleteFunc(slices.Clone(pack.Cards), func(n string) bool { return !cards.PlayableCardDB[n].IsSkill() || slices.Contains(pack.Guaranteed, n) })
+				for i, num := range choices {
+					r := start.Run
+					r.Bag = slices.Delete(slices.Clone(choices), i, i+1)
+					if !slices.Contains(r.dealPack(pack), num) {
+						t.Fatalf("%s: skipped new skill %s", id, num)
 					}
 				}
 				// Every subset can be equipped from the starter. The engine never
@@ -301,9 +334,10 @@ func TestExpandedPacksCanBeMixedFreely(t *testing.T) {
 					s := *start
 					r := &s.Run
 					r.Stage, r.Offers = "reward", []string{id}
+					r.Rolls = map[string][]string{id: draw}
 					apply(t, &s, Action{Action: "pick", ID: id})
 					stock, deck := inventory(r), r.Deck()
-					for i, n := range pack.Cards {
+					for i, n := range draw {
 						if mask&(1<<i) == 0 {
 							continue
 						}
@@ -342,10 +376,26 @@ func TestFullRunRewardInventory(t *testing.T) {
 							deck := s.Run.Deck()
 							for i, id := range []string{a, b, c} {
 								s.Run.Stage, s.Run.Offers = "reward", []string{id}
+								rewards := s.Run.dealPack(v.Packs[id])
+								s.Run.Rolls = map[string][]string{id: rewards}
 								apply(t, &s, Action{Action: "pick", ID: id})
-								rewards := v.Packs[id].Cards
-								copy(deck.MainDeck[4*i:], rewards[:4])
-								copy(deck.SkillPool[2*i:], rewards[4:])
+
+								// The third pack can contain a skill from an earlier pack.
+								// Leave duplicates and excess legendaries in the bag.
+								for j, num := range rewards {
+									zone, at := deck.MainDeck, 4*i+j
+									if j >= 4 {
+										zone, at = deck.SkillPool, 2*i+j-4
+									}
+									old := zone[at]
+									zone[at] = num
+									if deck.Validate(cards.PlayableCardDB) != nil {
+										zone[at] = old
+									}
+								}
+							}
+							if slices.Equal(deck.MainDeck, start.Run.Main) || slices.Equal(deck.SkillPool, start.Run.Skills) {
+								t.Fatal("no equipment swaps", s.Run.Packs)
 							}
 							stock := inventory(&s.Run)
 							apply(t, &s, Action{Action: "equip", Main: deck.MainDeck, Skills: deck.SkillPool})
@@ -366,10 +416,7 @@ func TestLegacyPacksTopUpOnceAfterSwaps(t *testing.T) {
 	s := newJourney(t)
 	r := &s.Run
 	r.Packs = []string{"heal", "dawn"}
-	for _, id := range r.Packs {
-		c := content.Book.Packs[id].Cards
-		r.Bag = append(r.Bag, c[0], c[1], c[4])
-	}
+	r.Bag = []string{"2521101", "2521101", "3521108", "1521113", "1521113", "3511010"}
 	r.Main[0], r.Bag[0] = r.Bag[0], r.Main[0]
 	r.Skills[0], r.Bag[5] = r.Bag[5], r.Skills[0]
 	deck := r.Deck()
@@ -379,7 +426,7 @@ func TestLegacyPacksTopUpOnceAfterSwaps(t *testing.T) {
 		t.Fatal("upgrading rewards altered the current deck or duplicated a grant")
 	}
 	for _, id := range r.Packs {
-		for _, number := range content.Book.Packs[id].Cards {
+		for _, number := range legacyTopUps[id] {
 			if !slices.Contains(inventory(r), number) {
 				t.Fatalf("missing %s", number)
 			}
@@ -396,7 +443,12 @@ func TestRetryLocksPathDrawAndLamp(t *testing.T) {
 	apply(t, s, Action{Action: "enter", Node: "echo"})
 	seed, first, stock := s.Seed, s.First, inventory(&s.Run)
 	initial := opening(t, s)
-	for _, outcome := range []string{"draw", "interrupted", "loss"} {
+	before := saved(t, s)
+	s.Finish(Result{Node: "echo", Result: "interrupted"})
+	if saved(t, s) != before {
+		t.Fatal("interruption returned to camp")
+	}
+	for _, outcome := range []string{"draw", "loss"} {
 		finish(t, s, outcome, 0)
 		if outcome == "loss" {
 			if s.Run.Stage != "lost" {
@@ -452,4 +504,75 @@ func TestEquipRejectsUnownedOrDuplicateCards(t *testing.T) {
 	d.SkillPool[0] = d.MainDeck[0]
 	reject(t, s, Action{Action: "equip", Main: d.MainDeck, Skills: d.SkillPool})
 	reject(t, s, Action{Action: "equip"})
+}
+
+func TestCampaignVariants(t *testing.T) {
+	for _, id := range []string{"crown", "moon"} {
+		count := 0
+		var walk func(*Save)
+		walk = func(s *Save) {
+			r := &s.Run
+			if r.Stage == "won" {
+				count++
+				if len(r.Bag) != 18 || len(r.Packs) != 3 || len(r.Relics) != len(r.Route)-4 || r.Lamp != "aid" {
+					t.Fatalf("wrong rewards in %v", r)
+				}
+				if id == "crown" && (len(r.Route) != 6 || r.Route[3] != "c_bell" || r.Node != "c_throne") || id == "moon" && (len(r.Route) < 5 || len(r.Route) > 7 || r.Node != "m_cup") {
+					t.Fatal(r.Route)
+				}
+				return
+			}
+			if r.Stage != "map" || len(r.Choices) == 0 {
+				t.Fatalf("broken route %v", r)
+			}
+			for _, node := range r.Choices {
+				if slices.Contains(r.Route, node) {
+					t.Fatal("repeat", node)
+				}
+				var next Save
+				if err := json.Unmarshal([]byte(saved(t, s)), &next); err != nil {
+					t.Fatal(err)
+				}
+				apply(t, &next, Action{Action: "enter", Node: node})
+				finish(t, &next, "win", 1)
+				n := &next.Run
+				if n.Stage == "reward" {
+					if len(n.Offers) != 3 {
+						t.Fatalf("%v", n)
+					}
+					choice := n.Offers[0]
+					for _, item := range n.Offers {
+						if slices.Contains(n.Relics, item) || slices.Contains(n.Packs, item) {
+							t.Fatalf("already collected %s", item)
+						}
+						if _, ok := content.Book.Packs[item]; ok && len(n.Rolls[item]) != 6 {
+							t.Fatal("missing roll", item)
+						}
+					}
+					if id == "crown" && (len(n.Route) == 2 || len(n.Route) == 3) && choice != content.Book.Nodes[node].Gifts[len(n.Route)-2] {
+						t.Fatal("wrong first or second siege reward", choice)
+					}
+					before := slices.Concat(n.Bag, n.Rolls[choice])
+					if err := json.Unmarshal([]byte(saved(t, &next)), &next); err != nil {
+						t.Fatal(err)
+					}
+					apply(t, &next, Action{Action: "pick", ID: choice})
+					if !slices.Equal(before, n.Bag) {
+						t.Fatal("rerolled", choice)
+					}
+					if n.Stage == "light" {
+						if node != "c_bell" && node != "m_feast" {
+							t.Fatal("decision at", node)
+						}
+						apply(t, &next, Action{Action: "light", Aid: true})
+					}
+				}
+				walk(&next)
+			}
+		}
+		walk(startJourney(t, id))
+		if count != map[string]int{"crown": 12, "moon": 10}[id] {
+			t.Fatal(id, count)
+		}
+	}
 }

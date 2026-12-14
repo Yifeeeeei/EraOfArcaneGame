@@ -27,10 +27,14 @@ func AdventureProfile(node string) (Profile, error) {
 }
 
 func NewAdventurePolicy(node string) (*Policy, error) {
-	if _, ok := content.Book.Foes[node]; !ok || content.ByNode(node) == nil {
+	enc, ok := content.Book.Foes[node]
+	if !ok || content.ByNode(node) == nil {
 		return nil, fmt.Errorf("unknown adventure encounter %q", node)
 	}
 	p := New()
 	p.encounter = node
+	pairs := strings.Fields(enc.Pairs)
+	p.opening = pairs[:min(3, len(pairs))]
+	p.learnOrder = strings.Fields(enc.Skills)
 	return p, nil
 }

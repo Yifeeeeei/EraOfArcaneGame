@@ -12,14 +12,15 @@ import (
 var files embed.FS
 
 type Node struct {
-	Name, Enemy, Element, Gift, Art, Description string
-	HP, Blades, Load, EmberLoad                  int
-	Hazard, HazardText                           string
-	Every, From                                  int
+	Name, Enemy, Element, Gift, Art, Description  string
+	HP, Blades, Load                              int
+	Hazard, HazardText, Ember, EmberText, Support string
+	Gifts                                         []string
+	Every, From                                   int
 }
 type Pack struct {
-	Name, Text string
-	Cards      []string
+	Name, Text, Art   string
+	Cards, Guaranteed []string
 }
 type Relic struct{ Name, Text string }
 type Foe struct {
@@ -27,8 +28,9 @@ type Foe struct {
 	Cards                                 []string
 }
 type Journey struct {
-	ID, Title, HeroName, Starter, Tide string
-	Path, PackGroups, RelicGroups      [][]string
+	ID, Title, HeroName, Starter, Tide, Variant string
+	Districts, Detours                          []string
+	Path, PackGroups, RelicGroups               [][]string
 }
 type Catalogue struct {
 	Journey Journey

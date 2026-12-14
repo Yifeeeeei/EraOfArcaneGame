@@ -74,6 +74,58 @@ func TestAdventureBorrowMoon(t *testing.T) {
 	}
 }
 
+func TestAdventureDewAndGlassTrackPreviousBorrow(t *testing.T) {
+	e := adventureStart(t, 0, AdventureConfig{Node: "m_pool", Relics: []string{"m_dew", "m_glass"}, Aid: true})
+	p := e.State.Players[0]
+	p.Hero.CurrentLife = 3
+	for i := 0; i < 3; i++ {
+		hand, dark := len(p.Hand), p.Elements[model.ElementShadow]
+		adventureAction(t, e, 0, "adventure_power", nil)
+		bonus := 1
+		if i == 2 {
+			bonus = 0
+		}
+		if p.Hero.CurrentLife != 3-i || len(p.Hand) != hand+1+bonus || p.Elements[model.ElementShadow] != dark+2+bonus {
+			t.Fatalf("incorrect price or dew bonus on use %d", i+1)
+		}
+		hand = len(p.Hand)
+		adventurePassTurn(t, e)
+		adventurePassTurn(t, e)
+		if p.Hero.CurrentLife != 3-i || len(p.Hand) != hand+1 {
+			t.Fatalf("glass must skip a turn following any borrow, even a free one: use %d", i+1)
+		}
+	}
+	rejectPower(t, e, 0)
+	hand := len(p.Hand)
+	adventurePassTurn(t, e)
+	adventurePassTurn(t, e)
+	if p.Hero.CurrentLife != 2 || len(p.Hand) != hand+2 {
+		t.Fatal("skipping a borrow should allow the glass to heal and draw")
+	}
+}
+
+func TestAdventureOpeningSuppliesOnlyOnce(t *testing.T) {
+	for _, tc := range []struct{ node, relic, color string }{
+		{"gate", "rations", model.ElementLight},
+		{"m_grave", "m_ink", model.ElementShadow},
+	} {
+		e := adventureStart(t, 1, AdventureConfig{Node: tc.node, Relics: []string{tc.relic}})
+		p := e.State.Players[0]
+		if len(p.Hand) != 6 || p.Elements[tc.color] != 0 {
+			t.Fatal(tc.relic, "should only add cards before the player's first main phase")
+		}
+		adventurePassTurn(t, e)
+		if p.Elements[tc.color] != 2 {
+			t.Fatal(tc.relic, "did not grant initial elements")
+		}
+		adventurePassTurn(t, e)
+		adventurePassTurn(t, e)
+		if p.Elements[tc.color] != 0 {
+			t.Fatal(tc.relic, "repeated its opening bonus")
+		}
+	}
+}
+
 func TestAdventureCompanionAndLearningRelics(t *testing.T) {
 	e := adventureStart(t, 0, AdventureConfig{Node: "c_gate", Relics: []string{"c_key", "c_grain"}})
 	p := e.State.Players[0]
@@ -94,8 +146,14 @@ func TestAdventureCompanionAndLearningRelics(t *testing.T) {
 	spell := p.SkillPool[0]
 	spell.Card.ElementsCost = map[string]int{model.ElementAir: 1}
 	adventureAction(t, e, 0, "learn_skill", map[string]any{"instance_id": spell.InstanceID})
-	if spell.IsHorizontal || len(p.Hand) != n+2 {
+	if spell.IsHorizontal || len(p.Hand) != n+1 || p.Elements[model.ElementShadow] != 1 {
 		t.Fatal("learning must trigger both relics")
+	}
+	second := p.SkillPool[0]
+	second.Card.ElementsCost = map[string]int{model.ElementAir: 1}
+	adventureAction(t, e, 0, "learn_skill", map[string]any{"instance_id": second.InstanceID})
+	if len(p.Hand) != n+1 || p.Elements[model.ElementShadow] != 1 {
+		t.Fatal("the quill repeated on a second skill in the same turn")
 	}
 }
 
@@ -133,8 +191,16 @@ func TestJourneyEncounterData(t *testing.T) {
 			t.Fatalf("incomplete volume %s", id)
 		}
 		for key, n := range v.Nodes {
-			if content.ByNode(key) != v || content.Book.Foes[key].Strategy == "" || n.Description == "" {
+			if content.ByNode(key) != v || content.Book.Foes[key].Strategy == "" || n.Description == "" || n.Ember == "" || n.EmberText == "" {
 				t.Fatalf("incomplete encounter %s", key)
+			}
+			for _, hard := range []bool{false, true} {
+				e := adventureSetup(t, 0, AdventureConfig{Node: key, Hard: hard})
+				hero := e.State.Players[1].Hero
+				if hero.CurrentLife != n.HP || hero.Card.Life != n.HP || hero.Card.Category != n.Element ||
+					len(hero.Card.ElementsGain) != 1 || hero.Card.ElementsGain[n.Element] != n.Load {
+					t.Fatalf("%s hard=%v: unexpected base stats %+v", key, hard, hero.Card)
+				}
 			}
 			if id != "river" && (n.Every < 1 || n.From < 1 || n.HazardText == "" || n.Hazard == "") {
 				t.Fatalf("incomplete hazard %s", key)
@@ -158,16 +224,39 @@ func TestAdventureWaxIncludesBoundSkills(t *testing.T) {
 }
 
 func TestAdventurePlateAfterDecay(t *testing.T) {
-	e := adventureStart(t, 0, AdventureConfig{Node: "c_throne", Relics: []string{"c_plate"}})
+	e := adventureStart(t, 0, AdventureConfig{Node: "c_gate", Relics: []string{"c_plate"}})
 	p := e.State.Players[0]
 	adventureAction(t, e, 0, "end_turn", nil)
 	if p.Shield != 1 {
 		t.Fatal("plate was consumed before it could protect")
 	}
 	adventureAction(t, e, 1, "end_turn", nil)
+	if p.Elements[model.ElementFire] != 0 {
+		t.Fatal("the plate cannot grant both shield and fire")
+	}
 	p.Shield = 3
 	adventureAction(t, e, 0, "end_turn", nil)
 	if p.Shield != 2 {
 		t.Fatal("plate stacked with remaining shield")
+	}
+	adventureAction(t, e, 1, "end_turn", nil)
+	if p.Elements[model.ElementFire] != 1 {
+		t.Fatal("remaining shield must grant fire at the following main phase")
+	}
+}
+
+func TestAdventureCoalCleansesOnlyOnce(t *testing.T) {
+	e := adventureStart(t, 0, AdventureConfig{Node: "c_gate", Relics: []string{"c_coal"}})
+	p := e.State.Players[0]
+	if e.adventure.coalSpent || p.Elements[model.ElementFire] != 1 {
+		t.Fatal("coal consumed without a burn")
+	}
+	for i := 0; i < 2; i++ {
+		adventurePassTurn(t, e)
+		p.Hero.Statuses[StatusBurn] = 2
+		adventurePassTurn(t, e)
+		if !e.adventure.coalSpent || p.Hero.Statuses[StatusBurn] != 1+i || p.Elements[model.ElementFire] != 1 {
+			t.Fatalf("turn %d: %v, %v", i, p.Hero.Statuses, p.Elements)
+		}
 	}
 }

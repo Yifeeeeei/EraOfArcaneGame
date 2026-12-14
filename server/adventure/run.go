@@ -32,27 +32,30 @@ type Result struct {
 }
 
 type Run struct {
-	Journey  string   `json:"journey"`
-	Revision uint64   `json:"revision"`
-	Stage    string   `json:"stage"`
-	Hard     bool     `json:"hard"`
-	Route    []string `json:"route"`
-	Choices  []string `json:"choices"`
-	Node     string   `json:"node"`
-	Hero     string   `json:"hero"`
-	Main     []string `json:"main"`
-	Skills   []string `json:"skills"`
-	Bag      []string `json:"bag"`
-	Relics   []string `json:"relics"`
-	Packs    []string `json:"packs"`
-	Offers   []string `json:"offers"`
-	Lamp     string   `json:"lamp"`
-	Last     *Result  `json:"last"`
-	Book     Progress `json:"book"`
+	Variant  string              `json:"variant,omitempty"`
+	Journey  string              `json:"journey"`
+	Revision uint64              `json:"revision"`
+	Stage    string              `json:"stage"`
+	Hard     bool                `json:"hard"`
+	Route    []string            `json:"route"`
+	Choices  []string            `json:"choices"`
+	Node     string              `json:"node"`
+	Hero     string              `json:"hero"`
+	Main     []string            `json:"main"`
+	Skills   []string            `json:"skills"`
+	Bag      []string            `json:"bag"`
+	Relics   []string            `json:"relics"`
+	Packs    []string            `json:"packs"`
+	Offers   []string            `json:"offers"`
+	Rolls    map[string][]string `json:"rolls,omitempty"`
+	Lamp     string              `json:"lamp"`
+	Last     *Result             `json:"last"`
+	Book     Progress            `json:"book"`
 }
 
 // Save is server-only. Never send its random seed or battle credentials in a run view.
 type Save struct {
+	Battle      *BattleLog
 	Run         Run
 	Room, Owner string
 	Seed        int64
@@ -93,17 +96,17 @@ func (s *Save) start(j content.Journey, hard bool) error {
 	book.Runs++
 	s.Run = Run{
 		Revision: s.Run.Revision, Stage: "map", Hard: hard, Lamp: "lit", Book: book,
-		Journey: j.ID, Choices: slices.Clone(j.Path[0]), Route: []string{},
+		Journey: j.ID, Variant: j.Variant, Choices: slices.Clone(j.Path[0]), Route: []string{},
 		Hero: deck.HeroID, Main: deck.MainDeck, Skills: deck.SkillPool,
 		Bag: []string{}, Relics: []string{}, Packs: []string{}, Offers: []string{},
 	}
-	s.Room, s.Owner, s.Later = "", "", nil
+	s.Room, s.Owner, s.Later, s.Battle = "", "", nil, nil
 	s.Seed, s.First = 0, 0
 	return nil
 }
 
 // ExpandLegacyPacks upgrades an in-progress journey without changing its deck.
-// The original three cards were kept at positions 0, 1 and 4. Equipping
+// The original rewards included just two main cards and one skill. Equipping
 // cards is a one-for-one swap, so the bag size identifies old journals even
 // when some of the original rewards have already entered the player's deck.
 func (r *Run) ExpandLegacyPacks() {
@@ -112,11 +115,11 @@ func (r *Run) ExpandLegacyPacks() {
 	}
 	var additions []string
 	for _, id := range r.Packs {
-		cards := content.Book.Packs[id].Cards
-		if len(cards) != 6 {
+		cards := legacyTopUps[id]
+		if len(cards) != 3 {
 			return
 		}
-		additions = append(additions, cards[2], cards[3], cards[5])
+		additions = append(additions, cards...)
 	}
 	r.Bag = append(r.Bag, additions...)
 }
@@ -159,7 +162,13 @@ func (s *Save) Pick(id string) error {
 	}
 	v := content.Volume(r.Journey)
 	if p, ok := v.Packs[id]; ok {
-		r.Bag = append(r.Bag, p.Cards...)
+		dealt := r.Rolls[id]
+		// A pre-pool save may have a pending reward and no roll. The first six
+		// cards are the curated default, also shown to the client for that save.
+		if len(dealt) == 0 {
+			dealt = p.Cards[:6]
+		}
+		r.Bag = append(r.Bag, dealt...)
 		r.Packs = append(r.Packs, id)
 		r.Book.Packs = addUnique(r.Book.Packs, id)
 	} else if _, ok := v.Relics[id]; ok {
@@ -168,9 +177,14 @@ func (s *Save) Pick(id string) error {
 	} else {
 		return errors.New("这份奖励不属于当前旅程")
 	}
+	for _, offer := range r.Offers {
+		if offer != id {
+			delete(r.Rolls, offer)
+		}
+	}
 	r.Offers = []string{}
 	r.Stage = "map"
-	if len(r.Route) == 3 && r.Lamp == "lit" {
+	if r.atDecision() && r.Lamp == "lit" {
 		r.Stage = "light"
 	}
 	return nil
@@ -214,6 +228,7 @@ func (s *Save) Apply(a Action) error {
 			}
 			r.Node = a.Node
 			r.Choices = []string{a.Node}
+			s.Battle = nil
 			r.Stage = "battle"
 			r.Book.Visited = addUnique(r.Book.Visited, a.Node)
 			return nil
@@ -247,6 +262,7 @@ func (s *Save) Apply(a Action) error {
 			r.Choices = []string{}
 			s.Room = ""
 			s.Owner = ""
+			s.Battle = nil
 			return nil
 		}
 	}
@@ -256,7 +272,8 @@ func (s *Save) Apply(a Action) error {
 func (s *Save) rewards() []string {
 	r := &s.Run
 	j := content.Volume(r.Journey).Journey
-	switch len(r.Route) {
+	tier := r.rewardTier()
+	switch tier {
 	case 1:
 		first := slices.Clone(j.PackGroups[0])
 		s.Later = slices.Clone(j.PackGroups[2])
@@ -271,30 +288,43 @@ func (s *Save) rewards() []string {
 	case 3:
 		return slices.Clone(j.PackGroups[1])
 	case 5:
-		return s.Later
+		return slices.Clone(s.Later)
 	}
-	pool := slices.Clone(j.RelicGroups[len(r.Route)/2-1])
-	gift := content.Book.Nodes[r.Node].Gift
-	i := slices.Index(pool, gift)
-	pool[0], pool[i] = pool[i], pool[0]
-	k := int(uint64(randomSeed())%3) + 1
-	return slices.Delete(pool, k, k+1)
+	group := tier/2 - 1
+	node := content.Book.Nodes[r.Node]
+	gift := node.Gift
+	if r.Variant == "siege" {
+		gift = node.Gifts[group]
+	}
+	// A second optional visit may already own the usual guaranteed relic.
+	pool := slices.DeleteFunc(slices.Clone(j.RelicGroups[group]), func(id string) bool { return slices.Contains(r.Relics, id) })
+	if i := slices.Index(pool, gift); i >= 0 {
+		pool[0], pool[i] = pool[i], pool[0]
+	}
+	if len(pool) > 3 {
+		k := int(uint64(randomSeed())%uint64(len(pool)-1)) + 1
+		pool = slices.Delete(pool, k, k+1)
+	}
+	return pool
 }
 
-// Finish is only called by the matching room's terminal event, or to recover
-// from an interrupted match. The reward is rolled once before the save commits.
+// Only a terminal result can leave battle. A transport interruption leaves
+// the run intact until the room can resume or its journal can be replayed.
 func (s *Save) Finish(res Result) {
 	r := &s.Run
 	if r.Stage != "battle" || res.Node != r.Node {
 		return
 	}
+	if res.Result != "win" && res.Result != "loss" && res.Result != "draw" {
+		return
+	}
 	r.Last = &res
-	s.Room, s.Owner = "", ""
+	s.Room, s.Owner, s.Battle = "", "", nil
 	switch res.Result {
 	case "win":
 		r.Route = append(r.Route, r.Node)
-		path := content.Volume(r.Journey).Journey.Path
-		if len(r.Route) == len(path) {
+		r.Choices = r.nextLocations()
+		if len(r.Choices) == 0 {
 			r.Stage = "won"
 			r.Choices = []string{}
 			r.Book.Wins++
@@ -307,15 +337,22 @@ func (s *Save) Finish(res Result) {
 			r.Book.Endings = addUnique(r.Book.Endings, ending)
 		} else {
 			r.Stage = "reward"
-			r.Choices = slices.Clone(path[len(r.Route)])
 			r.Offers = s.rewards()
+			for _, id := range r.Offers {
+				if p, ok := content.Volume(r.Journey).Packs[id]; ok {
+					if r.Rolls == nil {
+						r.Rolls = map[string][]string{}
+					}
+					r.Rolls[id] = r.dealPack(p)
+				}
+			}
 		}
 	case "loss":
 		r.Stage = "failed"
 		if r.Lamp == "lit" {
 			r.Stage = "lost"
 		}
-	default:
+	case "draw":
 		r.Stage = "map"
 	}
 }

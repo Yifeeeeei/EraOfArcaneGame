@@ -44,6 +44,7 @@
 .river-notes :is(h2,h3) { color: #f2cf8e; font-family: var(--font-display); margin: 0 0 8px; }
 .river-notes small { font: 13px var(--font-body); margin-left: 8px; }
 .river-notes p { font-size: 14px; line-height: 1.7; margin: 0 0 18px; }
+.river-notes .forecast { color: #ffce9c; border-left: 2px solid currentColor; padding-left: 10px; }
 .river-notes .spent { opacity: .68; }
 .river-notes section { display: flow-root; }
 .river-notes section img { float: left; width: 56px; margin: 4px 14px 8px 0; border: 1px solid #a98755; }

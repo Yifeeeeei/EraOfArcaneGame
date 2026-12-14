@@ -2,7 +2,12 @@ package match
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
 
 	"eraofarcane/adventure"
 	"eraofarcane/adventure/content"
@@ -12,8 +17,18 @@ import (
 	"eraofarcane/model"
 )
 
-// The short-lived room credential grants access only to this battle, never
-// to the journal. All fields are fixed before the room becomes discoverable.
+// The match may append to the current battle or report its terminal event.
+// Only the journal knows the save key, and both operations verify the owner.
+type AdventureHooks struct {
+	Record   func(string, adventure.BattleStep) error
+	Complete func(string, adventure.Result)
+}
+
+const battleLogVersion = 1
+
+var errBattleWrite = errors.New("战斗进度未能保存，操作尚未执行，请稍后重试")
+var ErrAdventureReplay = errors.New("无法还原这场战斗，原记录已保留。请检查游戏版本与存档。")
+
 type adventureSeat struct {
 	owner    string
 	heroName string
@@ -21,43 +36,75 @@ type adventureSeat struct {
 	config   game.AdventureConfig
 	first    int
 	seed     int64
-	complete func(string, adventure.Result)
+	hooks    AdventureHooks
+	policy   *bot.Policy
+	// Only accessed while holding seatMu, or by the private replay.
+	retry *bot.Decision
 }
 
-func (rm *RoomManager) CreateAdventureRoom(save *adventure.Save, complete func(string, adventure.Result)) (*Room, error) {
+// A terminal result here means the previous process persisted the final
+// command but exited before committing its result to the journey.
+func (rm *RoomManager) CreateAdventureRoom(save *adventure.Save, hooks AdventureHooks) (*Room, *adventure.Result, error) {
 	run := save.Run
 	profile, err := bot.AdventureProfile(run.Node)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	enemy, err := model.ParseDeckCode(profile.DeckCode)
+	policy, err := bot.NewAdventurePolicy(run.Node)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	deckCode := profile.DeckCode
+	if b := save.Battle; b != nil {
+		if b.Version != battleLogVersion || b.GameID == "" {
+			return nil, nil, ErrAdventureReplay
+		}
+		deckCode = b.EnemyDeck
+	}
+	enemy, err := model.ParseDeckCode(deckCode)
+	if err != nil {
+		return nil, nil, err
 	}
 	if err = enemy.Validate(cards.PlayableCardDB); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var token [16]byte
 	rand.Read(token[:])
 	a := &adventureSeat{
-		heroName: content.ByNode(run.Node).Journey.HeroName, owner: "adv_" + hex.EncodeToString(token[:]), deck: run.Deck(), first: save.First, seed: save.Seed,
-		config:   game.AdventureConfig{Node: run.Node, Relics: run.Relics, Aid: run.Lamp == "aid", Hard: run.Hard},
-		complete: complete,
+		heroName: content.ByNode(run.Node).Journey.HeroName,
+		owner:    "adv_" + hex.EncodeToString(token[:]),
+		deck:     run.Deck(), first: save.First, seed: save.Seed,
+		config: game.AdventureConfig{
+			Node: run.Node, Relics: run.Relics, Aid: run.Lamp == "aid",
+			Hard: run.Hard, Variant: run.Variant, Route: run.Route,
+		},
+		hooks: hooks, policy: policy,
 	}
 	room := rm.reserveRoom(game.ModeDuel, false, nil, &RoomPlayer{
 		ID: "river_opponent", Name: profile.Name, Deck: enemy, IsConnected: true, IsBot: true, Ready: true, botProfile: profile.ID,
 	}, a)
 	if room == nil {
-		return nil, ErrRoomCapacity
+		return nil, nil, ErrRoomCapacity
+	}
+	if save.Battle == nil {
+		save.Battle = &adventure.BattleLog{Version: battleLogVersion, GameID: room.ID, EnemyDeck: deckCode}
+	} else {
+		result, err := room.restoreBattle(save.Battle, enemy)
+		if err != nil || result != nil {
+			rm.removeRoom(room)
+			return nil, result, err
+		}
 	}
 	save.Owner, save.Room = a.owner, room.ID
-	return room, nil
+	return room, nil, nil
 }
 
 func (r *Room) IsAdventure() bool { return r.adventure != nil }
 
 func (r *Room) AdventureOwner(id string) bool {
-	return r.adventure != nil && r.adventure.owner == id
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return !r.closed && r.adventure != nil && r.adventure.owner == id
 }
 
 // Verify the reservation even if a four-digit room number has been reused.
@@ -68,12 +115,21 @@ func (rm *RoomManager) CloseAdventure(id, owner string) {
 }
 
 func (r *Room) newRoomEngine() *game.Engine {
-	a := r.adventure
-	if a == nil {
+	if !r.IsAdventure() {
 		return game.NewEngine(r.ID, r.sendGameEvent)
 	}
+	return r.adventureEngine(r.ID, nil)
+}
+
+type playback struct {
+	active bool
+	result *adventure.Result
+}
+
+func (r *Room) adventureEngine(gameID string, replay *playback) *game.Engine {
+	a := r.adventure
 	var engine *game.Engine
-	engine = game.NewEngineWithSeed(r.ID, func(ev game.GameEvent, slot int) {
+	engine = game.NewEngineWithSeed(gameID, func(ev game.GameEvent, slot int) {
 		// Synchronous under the engine lock. Commit the result before notifying
 		// either socket or disposing the room. Never re-enter a locking engine API.
 		if ev.Type == "game_over" {
@@ -84,18 +140,109 @@ func (r *Room) newRoomEngine() *game.Engine {
 			}
 			switch st.Winner {
 			case 0:
+				// A bot that has exhausted legal fallbacks has conceded.
 				res.Result = "win"
-				if ev.Data["reason"] == "surrender" {
-					res.Result = "interrupted"
-				}
 			case 1:
 				res.Result = "loss"
 			default:
 				res.Result = "draw"
 			}
-			a.complete(a.owner, res)
+			if replay != nil && replay.active {
+				replay.result = &res
+				return
+			}
+			a.hooks.Complete(a.owner, res)
 		}
-		r.sendGameEvent(ev, slot)
+		if replay == nil || !replay.active {
+			r.sendGameEvent(ev, slot)
+		}
 	}, a.seed)
 	return engine
+}
+
+// Compare the two private views, including pending decisions, revisions,
+// trigger ordering, hands and encounter counters. Bind the command too: the
+// last recorded action has no subsequent state hash to catch a damaged entry.
+func battleFingerprint(engine *game.Engine, step adventure.BattleStep) (string, error) {
+	d, err := json.Marshal([]any{step.Slot, step.Action, engine.GetStateForPlayer(0), engine.GetStateForPlayer(1)})
+	if err != nil {
+		return "", err
+	}
+	h := sha256.Sum256(d)
+	return hex.EncodeToString(h[:]), nil
+}
+
+// Both the bot and player hold seatMu through persistence and rule execution.
+// Even a rejected rule can advance a revision or resolve deferred effects.
+// A preference change may mutate the engine without advancing the revision.
+func (r *Room) handleMatchAction(engine *game.Engine, slot int, action game.ActionMessage) (uint64, bool, error) {
+	if a := r.adventure; a != nil {
+		action.RequestID = ""
+		command, err := json.Marshal(action)
+		if err != nil || len(command) > 32<<10 {
+			return 0, false, errors.New("冒险操作无效或内容过长")
+		}
+		step := adventure.BattleStep{Slot: slot, Action: command}
+		step.Check, err = battleFingerprint(engine, step)
+		if err == nil {
+			err = a.hooks.Record(a.owner, step)
+		}
+		if err != nil {
+			log.Printf("[Adventure %s] save action: %v", r.ID, err)
+			return 0, false, errBattleWrite
+		}
+	}
+	return engine.HandleActionWithRevision(slot, action)
+}
+
+// The replay is private. No old animations or game_over callbacks may escape
+// while the journal lock is held. The new room starts with a disconnected seat.
+func (r *Room) restoreBattle(b *adventure.BattleLog, enemy *model.Deck) (*adventure.Result, error) {
+	a := r.adventure
+	play := &playback{active: true}
+	engine := r.adventureEngine(b.GameID, play)
+	seats := [2]game.MatchSeat{{Name: a.heroName, Deck: a.deck}, {Deck: enemy, IsBot: true}}
+	if err := engine.SetupAdventureGame(seats, a.first, a.config); err != nil {
+		return nil, err
+	}
+	for i, step := range b.Steps {
+		check, err := battleFingerprint(engine, step)
+		if err != nil || check != step.Check || step.Slot < 0 || step.Slot > 1 || play.result != nil {
+			return nil, fmt.Errorf("%w (command %d)", ErrAdventureReplay, i)
+		}
+		var action game.ActionMessage
+		if err := json.Unmarshal(step.Action, &action); err != nil {
+			return nil, err
+		}
+		if step.Slot == 1 {
+			// Restore the AI's turn counters and rejected choices, but execute
+			// the recorded move even if the current policy prefers a new one.
+			obs, err := engine.ObserveDecision(1)
+			if err != nil {
+				return nil, err
+			}
+			if _, _, err = a.policy.Next(obs); err != nil {
+				return nil, err
+			}
+		}
+		err = engine.HandleAction(step.Slot, action)
+		if step.Slot == 1 {
+			if err != nil {
+				a.policy.Reject(bot.Decision{Action: action})
+			} else {
+				a.policy.Accept()
+			}
+		}
+	}
+	if play.result != nil {
+		return play.result, nil
+	}
+	play.active = false
+	r.mu.Lock()
+	r.Players[0] = &RoomPlayer{ID: a.owner, Name: a.heroName, Deck: a.deck}
+	r.Engine = engine
+	r.IsStarted = true
+	r.mu.Unlock()
+	r.startBot()
+	return nil, nil
 }

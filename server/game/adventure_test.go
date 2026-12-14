@@ -57,7 +57,7 @@ func TestAdventureIsolatedEnemyAndRations(t *testing.T) {
 			card := b.Hero.Card
 			enc := content.Book.Nodes[node]
 			if !b.IsBot || card.Number != "adventure-"+node || card.Name != enc.Enemy || card.Category != enc.Element ||
-				b.Hero.CurrentLife != enc.HP+1 || len(card.ElementsGain) != 1 || card.ElementsGain[enc.Element] != enc.Load+enc.EmberLoad ||
+				b.Hero.CurrentLife != enc.HP || len(card.ElementsGain) != 1 || card.ElementsGain[enc.Element] != enc.Load ||
 				p.Hero.Card.Number != "hero_air" || b.DeckDef.HeroID != "hero_air" || getCardDB()[card.Number] != nil {
 				t.Fatalf("unexpected enemy setup: %+v", card)
 			}
@@ -214,7 +214,7 @@ func TestAdventureBladeIgnoresOtherColumnsAndResolvesShelterRune(t *testing.T) {
 		adventureAction(t, e, i, "mulligan", map[string]any{"keep": true})
 	}
 	adventureAction(t, e, 1, "consume", map[string]any{"instance_id": b.Hero.InstanceID})
-	if b.Elements[model.ElementShadow] != (content.Book.Nodes["bridge"].Load+1)/2 {
+	if enc := content.Book.Nodes["bridge"]; b.Elements[enc.Element] != (enc.Load+1)/2 {
 		t.Fatal("boss did not receive half its printed load on the opening turn")
 	}
 	adventureAction(t, e, 1, "end_turn", nil)
@@ -259,12 +259,13 @@ func TestAdventureBladeDefenseAndShield(t *testing.T) {
 		ward.Card.Power = power
 		p.Skills[0] = ward
 		p.Elements[model.ElementEarth] = 1
+		before := len(p.Hand)
 		adventureAction(t, e, 0, "defend", map[string]any{"skill_ids": []any{ward.InstanceID}})
 		if power == 5 {
-			if p.Shield != 2 || p.Hero.CurrentLife != 6 || e.relicAvailable("shield") {
-				t.Fatalf("equal defense: shield=%d, life=%d", p.Shield, p.Hero.CurrentLife)
+			if p.Shield != 1 || len(p.Hand) != before+1 || p.Hero.CurrentLife != 6 || e.relicAvailable("shield") {
+				t.Fatalf("equal defense: shield=%d, cards drawn=%d, life=%d", p.Shield, len(p.Hand)-before, p.Hero.CurrentLife)
 			}
-		} else if p.Shield != 0 || p.Hero.CurrentLife != 4 || !e.relicAvailable("shield") {
+		} else if p.Shield != 0 || len(p.Hand) != before || p.Hero.CurrentLife != 4 || !e.relicAvailable("shield") {
 			t.Fatal("insufficient defense triggered relic")
 		}
 		if e.State.PendingSpell != nil || e.State.Phase != PhaseMain {
@@ -429,21 +430,21 @@ func TestAdventureRoundRefresh(t *testing.T) {
 func TestAdventureBellOnlyCompletesOneHeal(t *testing.T) {
 	e := adventureStart(t, 0, AdventureConfig{Node: "gate", Relics: []string{"bell"}})
 	p := e.State.Players[0]
-	before := len(p.Hand)
+	before, light := len(p.Hand), p.Elements[model.ElementLight]
 	unit := e.newCardInstance(getCardDB()["unit_basic"], 0, 0)
 	e.commitCompanionEntry(0, unit, Position{0, 0}, true, nil)
 	e.healUnit(unit, 1, p.Hero)
 	e.gainLife(unit, 1, p.Hero)
 	unit.CurrentLife -= 2
 	e.healUnit(unit, 1, p.Hero)
-	if !e.relicAvailable("bell") || len(p.Hand) != before {
+	if !e.relicAvailable("bell") || len(p.Hand) != before || p.Elements[model.ElementLight] != light {
 		t.Fatal("premature bell")
 	}
 	e.healUnit(unit, 2, p.Hero)
 	unit.CurrentLife--
 	e.healUnit(unit, 1, p.Hero)
-	if e.relicAvailable("bell") || len(p.Hand) != before+2 {
-		t.Fatal("full heals did not draw exactly two cards")
+	if e.relicAvailable("bell") || len(p.Hand) != before+1 || p.Elements[model.ElementLight] != light+2 {
+		t.Fatal("only the first complete heal in a round should give one card and two light")
 	}
 }
 

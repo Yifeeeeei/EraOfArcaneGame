@@ -146,13 +146,14 @@ type Decision struct {
 }
 
 type Policy struct {
-	profile      string
-	encounter    string
-	turn         int
-	blocked      map[string]bool
-	steps        int
-	cycled       map[string]bool
-	dawnFollowUp string
+	profile             string
+	encounter           string
+	opening, learnOrder []string
+	turn                int
+	blocked             map[string]bool
+	steps               int
+	cycled              map[string]bool
+	dawnFollowUp        string
 }
 
 func New() *Policy { return &Policy{blocked: map[string]bool{}} }

@@ -114,8 +114,13 @@ func (e *Engine) completePendingSpell(spell *SpellCast) bool {
 	}, func() {
 		if e.adventure != nil && e.adventure.defended == spell {
 			e.adventure.defended = nil
-			if e.useRelic("shield", "防御成功，获得 2 点护盾") {
-				e.gainPlayerShield(0, 2)
+			if e.useRelic("shield", "防御成功，获得 1 护盾并抽 1 张牌") {
+				e.gainPlayerShield(0, 1)
+				e.drawCards(0, 1)
+			}
+			if e.useRelic("c_horn", "防御成功，获得 2 军令并抽 1 张牌") {
+				e.adventure.command += 2
+				e.drawCards(0, 1)
 			}
 		}
 		e.resumeSpellWaiters(waiters)

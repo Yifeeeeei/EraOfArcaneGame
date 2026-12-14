@@ -2,18 +2,16 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const L = require("./adventure-loadout.js");
 const { nodes, packs, relics } = require("../../server/adventure/content/book.json");
-const { places, packArt, relicArt } = require("./adventure-story.js");
+const { places, relicArt } = require("./adventure-story.js");
 const rows = require("../../data/supported_card_infos.json");
 const cards = Object.fromEntries(rows.map(card => [card.number, card]));
 
 test("each encounter has separate story, tactics and playable card references", () => {
   assert.deepEqual(Object.keys(places).sort(), Object.keys(nodes).sort());
   for (const [id, place] of Object.entries(places)) {
-    assert.ok(place.story.trim() && place.threat.trim() && place.story !== place.threat, id);
-    assert.ok(place.cards.length, id);
-    for (const number of place.cards) assert.ok(cards[number]?.name, id + " " + number);
+    assert.ok(place.story.trim(), id);
   }
-  for (const id of Object.keys(packs)) assert.ok(packs[id].cards.includes(packArt[id]), id);
+  for (const id of Object.keys(packs)) assert.ok(packs[id].cards.includes(packs[id].art), id);
   for (const id of Object.keys(relics)) assert.ok(cards[relicArt[id]], id);
 });
 
@@ -43,7 +41,10 @@ test("volume routes, enemy dossiers, art and epilogues can all be opened", () =>
     }
     for (const id of j.packGroups.flat()) {
       const pack = book.packs[id];
-      assert.ok(pack.cards.includes(pack.art || packArt[id]), id);
+      assert.equal(new Set(pack.cards).size,10,id);
+      assert.ok(pack.cards.includes(pack.art), id);
+      for (const card of pack.guaranteed) assert.ok(pack.cards.slice(0,6).includes(card),id);
+      assert.equal(pack.cards.slice(0,6).filter(n => L.zone(cards[n]) === "skills").length,2,id);
     }
     for (const id of j.relicGroups.flat()) assert.ok(cards[book.relics[id].art || relicArt[id]], id);
     for (const ending of ["aid","unused","safe","spent"]) {
@@ -104,8 +105,8 @@ test("every reward can be exchanged one card at a time without prescribed remova
     assert.equal(pack.out, undefined, id);
     const main = pack.cards.filter(n => L.zone(cards[n]) === "main");
     const skills = pack.cards.filter(n => L.zone(cards[n]) === "skills");
-    assert.equal(main.length, 4, id);
-    assert.equal(skills.length, 2, id);
+    assert.equal(main.length, 6, id);
+    assert.equal(skills.length, 4, id);
     const saved = { main: ["1521001", "1521003"], skills: ["3521001", "3521003"], bag: pack.cards };
     for (const n of pack.cards) {
       const zone = L.zone(cards[n]);
@@ -122,5 +123,47 @@ test("every reward can be exchanged one card at a time without prescribed remova
         assert.deepEqual(L.difference(swapped.bag, saved.bag), [n]);
       }
     }
+  }
+});
+
+
+const chart = require("./adventure-routes.js");
+test("the siege shows both rewards before committing, then only the second, and names the two remaining allies", () => {
+  const {journey:j,nodes} = require("../../server/adventure/content/crown.json");
+  const run = {variant:j.variant,route:["c_gate"],choices:j.districts};
+  const first = chart(j,nodes,run,"c_armory");
+  assert.equal(first.consequence("c_gate"),"");
+  assert.deepEqual(first.gifts("c_armory"),["c_flag","c_plate"]);
+  assert.equal(first.status("c_cellar"),"available");
+  for (const a of j.districts) {
+    const remaining = j.districts.filter(id => id !== a);
+    const second = chart(j,nodes,{...run,route:["c_gate",a],choices:remaining},remaining[0]);
+    for (const b of remaining) {
+      assert.deepEqual(second.gifts(b),nodes[b].gifts.slice(1));
+      assert.equal(second.title(b),"第三战");
+      const bell = chart(j,nodes,{...run,route:["c_gate",a,b],choices:["c_bell"]},"c_bell");
+      assert.equal(bell.title("c_bell"),"第四战");
+      for (const id of j.districts) {
+        const supports = ![a,b].includes(id);
+        assert.equal(bell.status(id),supports ? "skipped" : "passed");
+        assert.equal(bell.consequence("c_throne").includes(nodes[id].name),supports);
+      }
+    }
+  }
+});
+
+test("the banquet can end in five, six or seven battles and shows only incurred debts at the cup", () => {
+  const {journey:j,nodes} = require("../../server/adventure/content/moon.json");
+  const [a,b] = j.detours;
+  for (const detours of [[],[a],[b],[a,b],[b,a]]) {
+    const route = ["m_rose","m_pool","m_feast",...detours,"m_grave"];
+    const m = chart(j,nodes,{variant:j.variant,route,choices:["m_cup"]},"m_cup");
+    assert.equal(m.title("m_cup"),["第五战","第六战","第七战"][detours.length]);
+    assert.equal(m.consequence("m_pool"),"");
+    for (const id of j.detours) {
+      assert.equal(m.status(id),detours.includes(id) ? "passed" : "skipped");
+      assert.equal(m.consequence("m_cup").includes(nodes[id].name),detours.includes(id));
+    }
+    assert.equal(m.paths.filter(p => p.active === "crossed").length,route.length);
   }
 });

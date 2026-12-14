@@ -18,6 +18,7 @@
   <script src="js/match-sessions.js"></script>
   <script src="js/adventure-client.js"></script>
   <script src="js/adventure-story.js"></script>
+  <script src="js/adventure-routes.js"></script>
   <script src="js/adventure-loadout.js"></script>
 </head>
 <body>
@@ -71,7 +72,7 @@
         <legend>挑战难度</legend>
         <label><input type="radio" name="difficulty" value="normal" v-model="difficulty">普通</label>
         <label><input type="radio" name="difficulty" value="ember" v-model="difficulty">余烬</label>
-        <small>余烬下敌方生命 +1，第四战起负载 +1。</small>
+        <small>余烬下每处守敌都有额外战法，可在地图查阅。</small>
       </fieldset>
       <div class="departure">
         <button class="btn btn-primary bright" data-adventure-start @click="act('start',{hard},'departure')" :disabled="busy">
@@ -83,15 +84,13 @@
   </main>
 
   <main v-else-if="mapOpen" class="journey">
-    <section class="chart" :aria-label="journey.title+'路径'">
+    <section class="chart" :data-route="variant" :aria-label="journey.title+'路径'">
       <div class="chart-title">
         <small>{{ s.hard ? '余 烬' : journey.title }}</small>
-        <span>胜 {{ s.route.length }} / 6</span>
+        <span>{{ map.progress }}</span>
       </div>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        <path v-for="p in paths" :key="p.from+p.to" :d="p.d" vector-effect="non-scaling-stroke"
-          :class="{crossed:s.route.includes(p.from) && (s.route.includes(p.to) || p.to===spot),
-            open:s.route.includes(p.from) && choices.includes(p.to)}"></path>
+        <path v-for="p in map.paths" :key="p.key" :d="p.d" vector-effect="non-scaling-stroke" :class="p.active"></path>
       </svg>
       <button v-for="(point,id) in nodes" :key="id" :data-adventure-node="id" class="waypoint"
         :class="[nodeStatus(id),{finale:point.step===6}]" :style="{left:point.x+'%',top:point.y+'%'}"
@@ -112,13 +111,23 @@
           <span class="enemy">
             <img :src="elementIcon(current.element)" :alt="current.element">
             <b>{{ current.enemy }}</b>
-            <span>生命 {{ current.hp+(s.hard?1:0) }}　负载 {{ enemyLoad(current) }}</span>
+            <span>生命 {{ current.hp }}　负载 {{ enemyLoad(current) }}</span>
           </span>
           <span class="tactic"><b>战法</b>{{ current.threat }}</span>
           <span class="tactic" v-if="current.hazardText"><b>战场</b>{{ hazard(current) }}</span>
+          <span class="tactic" v-if="spot==='altar'"><b>回响</b>{{ current.description }}</span>
+          <span class="tactic ember" v-if="hard"><b>余烬</b>{{ current.emberText }}</span>
           <span class="green" v-if="spot==='altar' && s.lamp==='aid'">艾尔文可援护一次。</span>
           <span class="brief-link">查阅敌情　›</span>
         </button>
+        <div v-if="routeHint || map.consequence(spot)" class="route-note">
+          <p v-if="routeHint">{{ routeHint }}</p>
+          <p v-if="map.consequence(spot)">{{ map.consequence(spot) }}</p>
+          <button v-for="(key,i) in map.gifts(spot)" :key="key" class="plain" @click="preview(key)">
+            {{ giftLabel(spot,i) }} · {{ relics[key].name }}　›
+          </button>
+        </div>
+        <p v-if="phase==='battle'" class="green">战斗已保存，继续时回到离开前的局面。</p>
         <p v-if="extra" class="green">{{ extra }}</p>
         <div class="actions">
           <button class="btn" data-adventure-camp @click="openCamp">{{ editable?'整备牌组':'查看牌组' }}</button>
@@ -158,7 +167,7 @@
             <span v-for="(label,kind) in {main:'主卡',skills:'技能'}" :key="kind">
               <b>{{ label }}</b>
               <span class="pack-names">
-                <span v-for="row in packList(packs[id],kind)" :key="row.number">{{ cards[row.number].name }}{{ row.count>1?' ×'+row.count:'' }}</span>
+                <span v-for="row in packList(id,kind)" :key="row.number">{{ cards[row.number].name }}{{ row.count>1?' ×'+row.count:'' }}</span>
               </span>
             </span>
           </span>
@@ -225,15 +234,17 @@
   <dialog id="guide" aria-label="冒险玩法">
     <header><h2>冒险手册</h2><button @click="dismiss('guide')" aria-label="关闭">×</button></header>
     <div class="dialog-body prose">
-      <h3>六场战斗</h3>
-      <p>地图上点选地点可查看守敌。两处岔路各选其一，进入战斗时确定路线。</p>
+      <h3>{{ journey.title || '三卷旅程' }}</h3>
+      <p>{{ classic ? '两处岔路各选其一，共六战。' : journey.routeText || '循白线渡过暗河、攻下王都的两处城区，或在红月下赴宴。' }}</p>
+      <p>地图上点选地点可查看守敌，进入战斗时确定路线。战斗自动保存，暂离后可从地图继续。投降算战败。</p>
       <p>首次通关本卷后，再度出发时可在序章选择普通或余烬难度。</p>
       <h3>在篝火旁整备</h3>
-      <p>第一、三、五战后各选一包卡牌，整包收入行囊。战前可自由换牌，主卡保持 30 张，技能保持 10 张。第二、四战后各选一件遗物，持续至旅程结束。</p>
+      <p v-if="journeyId">{{ classic ? '第一、三、五战选卡包，第二、四战选遗物。' : journey.rewardText }}</p>
+      <p>每包从 10 张候选中取 4 张主卡和 2 张技能，含必得的核心牌。获胜时抽定，整包收入行囊。战前可自由换牌，主卡保持 30 张，技能保持 10 张。遗物持续至本次旅程结束。</p>
       <h3>{{ journey.tide || '终局' }}</h3>
       <p>第 13 轮起，每轮结束双方人物同时流失 1 生命。第 16 轮起改为 2，第 20 轮起改为 3，此后每 4 轮再增加 1。平局可原地再战，不消耗重试机会。</p>
       <h3>{{ journey.token || '重试与抉择' }}</h3>
-      <p>每次启程可在战败后重试一次。第三战后，若仍有重试机会，可将它换成战斗中的助力。</p>
+      <p>每次启程可在战败后重试一次。{{ variant==="siege" ? "钟楼战后" : "第三战后" }}，若仍有重试机会，可将它换成战斗中的助力。</p>
       <template v-if="journeyId">
         <p>{{ journey.aidTitle }}　{{ journey.aidText }}</p>
         <h3>{{ journey.heroTitle }} · {{ journey.heroName }}</h3>
@@ -258,7 +269,7 @@
         <div class="tableau">
           <illustration :number="nodes[chart].art" :scene="nodes[chart].scene"></illustration>
           <h3>{{ nodes[chart].enemy }}</h3>
-          <small>{{ nodes[chart].element }} · 生命 {{ nodes[chart].hp + (hard?1:0) }} · 负载 {{ enemyLoad(nodes[chart]) }}</small>
+          <small>{{ nodes[chart].element }} · 生命 {{ nodes[chart].hp }} · 负载 {{ enemyLoad(nodes[chart]) }}</small>
         </div>
         <section class="prose">
           <p v-if="chart==='altar' && !ink(chart) && !choices.includes(chart)" class="story">「你总是在犹豫。」那一剑落下时，讷什就站在这里。如今石桥已断，圣剑正从河底回应他的召唤。</p>
@@ -272,11 +283,20 @@
             <h4>战场规则</h4>
             <p>{{ hazard(nodes[chart]) }}</p>
           </template>
+          <template v-if="map.consequence(chart)">
+            <h4>{{ variant==='siege' ? '王座援军' : '月蚀印记' }}</h4>
+            <p>{{ map.consequence(chart) }}</p>
+          </template>
+          <template v-if="hard">
+            <h4>余烬</h4>
+            <p>{{ nodes[chart].emberText }}</p>
+          </template>
           <div class="blade" v-if="chart==='bridge'||chart==='altar'">
             <illustration scene="blade"></illustration>
             <div>
               <b>归剑 · 驱动法术</b>
               <p>锁定中列最靠前的可选单位，忽略法力范围，可主防。</p>
+              <p v-if="chart==='altar'">敌方第 2、4、6 回合各出一剑。{{ nodes[chart].description }}</p>
               <p v-if="chart==='altar'" class="green">断桥留灯后，可在预告时请艾尔文截下一剑。</p>
             </div>
           </div>
@@ -285,8 +305,9 @@
               <illustration :number="num"></illustration>{{ cards[num].name }}　›
             </button>
           </nav>
-          <button v-if="nodes[chart].gift && !s.route.includes(chart) && nodeStatus(chart)!=='skipped'"
-            class="plain" @click="preview(nodes[chart].gift)">沿途遗物 · {{ relics[nodes[chart].gift].name }}　›</button>
+          <button v-for="(key,i) in map.gifts(chart)" :key="key" class="plain" @click="preview(key)">
+            {{ giftLabel(chart,i) }} · {{ relics[key].name }}　›
+          </button>
         </section>
       </div>
     </template>
@@ -299,10 +320,11 @@
       <div class="dialog-body">
         <illustration v-if="shownRelic" class="banner" :number="relicArt(offer)" :scene="relicScene(offer)"></illustration>
         <p v-if="shownRelic" class="relic-rule">{{ shownRelic.text }}</p>
-        <div v-else class="pack-spread">
-          <button v-for="(num,i) in shownPack.cards" :key="i" @click="inspect(num)" :data-adventure-card="num">
+        <p v-else class="pack-note">{{ claiming ? '本次可得 4 张主卡与 2 张技能' : '候选牌池 · 每包抽取 4 张主卡与 2 张技能' }}　·　◆ 必得</p>
+        <div v-if="shownPack" class="pack-spread" :class="{pool:!claiming}">
+          <button v-for="(num,i) in packCards" :key="i" @click="inspect(num)" :data-adventure-card="num">
             <img :src="image(cards[num])" alt="" @error="imageError">
-            <span>{{ cards[num].name }}</span>
+            <span>{{ shownPack.guaranteed.includes(num)?'◆ ':'' }}{{ cards[num].name }}</span>
             <small>{{ cardLine(num) }}</small>
           </button>
         </div>

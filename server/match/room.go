@@ -383,7 +383,7 @@ func (r *Room) playerSeatLocked(slot int, reconnected bool) PlayerSeat {
 			if engine == nil {
 				return 0, false, fmt.Errorf("game not started")
 			}
-			return engine.HandleActionWithRevision(slot, action)
+			return r.handleMatchAction(engine, slot, action)
 		},
 		SetReady: func(ready bool) error { return r.setReady(player, ready) },
 		Move:     func(destination int) error { return r.moveTeamSeat(player, destination) },
@@ -413,6 +413,10 @@ func (r *Room) DisconnectPlayer(playerID string) {
 }
 
 func (r *Room) disconnectPlayer(playerID string, connection *RoomPlayer) {
+	if r.IsAdventure() {
+		r.seatMu.Lock()
+		defer r.seatMu.Unlock()
+	}
 	r.mu.Lock()
 
 	for i, player := range r.Players {

@@ -161,6 +161,24 @@
             const riverTitle = computed(() => riverPlace.value.name || riverBook.value?.journey.title || '旅程');
             const powerReady = computed(() => adventure.value?.can_power && !actionBusy.value &&
                 !actionDraft.value && !paymentRequest.value && !consumeSequence.value);
+            const journeyForecast = computed(() => {
+                const a = adventure.value;
+                if (!a) return '';
+                if (a.tide) return '轮末双方 −' + a.tide;
+                if (a.next === a.enemy_turn + 1) {
+                    if (a.node === 'm_cup') return !a.hard ? '月蚀将至' : a.power_used ? '月蚀 −2 生命' : '月蚀 · 借月加罚';
+                    if (a.node === 'c_throne') return '焚城令 · 6 威 2 攻';
+                }
+                return '敌方第 ' + a.next + ' 回合';
+            });
+            function relicState(id) {
+                const a = adventure.value;
+                if (['rations','m_ink'].includes(id)) return '开局生效';
+                if (id === 'c_flag') return '擂鼓时生效';
+                if (id === 'c_coal') return a.coal_spent ? '净化已用' : '净化可用';
+                if (id === 'm_dew') return a.casts >= 2 ? '已用尽' : '剩余 ' + (2 - a.casts) + ' 次';
+                return a.used.includes(id) ? '本轮已触发' : '本轮可用';
+            }
             function invokePower() {
                 if (powerReady.value) sendAction('adventure_power', {}, null, true);
             }
@@ -168,6 +186,8 @@
                 if (!riverSeat || card?.hidden || card?.is_hidden || !String(card?.number).startsWith('adventure-')) return null;
                 const id = card.number.slice(10), book = riverBook.value;
                 if (book?.journey.id === 'river') return null;
+                if (id === 'edict') return '3121009';
+                if (id === 'command') return '2121107';
                 return book?.nodes[id]?.art || book?.relics[id]?.art;
             }
             function matchArt(card) {
@@ -175,7 +195,7 @@
                 return ArcaneUI.artAttrs(number ? {number} : card);
             }
             const riverReturn = computed(() => {
-                if (gameState.value?.bot_error || resultKind.value === 'draw') return '返回整备';
+                if (resultKind.value === 'draw') return '返回整备';
                 if (resultKind.value !== 'win') return '查看旅程';
                 if (adventure.value?.node === 'altar') return '走出暗河';
                 return riverPlace.value.step === 6 ? '查看结局' : '领取战利品';
@@ -506,7 +526,7 @@
                 if (d.load_distribution) for (const [id, load] of Object.entries(d.load_distribution)) lines.push(`${findVisibleCard(id)?.name || id} → ${costLabel(load)}`);
                 if (actionDraft.value?.action === 'no_defend') lines.push('放弃本次防御，继续结算法术。');
                 if (actionDraft.value?.action === 'resolve_action' && !d.selected?.length) lines.push('本次不选择 / 放弃发动。');
-                if (actionDraft.value?.action === 'surrender') lines.push(riverSeat ? '投降将记为战败。若只想暂离，请点左上角「返回暗河」。' : isTeamMatch.value ? '你的席位会败阵，存活队友可继续。' : '本局立即结束，对手获胜。');
+                if (actionDraft.value?.action === 'surrender') lines.push(riverSeat ? '投降将记为战败。暂离可点左上角「返回旅程」，战斗自动保存。' : isTeamMatch.value ? '你的席位会败阵，存活队友可继续。' : '本局立即结束，对手获胜。');
                 if (actionDraft.value?.action === 'surrender_team') lines.push('全体存活队员确认后，队伍认输。');
                 return lines;
             });
@@ -3814,6 +3834,9 @@
                             teamDefensePreview.value = false;
                             resetDefenseDraft();
                         }
+                        if (riverSeat && d.phase !== 'game_over' && d.bot_error && d.bot_error !== previous?.bot_error) {
+                            ArcaneUI.toast(d.bot_error);
+                        }
                         gameState.value = d;
                         try {
                             window.ArcaneAudio?.match(d, resultKind.value, previous);
@@ -4076,7 +4099,7 @@
             return {
                 tutorial, currentLesson, nextLesson, openLesson, openingLesson, lessonError, tutorialDefenseHint, tutorialBoost, tutorialAllows, continueTutorial, locateTutorial, restartTutorial,
                 crest: ArcaneUI.crest, artAttrs: matchArt, showInspector, defenseReactionCard, resultDismissed, resultRevealTimer, revealResult, copyRoomLink, returnToLobby,
-                adventure, riverBook, riverTitle, riverPlace, riverSeat, homeURL, riverReturn, toggleRiverAid, powerReady, invokePower,
+                adventure, journeyForecast, relicState, riverBook, riverTitle, riverPlace, riverSeat, homeURL, riverReturn, toggleRiverAid, powerReady, invokePower,
                 waitingHero, waitingCounts, playerName, resultKind, resultTitle, resultMotto, resultHero, resultSummary, slotStyle, squareAreaCells,
                 arenaElement, compactDock, fanRack, fanSize, fanPosition, poolPage, poolPages, poolCards, poolRack,
                 fanPage, fanSpread, fanLayout, fanPreviewID, fanPageCount, currentFanPage, fanCards, fanPreviewCard, showFanPreview, previewHand, changeFanPage, activateFanCard, navigateFan, selectedBattleCard,

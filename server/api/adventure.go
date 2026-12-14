@@ -131,6 +131,26 @@ func (j *adventureJournal) finish(key saveKey, owner string, res adventure.Resul
 	}
 }
 
+// This write is the command acceptance point. A failed write never advances
+// the engine. Battle actions are independent of the map's optimistic revision.
+func (j *adventureJournal) record(key saveKey, owner string, step adventure.BattleStep) error {
+	defer j.lock(key)()
+	s, err := j.read(key)
+	if err != nil {
+		return err
+	}
+	if s.Run.Stage != "battle" || s.Owner != owner || s.Battle == nil {
+		return errors.New("stale adventure seat")
+	}
+	s.Battle.Steps = append(s.Battle.Steps, step)
+	return j.write(key, s)
+}
+
+func (j *adventureJournal) live(s *adventure.Save) bool {
+	room := j.rooms.GetRoom(s.Room)
+	return room != nil && room.AdventureOwner(s.Owner)
+}
+
 func (j *adventureJournal) recover(key saveKey, s *adventure.Save) error {
 	if p, ok := j.pending.Load(key); ok {
 		if err := j.settle(key, s, p.(battleResult)); err != nil {
@@ -138,13 +158,10 @@ func (j *adventureJournal) recover(key saveKey, s *adventure.Save) error {
 		}
 		j.pending.Delete(key)
 	}
-	if s.Run.Stage == "battle" {
-		room := j.rooms.GetRoom(s.Room)
-		if room == nil || !room.AdventureOwner(s.Owner) {
-			// A restart or idle-room expiration is not a defeat. Keep the selected
-			// path, deterministic opening and spent lantern, but unlock preparation.
-			return j.settle(key, s, battleResult{s.Owner, adventure.Result{Node: s.Run.Node, Result: "interrupted"}})
-		}
+	// Only pre-checkpoint journals lack the battle itself. Never turn a lost
+	// room into a free trip to camp or let loading a map allocate a new room.
+	if s.Run.Stage == "battle" && s.Battle == nil && !j.live(s) {
+		return j.settle(key, s, battleResult{s.Owner, adventure.Result{Node: s.Run.Node, Result: "loss"}})
 	}
 	return nil
 }
@@ -201,20 +218,36 @@ func (j *adventureJournal) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resume := action == "enter" && s.Run.Stage == "battle" && s.Run.Node == req.Node
-	if action != "load" && !resume {
+	if action != "load" && (!resume || !j.live(s)) {
 		oldRoom, oldOwner := s.Room, s.Owner
-		if err = s.Apply(req.Action); err != nil {
-			jsonError(w, err.Error(), 400)
-			return
-		}
-		if action == "enter" {
-			_, err = j.rooms.CreateAdventureRoom(s, func(owner string, result adventure.Result) { j.finish(key, owner, result) })
-			if err != nil {
-				roomCreationError(w, err)
+		if !resume {
+			if err = s.Apply(req.Action); err != nil {
+				jsonError(w, err.Error(), 400)
 				return
 			}
+			s.Run.Revision++
 		}
-		s.Run.Revision++
+		if action == "enter" {
+			_, result, createErr := j.rooms.CreateAdventureRoom(s, match.AdventureHooks{
+				Record:   func(owner string, step adventure.BattleStep) error { return j.record(key, owner, step) },
+				Complete: func(owner string, result adventure.Result) { j.finish(key, owner, result) },
+			})
+			if createErr != nil {
+				if errors.Is(createErr, match.ErrAdventureReplay) {
+					log.Printf("[Adventure] replay failed: %v", createErr)
+					jsonError(w, match.ErrAdventureReplay.Error(), http.StatusServiceUnavailable)
+				} else if resume {
+					journalError(w, createErr)
+				} else {
+					roomCreationError(w, createErr)
+				}
+				return
+			}
+			if result != nil {
+				s.Finish(*result)
+				s.Run.Revision++
+			}
+		}
 		if err = j.write(key, s); err != nil {
 			if action == "enter" {
 				j.rooms.CloseAdventure(s.Room, s.Owner)
@@ -230,7 +263,7 @@ func (j *adventureJournal) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if create {
 		reply["code"] = req.Code
 	}
-	if action == "enter" {
+	if action == "enter" && s.Run.Stage == "battle" {
 		reply["battle"] = map[string]string{"room": s.Room, "player_id": s.Owner}
 	}
 	if err = json.NewEncoder(w).Encode(reply); err != nil {

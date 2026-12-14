@@ -110,8 +110,12 @@ func (e *Engine) finishEndTurn(ps *PlayerState) {
 		func() { e.processEndOfTurnStatuses(ps) },
 		func() {
 			e.HandleShieldDecay(ps)
-			if ps.PlayerID == 0 && ps.Shield == 0 && !ps.CannotGainShield && e.useRelic("c_plate", "护盾衰减后获得 1 护盾") {
-				e.gainPlayerShield(0, 1)
+			if ps.PlayerID == 0 && e.relicAvailable("c_plate") {
+				if ps.Shield > 0 {
+					e.adventure.temper = e.useRelic("c_plate", "余盾锻火，下个出牌阶段获得 1 火")
+				} else if !ps.CannotGainShield && e.useRelic("c_plate", "护盾衰减后获得 1 护盾") {
+					e.gainPlayerShield(0, 1)
+				}
 			}
 			e.settleTurnDeaths()
 		},

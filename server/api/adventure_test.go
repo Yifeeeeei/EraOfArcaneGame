@@ -7,11 +7,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"eraofarcane/adventure"
+	"eraofarcane/adventure/content"
 	"eraofarcane/cards"
 	"eraofarcane/game"
 	"eraofarcane/match"
@@ -61,8 +65,10 @@ func expedition(t *testing.T, srv *httptest.Server, code, action string, revisio
 	if w.Code != expected || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("%s status %d: %s", action, w.Code, w.Body)
 	}
-	if bytes.Contains(w.Body.Bytes(), []byte(`"Seed"`)) || bytes.Contains(w.Body.Bytes(), []byte(`"Owner"`)) {
-		t.Fatal("private journal exposed")
+	for _, private := range []string{"Seed", "Owner", "Battle", "EnemyDeck", "Steps", "Check"} {
+		if bytes.Contains(w.Body.Bytes(), []byte(`"`+private+`"`)) {
+			t.Fatal("private journal exposed", private)
+		}
 	}
 	var reply expeditionReply
 	if err := json.Unmarshal(w.Body.Bytes(), &reply); err != nil {
@@ -112,9 +118,22 @@ func TestAdventurePrivateMatchAndResume(t *testing.T) {
 		st["you"].(map[string]any)["hero"].(map[string]any)["number"] != r.State.Hero {
 		t.Fatal("join replaced the server's deck")
 	}
-	next := connectWS(t, srv, room.ID, b.Battle.ID, "guest2")
+	sendAction(t, conn, "set_trigger_order", map[string]any{"manual": true})
+	// Wait for a stable point: the opponent has redrawn but the player still
+	// has an unresolved opening choice. A refresh must not replay the draw.
+	paused := readRoomEvent(t, conn, "state_sync", func(view map[string]any) bool {
+		return view["you"].(map[string]any)["manual_trigger_order"] == true && view["mulligan_done"].([]any)[1] == true
+	})
+	conn.Close()
+	live := expedition(t, srv, r.Code, "enter", 2, 200)
+	if live.Battle != b.Battle || live.State.Stage != "battle" {
+		t.Fatal("refresh created a new battle")
+	}
+	next := connectWS(t, srv, live.Battle.Room, live.Battle.ID, "guest2")
 	defer next.Close()
-	readRoomEvent(t, next, "state_sync", nil)
+	if refreshed := readRoomEvent(t, next, "state_sync", nil); !reflect.DeepEqual(paused, refreshed) {
+		t.Fatal("refresh changed a live battle")
+	}
 	sendAction(t, next, "surrender", nil)
 	readRoomEvent(t, next, "game_over", nil)
 	lost := expedition(t, srv, r.Code, "load", 0, 200)
@@ -141,16 +160,138 @@ func TestAdventurePrivateMatchAndResume(t *testing.T) {
 		t.Fatal("retry did not create a fresh seat")
 	}
 	// A cold process has a journal, but no in-memory rooms.
-	restarted, _ := expeditionServer(t, dir)
+	restarted, cold := expeditionServer(t, dir)
 	saved := expedition(t, restarted, r.Code, "load", 0, 200)
-	if saved.State.Stage != "map" || saved.State.Last.Result != "interrupted" || saved.State.Revision != 6 || saved.State.Lamp != "spent" {
+	if saved.State.Stage != "battle" || saved.State.Revision != 5 || saved.State.Lamp != "spent" || len(cold.ListRooms()) != 0 {
 		t.Fatalf("wrong recovery: %+v", saved.State)
 	}
-	again := expedition(t, restarted, r.Code, "enter", 6, 200)
+	again := expedition(t, restarted, r.Code, "enter", 5, 200)
+	if again.Battle.ID == retry.Battle.ID || again.Battle.ID == "" {
+		t.Fatal("stale credentials reused")
+	}
 	expedition(t, restarted, r.Code, "abandon", again.State.Revision, 200)
 	if restartedRoom := expedition(t, restarted, r.Code, "load", 0, 200); restartedRoom.State.Stage != "failed" {
 		t.Fatal("abandon did not close run")
 	}
+}
+
+func TestAdventureCheckpointAcrossIdleAndRestart(t *testing.T) {
+	dir := t.TempDir()
+	srv, rm := expeditionServer(t, dir)
+	code := expedition(t, srv, "", "start", 0, 200).Code
+	start := expedition(t, srv, code, "enter", 1, 200)
+	room := rm.GetRoom(start.Battle.Room)
+	seat, err := room.JoinRoom(start.Battle.ID, "", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = room.StartGame(); err != nil {
+		t.Fatal(err)
+	}
+	if _, executed, err := seat.HandleAction(game.ActionMessage{Action: "set_trigger_order", Data: map[string]any{"manual": true}}); err != nil || executed {
+		t.Fatal("trigger preference", executed, err)
+	}
+	if _, executed, err := seat.HandleAction(game.ActionMessage{Action: "resolve_action"}); err == nil || !executed {
+		t.Fatal("missing rejected action with board revision")
+	}
+	deadline := time.Now().Add(4 * time.Second)
+	for !room.PlayerStateView(0)["mulligan_done"].([]bool)[1] {
+		if time.Now().After(deadline) {
+			t.Fatal("bot did not choose opening hand")
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if _, _, err := seat.HandleAction(game.ActionMessage{Action: "mulligan", Data: map[string]any{"keep": false}}); err != nil {
+		t.Fatal(err)
+	}
+	seat.Disconnect()
+	before, err := json.Marshal(room.PlayerStateView(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		// Expire an idle room first, then cold-start from the same journal.
+		rm.RemoveRoom(room.ID)
+		if i == 1 {
+			srv, rm = expeditionServer(t, dir)
+		}
+		if load := expedition(t, srv, code, "load", 0, 200); load.State.Stage != "battle" || len(rm.ListRooms()) != 0 {
+			t.Fatal("map silently restarted battle")
+		}
+		expedition(t, srv, code, "equip", 2, 400)
+		resumed := expedition(t, srv, code, "enter", 2, 200)
+		room = rm.GetRoom(resumed.Battle.Room)
+		if room == nil || resumed.Battle.ID == start.Battle.ID || resumed.State.Revision != 2 {
+			t.Fatal("bad restored reservation")
+		}
+		if _, err := room.JoinRoom(start.Battle.ID, "", nil, nil); err == nil {
+			t.Fatal("old owner joined recovered match")
+		}
+		after, err := json.Marshal(room.PlayerStateView(0))
+		if err != nil || !bytes.Equal(before, after) {
+			t.Fatal("state changed after replay", err)
+		}
+		start = resumed
+	}
+	seat, err = room.JoinRoom(start.Battle.ID, "", nil, nil)
+	if err != nil || !seat.Reconnected {
+		t.Fatal(err)
+	}
+	if _, _, err := seat.HandleAction(game.ActionMessage{Action: "surrender"}); err != nil {
+		t.Fatal(err)
+	}
+	seat.Disconnect()
+	if lost := expedition(t, srv, code, "load", 0, 200); lost.State.Stage != "lost" || lost.State.Revision != 3 {
+		t.Fatal("restored battle did not settle once")
+	}
+}
+
+func TestAdventureLegacyMissingBattleIsLoss(t *testing.T) {
+	dir := t.TempDir()
+	srv, rm := expeditionServer(t, dir)
+	code := expedition(t, srv, "", "start", 0, 200).Code
+	joined := expedition(t, srv, code, "enter", 1, 200)
+	key := sha256.Sum256([]byte(code))
+	j := adventureJournal{dir: dir, rooms: rm}
+	s, err := j.read(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Battle = nil
+	if err = j.write(key, s); err != nil {
+		t.Fatal(err)
+	}
+	rm.RemoveRoom(joined.Battle.Room)
+	for range 2 {
+		lost := expedition(t, srv, code, "load", 0, 200)
+		if lost.State.Stage != "lost" || lost.State.Revision != 3 || lost.State.Last.Result != "loss" {
+			t.Fatal("unrecorded match reopened or settled twice")
+		}
+	}
+}
+
+func TestAdventureInvalidReplayPreservesRecord(t *testing.T) {
+	dir := t.TempDir()
+	srv, rm := expeditionServer(t, dir)
+	code := expedition(t, srv, "", "start", 0, 200).Code
+	b := expedition(t, srv, code, "enter", 1, 200)
+	rm.RemoveRoom(b.Battle.Room)
+	j := adventureJournal{rooms: rm, dir: dir}
+	key := sha256.Sum256([]byte(code))
+	s, err := j.read(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Battle.Steps = []adventure.BattleStep{{Slot: 0, Action: json.RawMessage(`{"action":"surrender"}`), Check: "inconsistent"}}
+	if err = j.write(key, s); err != nil {
+		t.Fatal(err)
+	}
+	expedition(t, srv, code, "enter", 2, 503)
+	after, err := j.read(key)
+	if err != nil || !reflect.DeepEqual(after, s) || len(rm.ListRooms()) != 0 {
+		t.Fatal("failed replay rewrote the save or leaked a room")
+	}
+	expedition(t, srv, code, "abandon", 2, 200)
 }
 
 func TestAdventureDurableReward(t *testing.T) {
@@ -181,12 +322,34 @@ func TestAdventureDurableReward(t *testing.T) {
 	if r.State.Stage != "reward" || len(r.State.Route) != 1 || r.State.Revision != 3 || len(r.State.Offers) != 3 {
 		t.Fatal("reward not durable or duplicated")
 	}
+	if len(r.State.Rolls) != len(r.State.Offers) {
+		t.Fatal("missing offered packs")
+	}
+	for _, id := range r.State.Offers {
+		roll := r.State.Rolls[id]
+		if len(roll) != 6 {
+			t.Fatal("pack size", id, roll)
+		}
+		for i, num := range roll {
+			card := cards.PlayableCardDB[num]
+			if card == nil || card.IsSkill() != (i >= 4) {
+				t.Fatal("expected four main cards followed by two skills", id, roll)
+			}
+		}
+		for _, num := range content.Book.Packs[id].Guaranteed {
+			if !slices.Contains(roll, num) {
+				t.Fatal("missing guaranteed card", id, num)
+			}
+		}
+	}
 	req := adventureRequest{Code: a.Code, Action: adventure.Action{Action: "pick", Revision: 3, ID: r.State.Offers[1]}}
 	if adventurePost(j, req).Code != 200 || adventurePost(j, req).Code != 409 {
 		t.Fatal("bad claim replay")
 	}
 	after := expedition(t, srv, a.Code, "load", 0, 200)
-	if len(after.State.Bag) != 6 || len(after.State.Packs) != 1 {
+	chosen := req.Action.ID
+	if !slices.Equal(after.State.Bag, r.State.Rolls[chosen]) || !slices.Equal(after.State.Packs, []string{chosen}) ||
+		len(after.State.Rolls) != 1 || !slices.Equal(after.State.Rolls[chosen], r.State.Rolls[chosen]) {
 		t.Fatal("claim not applied exactly once")
 	}
 	if err := os.WriteFile(j.path(key), []byte("{"), 0600); err != nil {

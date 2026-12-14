@@ -46,10 +46,14 @@ func (e *Engine) useAdventurePower() {
 	if a.journey == "crown" {
 		a.command -= cost
 		p.Elements[model.ElementFire] += 2
+		if a.has("c_flag") {
+			p.Elements[model.ElementFire]++
+			e.journeyEvent("relic", "北门残旗 · 额外获得 1 火")
+		}
 		e.journeyEvent("drum", fmt.Sprintf("擂鼓 · 消耗 %d 军令，获得 2 火、2 护盾，抽 1 张牌", cost))
 		e.runResolution("drum", func() { e.gainPlayerShield(0, 2) }, func() { e.drawCards(0, 1) }, func() {
-			if e.useRelic("c_stamp", "额外获得 2 火，抽 1 张牌") {
-				p.Elements[model.ElementFire] += 2
+			if e.useRelic("c_stamp", "额外获得 1 火，抽 1 张牌") {
+				p.Elements[model.ElementFire]++
 				e.drawCards(0, 1)
 			}
 		})
@@ -64,7 +68,7 @@ func (e *Engine) useAdventurePower() {
 	}
 	e.journeyEvent("moon", "借月 · "+price+"，获得 2 暗，抽 1 张牌")
 	e.runResolution("moon", func() { e.drawCards(0, 1) }, func() {
-		if e.useRelic("m_dew", "额外获得 1 暗，抽 1 张牌") {
+		if a.casts <= 2 && e.useRelic("m_dew", "额外获得 1 暗，抽 1 张牌") {
 			p.Elements[model.ElementShadow]++
 			e.drawCards(0, 1)
 		}
@@ -85,28 +89,38 @@ func (a *adventureBattle) nextHazard() int {
 
 func (e *Engine) journeyMainPhase() {
 	a, p := e.adventure, e.State.Players[0]
-	if e.State.CurrentTurn == 1 {
-		n := content.Book.Nodes[a.Node]
-		if n.Every > 0 && a.enemyTurn >= n.From && (a.enemyTurn-n.From)%n.Every == 0 {
-			e.resolveHazard(n)
-		}
-		return
-	}
 	if a.journey == "crown" {
 		a.command++
+		if a.temper {
+			a.temper = false
+			p.Elements[model.ElementFire]++
+			e.journeyEvent("relic", "白阶胸甲 · 获得 1 火")
+		}
 	}
 	e.runResolution("journey supplies", func() {
-		if e.useRelic("c_coal", "获得 1 火，移除 1 层点燃") {
-			p.Elements[model.ElementFire]++
+		if !e.relicAvailable("c_coal") {
+			return
+		}
+		p.Elements[model.ElementFire]++
+		if !a.coalSpent && p.Hero.Statuses[StatusBurn] > 0 {
+			a.coalSpent = true
+			e.useRelic("c_coal", "获得 1 火，移除 1 层点燃")
 			e.clearJourneyMark(StatusBurn, p.Hero)
+		} else {
+			e.useRelic("c_coal", "获得 1 火")
 		}
 	}, func() {
-		if e.useRelic("c_grain", "抽 1 张牌") {
-			e.drawCards(0, 1)
+		amount := 1
+		if len(p.Hand) <= 2 {
+			amount = 2
+		}
+		if e.useRelic("c_grain", fmt.Sprintf("抽 %d 张牌", amount)) {
+			e.drawCards(0, amount)
 		}
 	}, func() {
-		if p.Hero.CurrentLife <= 3 && e.useRelic("m_glass", "回复 1 生命") {
+		if !a.borrowedLast && p.Hero.CurrentLife <= 3 && e.useRelic("m_glass", "回复 1 生命，抽 1 张牌") {
 			e.healUnit(p.Hero, 1, nil)
+			e.drawCards(0, 1)
 		}
 	}, func() {
 		if e.useRelic("m_wax", "获得 1 暗，技能各移除 1 层虚弱") {
@@ -141,17 +155,13 @@ func (e *Engine) resolveHazard(n content.Node) {
 	// negate an encounter effect and the log must reflect that outcome.
 	switch n.Hazard {
 	case "frost":
-		for row := range p.Units[0] {
-			for _, column := range p.Units {
-				if u := column[row]; u != nil && u.CurrentLife > 0 && u.Card.IsCompanion() {
-					if e.addStatus(u, StatusFreeze, 1) {
-						report(u.Card.Name + "获得 1 层冻结")
-					} else {
-						report(u.Card.Name + "抵抗了冻结")
-					}
-					return
-				}
+		if u := e.foremostCompanion(); u != nil {
+			if e.addStatus(u, StatusFreeze, 1) {
+				report(u.Card.Name + "获得 1 层冻结")
+			} else {
+				report(u.Card.Name + "抵抗了冻结")
 			}
+			return
 		}
 		report("场上没有可冻结的伙伴")
 		return
@@ -184,25 +194,22 @@ func (e *Engine) resolveHazard(n content.Node) {
 		e.drawCards(1, 1)
 	case "draw":
 		e.drawCards(1, 1)
-	case "brand", "decree":
-		if n.Hazard == "decree" {
-			foe.Elements[model.ElementFire] += 2
-		}
+	case "decree":
+		e.castEdict()
+		return
+	case "brand":
 		if !e.addStatus(p.Hero, StatusBurn, 1) {
-			if n.Hazard == "decree" {
-				report("敌方获得 2 火，我方抵抗了点燃")
-			} else {
-				report("我方抵抗了点燃")
-			}
+			report("我方抵抗了点燃")
 			return
 		}
 	case "drain", "eclipse":
-		if n.Hazard == "eclipse" {
-			foe.Elements[model.ElementShadow] += 2
+		loss := 1
+		if n.Hazard == "eclipse" && e.adventure.Hard && e.adventure.invoked {
+			loss++
 		}
-		p.Hero.CurrentLife--
-		e.healUnit(foe.Hero, 1, nil)
-		report(n.HazardText)
+		p.Hero.CurrentLife = max(0, p.Hero.CurrentLife-loss)
+		healed := e.healUnit(foe.Hero, 1, nil)
+		report(fmt.Sprintf("我方失去 %d 生命，敌方回复 %d 生命", loss, healed))
 		e.settleTurnDeaths()
 		return
 	default:

@@ -2,6 +2,7 @@ package bot
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -265,6 +266,73 @@ func TestAdventureRiderReservesAttackAndLethal(t *testing.T) {
 	}
 }
 
+func TestAdventureFollowUps(t *testing.T) {
+	for _, tc := range []struct {
+		node, setup, spell, element string
+		sorcery                     bool
+	}{
+		{"c_throne", "3121008", "3121003", model.ElementFire, true},
+		{"c_armory", "1421001", "3421110", model.ElementEarth, false},
+		{"c_bell", "1321107", "3321109", model.ElementAir, false},
+	} {
+		t.Run(tc.node, func(t *testing.T) {
+			p, err := NewAdventurePolicy(tc.node)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var s state
+			spell := &card{ID: "spell", Number: tc.spell}
+			cost := map[string]int{tc.element: 2}
+			setup := &card{ID: "setup", Number: tc.setup, Cost: cost, Sorcery: tc.sorcery}
+			s.You.Skills = []*card{spell}
+			if tc.sorcery {
+				s.You.Skills = append(s.You.Skills, setup)
+			} else {
+				s.You.Hand = []*card{setup}
+			}
+			s.Opponent.Units[1][1] = &card{ID: "hero", Type: "人物", Life: 5}
+			opts := map[string]game.DecisionCard{
+				"setup": {CanSummon: !tc.sorcery, CanCast: tc.sorcery, UseCost: cost},
+				"spell": {CanCast: true, Targets: []game.DecisionTarget{{Type: "unit", Power: 4, Cost: cost, Impacts: []game.DecisionImpact{{InstanceID: "hero", Damage: 1}}}}},
+			}
+			s.You.Elements = map[string]int{tc.element: 4}
+			if d := p.riverMain(s, opts); d.Action.Data["instance_id"] != "setup" {
+				t.Fatalf("missed affordable setup: %+v", d)
+			}
+			s.You.Elements[tc.element] = 3
+			if d := p.riverMain(s, opts); d.Action.Data["instance_id"] != "spell" {
+				t.Fatalf("setup left no attack budget: %+v", d)
+			}
+		})
+	}
+}
+
+func TestAdventureAltarTempersPiercingSpell(t *testing.T) {
+	p, _ := NewAdventurePolicy("altar")
+	var s state
+	s.Adventure.BladeTurn = true
+	s.You.Skills = []*card{{ID: "arrow", Number: "3621004"}, {ID: "temper", Number: "3021012", Sorcery: true}}
+	opts := map[string]game.DecisionCard{"temper": {CanCast: true}}
+	if d := p.riverMain(s, opts); d.Action.Action != "cast_spell" || d.Action.Data["instance_id"] != "temper" {
+		t.Fatalf("missed preparation on blade turn: %+v", d)
+	}
+	s.Pending = &pending{Type: "permanent_skill_buff_target"}
+	if p.riverChoice(s, s.You.Skills[0], 0) <= p.riverChoice(s, &card{Number: "3621005", AttackPower: 7}, 0) {
+		t.Fatal("missed piercing target")
+	}
+	s.Pending.Type = "permanent_skill_buff_mode"
+	defense := 7
+	s.EnemyDefensePower = &defense
+	prefersAttack := func() bool { return p.riverChoice(s, &card{ID: "attack"}, 0) > p.riverChoice(s, &card{ID: "power"}, 0) }
+	if !prefersAttack() {
+		t.Fatal("did not increase attack against low defense")
+	}
+	defense = 8
+	if prefersAttack() {
+		t.Fatal("did not increase power against high defense")
+	}
+}
+
 func TestAdventureFeastAvoidsSuicideAndPaysDevour(t *testing.T) {
 	p, _ := NewAdventurePolicy("m_feast")
 	var s state
@@ -309,13 +377,7 @@ func TestAdventureBurnAvoidsAllies(t *testing.T) {
 func TestAdventureDuels(t *testing.T) {
 	fixture(t, 17)
 	samples, _ := strconv.Atoi(os.Getenv("ARCANE_ADVENTURE_SAMPLES"))
-	var nodes []string
-	for _, volume := range []string{"river", "crown", "moon"} {
-		for _, stage := range content.Volumes[volume].Journey.Path {
-			nodes = append(nodes, stage...)
-		}
-	}
-	for _, node := range nodes {
+	for _, node := range slices.Sorted(maps.Keys(content.Book.Nodes)) {
 		t.Run(node, func(t *testing.T) {
 			wins, rounds := 0, 0
 			played := map[string]int{}
@@ -334,18 +396,18 @@ func TestAdventureDuels(t *testing.T) {
 // Sample players build different decks over each journey. These edits
 // are only test fixtures, not a server-side prescription for a pack.
 var adventureTestTrades = map[string][][2]string{
-	"pursuit":   {{"1521001", "1521011"}, {"1521016", "1521011"}, {"3521004", "3521103"}},
-	"dawn":      {{"1521010", "1521113"}, {"1521010", "1521113"}, {"2521008", "2521005"}, {"3521015", "3511010"}},
-	"reinforce": {{"1521008", "1521002"}, {"1521008", "1521002"}, {"2521013", "2521110"}, {"3521013", "3521101"}},
-	"march":     {{"1521003", "1521107"}, {"1521003", "1521107"}, {"3521008", "3521106"}},
+	"pursuit":   {{"1521001", "1521011"}, {"1521016", "2021012"}, {"3521004", "3521103"}},
+	"dawn":      {{"1521010", "1521113"}, {"1521010", "1521104"}, {"2521008", "2521005"}, {"3521015", "3511010"}},
+	"reinforce": {{"1521008", "1521002"}, {"1521008", "1521101"}, {"2521013", "2521110"}, {"3521013", "3521101"}},
+	"march":     {{"1521003", "1521107"}, {"1521003", "1521114"}, {"3521008", "3521106"}},
 	"pegasus":   {{"1521004", "1511003"}, {"1521006", "1521103"}, {"1521016", "1521102"}, {"3521011", "3521110"}},
 	"cleanse":   {{"1521016", "1521106"}, {"2521003", "2521002"}, {"3521014", "3521109"}},
-	"c_forge":   {{"1121010", "1121104"}, {"1121010", "1121104"}, {"3121014", "3121107"}},
-	"c_sun":     {{"1121003", "1121009"}, {"2121009", "2121111"}, {"3121005", "3121109"}},
-	"c_march":   {{"1121003", "1121105"}, {"2121009", "2121107"}, {"3121009", "3121007"}},
-	"m_tomb":    {{"1621004", "1621016"}, {"1621004", "1621016"}, {"3621008", "3621007"}},
-	"m_wing":    {{"1621004", "1621109"}, {"3621008", "3621103"}},
-	"m_vine":    {{"1621002", "1621107"}, {"1621002", "1611102"}, {"3621013", "3621102"}},
+	"c_forge":   {{"1121010", "1121104"}, {"1121010", "2121010"}, {"3121014", "3121107"}},
+	"c_sun":     {{"1121003", "1111003"}, {"2121009", "2121111"}, {"3121013", "3111102"}},
+	"c_march":   {{"1121003", "1121115"}, {"2121009", "2121107"}, {"3121009", "3121111"}},
+	"m_tomb":    {{"1621004", "1621016"}, {"1621004", "1621112"}, {"3621008", "3621007"}},
+	"m_wing":    {{"1621004", "1621102"}, {"3621008", "3621103"}},
+	"m_vine":    {{"1621002", "1611103"}, {"1621002", "1611102"}, {"3621013", "3621102"}},
 	"m_curse":   {{"1621014", "1621013"}, {"3621003", "3621009"}, {"3621001", "3621105"}},
 	"m_spirit":  {{"1621014", "1621112"}, {"1621014", "1621113"}, {"3621003", "3621109"}},
 }
@@ -353,6 +415,10 @@ var adventureTestTrades = map[string][][2]string{
 func TestAdventureWithRewards(t *testing.T) {
 	fixture(t, 17)
 	samples, _ := strconv.Atoi(os.Getenv("ARCANE_ADVENTURE_SAMPLES"))
+	firstSeed, err := strconv.ParseInt(os.Getenv("ARCANE_ADVENTURE_FIRST_SEED"), 10, 64)
+	if err != nil {
+		firstSeed = 2 // retain the deterministic smoke-test seed
+	}
 	for _, stage := range []struct {
 		node          string
 		packs, relics []string
@@ -381,6 +447,8 @@ func TestAdventureWithRewards(t *testing.T) {
 		{"c_kiln", []string{"c_forge", "c_sun"}, []string{"c_coal"}, false},
 		{"c_stairs", []string{"c_forge", "c_sun"}, []string{"c_key", "c_plate"}, false},
 		{"c_throne", []string{"c_forge", "c_sun", "c_march"}, []string{"c_key", "c_plate"}, false},
+		{"c_throne", []string{"c_forge", "c_sun", "c_march"}, []string{"c_coal", "c_stamp"}, false},
+		{"c_throne", []string{"c_forge", "c_sun", "c_march"}, []string{"c_key", "c_plate"}, true},
 		{"c_throne", []string{"c_forge", "c_sun", "c_march"}, []string{"c_coal", "c_stamp"}, true},
 		{"m_pool", []string{"m_tomb"}, nil, false},
 		{"m_crypt", []string{"m_wing"}, nil, false},
@@ -390,28 +458,57 @@ func TestAdventureWithRewards(t *testing.T) {
 		{"m_pines", []string{"m_tomb", "m_vine"}, []string{"m_bone"}, false},
 		{"m_grave", []string{"m_tomb", "m_vine"}, []string{"m_bone", "m_wax"}, false},
 		{"m_cup", []string{"m_tomb", "m_vine", "m_curse"}, []string{"m_bone", "m_wax"}, false},
+		{"m_cup", []string{"m_wing", "m_vine", "m_spirit"}, []string{"m_lace", "m_glass"}, false},
+		{"m_cup", []string{"m_tomb", "m_vine", "m_curse"}, []string{"m_bone", "m_wax"}, true},
 		{"m_cup", []string{"m_wing", "m_vine", "m_spirit"}, []string{"m_lace", "m_glass"}, true},
 	} {
-		t.Run(fmt.Sprintf("%s/%v/hard=%t", stage.node, stage.packs, stage.hard), func(t *testing.T) {
-			aid := stage.node == "altar" || stage.node == "c_throne" || stage.node == "m_cup"
-			cfg := game.AdventureConfig{Node: stage.node, Hard: stage.hard, Relics: stage.relics, Aid: aid}
-			wins, draws, rounds := 0, 0, 0
-			played := map[string]int{}
-			for seed := 1; seed <= max(1, samples); seed++ {
-				e := playAdventure(t, cfg, int64(seed+1), played, stage.packs)
-				if e.State.Winner == 0 {
-					wins++
-				} else if e.State.Winner < 0 {
-					draws++
+		for _, cfg := range adventurePaths(stage.node, stage.hard, stage.relics) {
+			t.Run(fmt.Sprintf("%s/%v/%v/hard=%t/%v", stage.node, stage.packs, cfg.Relics, stage.hard, cfg.Route), func(t *testing.T) {
+				wins, draws, rounds := 0, 0, 0
+				played := map[string]int{}
+				for i := 0; i < max(1, samples); i++ {
+					e := playAdventure(t, cfg, firstSeed+int64(i), played, stage.packs)
+					if e.State.Winner == 0 {
+						wins++
+					} else if e.State.Winner < 0 {
+						draws++
+					}
+					rounds += e.State.TurnNumber
 				}
-				rounds += e.State.TurnNumber
-			}
-			if aid && stage.node != "altar" && played["旅程行动"] == 0 {
-				t.Fatal("boss encounter never offered its journey power")
-			}
-			t.Logf("%s hard=%t packs=%v wins %d/%d, draws %d, mean rounds %.1f, actions %v", stage.node, stage.hard, stage.packs, wins, max(samples, 1), draws, float64(rounds)/float64(max(samples, 1)), played)
-		})
+				if cfg.Aid && stage.node != "altar" && played["旅程行动"] == 0 {
+					t.Fatal("boss encounter never offered its journey power")
+				}
+				t.Logf("%s hard=%t route=%v packs=%v relics=%v boss wins %d/%d, draws %d, mean rounds %.2f, actions %v", stage.node, stage.hard, cfg.Route, stage.packs, cfg.Relics, max(samples, 1)-wins-draws, max(samples, 1), draws, float64(rounds)/float64(max(samples, 1)), played)
+			})
+		}
 	}
+
+}
+
+// Keep the same draws and deck across a route comparison. Extra stops in
+// the banquet grant actual additional relics before applying the boss marks.
+func adventurePaths(node string, hard bool, relics []string) []game.AdventureConfig {
+	cfg := game.AdventureConfig{Node: node, Hard: hard, Relics: relics, Aid: node == "altar" || node == "c_throne" || node == "m_cup"}
+	switch node {
+	case "c_throne":
+		cfg.Route = []string{"c_gate", "c_canal", "c_cellar", "c_bell", "c_stairs"}
+		kiln := cfg
+		kiln.Route = []string{"c_gate", "c_kiln", "c_cellar", "c_bell", "c_stairs"}
+		return []game.AdventureConfig{cfg, kiln}
+	case "m_cup":
+		cfg.Route = []string{"m_rose", "m_pool", "m_feast", "m_mirror", "m_grave"}
+		direct, long := cfg, cfg
+		direct.Route = []string{"m_rose", "m_pool", "m_feast", "m_grave"}
+		direct.Relics = relics[:1]
+		long.Route = []string{"m_rose", "m_pool", "m_feast", "m_mirror", "m_pines", "m_grave"}
+		extra := "m_quill"
+		if slices.Contains(relics, "m_glass") {
+			extra = "m_petal"
+		}
+		long.Relics = append(slices.Clone(relics), extra)
+		return []game.AdventureConfig{cfg, direct, long}
+	}
+	return []game.AdventureConfig{cfg}
 }
 
 func playAdventure(t *testing.T, cfg game.AdventureConfig, seed int64, played map[string]int, packs []string) *game.Engine {
@@ -425,12 +522,14 @@ func playAdventure(t *testing.T, cfg game.AdventureConfig, seed int64, played ma
 		t.Fatal(err)
 	}
 	journey := content.ByNode(cfg.Node).Journey
+	cfg.Variant = journey.Variant
 	deck, err := model.ParseDeckCode(journey.Starter)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range packs {
-		bag := slices.Clone(content.Book.Packs[id].Cards)
+		// Use the first legal four main cards and two skills as a fixed draw.
+		bag := slices.Clone(content.Book.Packs[id].Cards[:6])
 		for _, trade := range adventureTestTrades[id] {
 			out, in := trade[0], trade[1]
 			index := slices.Index(bag, in)
@@ -484,6 +583,12 @@ func playAdventure(t *testing.T, cfg game.AdventureConfig, seed int64, played ma
 			pilot = "m_feast"
 		}
 		starter, err = NewAdventurePolicy(pilot)
+		if err == nil && pilot == "c_bell" {
+			// Freeze the earlier shadow controller's preferences even
+			// after the bell encounter changed to air.
+			starter.opening = []string{"1621005", "1621015", "2621013"}
+			starter.learnOrder = []string{"3621006", "3621108", "3621105", "3621009", "3621014", "3621001", "3621004", "3621007", "3621109", "3621005"}
+		}
 	default:
 		starter, err = NewForProfile(DawnProfileID)
 	}
@@ -533,6 +638,9 @@ func playAdventure(t *testing.T, cfg game.AdventureConfig, seed int64, played ma
 			policies[player].Accept()
 			if d.Action.Action == "adventure_power" {
 				played["旅程行动"]++
+				if cfg.Node == "m_cup" && number(adventureInfo["next"]) == number(adventureInfo["enemy_turn"])+1 {
+					played["月蚀前借月"]++
+				}
 			}
 			if player == 1 {
 				switch d.Action.Action {

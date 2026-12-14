@@ -10,10 +10,12 @@ import (
 
 // AdventureConfig is supplied by the run manager, never by a match action.
 type AdventureConfig struct {
-	Node   string
-	Relics []string
-	Aid    bool
-	Hard   bool
+	Variant string
+	Route   []string
+	Node    string
+	Relics  []string
+	Aid     bool
+	Hard    bool
 }
 
 type adventureBattle struct {
@@ -26,6 +28,8 @@ type adventureBattle struct {
 	journey                    string
 	command, casts             int
 	invoked, summoned, learned bool
+	borrowedLast, temper, echo bool
+	firstMain, coalSpent       bool
 }
 
 // SetupAdventureGame runs the regular duel pipeline. Only the opposing hero
@@ -47,6 +51,7 @@ func (e *Engine) SetupAdventureGame(seats [2]MatchSeat, firstPlayer int, cfg Adv
 	}
 	seats[1].Name, seats[1].IsBot = enc.Enemy, true
 	seats[0].DreamWaterChallenge, seats[1].DreamWaterChallenge = false, false
+	cfg.Route = slices.Clone(cfg.Route)
 	cfg.Relics = append([]string{}, cfg.Relics...)
 	journey := content.ByNode(cfg.Node).Journey.ID
 	if journey == "river" && cfg.Node != "altar" {
@@ -58,10 +63,6 @@ func (e *Engine) SetupAdventureGame(seats [2]MatchSeat, firstPlayer int, cfg Adv
 
 func (a *adventureBattle) hero() *model.Card {
 	enc := content.Book.Nodes[a.Node]
-	if a.Hard {
-		enc.HP++
-		enc.Load += enc.EmberLoad
-	}
 	return &model.Card{Number: "adventure-" + a.Node, Type: model.CardTypeHero, Name: enc.Enemy,
 		Category: enc.Element, ElementsGain: map[string]int{enc.Element: enc.Load}, Life: enc.HP,
 		Attack: -1, Power: -1, Duration: -1, Description: enc.Description}
@@ -127,7 +128,13 @@ func (e *Engine) adventureTriggers(t EffectTrigger, card *CardInstance, data map
 		relic("clasp", "召唤伙伴，获得 2 光", func() { p.Elements[model.ElementLight] += 2 })
 		relic("c_key", "获得 1 火，抽 1 张牌", func() { p.Elements[model.ElementFire]++; e.drawCards(0, 1) })
 		relic("m_bone", "获得 2 暗", func() { p.Elements[model.ElementShadow] += 2 })
-		relic("m_petal", "回复 1 生命", func() { e.healUnit(p.Hero, 1, nil) })
+		relic("m_petal", "受伤回复 1 生命，满血抽 1 张牌", func() {
+			if p.Hero.CurrentLife < maxLife(p.Hero) {
+				e.healUnit(p.Hero, 1, nil)
+			} else {
+				e.drawCards(0, 1)
+			}
+		})
 	}
 	if !a.learned && boolFromData(data, "learned_skill") {
 		a.learned = true
@@ -138,7 +145,7 @@ func (e *Engine) adventureTriggers(t EffectTrigger, card *CardInstance, data map
 				}
 			})
 		}
-		relic("m_quill", "抽 2 张牌", func() { e.drawCards(0, 2) })
+		relic("m_quill", "抽 1 张牌，获得 1 暗", func() { p.Elements[model.ElementShadow]++; e.drawCards(0, 1) })
 	}
 	return out
 }
@@ -163,7 +170,7 @@ func (e *Engine) adventureSupplies() {
 			e.notifyCardStateChanges(changes...)
 		}
 	}, func() {
-		if !e.useRelic("mantle", "解除伙伴的冻结，抽 1 张牌") {
+		if !e.relicAvailable("mantle") {
 			return
 		}
 		var changes []CardStateChange
@@ -175,6 +182,10 @@ func (e *Engine) adventureSupplies() {
 				}
 			}
 		}
+		if len(changes) == 0 && len(p.Hand) > 3 {
+			return
+		}
+		e.useRelic("mantle", "解除伙伴的冻结，抽 1 张牌")
 		e.runResolution("mantle", func() {
 			if len(changes) > 0 {
 				e.notifyCardStateChanges(changes...)
@@ -196,14 +207,16 @@ func (e *Engine) adventureBladeTurn() bool {
 
 func (e *Engine) adventureInfo(playerID int) map[string]any {
 	a := e.adventure
-	target := ""
+	target, attack := "", 2
 	if a.warning > 0 {
 		if unit := e.adventureBladeTarget(e.State.CurrentTurn == 0 && e.State.Phase == PhaseMain); unit != nil {
-			target = unit.InstanceID
+			target, attack = unit.InstanceID, e.bladeAttack(unit)
 		}
 	}
 	return map[string]any{
 		"journey": a.journey, "node": a.Node, "hard": a.Hard,
+		"route": slices.Clone(a.Route), "variant": a.Variant, "blade_attack": attack,
+		"forecast": e.encounterForecast(), "coal_spent": a.coalSpent,
 		"relics": slices.Clone(a.Relics), "used": slices.Clone(a.used),
 		"can_power": e.canAdventurePower(playerID), "power_used": a.invoked,
 		"command": a.command, "cost": a.cost(), "casts": a.casts, "next": a.nextHazard(),
@@ -249,10 +262,11 @@ func (e *Engine) startAdventureTurn() {
 		a.enemyTurn++
 		return
 	}
+	a.borrowedLast = a.invoked
 	a.invoked, a.summoned, a.learned = false, false, false
 	if a.enemyTurn%2 == 1 && a.blade < content.Book.Nodes[a.Node].Blades {
 		a.warning = 5 + 2*a.blade
-		e.adventureBladeEvent("warning", a.blade+1, a.warning, fmt.Sprintf("归剑将至 · 下一敌方回合，%d 威、2 攻，指向我方中列最前的可选单位。", a.warning))
+		e.adventureBladeEvent("warning", a.blade+1, a.warning, fmt.Sprintf("归剑将至 · 下一敌方回合，%d 威，指向我方中列最前的可选单位。", a.warning))
 	}
 }
 
@@ -286,13 +300,37 @@ func (e *Engine) adventureMainPhase() {
 	if e.duelHasFallenHero() {
 		return
 	}
+	if e.State.CurrentTurn == 1 {
+		e.runResolution("encounter", e.resolveEmber, e.resolveSupport, e.resolveEncounter)
+		return
+	}
+	if !a.firstMain {
+		a.firstMain = true
+		p := e.State.Players[0]
+		if a.has("rations") {
+			p.Elements[model.ElementLight] += 2
+			e.journeyEvent("relic", "行军口粮 · 获得 2 光")
+		}
+		if a.has("m_ink") {
+			p.Elements[model.ElementShadow] += 2
+			e.journeyEvent("relic", "第九封请柬 · 获得 2 暗")
+		}
+	}
 	if a.journey != "river" {
 		e.journeyMainPhase()
 		return
 	}
-	if e.State.CurrentTurn == 0 {
-		if a.has("flask") || a.has("mantle") {
-			e.adventureSupplies()
+	if a.has("flask") || a.has("mantle") {
+		e.adventureSupplies()
+	}
+}
+
+func (e *Engine) resolveEncounter() {
+	a := e.adventure
+	if a.journey != "river" {
+		n := content.Book.Nodes[a.Node]
+		if n.Every > 0 && a.enemyTurn >= n.From && (a.enemyTurn-n.From)%n.Every == 0 {
+			e.resolveHazard(n)
 		}
 		return
 	}
@@ -309,10 +347,14 @@ func (e *Engine) adventureMainPhase() {
 			e.adventureBladeEvent("aid", a.blade, power, "艾尔文拉紧白线，替你截下这道归剑。")
 			return
 		}
+		if a.Hard && a.Node == "altar" {
+			e.resolveHazard(content.Node{Hazard: "doubt", Enemy: "余烬"})
+		}
+		a.echo = a.Node == "altar" && unit == e.State.Players[0].Hero
 		skill := e.newCardInstance(&model.Card{
 			Number: "adventure-blade", Name: "归剑", Type: model.CardTypeSkill, Tag: "法术-驱动",
 			Description: "选取对方中列最靠前的可选单位，忽略法力范围。不可强化。",
-			Category:    model.ElementShadow, Power: power, Attack: 2, Life: -1, Duration: -1,
+			Category:    model.ElementShadow, Power: power, Attack: e.bladeAttack(unit), Life: -1, Duration: -1,
 		}, 1, e.State.TurnNumber)
 		target := SpellTarget{Type: "unit", Position: *unit.Position, ignoreRange: true, lockedUnit: unit}
 		if err := e.startVirtualSpellCastNoBoost(1, skill, target, map[string]any{"adventure_blade": a.blade}); err == nil {
