@@ -22,7 +22,7 @@ func (rm *RoomManager) CreateSoloRoomWithProfile(id string) (*Room, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := rm.createConfiguredRoom(game.ModeDuel, false, "", player)
+	r := rm.createConfiguredRoom(game.ModeDuel, false, nil, player)
 	if r == nil {
 		return nil, ErrRoomCapacity
 	}

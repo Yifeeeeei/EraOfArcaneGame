@@ -80,3 +80,49 @@ func TestTutorialEndpointRequiresPost(t *testing.T) {
 		t.Fatal("expected POST-only endpoint")
 	}
 }
+
+func TestTutorialSelectsAndPinsLesson(t *testing.T) {
+	srv, rm := setupTestServer(t)
+	defer srv.Close()
+	game.RegisterAllCardEffects()
+	for _, id := range []string{"unknown", "power-v1", "lines-v1", "timing-v1"} {
+		t.Run(id, func(t *testing.T) {
+			resp, err := http.Post(srv.URL+"/api/tutorial/create?lesson_id="+id, "application/json", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if id == "unknown" {
+				if resp.StatusCode != http.StatusBadRequest || len(rm.ListRooms()) != 0 {
+					t.Fatal("invalid lesson allocated a room")
+				}
+				return
+			}
+			var reply map[string]string
+			if err := json.NewDecoder(resp.Body).Decode(&reply); err != nil {
+				t.Fatal(err)
+			}
+			human, enemy, err := game.LessonDecks(id)
+			if err != nil || resp.StatusCode != 200 || reply["lesson_id"] != id || reply["deck_code"] != human.ToDeckCode() {
+				t.Fatal("wrong lesson or deck")
+			}
+			room := rm.GetRoom(reply["room_id"])
+			if room == nil || !room.IsTutorial() {
+				t.Fatal("missing tutorial room")
+			}
+			defer rm.RemoveRoom(room.ID)
+			// Joining with another lesson's deck must keep the selected scenario.
+			other, _ := game.TutorialDecks()
+			if _, err := room.JoinRoom(reply["player_id"], "学员", other, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := room.StartGame(); err != nil {
+				t.Fatal(err)
+			}
+			state := room.PlayerStateView(0)
+			if state["tutorial"].(map[string]any)["lesson_id"] != id || room.Players[0].Deck.ToDeckCode() != human.ToDeckCode() || room.Players[1].Deck.ToDeckCode() != enemy.ToDeckCode() {
+				t.Fatal("client replaced the authored lesson")
+			}
+		})
+	}
+}

@@ -16,30 +16,30 @@ import (
 
 // Room represents a game room
 type Room struct {
-	ID               string                    `json:"id"`
-	Players          [4]*RoomPlayer            `json:"players"`
-	Mode             game.MatchMode            `json:"mode"`
-	Spectators       map[string]*RoomSpectator `json:"-"`
-	Engine           *game.Engine              `json:"-"`
-	IsStarted        bool                      `json:"is_started"`
-	TestMode         bool                      `json:"test_mode"`
-	Logger           *RoomLogger               `json:"-"`
-	manager          *RoomManager
-	isStarting       bool
-	isFinished       bool
-	closed           bool
-	idleTimer        *time.Timer
-	botCancel        func()
-	botDone          chan struct{}
-	botError         string
-	tutorialPlayerID string
-	adventure        *adventureSeat
-	defenseTimer     *time.Timer
-	defenseWindowID  uint64
-	defenseRevision  uint64
-	reconnectTimers  [4]*time.Timer
-	lobbyMu          sync.Mutex
-	lastPresence     [4]bool // guarded by lobbyMu
+	ID              string                    `json:"id"`
+	Players         [4]*RoomPlayer            `json:"players"`
+	Mode            game.MatchMode            `json:"mode"`
+	Spectators      map[string]*RoomSpectator `json:"-"`
+	Engine          *game.Engine              `json:"-"`
+	IsStarted       bool                      `json:"is_started"`
+	TestMode        bool                      `json:"test_mode"`
+	Logger          *RoomLogger               `json:"-"`
+	manager         *RoomManager
+	isStarting      bool
+	isFinished      bool
+	closed          bool
+	idleTimer       *time.Timer
+	botCancel       func()
+	botDone         chan struct{}
+	botError        string
+	tutorial        *tutorialSeat
+	adventure       *adventureSeat
+	defenseTimer    *time.Timer
+	defenseWindowID uint64
+	defenseRevision uint64
+	reconnectTimers [4]*time.Timer
+	lobbyMu         sync.Mutex
+	lastPresence    [4]bool // guarded by lobbyMu
 	// Seat replacement and disconnect forfeits must not interleave with an
 	// action accepted from the prior connection. Engine callbacks take mu,
 	// so mu itself cannot be held across an engine call.
@@ -114,20 +114,20 @@ func (rm *RoomManager) CreateTestRoom() *Room {
 }
 
 func (rm *RoomManager) createRoom(testMode bool) *Room {
-	return rm.createConfiguredRoom(game.ModeDuel, testMode, "", nil)
+	return rm.createConfiguredRoom(game.ModeDuel, testMode, nil, nil)
 }
 
 func (rm *RoomManager) CreateTeamRoom(testMode bool) *Room {
-	return rm.createConfiguredRoom(game.ModeTeams, testMode, "", nil)
+	return rm.createConfiguredRoom(game.ModeTeams, testMode, nil, nil)
 }
 
 func (r *Room) Capacity() int { return r.Mode.Seats() }
 
-func (rm *RoomManager) createConfiguredRoom(mode game.MatchMode, testMode bool, owner string, opponent *RoomPlayer) *Room {
-	return rm.reserveRoom(mode, testMode, owner, opponent, nil)
+func (rm *RoomManager) createConfiguredRoom(mode game.MatchMode, testMode bool, tutorial *tutorialSeat, opponent *RoomPlayer) *Room {
+	return rm.reserveRoom(mode, testMode, tutorial, opponent, nil)
 }
 
-func (rm *RoomManager) reserveRoom(mode game.MatchMode, testMode bool, owner string, opponent *RoomPlayer, campaign *adventureSeat) *Room {
+func (rm *RoomManager) reserveRoom(mode game.MatchMode, testMode bool, tutorial *tutorialSeat, opponent *RoomPlayer, campaign *adventureSeat) *Room {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
 
@@ -142,13 +142,13 @@ func (rm *RoomManager) reserveRoom(mode game.MatchMode, testMode bool, owner str
 	}
 
 	room := &Room{
-		ID:               id,
-		Mode:             mode,
-		TestMode:         testMode,
-		Spectators:       make(map[string]*RoomSpectator),
-		manager:          rm,
-		tutorialPlayerID: owner,
-		adventure:        campaign,
+		ID:         id,
+		Mode:       mode,
+		TestMode:   testMode,
+		Spectators: make(map[string]*RoomSpectator),
+		manager:    rm,
+		tutorial:   tutorial,
+		adventure:  campaign,
 	}
 	// Reserve AI seats before any caller can discover the room.
 	room.Players[1] = opponent
@@ -181,7 +181,7 @@ func (r *Room) ConnectSpectator(spectatorID, name string, sendFn func(game.GameE
 	if r.closed || r.finishedAndEmptyLocked() {
 		return SpectatorSeat{}, fmt.Errorf("room has closed")
 	}
-	if r.tutorialPlayerID != "" {
+	if r.tutorial != nil {
 		return SpectatorSeat{}, fmt.Errorf("教学房间不开放观战")
 	}
 	if r.adventure != nil {
@@ -288,11 +288,11 @@ func (r *Room) JoinRoomAt(playerID, name string, deck *model.Deck, requested int
 	if r.closed || r.finishedAndEmptyLocked() {
 		return PlayerSeat{}, fmt.Errorf("room has closed")
 	}
-	if r.tutorialPlayerID != "" {
-		if playerID != r.tutorialPlayerID {
+	if r.tutorial != nil {
+		if playerID != r.tutorial.owner {
 			return PlayerSeat{}, fmt.Errorf("这是独立教学房间，请从大厅开始自己的教程")
 		}
-		deck, _ = game.TutorialDecks()
+		deck = r.tutorial.deck
 	}
 	if r.adventure != nil {
 		if playerID != r.adventure.owner {
@@ -527,7 +527,7 @@ func (r *Room) readyToStartLocked() bool {
 }
 
 func (r *Room) requiresReadyLocked() bool {
-	return r.Mode == game.ModeTeams || !r.TestMode && r.tutorialPlayerID == "" &&
+	return r.Mode == game.ModeTeams || !r.TestMode && r.tutorial == nil &&
 		(r.Players[1] == nil || !r.Players[1].IsBot)
 }
 
@@ -583,7 +583,7 @@ func (r *Room) StartGame() error {
 			DreamWaterChallenge: player.botProfile == bot.DreamWaterProfileID,
 		}
 	}
-	isTutorial := r.tutorialPlayerID != ""
+	tutorial := r.tutorial
 	r.isStarting = true
 
 	// Create engine with event callback
@@ -593,8 +593,8 @@ func (r *Room) StartGame() error {
 	// Setup game
 	firstPlayer := rand.Intn(2)
 	var err error
-	if isTutorial {
-		err = engine.SetupTutorialGame(player0.Name)
+	if tutorial != nil {
+		err = engine.SetupTutorialLesson(player0.Name, tutorial.lesson)
 	} else if a := r.adventure; a != nil {
 		err = engine.SetupAdventureGame([2]game.MatchSeat(seats[:2]), a.first, a.config)
 	} else if r.Mode == game.ModeTeams {
@@ -789,7 +789,7 @@ func (r *Room) RoomInfo() map[string]any {
 		"is_started":     r.IsStarted,
 		"is_finished":    r.isFinished,
 		"test_mode":      r.TestMode,
-		"tutorial":       r.tutorialPlayerID != "",
+		"tutorial":       r.tutorial != nil,
 		"adventure":      r.adventure != nil,
 		"mode":           r.Mode,
 		"capacity":       r.Capacity(),
@@ -806,7 +806,7 @@ func (r *Room) RoomInfo() map[string]any {
 			// Human IDs resume seats. Never include them in lobby broadcasts,
 			// room-list responses or another player's joined message.
 			id := ""
-			if r.Players[i].IsBot && r.tutorialPlayerID == "" && r.Mode != game.ModeTeams {
+			if r.Players[i].IsBot && r.tutorial == nil && r.Mode != game.ModeTeams {
 				id = r.Players[i].ID
 			}
 			seat := map[string]any{

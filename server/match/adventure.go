@@ -42,7 +42,7 @@ func (rm *RoomManager) CreateAdventureRoom(save *adventure.Save, complete func(s
 		config:   game.AdventureConfig{Node: run.Node, Relics: run.Relics, Aid: run.Lamp == "aid", Hard: run.Hard},
 		complete: complete,
 	}
-	room := rm.reserveRoom(game.ModeDuel, false, "", &RoomPlayer{
+	room := rm.reserveRoom(game.ModeDuel, false, nil, &RoomPlayer{
 		ID: "river_opponent", Name: profile.Name, Deck: enemy, IsConnected: true, IsBot: true, Ready: true, botProfile: profile.ID,
 	}, a)
 	if room == nil {
