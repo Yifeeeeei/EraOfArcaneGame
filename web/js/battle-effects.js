@@ -642,6 +642,8 @@
         if (d.kind === "aid") {
           const cell = byID(state?.adventure?.target_id) || atPosition(0, 1, 1);
           root.ArcaneSpellVFX.riverBlade(spellScene(), point(cell), "aid", d.power);
+        } else if (d.kind === "oath" && byID(d.target_id)) {
+          pulse({ instance_id: d.target_id }, "light", "誓约");
         }
         break;
       case "summon": {

@@ -28,14 +28,19 @@ type Progress struct {
 }
 
 type Result struct {
-	Node   string `json:"node"`
-	Result string `json:"result"`
-	Turns  int    `json:"turns"`
-	Life   int    `json:"life"`
-	Aided  int    `json:"aided"`
+	OathUses int      `json:"oath_uses"`
+	Learned  []string `json:"learned"`
+	Node     string   `json:"node"`
+	Result   string   `json:"result"`
+	Turns    int      `json:"turns"`
+	Life     int      `json:"life"`
+	Aided    int      `json:"aided"`
 }
 
 type Run struct {
+	Order    []string `json:"order,omitempty"`
+	Oath     string   `json:"oath"`
+	Rank     int      `json:"rank"`
 	Revision uint64   `json:"revision"`
 	Stage    string   `json:"stage"`
 	Hard     bool     `json:"hard"`
@@ -64,6 +69,8 @@ type Save struct {
 }
 
 type Action struct {
+	Order    []string `json:"order"`
+	Oath     string   `json:"oath"`
 	Action   string   `json:"action"`
 	Revision uint64   `json:"revision"`
 	Hard     bool     `json:"hard"`
@@ -94,6 +101,7 @@ func (s *Save) start(hard bool) error {
 	}
 	book.Runs++
 	s.Run = Run{
+		Rank:     1,
 		Revision: s.Run.Revision, Stage: "map", Hard: hard, Lamp: "lit", Book: book,
 		Choices: path[0], Route: []string{},
 		Hero: deck.HeroID, Main: deck.MainDeck, Skills: deck.SkillPool,
@@ -108,7 +116,33 @@ func (r *Run) Deck() *model.Deck {
 	return &model.Deck{HeroID: r.Hero, MainDeck: slices.Clone(r.Main), SkillPool: slices.Clone(r.Skills)}
 }
 
-func (r *Run) equip(main, skills []string) error {
+// Derive eligibility from actual acquisitions and loadout. A preference
+// only reorders that list. Newly equipped rewards follow the saved choices.
+func (r *Run) Lessons() []string {
+	var pool []string
+	for _, id := range r.Packs {
+		pack := content.Book.Packs[id]
+		if len(pack.Cards) == 3 && slices.Contains(r.Skills, pack.Cards[2]) {
+			pool = addUnique(pool, pack.Cards[2])
+		}
+	}
+	lessons := []string{}
+	for _, n := range r.Order {
+		if slices.Contains(pool, n) {
+			lessons = addUnique(lessons, n)
+		}
+	}
+	for _, n := range pool {
+		lessons = addUnique(lessons, n)
+	}
+	return lessons
+}
+
+func (r *Run) RefreshRank() {
+	r.Rank = min(3, 1+len(r.Route)/2)
+}
+
+func (r *Run) equip(main, skills, order []string) error {
 	deck := &model.Deck{HeroID: r.Hero, MainDeck: main, SkillPool: skills}
 	if err := deck.Validate(cards.PlayableCardDB); err != nil {
 		return fmt.Errorf("出战牌组无效，%w", err)
@@ -121,8 +155,20 @@ func (r *Run) equip(main, skills []string) error {
 		}
 		stock = slices.Delete(stock, i, i+1)
 	}
+	draft := *r
+	draft.Skills = skills
+	if order != nil {
+		if len(order) > len(r.Packs) {
+			return errors.New("研习顺序只能包含已装备的奖励技能")
+		}
+		draft.Order = order
+	}
+	next := draft.Lessons()
+	if order != nil && !slices.Equal(order, next) {
+		return errors.New("请为已装备的每项奖励技能安排一次研习")
+	}
 	// Canonical order prevents reordering the same cards from changing a retry's draw.
-	r.Main, r.Skills, r.Bag = main, skills, stock
+	r.Main, r.Skills, r.Bag, r.Order = main, skills, stock, next
 	slices.Sort(r.Main)
 	slices.Sort(r.Skills)
 	return nil
@@ -171,6 +217,16 @@ func (s *Save) Apply(a Action) error {
 			if err := r.Deck().Validate(cards.PlayableCardDB); err != nil {
 				return err
 			}
+			if a.Oath != "" && (content.Book.Oaths[a.Oath].Ally == "" || r.Oath != "" && r.Oath != a.Oath) {
+				return errors.New("本次旅程的誓约已经锁定或不存在")
+			}
+			if r.Oath == "" {
+				r.Oath = a.Oath
+				if r.Oath == "" {
+					r.Oath = "banner"
+				}
+			}
+			r.RefreshRank()
 			if r.Last == nil || r.Last.Node != a.Node {
 				s.Seed = randomSeed()
 				s.First = int(randomSeed() & 1)
@@ -183,7 +239,7 @@ func (s *Save) Apply(a Action) error {
 		}
 	case "equip":
 		if r.Stage == "map" {
-			return r.equip(a.Main, a.Skills)
+			return r.equip(a.Main, a.Skills, a.Order)
 		}
 	case "pick":
 		if r.Stage == "reward" {
@@ -258,6 +314,7 @@ func (s *Save) Finish(res Result) {
 	switch res.Result {
 	case "win":
 		r.Route = append(r.Route, r.Node)
+		r.RefreshRank()
 		if len(r.Route) == len(path) {
 			r.Stage = "won"
 			r.Choices = []string{}

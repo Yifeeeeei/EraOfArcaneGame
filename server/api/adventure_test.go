@@ -83,6 +83,9 @@ func TestAdventurePrivateMatchAndResume(t *testing.T) {
 	}
 	expedition(t, srv, r.Code, "win", 1, 400)
 	b := expedition(t, srv, r.Code, "enter", 1, 200)
+	if b.State.Oath != "banner" || b.State.Rank != 1 {
+		t.Fatal("client without an oath should receive the default")
+	}
 	room := rm.GetRoom(b.Battle.Room)
 	if room == nil || !room.AdventureOwner(b.Battle.ID) || room.TestMode {
 		t.Fatal("missing private room")

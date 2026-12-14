@@ -39,6 +39,7 @@ func (p *Policy) riverMain(s state, opts map[string]game.DecisionCard) Decision 
 	}
 	spells := s.You.spells()
 	attack := dawnPosition{state: s, options: opts, available: dawnPublicBudget(s.You), enemyDefense: publicDefensePower(s)}
+	turn := s.Adventure.EnemyTurn
 	learned := 0
 	for _, c := range spells {
 		if c == nil {
@@ -52,20 +53,18 @@ func (p *Policy) riverMain(s state, opts map[string]game.DecisionCard) Decision 
 		if c.Sorcery {
 			switch c.Number {
 			case "3621009":
-				// Leave space for a response between curses on the early route.
-				if !s.Adventure.Hard && s.Adventure.EnemyTurn%2 == 0 {
-					continue
-				}
-				for _, target := range s.Opponent.spells() {
-					if target != nil && !target.Sorcery && target.Statuses[game.StatusWeaken] == 0 {
-						add(dawnCast(c, game.DecisionTarget{Type: "none"}, nil, nil), o.UseCost, 510, "分散虚弱，为恐吓增加威力和伤害")
-						break
-					}
+				// Terror only counts two different weakened spells. Don't pay
+				// for a third curse or let setup crowd out the attack itself.
+				if riverCurseReady(attack, o.UseCost) {
+					add(dawnCast(c, game.DecisionTarget{Type: "none"}, nil, nil), o.UseCost, 510, "分散虚弱，为恐吓增加威力和伤害")
 				}
 			case "3621010":
+				if turn == 1 {
+					continue // keep the blast ready for the first summoned sacrifice
+				}
 				for _, u := range s.You.units() {
 					if u.Type == "伙伴" && u.Position != nil && u.Position.Row == s.You.front() && u.Category == model.ElementShadow {
-						add(dawnCast(c, game.DecisionTarget{Type: "none"}, nil, nil), o.UseCost, 520, "血魔爆献祭前排，触发遗言和亡灵护壁")
+						add(dawnCast(c, game.DecisionTarget{Type: "none"}, nil, nil), o.UseCost, 520, "血魔爆献祭前排，让亡者之怒成长")
 						break
 					}
 				}
@@ -93,12 +92,10 @@ func (p *Policy) riverMain(s state, opts map[string]game.DecisionCard) Decision 
 				}
 				score += control
 			}
-			if c.Number == "3621008" && target.Power >= 4 || c.Number == "3621105" {
-				score += 15
-			}
+			score += p.riverAttackBonus(s, c, target)
 			// Boost only against visible, payable defense. Always retain the
 			// cheaper unboosted line as a fallback when load is tight.
-			if target.Power <= attack.enemyDefense && (p.encounter != "shoal" || s.Adventure.EnemyTurn > 2) {
+			if target.Power <= attack.enemyDefense {
 				if cost, ids, ok := riverBoost(attack, c, target); ok {
 					add(dawnCast(c, target, nil, ids), cost, score+24-sum(cost), c.Name+"强化攻击")
 				}
@@ -120,56 +117,68 @@ func (p *Policy) riverMain(s state, opts map[string]game.DecisionCard) Decision 
 			add(action("attack", map[string]any{"attacker_id": c.ID, "target_col": pos.Col, "target_row": pos.Row}), o.DirectAttackCost, score, c.Name+"直接攻击")
 		}
 	}
-	if ownTurn(s) > 1 && learned < min(s.You.SkillSlots, p.riverSkillLimit(s)) {
+	if learned < min(s.You.SkillSlots, p.riverSkillLimit(s)) {
 		for rank, id := range strings.Fields(riverEncounters[p.encounter].skills) {
 			c := dawnFind(s.You.Pool, id)
 			if c == nil || !opts[c.ID].CanLearn {
 				continue
 			}
 			score := 285 - 18*rank
-			if learned == 0 {
+			switch {
+			case p.encounter == "frost" && learned > 0 && dawnFind(spells, "3221005") == nil:
+				// Build water load ahead of the third-turn freeze. Let that
+				// cover learning the splash spell against a crowded board.
+				if id == "3221005" && turn >= 3 && len(s.Opponent.units()) >= 3 {
+					score = 470
+				} else if id != "3221005" {
+					score = 100
+				}
+			case p.encounter == "altar" && id == "3621005":
+				// Prepare the finisher during the last blade turn. The spell
+				// is visible in the skill area before it can launch.
+				if turn < 6 {
+					continue
+				}
+				score = 600
+			case p.encounter == "altar" && learned == s.You.SkillSlots-1 && dawnFind(spells, "3621005") == nil:
+				continue
+			case p.encounter == "altar" && s.Adventure.Hard && id == "3621109" && turn >= 4:
+				score = 470 // punish a dense formation with Soul-Rending Scream
+			case learned == 0:
 				score += 100
-			}
-			if learned >= 3 {
-				score -= 65
-			}
-			if p.encounter == "gate" && id == "3621010" && s.You.front() != 0 {
-				score -= 90
+			case learned >= 3:
+				score -= 55
 			}
 			add(action("learn_skill", map[string]any{"instance_id": c.ID}), c.LearnCost, score, "学习"+c.Name)
 		}
 	}
-	boardSize := len(s.You.units())
-	for _, c := range s.You.Hand {
-		if c == nil {
-			continue
+	// Limit the number of extra bodies on the introductory route. An
+	// endless supply of revived blockers makes the first fork drag on.
+	full := false
+	if !s.Adventure.Hard || p.encounter == "shoal" {
+		count := len(s.You.units())
+		switch p.encounter {
+		case "bones":
+			full = count >= 3
+		case "shoal", "echo", "pillars":
+			full = count >= 4
+		case "bridge":
+			full = count >= 5
 		}
-		if !c.Equipment {
-			switch p.encounter {
-			case "shoal":
-				if boardSize >= 4 {
-					continue
-				}
-			case "bones", "bridge":
-				if p.encounter == "bridge" && c.Number == "1621112" && !s.Adventure.Hard && s.Adventure.EnemyTurn <= 4 {
-					continue
-				}
-				if boardSize >= 5 && !s.Adventure.Hard {
-					continue
-				}
-			}
+	}
+	for _, c := range s.You.Hand {
+		if c == nil || (full && !c.Equipment) {
+			continue
 		}
 		score := 150 + 16*sum(c.Gain) - 5*sum(c.Cost)
 		if p.riverSignature(c) {
 			score += 70
 		}
-		if c.Number == "1621005" && len(s.Opponent.spells()) != 0 {
-			score += 32
-		}
+		score += p.riverDeployBonus(s, c)
 		if c.Number == "1021006" && len(s.You.Hand) <= 2 {
 			score += 35
 		}
-		if c.Number == "1021014" && ownTurn(s) > 1 && learned < 2 && !s.Adventure.BladeTurn {
+		if c.Number == "1021014" && turn > 1 && learned < 2 && !s.Adventure.BladeTurn {
 			score += 155
 		}
 		if c.Equipment && c.CanPlace {
@@ -190,6 +199,88 @@ func (p *Policy) riverMain(s state, opts map[string]game.DecisionCard) Decision 
 		}
 	}
 	return Decision{action("end_turn", nil), "结束回合"}
+}
+
+func riverCurseReady(attack dawnPosition, cost map[string]int) bool {
+	weakened, fresh := 0, false
+	for _, target := range attack.Opponent.spells() {
+		if target == nil || target.Sorcery {
+			continue
+		}
+		if target.Statuses[game.StatusWeaken] == 0 {
+			fresh = true
+		} else {
+			weakened++
+		}
+	}
+	if !fresh || weakened >= 2 {
+		return false
+	}
+	if terror := dawnFind(attack.You.spells(), "3621105"); terror != nil {
+		if opt := attack.options[terror.ID]; opt.CanCast {
+			return attack.payable(plus(cost, opt.UseCost))
+		}
+	}
+	return false
+}
+
+func (p *Policy) riverAttackBonus(s state, c *card, t game.DecisionTarget) int {
+	switch p.encounter {
+	case "bones", "gate":
+		if c.Number == "3621008" && t.Power >= 4 {
+			return 32
+		}
+	case "echo":
+		if c.Number == "3621105" {
+			return 35
+		}
+	case "bridge":
+		// Pick off the unit behind the one that intercepted the blade.
+		if c.Pierce && t.Position.Row > s.Opponent.front() {
+			return 34
+		}
+	case "pillars":
+		if c.Number == "3621003" {
+			return 25 * len(t.Impacts)
+		}
+	case "altar":
+		if c.Number == "3621102" && t.Damage >= 2 {
+			return 45 // return damage taken while the two-turn window is open
+		}
+		if s.Adventure.EnemyTurn >= 7 && c.Number == "3621005" {
+			return 80
+		}
+	}
+	return 0
+}
+
+func (p *Policy) riverDeployBonus(s state, c *card) int {
+	switch p.encounter {
+	case "bones":
+		if c.Number == "1621006" || c.Number == "1621011" {
+			return 55 // grow Nightmare and Fury off the same death
+		}
+	case "echo":
+		if c.Number == "1621005" && len(s.Opponent.spells()) != 0 {
+			return 170 // weaken before Terror is evaluated
+		}
+	case "frost":
+		if c.Number == "1221103" || c.Number == "1221004" && len(s.Opponent.units()) > 1 {
+			return 100
+		}
+	case "gate":
+		if c.Number == "1621008" || c.Number == "1621112" {
+			return 100
+		}
+	case "altar":
+		if s.Adventure.EnemyTurn <= 2 && (sum(c.Gain) >= 2 || c.Number == "1621016" || c.Number == "1621112") {
+			return 230 // build load and a guard before learning extra spells
+		}
+		if c.Number == "1621006" || c.Number == "1021011" {
+			return 125
+		}
+	}
+	return 0
 }
 
 // If an outright breakthrough is too expensive, make one worthwhile
@@ -219,6 +310,13 @@ func (p *Policy) riverSkillLimit(s state) int {
 		turn += 2
 	}
 	switch p.encounter {
+	case "altar":
+		if s.Adventure.EnemyTurn >= 6 {
+			return 5
+		}
+		if s.Adventure.EnemyTurn < 4 {
+			return 3
+		}
 	case "shoal":
 		if turn < 6 {
 			return 2
@@ -227,10 +325,14 @@ func (p *Policy) riverSkillLimit(s state) int {
 			return 3
 		}
 		return 4
-	case "bones", "echo", "bridge":
-		if p.encounter == "bridge" && turn < 7 {
+	case "bones":
+		if turn < 8 {
 			return 2
 		}
+		if !s.Adventure.Hard {
+			return 3
+		}
+	case "echo", "bridge", "pillars":
 		if turn < 5 {
 			return 2
 		}
@@ -251,27 +353,37 @@ func (p *Policy) riverSkillLimit(s state) int {
 }
 
 func (p *Policy) riverPlacement(s state, c *card) (game.Position, bool) {
-	// Send sacrificial bodies and the knight that can resurrect to the
-	// front. Keep resource units behind them; the archer can fire from there.
-	front := c.Number == "1621011" || c.Number == "1021004" && p.encounter != "shoal" || c.Number == "1621112"
-	if p.encounter == "gate" && c.Category == model.ElementShadow && (c.Number != "1621006" || s.You.front() != 0) {
-		front = true
+	// The archer shoots from the back. The ghost's printed load is zero
+	// but it gains water on entering stealth. Neither makes a good wall.
+	rows := []int{2, 1, 0}
+	cols := []int{0, 2, 1}
+	rear := c.Number == "1221103" || c.Number == "1221109"
+	front := c.Attack > 0 || sum(c.Gain) == 0 || c.Number == "1621011" || c.Number == "1621112"
+	switch p.encounter {
+	case "bones", "gate":
+		front = front || c.Number == "1621001" || c.Number == "1621002" || c.Number == "1621113"
+	case "shoal", "frost":
+		if c.Category == model.ElementWater && !rear {
+			cols = []int{1, 0, 2} // leave side spaces beside the water cat
+		}
 	}
-	if front {
-		for _, col := range []int{1, 0, 2} {
-			if s.You.Units[col][0] == nil {
-				return game.Position{Col: col, Row: 0}, true
+	if front && !rear {
+		rows, cols = []int{0, 1, 2}, []int{1, 0, 2}
+		if p.encounter == "bones" && s.Adventure.EnemyTurn == 1 {
+			cols = []int{0, 2} // leave the centre for the returning knight
+		}
+		if c.Number == "1021004" || c.Number == "1221004" || c.Number == "1621008" || c.Attack > 0 {
+			rows = []int{0} // hold until the blocker or melee unit can do its job
+		}
+	}
+	for _, row := range rows {
+		for _, col := range cols {
+			if s.You.Units[col][row] == nil {
+				return game.Position{Col: col, Row: row}, true
 			}
 		}
 	}
-	if c.Number == "1221103" {
-		for _, col := range []int{0, 2, 1} {
-			if s.You.Units[col][2] == nil {
-				return game.Position{Col: col, Row: 2}, true
-			}
-		}
-	}
-	return placement(s, c, nil)
+	return game.Position{}, false
 }
 
 func (p *Policy) riverTarget(s state, c *card, damage int) int {
@@ -290,6 +402,9 @@ func (p *Policy) riverTarget(s state, c *card, damage int) int {
 	}
 	if c.Number == "1511003" && c.Statuses[game.StatusPetrify] == 0 {
 		return 105
+	}
+	if c.Number == "1521001" && s.Adventure.Hard && damage >= c.Life && c.Statuses[game.StatusPetrify] == 0 {
+		return 110 // remove repeat healing before committing more damage
 	}
 	v := 5*damage + 6*sum(c.Gain) + 10*max(0, c.Attack)
 	if damage >= c.Life {
@@ -314,6 +429,15 @@ func (p *Policy) riverDefend(s state, opts map[string]game.DecisionCard) Decisio
 		}
 	}
 	if !lethal {
+		hero := opts[s.You.Hero.ID].Incoming
+		// A cheap hit on an expendable body is often bait. Keep the
+		// hero's load and offensive spells for the next counterattack.
+		if hero == nil && risk < 35 {
+			return decline
+		}
+		if hero != nil && s.You.Hero.Life > 3 && hero.Damage+hero.EffectDamage+hero.Burn <= 1 && risk < 35 {
+			risk = min(risk, 12)
+		}
 		switch p.encounter {
 		case "shoal":
 			risk /= 2
@@ -324,8 +448,14 @@ func (p *Policy) riverDefend(s state, opts map[string]game.DecisionCard) Decisio
 				return decline
 			}
 			risk /= 2
-		case "frost", "gate", "altar":
-			risk += 7
+		case "echo", "pillars":
+			if !s.Adventure.Hard {
+				risk /= 2
+			}
+		case "altar":
+			if s.Adventure.EnemyTurn >= 5 {
+				risk = min(risk, 15)
+			}
 		}
 		if s.Adventure.Hard {
 			risk += 6

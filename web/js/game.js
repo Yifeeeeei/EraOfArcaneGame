@@ -159,6 +159,38 @@
             const riverBook = ref(null);
             const riverTitle = computed(() => riverBook.value?.nodes[adventure.value?.node]?.name || '暗河归途');
             const riverPlace = computed(() => window.ArcaneRiver.places[adventure.value?.node] || {});
+            const riverNotes = ref(null);
+            const riverGrowth = computed(() => adventure.value?.growth);
+            const riverOath = computed(() => riverBook.value?.oaths[riverGrowth.value?.oath]);
+            const riverCombo = computed(() => window.ArcaneRiver.vows[riverGrowth.value?.oath]?.example);
+            const riverOathCue = computed(() => {
+                const { oath, triggered, uses, rank } = riverGrowth.value || {};
+                if (triggered) return '已触发 · 本战 ' + uses + ' 次';
+                if (oath === 'banner') return rank > 1 ? '召唤重置并加血' : '召唤重置';
+                if (oath === 'mercy') return rank > 1 ? '治疗或加血得光' : '治疗或加血';
+                return rank > 1 ? '主攻返光并重置' : '主攻返光';
+            });
+            const riverRank = computed(() => ['', 'Ⅰ', 'Ⅱ', 'Ⅲ'][riverGrowth.value?.rank]);
+            const riverIntent = computed(() => adventure.value?.intent);
+            const riverCards = ref({});
+            function riverName(number) {
+                if (!number) return '';
+                const skill = [...(myState.value.skill_pool || []), ...allMySkills.value].find(card => card?.number === number);
+                return riverCards.value[number]?.name || skill?.name || '奖励技能';
+            }
+            const riverTargets = computed(() => {
+                const ids = riverIntent.value?.targets || [];
+                return [...allMyFieldCards(), ...allMySkills.value].filter(c => c && ids.includes(c.instance_id)).map(c => c.name);
+            });
+            const riverNext = computed(() => riverName(riverGrowth.value?.upcoming?.[0]));
+            async function showRiverNotes() {
+                riverNotes.value.showModal();
+                riverNotes.value.scrollTop = 0;
+                if (!Object.keys(riverCards.value).length) {
+                    try { riverCards.value = await ArcaneUI.request('/api/cards'); }
+                    catch { /* The forecast and rules are available without the card art. */ }
+                }
+            }
             const riverReturn = computed(() => {
                 if (gameState.value?.bot_error || resultKind.value === 'draw') return '返回整备';
                 if (resultKind.value !== 'win') return '查看旅程';
@@ -3982,6 +4014,7 @@
                 tutorial, tutorialDefenseHint, tutorialAllows, tutorialPool, tutorialUnusedSkills, tutorialArchivedHand, continueTutorial, locateTutorial, restartTutorial,
                 crest: ArcaneUI.crest, artAttrs: ArcaneUI.artAttrs, showInspector, defenseReactionCard, resultDismissed, resultRevealTimer, revealResult, copyRoomLink, returnToLobby,
                 adventure, riverBook, riverTitle, riverPlace, riverSeat, homeURL, riverReturn, toggleRiverAid,
+                riverNotes, riverGrowth, riverOath, riverCombo, riverOathCue, riverRank, riverIntent, riverCards, riverNext, riverTargets, riverName, showRiverNotes,
                 waitingHero, waitingCounts, playerName, resultKind, resultTitle, resultMotto, resultHero, resultSummary, slotStyle, squareAreaCells,
                 arenaElement, compactDock, fanRack, fanSize, fanPosition, poolPage, poolPages, poolCards, poolRack,
                 fanPage, fanSpread, fanLayout, fanPreviewID, fanPageCount, currentFanPage, fanCards, fanPreviewCard, showFanPreview, previewHand, changeFanPage, activateFanCard, navigateFan, selectedBattleCard,

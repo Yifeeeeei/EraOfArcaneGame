@@ -89,6 +89,7 @@
         if (d.kind === "warning") play("river-knock");
         else if (d.kind === "aid") play("river-answer");
         else if (d.kind === "relic") play("equip", { volume: .65 });
+        else if (d.kind === "oath") play("light-hit", { volume: .48 });
         else if (d.kind === "tide" || d.kind === "miss") play("water-hit", { volume: .72 });
         break;
       case "opponent_draw":

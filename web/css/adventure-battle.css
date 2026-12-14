@@ -98,3 +98,41 @@
   .river-omen button { padding: 4px; font-size: 12px; }
   .river-omen::before { display: none; }
 }
+
+.river-battle .board-title { align-items: center; gap: 6px; }
+.river-quote { color: #e4cfaa; font: 14px/1.6 var(--font-display); }
+.river-tag {
+  font: 12px/16px var(--font-body);
+  min-width: 0;
+  flex-shrink: 0;
+  max-width: 75%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: #f3d392;
+  border: 0;
+  background: transparent;
+  padding: 4px 2px;
+  cursor: pointer;
+  z-index: 1;
+}
+.river-tag[data-river-intent] { color: #ffbc97; }
+.river-tag.fulfilled { color: #9bd7bf; }
+.river-tag:is(:hover,:focus-visible) { text-decoration: underline; text-underline-offset: 3px; }
+.river-battle :is(.unit-cell,.slot).river-risk {
+  outline: 1px dashed #ed986e;
+  outline-offset: -4px;
+}
+.river-notes blockquote { font: 14px/1.7 var(--font-display); color: #dacbb3; margin: 0 0 18px; }
+.river-forecast { padding: 12px 14px; border-left: 2px solid #cf8760; background: #a85b451a; margin-bottom: 18px; }
+.river-forecast h3 { color: #ffbc97; }
+.river-forecast p { margin-bottom: 4px; }
+.river-combo { margin: -10px 0 16px; }
+.river-rules { margin-bottom: 8px; }
+.river-combo p, .river-rules p { margin: 6px 0; }
+.river-notes summary { color: #ead19d; cursor: pointer; font-size: 14px; }
+.river-forecast .card-desc { margin: 8px 0; font-size: 14px; line-height: 1.7; }
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.reduce-motion) .river-tag.fulfilled { animation: river-kindled 1.2s ease-out; }
+}
+@keyframes river-kindled { from { color: #fff2cc; text-shadow: 0 0 8px #f7b353; } }

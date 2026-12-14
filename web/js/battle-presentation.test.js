@@ -90,6 +90,14 @@ test("public history identifies the committed spell combination, target and defe
   assert.equal(sorcery.text, "席0 · 治疗术");
 });
 
+test("adventure history distinguishes incoming tactics, free lessons and oath effects", () => {
+  for (const [kind, label] of [["lesson", "研习"], ["oath", "誓约"], ["encounter", "敌策"]]) {
+    const event = P.publicEvent({ type: "adventure", player: -1, data: { kind, message: "战场消息" } }, () => "");
+    assert.equal(event.label, label);
+    assert.equal(event.text, "战场消息");
+  }
+});
+
 test("public history separates confirmed results and never names a hidden card", () => {
   const source = {name:"冰雹", owner:0}, target = {name:"火蝴蝶", owner:1};
   const secret = {name:"未揭示", is_set_counter:true};
