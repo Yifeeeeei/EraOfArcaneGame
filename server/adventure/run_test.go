@@ -434,6 +434,46 @@ func TestLegacyPacksTopUpOnceAfterSwaps(t *testing.T) {
 	}
 }
 
+func TestCrownRetryKeepsOpeningAfterCampSave(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		s := startJourney(t, "crown")
+		if !slices.IsSorted(s.Run.Main) || !slices.IsSorted(s.Run.Skills) {
+			t.Fatal("starter must be canonical before the first shuffle")
+		}
+		if legacy {
+			// Old saves kept the authored order, which need not be sorted.
+			slices.Reverse(s.Run.Main)
+			slices.Reverse(s.Run.Skills)
+		}
+		apply(t, s, Action{Action: "enter", Node: "c_gate"})
+		s.Seed, s.First = 91, 0
+		initial := opening(t, s)
+		finish(t, s, "loss", 0)
+		apply(t, s, Action{Action: "retry"})
+		direct := *s
+		apply(t, &direct, Action{Action: "enter", Node: "c_gate"})
+		want := opening(t, &direct)
+		if !slices.Equal(want, initial) {
+			t.Fatalf("direct retry changed opening: %v vs %v", want[:4], initial[:4])
+		}
+
+		deck := s.Run.Deck()
+		if !slices.Equal(deck.MainDeck, s.Run.Main) || !slices.Equal(deck.SkillPool, s.Run.Skills) {
+			t.Fatal("building a match deck changed the saved order")
+		}
+		if legacy {
+			// Even if camp submits the cards in a different order, no swap occurred.
+			slices.Sort(deck.MainDeck)
+			slices.Sort(deck.SkillPool)
+		}
+		apply(t, s, Action{Action: "equip", Main: deck.MainDeck, Skills: deck.SkillPool})
+		apply(t, s, Action{Action: "enter", Node: "c_gate"})
+		if got := opening(t, s); !slices.Equal(got, want) || !slices.Equal(s.Run.Skills, direct.Run.Skills) {
+			t.Fatalf("legacy=%v: saving an unchanged deck changed retry: %v vs %v", legacy, got[:4], want[:4])
+		}
+	}
+}
+
 func TestRetryLocksPathDrawAndLamp(t *testing.T) {
 	s := newJourney(t)
 	reject(t, s, Action{Action: "enter", Node: "altar"})

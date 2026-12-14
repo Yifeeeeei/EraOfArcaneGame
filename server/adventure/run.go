@@ -89,6 +89,10 @@ func (s *Save) start(j content.Journey, hard bool) error {
 	if err = deck.Validate(cards.PlayableCardDB); err != nil {
 		return err
 	}
+	// The seed shuffles positions. Start in the same order used by camp,
+	// without sorting Run.Deck() when replaying an existing battle.
+	slices.Sort(deck.MainDeck)
+	slices.Sort(deck.SkillPool)
 	book := s.Run.Book
 	if book.Runs == 0 {
 		book = Progress{Visited: []string{}, Endings: []string{}, Relics: []string{}, Packs: []string{}}
@@ -128,6 +132,19 @@ func (r *Run) Deck() *model.Deck {
 	return &model.Deck{HeroID: r.Hero, MainDeck: slices.Clone(r.Main), SkillPool: slices.Clone(r.Skills)}
 }
 
+// Legacy journeys may still use the original unsorted starter. Keep each
+// unchanged zone in its saved order, even if camp submitted a permutation.
+func equippedOrder(current, proposed []string) []string {
+	if slices.Equal(current, proposed) {
+		return current
+	}
+	next := slices.Sorted(slices.Values(proposed))
+	if slices.Equal(next, slices.Sorted(slices.Values(current))) {
+		return current
+	}
+	return next
+}
+
 func (r *Run) equip(main, skills []string) error {
 	deck := &model.Deck{HeroID: r.Hero, MainDeck: main, SkillPool: skills}
 	if err := deck.Validate(cards.PlayableCardDB); err != nil {
@@ -141,10 +158,9 @@ func (r *Run) equip(main, skills []string) error {
 		}
 		stock = slices.Delete(stock, i, i+1)
 	}
-	// Canonical order prevents reordering the same cards from changing a retry's draw.
-	r.Main, r.Skills, r.Bag = main, skills, stock
-	slices.Sort(r.Main)
-	slices.Sort(r.Skills)
+	r.Main = equippedOrder(r.Main, main)
+	r.Skills = equippedOrder(r.Skills, skills)
+	r.Bag = stock
 	return nil
 }
 
