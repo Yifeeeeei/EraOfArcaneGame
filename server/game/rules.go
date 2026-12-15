@@ -98,13 +98,17 @@ func (e *Engine) effectiveSkillUseCostForPurpose(ps *PlayerState, skill *CardIns
 }
 
 func (e *Engine) effectiveSkillUseCostForPurposeWithData(ps *PlayerState, skill *CardInstance, purpose skillPurpose, extra map[string]any) map[string]int {
+	return e.skillUseCostOptions(ps, skill, purpose, extra, 0).choose(e, ps, skill, paymentPurposeUse, ActionMessage{})
+}
+
+func (e *Engine) skillUseCostOptions(ps *PlayerState, skill *CardInstance, purpose skillPurpose, extra map[string]any, discount int) costOptions {
 	skill = physicalSpellSource(skill)
 	if skill == nil || skill.Card == nil {
-		return map[string]int{}
+		return costOptions{{}}
 	}
 	cost := copyElementCost(skillUseCost(skill.Card))
 	if cardImmuneToOtherEffects(skill) {
-		return cost
+		return discountedCosts(cost, discount, skill.Card.Category)
 	}
 	data := map[string]any{"purpose": string(purpose)}
 	for key, value := range extra {
@@ -127,10 +131,15 @@ func (e *Engine) effectiveSkillUseCostForPurposeWithData(ps *PlayerState, skill 
 			modifier.ModifySkillUseCost(ctx, cost)
 		}
 	}
+	genericStatus := ""
+	if b, ok := cardBehavior(skill).(interface{ genericUseDiscountStatus() string }); ok {
+		genericStatus = b.genericUseDiscountStatus()
+		discount += skill.Statuses[genericStatus]
+	}
 	for _, elem := range model.AllElements {
 		key := "使用费用" + elem + "-"
 		for status, amount := range skill.Statuses {
-			if amount <= 0 || !strings.HasPrefix(status, key) {
+			if amount <= 0 || status == genericStatus || !strings.HasPrefix(status, key) {
 				continue
 			}
 			reduceCost(cost, elem, parsePositiveInt(status[len(key):])*amount)
@@ -155,17 +164,22 @@ func (e *Engine) effectiveSkillUseCostForPurposeWithData(ps *PlayerState, skill 
 			delete(cost, elem)
 		}
 	}
-	return cost
+	discount += ctx.genericDiscount + e.temporaryNextSkillUseCostMinus(ps, skill, "")
+	return discountedCosts(cost, discount, skill.Card.Category)
 }
 
 func (e *Engine) effectiveCardPlayCost(ps *PlayerState, card *CardInstance) map[string]int {
+	return e.cardPlayCostOptions(ps, card).choose(e, ps, card, paymentPurposePlay, ActionMessage{})
+}
+
+func (e *Engine) cardPlayCostOptions(ps *PlayerState, card *CardInstance) costOptions {
 	card = physicalSpellSource(card)
 	if card == nil || card.Card == nil {
-		return map[string]int{}
+		return costOptions{{}}
 	}
 	cost := copyElementCost(card.Card.ElementsCost)
 	if cardImmuneToOtherEffects(card) {
-		return cost
+		return costOptions{cost}
 	}
 	if neutral := card.Statuses[StatusEntryCostNeutralAmount]; neutral > 0 {
 		cost = map[string]int{model.ElementArcane: neutral}
@@ -222,42 +236,47 @@ func (e *Engine) effectiveCardPlayCost(ps *PlayerState, card *CardInstance) map[
 			cost[elem] = 0
 		}
 	}
-	return cost
+	discount := e.temporaryNextCardPlayCostMinus(ps, card, "") + card.Statuses[statusGenericEntryDiscount]
+	return discountedCosts(cost, discount, card.Card.Category)
 }
 
 func (e *Engine) effectiveSkillLearnCost(ps *PlayerState, skill *CardInstance) map[string]int {
-	cost, _ := e.prepareSkillLearnCost(ps, skill)
-	return cost
+	costs, _ := e.prepareSkillLearnCost(ps, skill)
+	return costs.choose(e, ps, skill, paymentPurposeLearn, ActionMessage{})
 }
 
-func (e *Engine) prepareSkillLearnCost(ps *PlayerState, skill *CardInstance) (map[string]int, []string) {
-	cost := e.effectiveCardPlayCost(ps, skill)
+func (e *Engine) prepareSkillLearnCost(ps *PlayerState, skill *CardInstance) (costOptions, []string) {
+	costs := e.cardPlayCostOptions(ps, skill)
+	if skill == nil || skill.Card == nil {
+		return costs, nil
+	}
 	var consumed []string
+	discount := 0
+	preferred := skill.Card.Category
 	if modifier := e.nextEarthSkillLearnCostMinus(ps, skill); modifier != nil {
-		amount := modifier.Amount
-		if amount <= 0 {
-			amount = 2
+		discount = modifier.Amount
+		if discount <= 0 {
+			discount = 2
 		}
-		reduceCost(cost, model.ElementEarth, amount)
 		consumed = append(consumed, modifier.ID)
 	}
-	if cardImmuneToOtherEffects(skill) {
-		return cost, consumed
-	}
-	for _, modifier := range ps.TempModifiers {
-		if modifier.Type != TempModTaggedSkillLearnCostMinus || modifier.RemainingUses <= 0 ||
-			totalElementCost(cost) < modifier.MinimumLearnCost || modifier.Amount <= 0 {
-			continue
-		}
-		for _, tag := range modifier.SkillTags {
-			if hasCardTag(skill.Card, tag) {
-				reduceGenericCost(cost, modifier.Element, modifier.Amount)
-				consumed = append(consumed, modifier.ID)
-				break
+	if !cardImmuneToOtherEffects(skill) {
+		for _, modifier := range ps.TempModifiers {
+			if modifier.Type != TempModTaggedSkillLearnCostMinus || modifier.RemainingUses <= 0 ||
+				totalElementCost(costs[0])-discount < modifier.MinimumLearnCost || modifier.Amount <= 0 {
+				continue
+			}
+			for _, tag := range modifier.SkillTags {
+				if hasCardTag(skill.Card, tag) {
+					discount += modifier.Amount
+					preferred = modifier.Element
+					consumed = append(consumed, modifier.ID)
+					break
+				}
 			}
 		}
 	}
-	return cost, consumed
+	return costs.reduce(discount, preferred), consumed
 }
 
 func (e *Engine) validateSkillLearnPermissionModifiers(playerID int, skill *CardInstance) error {
@@ -399,8 +418,8 @@ func newActionCostPlan(ps *PlayerState) *actionCostPlan {
 	return plan
 }
 
-func (p *actionCostPlan) skillUseCost(e *Engine, skill *CardInstance, purpose skillPurpose, extra map[string]any) map[string]int {
-	cost := e.effectiveSkillUseCostForPurposeWithData(&p.player, skill, purpose, extra)
+func (p *actionCostPlan) skillUseCostOptions(e *Engine, skill *CardInstance, purpose skillPurpose, extra map[string]any, discount int) costOptions {
+	cost := e.skillUseCostOptions(&p.player, skill, purpose, extra, discount)
 	p.player.TempModifiers = consumeSkillUseCostModifiers(p.player.TempModifiers, skill, purpose)
 	return cost
 }
@@ -445,7 +464,7 @@ func (e *Engine) collectSkillUses(ps *PlayerState, ids []string, purpose skillPu
 		}
 
 		skills = append(skills, skill)
-		for elem, amount := range costPlan.skillUseCost(e, skill, purpose, nil) {
+		for elem, amount := range costPlan.skillUseCostOptions(e, skill, purpose, nil, 0)[0] {
 			totalCost[elem] += amount
 		}
 	}

@@ -30,6 +30,12 @@ func (Card3501101FiveRainbowBeam) ModifySkillContribution(ctx *EffectContext, st
 	}
 }
 
+func (Card3501101FiveRainbowBeam) projectBoundCost(host *CardInstance, info map[string]any) {
+	if n := host.Statuses[fiveRainbowMarkerStatus(model.ElementLight)]; n > 0 {
+		info["rainbow_light_markers"] = n
+	}
+}
+
 func (Card3501101FiveRainbowBeam) PrepareSpellCast(ctx *EffectContext, target SpellTarget, action ActionMessage) (SpellCastOptions, error) {
 	markers, ring, err := ctx.Engine.prepareFiveRainbowBeamMarkers(ctx.PlayerID, ctx.Source, action)
 	if err != nil {
@@ -40,12 +46,8 @@ func (Card3501101FiveRainbowBeam) PrepareSpellCast(ctx *EffectContext, target Sp
 		ExtraTargets: func(pierce bool) ([]SpellTarget, error) {
 			return ctx.Engine.fiveRainbowBeamExtraTargetsFromAction(ctx.PlayerID, ctx.Source, target, action, markers[model.ElementWater], pierce)
 		},
-		ModifyCost: func(cost map[string]int) {
-			if markers[model.ElementLight] > 0 {
-				reduceGenericCost(cost, model.ElementLight, markers[model.ElementLight]*2)
-			}
-		},
-		Commit: func() { ctx.Engine.applyFiveRainbowBeamMarkers(ctx.Source, ring, markers) },
+		Discount: markers[model.ElementLight] * 2,
+		Commit:   func() { ctx.Engine.applyFiveRainbowBeamMarkers(ctx.Source, ring, markers) },
 	}, nil
 }
 

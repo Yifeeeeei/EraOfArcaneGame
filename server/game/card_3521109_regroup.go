@@ -33,9 +33,9 @@ func (b Card3521109Regroup) OnSpellHit(ctx *EffectContext) error {
 	}
 	source := ctx.Source
 	ps := ctx.Engine.State.Players[ctx.PlayerID]
-	cost := ctx.Engine.effectiveSkillUseCostForPurpose(ps, source, skillPurposeReaction)
-	ctx.Engine.SetPendingActionWithError(ctx.PlayerID, "regroup_buff_companion",
-		"重整旗鼓:可以支付费用选择1个友方伙伴获得+1血和负载+1光", candidates, 0, 1, cost, true,
+	costs := ctx.Engine.skillUseCostOptions(ps, source, skillPurposeReaction, nil, 0)
+	ctx.Engine.setPendingPayment(ctx.PlayerID, "regroup_buff_companion",
+		"重整旗鼓:可以支付费用选择1个友方伙伴获得+1血和负载+1光", candidates, 0, 1, costs, true, nil,
 		func(selected []string, data map[string]any) error {
 			if len(selected) == 0 {
 				return nil
@@ -57,6 +57,7 @@ func (b Card3521109Regroup) OnSpellHit(ctx *EffectContext) error {
 			if err != nil {
 				return err
 			}
+			cost := costs.defenseCost(ctx.Engine, ps, units, ActionMessage{Data: data})
 			if !ctx.Engine.payDefenseCostWithOptions(ps, cost, ActionMessage{Data: data}, units, ctx.Engine.playerHasLightWildcard(ps)) {
 				return fmt.Errorf("invalid regroup payment")
 			}

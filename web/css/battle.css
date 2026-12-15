@@ -2032,6 +2032,20 @@
   gap: 8px;
   padding: 10px 0;
 }
+.payment-presets {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 7px;
+}
+.payment-presets .mini-btn {
+  padding: 6px 10px;
+}
+.payment-presets [aria-pressed="true"] {
+  color: var(--arcane-gold-bright);
+  border-color: var(--arcane-gold);
+  background: #65452180;
+}
 .payment-token {
   display: flex;
   align-items: center;

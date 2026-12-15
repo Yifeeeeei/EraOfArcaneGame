@@ -5,6 +5,7 @@ import (
 	"eraofarcane/model"
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 )
 
@@ -353,8 +354,12 @@ func (e *Engine) playerStateToInfo(ps *PlayerState, isOwner bool) map[string]any
 			info["manual_trigger_order"] = e.manualOrder[ps.PlayerID]
 		}
 		if e.State.Phase == PhaseMain && e.mayPlay(ps.PlayerID) {
-			if costs := e.attackTargetCostOverrides(ps); len(costs) > 0 {
+			costs, options := e.attackTargetCostOverrides(ps)
+			if len(costs) > 0 {
 				info["attack_target_costs"] = costs
+			}
+			if len(options) > 0 {
+				info["attack_target_cost_options"] = options
 			}
 		}
 		// Show full hand
@@ -391,7 +396,7 @@ func displayElementPool(pool map[string]int) map[string]int {
 
 // Publish only the target-dependent part of an owner's attack cost. The
 // payment workspace still applies one-shot modifiers in declaration order.
-func (e *Engine) attackTargetCostOverrides(ps *PlayerState) map[string]map[string]map[string]int {
+func (e *Engine) attackTargetCostOverrides(ps *PlayerState) (map[string]map[string]map[string]int, map[string]map[string][]map[string]int) {
 	sources := e.ruleSources(ps)
 	hasCostModifier := false
 	for _, source := range sources {
@@ -402,17 +407,18 @@ func (e *Engine) attackTargetCostOverrides(ps *PlayerState) map[string]map[strin
 		}
 	}
 	if !hasCostModifier {
-		return nil
+		return nil, nil
 	}
 
 	basePlayer := playerWithoutSequentialCostModifiers(ps)
 	result := map[string]map[string]map[string]int{}
+	options := map[string]map[string][]map[string]int{}
 	for _, skill := range sources {
 		if !skill.Card.IsSkill() || !skillNeedsTargetInstance(skill) ||
 			e.validateSkillForPurpose(skill, skillPurposeAttack) != nil {
 			continue
 		}
-		base := e.effectiveSkillUseCostForPurpose(basePlayer, skill, skillPurposeAttack)
+		base := e.skillUseCostOptions(basePlayer, skill, skillPurposeAttack, nil, 0)
 		for owner, targetPlayer := range e.State.Players {
 			for col, column := range targetPlayer.Units {
 				for row, unit := range column {
@@ -425,19 +431,27 @@ func (e *Engine) attackTargetCostOverrides(ps *PlayerState) map[string]map[strin
 						continue
 					}
 					data := map[string]any{"spell_target": target, "spell_target_unit": unit}
-					cost := e.effectiveSkillUseCostForPurposeWithData(basePlayer, skill, skillPurposeAttack, data)
-					if maps.Equal(base, cost) {
+					costs := e.skillUseCostOptions(basePlayer, skill, skillPurposeAttack, data, 0)
+					cost := costs.choose(e, basePlayer, skill, paymentPurposeUse, ActionMessage{})
+					if slices.EqualFunc(base, costs, maps.Equal[map[string]int, map[string]int]) {
 						continue
 					}
 					if result[skill.InstanceID] == nil {
 						result[skill.InstanceID] = map[string]map[string]int{}
 					}
-					result[skill.InstanceID][fmt.Sprintf("%d:%d:%d", owner, col, row)] = cost
+					key := fmt.Sprintf("%d:%d:%d", owner, col, row)
+					result[skill.InstanceID][key] = cost
+					if len(costs) > 1 {
+						if options[skill.InstanceID] == nil {
+							options[skill.InstanceID] = map[string][]map[string]int{}
+						}
+						options[skill.InstanceID][key] = costs.alternatives()
+					}
 				}
 			}
 		}
 	}
-	return result
+	return result, options
 }
 
 func (e *Engine) cardsToInfoWithEffectiveCosts(ps *PlayerState, cards []*CardInstance, learn bool) []map[string]any {
@@ -446,10 +460,13 @@ func (e *Engine) cardsToInfoWithEffectiveCosts(ps *PlayerState, cards []*CardIns
 		info := e.projectCardForPlayer(ps, c, !learn)
 		if c != nil && c.Card != nil {
 			if learn {
-				info["effective_learn_cost"] = e.effectiveSkillLearnCost(ps, c)
+				costs, _ := e.prepareSkillLearnCost(ps, c)
+				costs.project(info, "effective_learn_cost", costs.choose(e, ps, c, paymentPurposeLearn, ActionMessage{}))
 			} else {
-				info["effective_elements_cost"] = e.effectiveCardPlayCost(ps, c)
-				info["action_base_play_cost"] = e.actionBaseCardPlayCost(ps, c)
+				costs := e.cardPlayCostOptions(ps, c)
+				costs.project(info, "effective_elements_cost", costs.choose(e, ps, c, paymentPurposePlay, ActionMessage{}))
+				base := e.cardPlayCostOptions(playerWithoutSequentialCostModifiers(ps), c)
+				base.project(info, "action_base_play_cost", base[0])
 			}
 		}
 		result[i] = info
@@ -465,6 +482,15 @@ func (e *Engine) projectCardForPlayer(ps *PlayerState, card *CardInstance, isOwn
 	info := e.cardToInfo(card)
 	if ps == nil || card == nil || card.Card == nil {
 		return info
+	}
+	if b, ok := cardBehavior(card).(PaymentConstraintBehavior); ok {
+		purpose := paymentPurposePlay
+		if card.Card.IsSkill() {
+			purpose = paymentPurposeLearn
+		}
+		if mode := b.PaymentConstraint(card, purpose, nil).StrictCost; mode != "" {
+			info["strict_cost"] = mode
+		}
 	}
 	info["allows_stealth_target"] = e.spellAllowsStealthTarget(card)
 	info["has_stealth"] = e.hasActiveStealth(card)
@@ -526,11 +552,20 @@ func (e *Engine) projectCardForPlayer(ps *PlayerState, card *CardInstance, isOwn
 			}
 			e.addBoostPowerOverrides(info, ps, card, plan)
 		}
-		info["action_base_attack_cost"] = e.actionBaseSkillUseCost(ps, card, skillPurposeAttack)
-		info["action_base_attack_boost_cost"] = e.actionBaseSkillUseCost(ps, card, skillPurposeAttackBoost)
-		info["action_base_defense_cost"] = e.actionBaseSkillUseCost(ps, card, skillPurposeDefend)
-		info["action_base_defense_boost_cost"] = e.actionBaseSkillUseCost(ps, card, skillPurposeDefenseBoost)
-		info["action_base_reaction_cost"] = e.actionBaseSkillUseCost(ps, card, skillPurposeReaction)
+		base := playerWithoutSequentialCostModifiers(ps)
+		for _, field := range []struct {
+			name    string
+			purpose skillPurpose
+		}{
+			{"action_base_attack_cost", skillPurposeAttack},
+			{"action_base_attack_boost_cost", skillPurposeAttackBoost},
+			{"action_base_defense_cost", skillPurposeDefend},
+			{"action_base_defense_boost_cost", skillPurposeDefenseBoost},
+			{"action_base_reaction_cost", skillPurposeReaction},
+		} {
+			costs := e.skillUseCostOptions(base, card, field.purpose, nil, 0)
+			costs.project(info, field.name, costs[0])
+		}
 	}
 	if _, ok := cardBehavior(card).(SpellCopyBehavior); ok {
 		info["copies_spell"] = true
@@ -548,6 +583,11 @@ func (e *Engine) projectCardForPlayer(ps *PlayerState, card *CardInstance, isOwn
 		boundSkills := make([]map[string]any, len(card.BoundSkills))
 		for i, bound := range card.BoundSkills {
 			boundSkills[i] = e.projectCardForPlayer(ps, bound, isOwner)
+			if b, ok := cardBehavior(bound).(interface {
+				projectBoundCost(*CardInstance, map[string]any)
+			}); ok {
+				b.projectBoundCost(card, boundSkills[i])
+			}
 		}
 		info["bound_skills"] = boundSkills
 	}

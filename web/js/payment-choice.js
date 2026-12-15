@@ -60,33 +60,56 @@
     }
     return { kind: "unique", payment };
   }
+  // A discount can leave several legal costs with the same total. Search
+  // these *inside* each solve, including the capped solves used by analyze:
+  // two costs paid by the same wildcard vector are still a single payment.
+  function withCostOptions(solve) {
+    return (pool, cost) => {
+      if (!Array.isArray(cost)) return solve(pool, cost);
+      for (const option of cost) {
+        const payment = solve(pool, option);
+        if (payment) return payment;
+      }
+      return null;
+    };
+  }
   function context(normalAvailable, solve, strictArcane = 0) {
-    if (strictArcane <= 0) return { available: { ...normalAvailable }, solve };
     const normalArcane = Number(normalAvailable["无"] || 0);
-    const available = { ...normalAvailable, 无: normalArcane + strictArcane };
+    const available = { ...normalAvailable };
+    if (strictArcane > 0) available.无 = normalArcane + strictArcane;
     function constrainedSolve(limits, cost) {
+      const required = cost?.required;
+      if (!required && !strictArcane) return solve(limits, cost);
+      const pool = {...limits}, remaining = {...cost};
+      delete remaining.required;
+      for (const [elem, n] of Object.entries(required || {})) {
+        if (!n) continue;
+        if ((pool[elem] || 0) < n) return null;
+        pool[elem] -= n;
+        remaining[elem] -= n;
+      }
       // Dedicated arcane pays generic costs only. An arcane limit caps the
       // combined spend, so uniqueness compares the actual wire payment vector.
       const maximum = Math.min(
-        strictArcane,
-        cost?.["无"] || 0,
-        limits["无"] || 0,
+        Math.max(0, strictArcane - (required?.无 || 0)),
+        remaining.无 || 0,
+        pool.无 || 0,
       );
       for (let used = maximum; used >= 0; used--) {
-        const remaining = { ...cost, 无: (cost?.["无"] || 0) - used };
-        const pool = {
-          ...limits,
-          无: Math.min(normalArcane, (limits["无"] || 0) - used),
-        };
-        const payment = solve(pool, remaining);
-        if (payment)
-          return used > 0
-            ? { ...payment, 无: (payment["无"] || 0) + used }
-            : payment;
+        const payment = solve(
+          {...pool, 无: Math.min(normalArcane, (pool.无 || 0) - used)},
+          {...remaining, 无: (remaining.无 || 0) - used},
+        );
+        if (!payment) continue;
+        if (used) payment.无 = (payment.无 || 0) + used;
+        for (const [elem, n] of Object.entries(required || {})) {
+          if (n) payment[elem] = (payment[elem] || 0) + n;
+        }
+        return payment;
       }
       return null;
     }
-    return { available, solve: constrainedSolve };
+    return { available, solve: withCostOptions(constrainedSolve) };
   }
   return { analyze, context, allocate, withOverexert };
 });

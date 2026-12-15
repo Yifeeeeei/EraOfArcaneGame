@@ -142,6 +142,13 @@ func (e *Engine) SetPendingActionWithErrorAndContext(playerID int, actionType st
 	e.setPendingActionWithOptions(playerID, actionType, prompt, candidates, minSelect, maxSelect, cost, canOverexert, nil, nil, callback, context, nil)
 }
 
+func (e *Engine) setPendingPayment(playerID int, actionType string, prompt string, candidates []map[string]any, minSelect, maxSelect int, costs costOptions, canOverexert bool, context map[string]any, callback func([]string, map[string]any) error) {
+	e.queuePendingAction(&PendingAction{
+		Type: actionType, PlayerID: playerID, Prompt: prompt, Candidates: candidates, MinSelect: minSelect, MaxSelect: maxSelect,
+		Cost: costs[0], CostOptions: costs.alternatives(), CanOverexert: canOverexert, Context: context, CallbackErr: callback,
+	})
+}
+
 func (e *Engine) setPendingAction(playerID int, actionType string, prompt string, candidates []map[string]any, minSelect, maxSelect int, callback func([]string), callbackData func([]string, map[string]any)) {
 	e.setPendingActionWithOptions(playerID, actionType, prompt, candidates, minSelect, maxSelect, nil, false, callback, callbackData, nil, nil, nil)
 }
@@ -211,6 +218,9 @@ func (e *Engine) emitPendingAction(action *PendingAction) {
 	}
 	if action.Context != nil {
 		data["context"] = action.Context
+	}
+	if len(action.CostOptions) > 1 {
+		data["cost_options"] = action.CostOptions
 	}
 	if action.Cost != nil {
 		data["cost"] = action.Cost

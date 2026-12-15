@@ -105,8 +105,22 @@ func (e *Engine) castSkillFromSketchScroll(playerID int, skill *CardInstance, ta
 		return err
 	}
 	ps := e.State.Players[playerID]
-	cost := e.effectiveSkillUseCost(ps, skill)
-	if !e.payCostForCardAction(ps, skill, cost, cost, paymentPurposeUse, ActionMessage{}) {
+	costs := e.skillUseCostOptions(ps, skill, skillPurposeAttack, nil, 0)
+	if len(costs) > 1 {
+		e.setPendingPayment(playerID, "sketch_scroll_payment", "选择速写卷轴所释放法术的支付元素",
+			[]map[string]any{{"instance_id": skill.InstanceID, "name": skill.Card.Name, "zone": "skill"}}, 1, 1, costs, false, nil,
+			func(_ []string, data map[string]any) error {
+				action := ActionMessage{Data: data}
+				return e.payAndCastSketchSpell(playerID, skill, target, costs.choose(e, ps, skill, paymentPurposeUse, action), action)
+			})
+		return nil
+	}
+	return e.payAndCastSketchSpell(playerID, skill, target, costs[0], ActionMessage{})
+}
+
+func (e *Engine) payAndCastSketchSpell(playerID int, skill *CardInstance, target SpellTarget, cost map[string]int, action ActionMessage) error {
+	ps := e.State.Players[playerID]
+	if !e.payCostForCardAction(ps, skill, cost, cost, paymentPurposeUse, action) {
 		return fmt.Errorf("not enough elements")
 	}
 	e.applySkillUseCooldownModifiers(ps, skill)

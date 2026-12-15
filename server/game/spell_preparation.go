@@ -7,7 +7,7 @@ type SpellCastOptions struct {
 	Pierce           bool
 	AllowExtraTarget bool
 	ExtraTargets     func(hasPierce bool) ([]SpellTarget, error)
-	ModifyCost       func(map[string]int)
+	Discount         int
 	Commit           func()
 	ResolveInstead   func()
 }

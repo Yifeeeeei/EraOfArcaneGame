@@ -59,7 +59,7 @@ func (e *Engine) prepareSummon(playerID int, action ActionMessage) (*summonPlan,
 		return nil, fmt.Errorf("can only summon companions to unit area")
 	}
 
-	cost := e.effectiveCardPlayCost(ps, card)
+	cost := e.cardPlayCostOptions(ps, card).choose(e, ps, card, paymentPurposePlay, action)
 	if !e.canPayCost(ps, cost) {
 		return nil, fmt.Errorf("not enough elements")
 	}

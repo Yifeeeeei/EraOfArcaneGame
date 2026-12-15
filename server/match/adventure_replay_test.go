@@ -11,6 +11,27 @@ import (
 	"eraofarcane/game"
 )
 
+func TestLegacyCostViewPreservesSingleQuote(t *testing.T) {
+	first := map[string]int{"火": 2, "地": 1}
+	second := map[string]int{"火": 3, "地": 0}
+	hand := map[string]any{
+		"effective_elements_cost":         second,
+		"effective_elements_cost_options": []map[string]int{first, second},
+	}
+	beam := map[string]any{"number": "3501101", "rainbow_light_markers": 1, "needs_target": true}
+	hero := map[string]any{"bound_skills": []map[string]any{beam}}
+	view := map[string]any{
+		"hand":                       []map[string]any{hand},
+		"units":                      [3][3]any{{hero}},
+		"attack_target_cost_options": map[string]any{},
+	}
+	legacyCostView(view)
+	if got := hand["effective_elements_cost"].(map[string]int); got["地"] != 1 || got["火"] != 2 ||
+		len(hand) != 1 || len(beam) != 2 || beam["needs_target"] != false || len(view) != 2 {
+		t.Fatalf("unexpected v1 cost preview: %v", view)
+	}
+}
+
 func TestAdventureReplayCompatibility(t *testing.T) {
 	if cards.CardDB == nil {
 		if err := cards.LoadCards(); err != nil {

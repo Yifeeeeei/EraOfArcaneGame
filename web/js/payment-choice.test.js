@@ -17,8 +17,6 @@ function scope(elements = {}, flags = {}) {
     ArcanePayments: planner,
     paymentRequest: { value: null },
     paymentSelection: { value: {} },
-    totalCost: (cost) =>
-      Object.values(cost || {}).reduce((sum, n) => sum + n, 0),
     calls: [],
   };
   context.sendAction = (...args) => {
@@ -27,7 +25,7 @@ function scope(elements = {}, flags = {}) {
   };
   vm.createContext(context);
   const start = source.indexOf("function calculatePaymentWithAvailable(");
-  const end = source.indexOf("function totalCost(", start);
+  const end = source.indexOf("function isFireCompanion(", start);
   vm.runInContext(source.slice(start, end), context);
   const sendStart = source.indexOf("function sendPaidAction(");
   vm.runInContext(
@@ -63,6 +61,37 @@ test("specific costs auto-pay the exact amount despite surplus or irrelevant ele
     kind: "unique",
     payment: { 火: 1 },
   });
+});
+
+test("a flexible discount can save either element of Celtic Lion", () => {
+  const cost = [{ 火: 2, 地: 1 }, { 火: 3 }];
+  const choose = scope({ 火: 3, 地: 1 });
+  choose.sendPaidAction("summon", { instance_id: "lion" }, cost, "召唤");
+  assert.equal(choose.calls.length, 0);
+  const req = choose.paymentRequest.value;
+  assert.deepEqual(plain(req.cost), cost);
+  assert.equal(choose.totalCost(req.cost), 3);
+  for (const option of cost) assert.deepEqual(plain(req.solve(option, req.cost)), option);
+  assert.equal(req.solve({ 火: 1, 地: 2 }, req.cost), null);
+
+  for (const pool of [...cost, { 无: 3 }]) {
+    const forced = scope(pool);
+    forced.sendPaidAction("summon", { instance_id: "lion" }, cost, "召唤");
+    assert.deepEqual(plain(forced.calls[0][1].payment), pool);
+  }
+});
+
+test("each discounted cost respects restricted arcane and exact-cost cards", () => {
+  const solve = scope().calculatePaymentWithAvailable;
+  const cost = [{ 地: 2 }, { 地: 1, 无: 1 }];
+  const quote = planner.context({ 地: 1 }, solve, 1);
+  assert.deepEqual(plain(quote.solve(quote.available, cost)), { 地: 1, 无: 1 });
+  assert.equal(quote.solve(quote.available, [{ 地: 2 }, { 火: 1, 地: 1 }]), null);
+  const exact = { 地: 1, 无: 1, required:{ 地: 1, 无: 1 } };
+  assert.deepEqual(plain(quote.solve(quote.available, exact)), { 地: 1, 无: 1 });
+  assert.equal(planner.context({ 地: 2 }, solve).solve({ 地: 2 }, exact), null);
+  const boost = planner.context({ 地: 1, 水: 1 }, solve, 1);
+  assert.deepEqual(plain(boost.solve(boost.available, {...exact, 无: 2})), { 地: 1, 无: 1, 水: 1 });
 });
 
 test("arcane involvement asks only when a different payment is possible", () => {

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strings"
 
 	"eraofarcane/adventure"
 	"eraofarcane/adventure/content"
@@ -189,7 +190,53 @@ func battleFingerprint(engine *game.Engine, step adventure.BattleStep) (string, 
 }
 
 func legacyBattleFingerprint(engine *game.Engine, step adventure.BattleStep) (string, error) {
-	return battleHash(step.Slot, step.Action, engine.GetStateForPlayer(0), engine.GetStateForPlayer(1))
+	views := [2]map[string]any{engine.GetStateForPlayer(0), engine.GetStateForPlayer(1)}
+	for _, view := range views {
+		// Only walk newly projected player data. Pending candidates and context
+		// can still be owned by the live decision, so never mutate those.
+		legacyCostView(view["you"])
+		legacyCostView(view["opponent"])
+		if pending, ok := view["pending_action"].(map[string]any); ok {
+			delete(pending, "cost_options")
+		}
+	}
+	return battleHash(step.Slot, step.Action, views[0], views[1])
+}
+
+// Format 1 hashed the single quote, preferring the printed color even when
+// another option was affordable. Its original view predates payment hints.
+func legacyCostView(value any) {
+	switch v := value.(type) {
+	case map[string]any:
+		delete(v, "strict_cost")
+		delete(v, "rainbow_light_markers")
+		delete(v, "attack_target_cost_options")
+		if _, ok := v["needs_target"]; ok && v["number"] == "3501101" {
+			v["needs_target"] = false // Original Five Rainbow Beam preview.
+		}
+		for key, child := range v {
+			if strings.HasSuffix(key, "_cost_options") {
+				if options, ok := child.([]map[string]int); ok && len(options) > 0 {
+					v[strings.TrimSuffix(key, "_options")] = options[0]
+				}
+				delete(v, key)
+				continue
+			}
+			legacyCostView(child)
+		}
+	case []any:
+		for _, item := range v {
+			legacyCostView(item)
+		}
+	case []map[string]any:
+		for _, item := range v {
+			legacyCostView(item)
+		}
+	case [3][3]any:
+		for _, col := range v {
+			legacyCostView(col[:])
+		}
+	}
 }
 
 func battleHash(parts ...any) (string, error) {

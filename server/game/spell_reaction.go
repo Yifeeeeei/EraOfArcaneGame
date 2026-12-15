@@ -30,11 +30,11 @@ func (e *Engine) handleReactSpell(playerID int, action ActionMessage) error {
 	if err := e.validateSkillForPurpose(skill, skillPurposeReaction); err != nil {
 		return err
 	}
-	cost := map[string]int{}
+	costs := costOptions{{}}
 	if skill.Card.IsSkill() {
-		cost = e.effectiveSkillUseCost(ps, skill)
+		costs = e.skillUseCostOptions(ps, skill, skillPurposeReaction, nil, 0)
 	}
-	if err := e.payAndUseSpellReaction(playerID, skill, cost, action); err != nil {
+	if err := e.payAndUseSpellReaction(playerID, skill, costs, action); err != nil {
 		return err
 	}
 	behavior := behaviorForNumber(skill.Card.Number).(SpellReactionBehavior)
@@ -54,7 +54,7 @@ func (e *Engine) handleReactSpell(playerID int, action ActionMessage) error {
 	return behavior.OnSpellReaction(ctx, e.State.PendingSpell)
 }
 
-func (e *Engine) payAndUseSpellReaction(playerID int, skill *CardInstance, cost map[string]int, action ActionMessage) error {
+func (e *Engine) payAndUseSpellReaction(playerID int, skill *CardInstance, costs costOptions, action ActionMessage) error {
 	ps := e.State.Players[playerID]
 	overexertIDsRaw, _ := action.Data["overexert_ids"].([]any)
 	overexertIDs := stringsFromAnySlice(overexertIDsRaw)
@@ -62,6 +62,7 @@ func (e *Engine) payAndUseSpellReaction(playerID int, skill *CardInstance, cost 
 	if err != nil {
 		return err
 	}
+	cost := costs.defenseCost(e, ps, overexertUnits, action)
 	if !e.canPayCostWithOverexertOptions(ps, cost, overexertUnits, e.playerHasLightWildcard(ps)) {
 		return fmt.Errorf("not enough elements")
 	}
@@ -87,7 +88,8 @@ func (e *Engine) payAndUseSpellReaction(playerID int, skill *CardInstance, cost 
 func (e *Engine) offerSpellHitReaction(ctx *EffectContext, actionType, prompt string, canResolve func() bool, apply func()) {
 	playerID, skill := ctx.PlayerID, ctx.Source
 	ps := e.State.Players[playerID]
-	cost := e.effectiveSkillUseCostForPurpose(ps, skill, skillPurposeReaction)
+	prices := func() costOptions { return e.skillUseCostOptions(ps, skill, skillPurposeReaction, nil, 0) }
+	costs := prices()
 	available := func() bool {
 		if !canResolve() || e.findSkill(ps, skill.InstanceID) != skill || e.validateReadySkill(skill) != nil ||
 			e.actionRestricted(RuleUseSkill, skill) || skill.Statuses[StatusCannotUseSkillUntilTurn] >= e.turnOrdinal() ||
@@ -100,24 +102,27 @@ func (e *Engine) offerSpellHitReaction(ctx *EffectContext, actionType, prompt st
 				payers = append(payers, card)
 			}
 		}
-		return e.canPayCostWithOverexertOptions(ps, e.effectiveSkillUseCostForPurpose(ps, skill, skillPurposeReaction), payers, e.playerHasLightWildcard(ps))
+		return e.canPayCostWithOverexertOptions(ps, prices().defenseCost(e, ps, payers, ActionMessage{}), payers, e.playerHasLightWildcard(ps))
 	}
-	action := e.setPendingActionWithOptions(playerID, actionType, prompt,
-		[]map[string]any{candidateInfo(skill, "skill", "own")}, 0, 1, cost, true, nil, nil,
-		func(selected []string, data map[string]any) error {
+	e.queuePendingAction(&PendingAction{
+		PlayerID: playerID, Type: actionType, Prompt: prompt,
+		Candidates: []map[string]any{candidateInfo(skill, "skill", "own")}, MaxSelect: 1,
+		Cost: costs[0], CostOptions: costs.alternatives(), CanOverexert: true,
+		Available: available,
+		Refresh: func(action *PendingAction) {
+			current := prices()
+			action.Cost, action.CostOptions = current[0], current.alternatives()
+		},
+		CallbackErr: func(selected []string, data map[string]any) error {
 			if len(selected) == 0 {
 				return nil
 			}
-			currentCost := e.effectiveSkillUseCostForPurpose(ps, skill, skillPurposeReaction)
+			currentCost := prices()
 			if err := e.payAndUseSpellReaction(playerID, skill, currentCost, ActionMessage{Data: data}); err != nil {
 				return err
 			}
 			apply()
 			return nil
-		}, nil, available)
-	if action != nil {
-		action.Refresh = func(action *PendingAction) {
-			action.Cost = e.effectiveSkillUseCostForPurpose(ps, skill, skillPurposeReaction)
-		}
-	}
+		},
+	})
 }

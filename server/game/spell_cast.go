@@ -160,35 +160,31 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 	consumeNextExtraTargetModifier := e.hasNextSpellExtraTarget(ps, skill)
 	extraTargets = e.expandSpellTargets(playerID, skill, target, extraTargets, boostSources)
 	costPlan := newActionCostPlan(ps)
-	var cost map[string]int
+	var mainCosts costOptions
 	switch {
 	case handSource == nil:
-		cost = costPlan.skillUseCost(e, skill, skillPurposeAttack, map[string]any{
+		mainCosts = costPlan.skillUseCostOptions(e, skill, skillPurposeAttack, map[string]any{
 			"spell_target":      target,
 			"spell_target_unit": targetUnit,
-		})
+		}, options.Discount)
 	case scrollCost != nil:
-		cost = copyElementCost(scrollCost)
+		mainCosts = costOptions{copyElementCost(scrollCost)}
 	default:
-		cost = costPlan.cardPlayCost(e, handSource)
+		mainCosts = costOptions{costPlan.cardPlayCost(e, handSource)}
 	}
-	if options.ModifyCost != nil {
-		options.ModifyCost(cost)
-	}
-	if err := e.validateOwnCost(playerID, skill, cost, action); err != nil {
-		return err
-	}
-	totalCost := mergeElementCosts(cost)
-	paymentParts := []spellPaymentPart{{skill, cost}}
+	var quotes spellQuotes
+	quotes.add(skill, mainCosts, action)
 	for _, boostSkill := range boostSkills {
-		partCost := costPlan.skillUseCost(e, boostSkill, skillPurposeAttackBoost, nil)
-		paymentParts = append(paymentParts, spellPaymentPart{boostSkill, partCost})
-		totalCost = mergeElementCosts(totalCost, partCost)
+		quotes.add(boostSkill, costPlan.skillUseCostOptions(e, boostSkill, skillPurposeAttackBoost, nil, 0), action)
 	}
 	for _, boostScroll := range boostScrolls {
-		partCost := costPlan.cardPlayCost(e, boostScroll)
-		paymentParts = append(paymentParts, spellPaymentPart{boostScroll, partCost})
-		totalCost = mergeElementCosts(totalCost, partCost)
+		quotes.add(boostScroll, costOptions{costPlan.cardPlayCost(e, boostScroll)}, action)
+	}
+	quote := quotes.choose(e, ps, action, nil, false)
+	paymentParts, totalCost := quote.parts, quote.total
+	cost := paymentParts[0].cost
+	if err := e.validateOwnCost(playerID, skill, cost, action); err != nil {
+		return err
 	}
 	if !e.canPayCost(ps, totalCost) {
 		return fmt.Errorf("not enough elements for boost skills")
@@ -209,7 +205,7 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 
 	// Pay costs and set cards horizontal only after all validation succeeds.
 	if copiedItem && len(boostSources) > 0 && !boolFromData(action.Data, "copy_payment_done") {
-		e.SetPendingActionWithError(playerID, "copied_spell_payment", "确认复制法术及强化的支付", []map[string]any{{"instance_id": "pay", "name": "支付并施放", "zone": "choice"}}, 1, 1, totalCost, false, func(_ []string, choice map[string]any) error {
+		e.setPendingPayment(playerID, "copied_spell_payment", "确认复制法术及强化的支付", []map[string]any{{"instance_id": "pay", "name": "支付并施放", "zone": "choice"}}, 1, 1, quotes.totals(), false, nil, func(_ []string, choice map[string]any) error {
 			data := copyActionData(action)
 			data["copy_payment_done"] = true
 			data["payment"] = choice["payment"]
@@ -220,14 +216,14 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 	actualPayment, _, _ := e.cardPaymentPlanForAction(ps, skill, cost, totalCost, paymentPurposeUse, action)
 	if actualPayment == nil && hasCopiedSpellUse(skill, boostSources) {
 		available := copyElements(ps.Elements)
-		e.retryCopiedSpellPayment(playerID, action, totalCost, available, ps.StrictArcane, retry)
+		e.retryCopiedSpellPayment(playerID, action, quotes.totals(), available, ps.StrictArcane, retry)
 		return nil
 	}
 	if actualPayment != nil {
 		if handled, err := e.prepareUsePaymentAttributions(ps, paymentParts, actualPayment, action, retry); handled || err != nil {
 			if err != nil && hasCopiedSpellUse(skill, boostSources) {
 				available := copyElements(ps.Elements)
-				e.retryCopiedSpellPayment(playerID, action, totalCost, available, ps.StrictArcane, retry)
+				e.retryCopiedSpellPayment(playerID, action, quotes.totals(), available, ps.StrictArcane, retry)
 				return nil
 			}
 			return err

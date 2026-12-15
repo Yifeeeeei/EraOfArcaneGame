@@ -35,7 +35,8 @@ func (e *Engine) handleLearnSkill(playerID int, action ActionMessage) error {
 	}
 
 	// Check cost
-	cost, consumedModifiers := e.prepareSkillLearnCost(ps, skill)
+	costs, consumedModifiers := e.prepareSkillLearnCost(ps, skill)
+	cost := costs.choose(e, ps, skill, paymentPurposeLearn, action)
 	if !e.canPayCost(ps, cost) {
 		return fmt.Errorf("not enough elements")
 	}

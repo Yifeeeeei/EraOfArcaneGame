@@ -23,14 +23,68 @@
             return !modifier.target_instance_id || modifier.target_instance_id === card?.instance_id;
         }
 
-        function applyReduction(cost, modifier) {
-            const amount = Number(modifier.amount || 0) > 0 ? Number(modifier.amount) : 1;
-            const elements = modifier.element ? [modifier.element] : Object.keys(cost);
-            for (const element of elements) {
-                const remaining = Math.max(0, Number(cost[element] || 0) - amount);
-                if (remaining > 0) cost[element] = remaining;
-                else delete cost[element];
+        // Keep a single quote as an element map. Alternatives are equally
+        // priced maps, never a sum and never a wildcard on the entire action.
+        function options(cost) {
+            return Array.isArray(cost) ? cost : [cost];
+        }
+
+        function distinct(costs) {
+            if (costs.length === 1) return costs[0];
+            const unique = new Map();
+            for (const c of costs) {
+                const key = Object.keys(c).sort().map(k => [k, c[k]]);
+                unique.set(JSON.stringify(key), c);
             }
+            return unique.size === 1 ? unique.values().next().value : [...unique.values()];
+        }
+
+        function reduceCost(base, reductions) {
+            let costs = options(base).map(copyCost);
+            let flexible = 0;
+            for (const modifier of reductions) {
+                const amount = Number(modifier.amount) > 0 ? Number(modifier.amount) : 1;
+                const elem = modifier.element;
+                if (!elem) {
+                    flexible += amount;
+                    continue;
+                }
+                for (const cost of costs) {
+                    if (cost[elem] > amount) cost[elem] -= amount;
+                    else delete cost[elem];
+                }
+            }
+            // A server quote may have already allocated a general discount.
+            // Keep only splits that still allow the full element-specific one.
+            if (costs.length > 1 && reductions.length) {
+                const sum = c => Object.values(c).reduce((n, v) => n + v, 0);
+                const min = Math.min(...costs.map(sum));
+                costs = costs.filter(c => sum(c) === min);
+            }
+            while (flexible-- > 0) {
+                const next = [];
+                for (const cost of costs) {
+                    for (const elem of Object.keys(cost)) {
+                        const option = {...cost};
+                        if (--option[elem] === 0) delete option[elem];
+                        next.push(option);
+                    }
+                }
+                if (!next.length) return {};
+                costs = options(distinct(next));
+            }
+            return distinct(costs);
+        }
+
+        // Only the discounted, constrained card reserves exact elements. A
+        // boost attached to it can still be paid with ordinary substitutions.
+        function constrain(cost, card) {
+            if (!card?.strict_cost) return cost;
+            return distinct(options(cost).map(c => {
+                const earth = card.strict_cost === 'earth_arcane' ? c.地 || 0 : 0;
+                const arcane = Object.values(c).reduce((n, amount) => n + amount, 0) - earth;
+                return earth || arcane ? {地:earth, 无:arcane, required:{地:earth, 无:arcane}} : {};
+            }));
         }
 
         function consumeMatching(modifiers, card, allowedTypes) {
@@ -48,21 +102,18 @@
                 defense_boost: 'action_base_defense_boost_cost',
                 reaction: 'action_base_reaction_cost',
             };
-            return copyCost(card?.[fields[purpose]] || card?.elements_expense || {});
+            const key = fields[purpose];
+            return card?.[key + '_options'] || card?.[key] || card?.elements_expense || {};
         }
 
-        function planSkillCost(card, purpose, modifiers, baseCost) {
-            const cost = baseCost === undefined ? skillBaseCost(card, purpose) : copyCost(baseCost);
+        function planSkillCost(card, purpose, modifiers, baseCost, lightMarkers) {
+            const base = baseCost === undefined ? skillBaseCost(card, purpose) : baseCost;
             const isBoost = purpose === 'attack_boost' || purpose === 'defense_boost' || purpose === 'boost';
-            for (const modifier of modifiers) {
-                if (!modifierCanApply(modifier, card)) continue;
-                if (modifier.type === NEXT_SKILL_MINUS || modifier.type === NEXT_ITEM_OR_SKILL_MINUS) {
-                    applyReduction(cost, modifier);
-                }
-            }
-            if (!isBoost && modifiers.some(modifier => modifier.type === NEXT_SKILL_ZERO && modifierCanApply(modifier, card))) {
-                for (const element of Object.keys(cost)) delete cost[element];
-            }
+            const free = !isBoost && modifiers.some(m => m.type === NEXT_SKILL_ZERO && modifierCanApply(m, card));
+            const reductions = modifiers.filter(m =>
+                (m.type === NEXT_SKILL_MINUS || m.type === NEXT_ITEM_OR_SKILL_MINUS) && modifierCanApply(m, card));
+            if (purpose === 'attack' && lightMarkers > 0) reductions.push({amount: lightMarkers * 2});
+            const cost = free ? {} : reduceCost(base, reductions);
             consumeMatching(
                 modifiers,
                 card,
@@ -74,36 +125,39 @@
         }
 
         function planCardPlayCost(card, modifiers) {
-            const cost = copyCost(card?.action_base_play_cost || card?.elements_cost || {});
+            const base = card?.action_base_play_cost_options || card?.action_base_play_cost || card?.elements_cost || {};
             const isConsumableOrSkill = !!card?.is_consumable || card?.type === '技能';
-            for (const modifier of modifiers) {
-                if (!modifierCanApply(modifier, card)) continue;
-                if (modifier.type === NEXT_ITEM_OR_SKILL_MINUS && isConsumableOrSkill) applyReduction(cost, modifier);
-                if (modifier.type === NEXT_FIRE_CARD_MINUS && card?.category === '火') applyReduction(cost, modifier);
-            }
             const allowed = new Set();
             if (isConsumableOrSkill) allowed.add(NEXT_ITEM_OR_SKILL_MINUS);
             if (card?.category === '火') allowed.add(NEXT_FIRE_CARD_MINUS);
+            const cost = reduceCost(base, modifiers.filter(m => allowed.has(m.type) && modifierCanApply(m, card)));
             consumeMatching(modifiers, card, allowed);
             return cost;
         }
 
         function mergeCost(total, cost) {
             for (const [element, amount] of Object.entries(cost || {})) {
-                total[element] = Number(total[element] || 0) + Number(amount || 0);
+                if (element === 'required') mergeCost(total.required ||= {}, amount);
+                else total[element] = Number(total[element] || 0) + Number(amount || 0);
             }
         }
 
         function planActionCost(entries, sourceModifiers, quoteID) {
             const modifiers = copyModifiers(sourceModifiers);
-            const total = {};
+            let total = {};
             for (const entry of entries || []) {
                 if (!entry?.card) continue;
-                const cost = entry.kind === 'card'
+                const base = entry.kind === 'card'
                     ? planCardPlayCost(entry.card, modifiers)
-                    : planSkillCost(entry.card, entry.purpose, modifiers, entry.baseCost);
+                    : planSkillCost(entry.card, entry.purpose, modifiers, entry.baseCost, entry.lightMarkers);
+                const cost = constrain(base, entry.card);
                 if (quoteID && entry.card.instance_id === quoteID) return cost;
-                mergeCost(total, cost);
+                total = distinct(options(total).flatMap(a => options(cost).map(b => {
+                    const sum = {};
+                    mergeCost(sum, a);
+                    mergeCost(sum, b);
+                    return sum;
+                })));
             }
             return quoteID ? {} : total;
         }
@@ -140,7 +194,7 @@
             return { requirement, total, needsPosition, missingPosition, valid };
         }
 
-        return { planActionCost, targetCostKey, defenseSelection, entryDevourQuote };
+        return { planActionCost, targetCostKey, defenseSelection, entryDevourQuote, constrain };
     }());
     /* ACTION_COST_PLAN_END */
 
@@ -341,6 +395,7 @@
             const selectedHandCard = ref(null);
             const selectedAttacker = ref(null);
             const selectedSkill = ref(null);
+            const lightMarkers = ref(0);
             const selectedItemSpellScroll = ref(null);
             const selectedMainSpell = computed(() => selectedSkill.value || selectedItemSpellScroll.value);
             const selectedSpellScrollConsumeId = ref('');
@@ -636,6 +691,7 @@
                 return html;
             }
             function costHTML(cost) {
+                if (Array.isArray(cost)) return `<span class="element-token" title="${escapeHTML(costLabel(cost))}">自选 ${totalCost(cost)}</span>`;
                 const entries = Object.entries(cost || {}).filter(([, v]) => Number(v) > 0);
                 if (!entries.length) return '<span class="element-free">免费</span>';
                 return entries.map(([k, v]) => {
@@ -647,8 +703,12 @@
             function hasCost(c) { return c && c.elements_cost && Object.keys(c.elements_cost).length > 0; }
             function hasUseCost(c) { return c && c.elements_expense && Object.keys(c.elements_expense).length > 0; }
             function hasGain(c) { return c && c.elements_gain && Object.keys(c.elements_gain).length > 0; }
-            function playCost(card) { return card?.effective_elements_cost || card?.elements_cost || {}; }
-            function learnCost(card) { return card?.effective_learn_cost || card?.elements_cost || {}; }
+            function playCost(card) {
+                return ArcaneActionCostPlan.constrain(card?.effective_elements_cost_options || card?.effective_elements_cost || card?.elements_cost || {}, card);
+            }
+            function learnCost(card) {
+                return ArcaneActionCostPlan.constrain(card?.effective_learn_cost_options || card?.effective_learn_cost || card?.elements_cost || {}, card);
+            }
             function entryCost(card) { return card?.type === '技能' ? learnCost(card) : playCost(card); }
             function entryCostLabel(card) {
                 if (!card) return '费用';
@@ -657,6 +717,7 @@
                 return '费用';
             }
             function costLabel(cost) {
+                if (Array.isArray(cost)) return cost.map(costLabel).join(' 或 ');
                 const entries = Object.entries(cost || {}).filter(([, v]) => Number(v) > 0);
                 if (!entries.length) return '免费';
                 return entries.map(([k, v]) => `${elemFull(k)}${v}`).join(' ');
@@ -1097,7 +1158,8 @@
             }
 
             function totalCost(cost) {
-                return Object.values(cost || {}).reduce((sum, value) => sum + Number(value || 0), 0);
+                if (Array.isArray(cost)) return totalCost(cost[0]);
+                return Object.values(cost || {}).reduce((sum, value) => sum + (Number(value) || 0), 0);
             }
 
             function isFireCompanion(card) {
@@ -1143,6 +1205,7 @@
             function missingCostText(cost) {
                 if (!cost || !Object.keys(cost).length) return '免费';
                 if (canPayCost(cost)) return '可支付';
+                if (Array.isArray(cost) || cost.required) return '需要' + costLabel(cost);
                 const missing = missingCostParts(cost);
                 return missing.length ? `缺${missing.join(' ')}` : '元素不足';
             }
@@ -1157,6 +1220,7 @@
                 squareAreaRequest.value = null;
                 selectedBattleID.value = '';
                 fanPreviewID.value = '';
+                lightMarkers.value = 0;
                 selectedHandCard.value = null;
                 selectedAttacker.value = null;
                 selectedSkill.value = null;
@@ -1244,10 +1308,20 @@
                     return sendAction(action, payload, { onSuccess: afterSend }, !confirmUltimate);
                 }
                 paymentSelection.value = {};
-                paymentRequest.value = { action, data, cost: {...cost}, title, afterSend, available: quote.available, solve: quote.solve };
+                paymentRequest.value = { action, data, cost, title, afterSend, available: quote.available, solve: quote.solve };
             }
             function paymentAvailable() { return paymentRequest.value?.available || myState.value.elements || {}; }
             function removePayment(elem) { paymentSelection.value = { ...paymentSelection.value, [elem]: Math.max(0, (paymentSelection.value[elem] || 0) - 1) }; }
+
+            const discountPayments = computed(() => {
+                const req = paymentRequest.value;
+                if (!Array.isArray(req?.cost) || tutorial.value) return [];
+                return req.cost.map(option => ({
+                    label: costLabel(option),
+                    payment: req.solve(req.available, option),
+                    selected: isExactPaymentForCost(paymentSelection.value, option, req.solve),
+                }));
+            });
 
             function paymentElements() {
                 return ELEMENT_ORDER.filter(elem => Number(paymentAvailable()[elem] || 0) > 0);
@@ -2394,12 +2468,17 @@
             }
             function castSpellAt(col, row, targetOwner = 1 - mySlot.value, areaOrigin = null) {
                 if (!selectedSkill.value) return;
+                if (selectedSkill.value.rainbow_light_markers && !canPayAttackAction(selectedSkill.value, selectedBoostSkills.value)) {
+                    ArcaneUI.toast('费用不足，可在右侧选择消耗光标记减费。');
+                    return;
+                }
                 if (!pendingExtraTargetCast.value && selectedSkill.value.spell_area === 'square' && !areaOrigin) {
                     requestSquareArea(selectedSkill.value, col, row, origin => castSpellAt(col, row, targetOwner, origin), targetOwner);
                     return;
                 }
                 if (pendingExtraTargetCast.value && selectedSkillNeedsExtraTarget(selectedSkill.value)) {
                     const data = { ...pendingExtraTargetCast.value, boost_ids: [...selectedBoostSkills.value] };
+                    if (selectedSkill.value.rainbow_light_markers) data.rainbow_markers = {光:lightMarkers.value};
                     setOptionalSpellConsume(data, selectedSkillPowerConsumeSource(), selectedSpellPowerConsumeId.value);
                     if (extraTargetCanRepeatMain(selectedSkill.value) || data.target_col !== col || data.target_row !== row) {
                         data.extra_target_col = col;
@@ -2426,6 +2505,7 @@
                     target_row: row,
                     target_owner: targetOwner,
                 };
+                if (selectedSkill.value.rainbow_light_markers) data.rainbow_markers = {光:lightMarkers.value};
                 if (selectedBoostSkills.value.length > 0) {
                     data.boost_ids = [...selectedBoostSkills.value];
                 }
@@ -2798,12 +2878,17 @@
                 if (targetKey === undefined && pendingExtraTargetCast.value?.instance_id === mainSkill.instance_id) {
                     targetKey = ArcaneActionCostPlan.targetCostKey(pendingExtraTargetCast.value);
                 }
-                const baseCost = myState.value.attack_target_costs?.[mainSkill.instance_id]?.[targetKey];
+                const baseCost = myState.value.attack_target_cost_options?.[mainSkill.instance_id]?.[targetKey]
+                    || myState.value.attack_target_costs?.[mainSkill.instance_id]?.[targetKey];
+                // Allow selection even if the ring's markers are the only
+                // affordable path. They are spent only by explicit choice.
+                const markers = mainSkill.rainbow_light_markers &&
+                    (selectedSkill.value?.instance_id === mainSkill.instance_id ? lightMarkers.value : mainSkill.rainbow_light_markers);
                 const boosts = splitActionCostCards(boostIDs);
                 return plannedActionCost([
                     isSpellScrollItem(mainSkill)
                         ? { kind: 'card', card: mainSkill }
-                        : { kind: 'skill', purpose: 'attack', card: mainSkill, baseCost },
+                        : { kind: 'skill', purpose: 'attack', card: mainSkill, baseCost, lightMarkers:markers },
                     ...boosts.skills.map(card => ({ kind: 'skill', purpose: 'attack_boost', card })),
                     ...boosts.cards.map(card => ({ kind: 'card', card })),
                 ]);
@@ -3426,7 +3511,7 @@
             function pendingSelectionCost() {
                 if (!pendingSelected.value.length) return {};
                 const costs = pendingSelected.value.map(id=>pendingAction.value.candidates.find(c=>c.instance_id===id)?.payment_cost).filter(Boolean);
-                if (!costs.length) return pendingAction.value.cost || {};
+                if (!costs.length) return pendingAction.value.cost_options || pendingAction.value.cost || {};
                 const total = {};
                 for (const cost of costs) for (const [elem,n] of Object.entries(cost)) total[elem]=(total[elem]||0)+n;
                 return total;
@@ -3616,7 +3701,7 @@
                 }
                 if (selectedHandCard.value) {
                     const name = selectedHandCard.value.name;
-                    if (!canPayCost(selectedHandCard.value.elements_cost || {})) return `${name} 元素不足，先消耗竖置卡牌获得元素。`;
+                    if (!canPayCost(playCost(selectedHandCard.value))) return `${name} 元素不足，先消耗竖置卡牌获得元素。`;
                     if (selectedHandCard.value.type === '伙伴') return `选择己方空格召唤 ${name}。`;
                     if (selectedHandCard.value.is_terrain) return `选择己方没有地形的格子放置 ${name}。`;
                     return `再次点击或右键使用 ${name}。`;
@@ -4118,7 +4203,7 @@
                 handleUnitImageClick, handleTerrainClick,
                 canAttackWith, selectAttacker, isAttackTarget,
                 abilityLabel, consumeActionLabel, compactAbilityLabel, castDetailSkill, useDetailAbility,
-                canCastSkill, selectSkillToCast, canBoostWith, toggleBoostSkill, attackBoostCards, attackPowerPreview, skillSlotStats, noDefend,
+                canCastSkill, selectSkillToCast, canBoostWith, toggleBoostSkill, attackBoostCards, attackPowerPreview, skillSlotStats, noDefend, lightMarkers,
                 guideKicker, currentHint, waitingNotice, clearSelection, statusEntries,
                 hasActiveTargeting, activeTargetSpell, isValidOpponentTarget, isSpellTarget, isFriendlySpellTarget, isFriendlyHeroSpellTarget, handleMyHeroClick, canUseMyCell, teamRackClick,
                 myBoardOwnerID, opponentBoardOwnerID, isPendingSpellCenter, isPendingSpellAffected, boardCoordinate, boardName,
@@ -4126,7 +4211,7 @@
                 skillReplaceRequest, replaceableSkills, confirmSkillReplacement,
                 equipmentReplaceRequest, replaceableEquipment, confirmEquipmentReplacement,
                 squareAreaRequest, chooseSquareArea,
-                paymentRequest, paymentSelection, paymentElements, selectedPaymentTotal,
+                paymentRequest, paymentSelection, paymentElements, selectedPaymentTotal, discountPayments,
                 canAddPayment, addPayment, isPaymentSelectionValid, paymentRemainingText, confirmPayment, cancelPayment, totalCost,
                 consumeGainRequest, consumeGainSelection, consumeGainElements, selectedConsumeGainTotal,
                 canAddConsumeGain, addConsumeGain, isConsumeGainValid, consumeGainRemainingText, confirmConsumeGain, cancelConsumeGain,

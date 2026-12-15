@@ -56,7 +56,7 @@ func (Card3011101AbsolutePurityArcaneOneness) ClearSkillUseState(card *CardInsta
 
 func (Card3011101AbsolutePurityArcaneOneness) PaymentConstraint(_ *CardInstance, purpose paymentPurpose, cost map[string]int) PaymentConstraint {
 	if purpose == paymentPurposeLearn || purpose == paymentPurposeUse {
-		return PaymentConstraint{StrictElements: map[string]int{model.ElementArcane: totalElementCost(cost)}}
+		return PaymentConstraint{StrictCost: "arcane", StrictElements: map[string]int{model.ElementArcane: totalElementCost(cost)}}
 	}
 	return PaymentConstraint{}
 }

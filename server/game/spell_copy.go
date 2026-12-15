@@ -200,8 +200,7 @@ func (e *Engine) copySupportsBoosts(main *CardInstance, boosts []*CardInstance, 
 // physical source's cost, strict payment requirement or scroll discount.
 func (e *Engine) preflightCopyCosts(ps *PlayerState, action ActionMessage, uses []spellCopyUse, sources []*CardInstance, attack *copyAttackCosts) error {
 	plan := newActionCostPlan(ps)
-	var parts []spellPaymentPart
-	var total map[string]int
+	var quotes spellQuotes
 	var units []*CardInstance
 	var extra map[string]any
 	if attack != nil {
@@ -216,21 +215,20 @@ func (e *Engine) preflightCopyCosts(ps *PlayerState, action ActionMessage, uses 
 	}
 	add := func(index int) {
 		source := sources[index]
-		var cost map[string]int
+		var costs costOptions
 		switch {
 		case index == 0 && attack != nil && attack.scrollCost != nil:
-			cost = copyElementCost(attack.scrollCost)
+			costs = costOptions{copyElementCost(attack.scrollCost)}
 		case source.Card.IsSkill():
 			var data map[string]any
 			if index == 0 {
 				data = extra
 			}
-			cost = plan.skillUseCost(e, source, uses[index].purpose, data)
+			costs = plan.skillUseCostOptions(e, source, uses[index].purpose, data, 0)
 		default:
-			cost = plan.cardPlayCost(e, source)
+			costs = costOptions{plan.cardPlayCost(e, source)}
 		}
-		parts = append(parts, spellPaymentPart{source, cost})
-		total = mergeElementCosts(total, cost)
+		quotes.add(source, costs, action)
 	}
 	add(0)
 	for _, skills := range []bool{true, false} {
@@ -240,15 +238,17 @@ func (e *Engine) preflightCopyCosts(ps *PlayerState, action ActionMessage, uses 
 			}
 		}
 	}
-	if !e.canPayCostWithOverexertOptions(ps, total, units, e.playerHasLightWildcard(ps)) {
-		return fmt.Errorf("not enough elements for copied spell")
-	}
 	available := e.availableElementsWithOverexert(ps, units)
 	available[model.ElementArcane] += e.availableStrictArcaneWithOverexert(ps, units)
-	if _, ok := e.constrainedSpellPayments(ps, parts, available, nil, true); !ok {
-		return fmt.Errorf("not enough eligible elements for copied spell costs")
+	for _, quote := range quotes {
+		if !e.canPayCostWithOverexertOptions(ps, quote.total, units, e.playerHasLightWildcard(ps)) {
+			continue
+		}
+		if _, ok := e.constrainedSpellPayments(ps, quote.parts, available, nil, true); ok {
+			return nil
+		}
 	}
-	return nil
+	return fmt.Errorf("not enough eligible elements for copied spell costs")
 }
 
 func (e *Engine) chooseCopiedAttackTarget(playerID int, spell *CardInstance, action ActionMessage, retry func(ActionMessage) error) (bool, error) {
@@ -324,9 +324,9 @@ func hasCopiedSpellUse(skill *CardInstance, boosts []*CardInstance) bool {
 	return false
 }
 
-func (e *Engine) retryCopiedSpellPayment(playerID int, action ActionMessage, cost, available map[string]int, strictArcane int, retry func(ActionMessage) error) {
+func (e *Engine) retryCopiedSpellPayment(playerID int, action ActionMessage, costs costOptions, available map[string]int, strictArcane int, retry func(ActionMessage) error) {
 	available[model.ElementArcane] += strictArcane
-	e.SetPendingActionWithErrorAndContext(playerID, "copied_spell_payment", "实际支付不满足卡牌约束，请重新选择元素", []map[string]any{{"instance_id": "pay", "name": "重新支付", "zone": "choice"}}, 1, 1, cost, false, map[string]any{"payment_available": available, "payment_strict_arcane": strictArcane}, func(_ []string, choice map[string]any) error {
+	e.setPendingPayment(playerID, "copied_spell_payment", "实际支付不满足卡牌约束，请重新选择元素", []map[string]any{{"instance_id": "pay", "name": "重新支付", "zone": "choice"}}, 1, 1, costs, false, map[string]any{"payment_available": available, "payment_strict_arcane": strictArcane}, func(_ []string, choice map[string]any) error {
 		data := copyActionData(action)
 		data["payment"] = choice["payment"]
 		data["copy_payment_done"] = true

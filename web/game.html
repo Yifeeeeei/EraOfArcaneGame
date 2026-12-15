@@ -1172,7 +1172,7 @@
                     已选 {{ pendingSelected.length }} / {{ pendingAction.min_select }}-{{ pendingAction.max_select }}
                 </div>
                 <div v-if="pendingCanOverexert()" class="defense-skills-section">
-                    <h3>发动费用 {{ costLabel(pendingAction.cost || {}) }}</h3>
+                    <h3>发动费用 {{ costLabel(pendingAction.cost_options || pendingAction.cost || {}) }}</h3>
                     <div class="defense-skill-list" v-if="pendingOverexertUnits.length > 0">
                         <button v-for="unit in pendingOverexertUnits" :key="unit.instance_id"
                                 class="defense-skill-card interaction-card overexert-card"
@@ -1236,7 +1236,16 @@
                 <div class="decision-scroll">
                 <h2>选择支付元素</h2>
                 <div class="payment-title">{{ paymentRequest.title }}</div>
-                <div class="payment-cost">费用：{{ costLabel(paymentRequest.cost) }}</div><p v-if="paymentRequest.data.overexert_ids?.length">已选透支 {{ paymentRequest.data.overexert_ids.length }} 个单位，其负载已计入可选元素。优先扣除元素池，所有所选透支单位横置，多余负载不保留。</p>
+                <div v-if="discountPayments.length" class="payment-cost">
+                    减免后可选费用 · 点击填入
+                    <div class="payment-presets">
+                        <button v-for="option in discountPayments" type="button" class="mini-btn"
+                                :key="option.label" :disabled="!option.payment" :aria-pressed="option.selected"
+                                @click.stop="paymentSelection = {...option.payment}">{{ option.label }}</button>
+                    </div>
+                </div>
+                <div v-else class="payment-cost">费用：{{ costLabel(paymentRequest.cost) }}</div>
+                <p v-if="paymentRequest.data.overexert_ids?.length">已选透支 {{ paymentRequest.data.overexert_ids.length }} 个单位，其负载已计入可选元素。优先扣除元素池，所有所选透支单位横置，多余负载不保留。</p>
                 <div class="payment-options">
                     <button v-for="elem in paymentElements()" :key="elem"
                             :data-payment-element="elem"
@@ -1370,6 +1379,11 @@
                     <div v-if="selectedMainSpell" class="local-selection">
                         <strong data-attack-summary="main">{{ selectedMainSpell.is_sorcery ? '咒术' : '主攻' }} · {{ selectedMainSpell.name }}</strong>
                         <p>当前费用 {{ costLabel(attackActionCost(selectedMainSpell, selectedBoostSkills)) }}</p>
+                        <div v-if="selectedMainSpell.rainbow_light_markers" class="payment-adjust">
+                            <button type="button" class="mini-btn" aria-label="减少光标记" :disabled="lightMarkers === 0" @click.stop="lightMarkers--">−</button>
+                            <span>消耗光标记 {{ lightMarkers }} / {{ selectedMainSpell.rainbow_light_markers }} · 每个减 2 费</span>
+                            <button type="button" class="mini-btn" aria-label="增加光标记" :disabled="lightMarkers >= selectedMainSpell.rainbow_light_markers" @click.stop="lightMarkers++">+</button>
+                        </div>
                         <button v-if="tutorialBoost" class="btn btn-primary tutorial-add-boost" @click="toggleBoostSkill(tutorialBoost)">强化 · {{ tutorialBoost.name }}</button>
                         <p v-else-if="tutorial && !attackBoostCards.length">单独施放，点击战场上的高亮落点。</p>
                         <template v-else-if="selectedMainSpell.can_be_boosted">
@@ -1423,10 +1437,13 @@
                         <div class="fan-face">
                             <div class="fan-art"><img @error="imageFallback" v-bind="artAttrs(card)" :alt="card.name" class="hand-card-img"></div>
                             <span class="fan-card-cost" :aria-label="costLabel(playCost(card))">
-                                <template v-for="k in ELEMENT_ORDER" :key="k">
-                                    <span v-if="playCost(card)[k] > 0"><img :src="getElementIcon(k)" alt="">{{ playCost(card)[k] }}</span>
+                                <span v-if="Array.isArray(playCost(card))" :title="costLabel(playCost(card))">自选 {{ totalCost(playCost(card)) }}</span>
+                                <template v-else>
+                                    <template v-for="k in ELEMENT_ORDER" :key="k">
+                                        <span v-if="playCost(card)[k] > 0"><img :src="getElementIcon(k)" alt="">{{ playCost(card)[k] }}</span>
+                                    </template>
+                                    <span v-if="!totalCost(playCost(card))">0</span>
                                 </template>
-                                <span v-if="!totalCost(playCost(card))">0</span>
                             </span>
                             <span class="fan-card-status"><span>{{ selectedHandCard?.instance_id === card.instance_id ? '已选' : selectedBoostSkills.includes(card.instance_id) ? '强化' : card.name }}</span></span>
                             <small class="fan-card-type">{{ card.type }} · {{ elemFull(card.category) }}</small>

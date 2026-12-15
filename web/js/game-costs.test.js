@@ -153,4 +153,27 @@ assert.deepEqual(plain(planActionCost([
     { kind: 'skill', purpose: 'attack_boost', card: hail },
 ], nextSkillDiscount)), { 水: 2 });
 
+const fireScroll = card('fire', { category:'火', is_consumable:true, action_base_play_cost:{ 火:4, 地:1 } });
+const flexible = [{ type:'next_fire_card_play_cost_minus', remaining_uses:1, amount:2 }];
+const cast = [{ kind:'card', card:fireScroll }, { kind:'skill', purpose:'attack_boost', card:hail }];
+assert.deepEqual(plain(planActionCost(cast, flexible)), [{ 火:2, 地:1, 水:2 }, { 火:3, 水:2 }]);
+assert.deepEqual(plain(planActionCost(cast, [{...flexible[0], element:'火'}])), { 火:2, 地:1, 水:2 });
+assert.deepEqual(plain(planActionCost(cast, flexible, 'hail')), { 水:2 });
+assert.deepEqual(fireScroll.action_base_play_cost, { 火:4, 地:1 });
+const beam = {kind:'skill', purpose:'attack', card:card('beam', {action_base_attack_cost:{光:2, 火:1}}), lightMarkers:1};
+assert.deepEqual(plain(planActionCost([beam, {kind:'card', card:waterScroll}])), [{ 火:1, 水:2 }, { 光:1, 水:2 }]);
+assert.deepEqual(plain(planActionCost([{...beam, lightMarkers:2}, {kind:'card', card:waterScroll}])), { 水:2 });
+
+const options = card('mixed', { action_base_defense_cost_options:[{ 水:1, 地:1 }, { 地:2 }] });
+const mixed = [{ kind:'skill', card:options, purpose:'defend' }, { kind:'card', card:waterScroll }];
+assert.deepEqual(plain(planActionCost(mixed)), [{ 水:3, 地:1 }, { 水:2, 地:2 }]);
+assert.deepEqual(plain(planActionCost(mixed, nextSkillDiscount)), { 水:2, 地:1 });
+assert.deepEqual(plain(planActionCost(mixed, freeNextSkill)), { 水:2 });
+const strict = [{kind:'skill', card:{...feast, strict_cost:'earth_arcane'}, purpose:'attack',
+    baseCost:[{地:1, 无:1}, {地:2}]}, {kind:'card', card:waterScroll}];
+assert.deepEqual(plain(planActionCost(strict)), [
+    {地:1, 无:1, 水:2, required:{地:1, 无:1}},
+    {地:2, 无:0, 水:2, required:{地:2, 无:0}},
+]);
+
 console.log('game-costs tests passed');

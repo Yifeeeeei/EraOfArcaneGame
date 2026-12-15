@@ -163,7 +163,7 @@ func skillUseCostWaived(ps *PlayerState, skill *CardInstance, purpose skillPurpo
 }
 
 func (e *Engine) temporaryNextSkillUseCostMinus(ps *PlayerState, skill *CardInstance, elem string) int {
-	if ps == nil || skill == nil || elem == "" {
+	if ps == nil || skill == nil {
 		return 0
 	}
 	total := 0
@@ -174,7 +174,7 @@ func (e *Engine) temporaryNextSkillUseCostMinus(ps *PlayerState, skill *CardInst
 		if (modifier.Type == TempModNextSkillUseCostMinus || modifier.Type == TempModNextItemOrSkillCostMinus) && modifier.RemainingUses == 0 {
 			continue
 		}
-		if modifier.Element != "" && modifier.Element != elem {
+		if modifier.Element != elem {
 			continue
 		}
 		if modifier.TargetInstanceID != "" && modifier.TargetInstanceID != skill.InstanceID {
@@ -190,7 +190,7 @@ func (e *Engine) temporaryNextSkillUseCostMinus(ps *PlayerState, skill *CardInst
 }
 
 func (e *Engine) temporaryNextCardPlayCostMinus(ps *PlayerState, card *CardInstance, elem string) int {
-	if ps == nil || card == nil || card.Card == nil || elem == "" {
+	if ps == nil || card == nil || card.Card == nil {
 		return 0
 	}
 	total := 0
@@ -211,7 +211,13 @@ func (e *Engine) temporaryNextCardPlayCostMinus(ps *PlayerState, card *CardInsta
 		default:
 			continue
 		}
-		if modifier.RemainingUses == 0 || modifier.Element != "" && modifier.Element != elem || modifier.TargetInstanceID != "" && modifier.TargetInstanceID != card.InstanceID {
+		// The trainer's stored fire element identifies eligible companions,
+		// not which element must be removed from their cost.
+		discountElement := modifier.Element
+		if modifier.Type == TempModNextFireBeastCostMinus {
+			discountElement = ""
+		}
+		if modifier.RemainingUses == 0 || discountElement != elem || modifier.TargetInstanceID != "" && modifier.TargetInstanceID != card.InstanceID {
 			continue
 		}
 		amount := modifier.Amount

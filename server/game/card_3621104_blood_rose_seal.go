@@ -1,7 +1,6 @@
 package game
 
 import (
-	"eraofarcane/model"
 	"fmt"
 )
 
@@ -10,6 +9,12 @@ type Card3621104BloodRoseSeal struct{ AlwaysActive }
 func (Card3621104BloodRoseSeal) ID() string { return "3621104" }
 
 func (Card3621104BloodRoseSeal) Name() string { return "血蔷薇咒印" }
+
+// Keep the original status key in replay state. It identifies the bound
+// discount, which also works when other colors are added to the use cost.
+const bloodRoseBoundDiscount = "使用费用暗-1"
+
+func (Card3621104BloodRoseSeal) genericUseDiscountStatus() string { return bloodRoseBoundDiscount }
 
 func (Card3621104BloodRoseSeal) OnEnter(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil {
@@ -66,7 +71,7 @@ func (b Card3621104BloodRoseSeal) OnEnemyDeath(ctx *EffectContext) error {
 	if !ctx.Engine.bindSkillToHero(ctx.PlayerID, ctx.Source) {
 		return nil
 	}
-	ctx.Source.Statuses["使用费用"+model.ElementShadow+"-1"]++
+	ctx.Source.Statuses[bloodRoseBoundDiscount]++
 	delete(ctx.Source.Statuses, bloodRoseSealExpireTurnStatus)
 	ctx.Engine.clearBloodRoseSealMarkers(ctx.Source)
 	ctx.Engine.emit(GameEvent{

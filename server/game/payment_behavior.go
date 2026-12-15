@@ -4,6 +4,7 @@ package game
 // cost. It is queried during preparation and never spends resources.
 type PaymentConstraint struct {
 	StrictElements map[string]int
+	StrictCost     string // Client-side rule for deriving strict requirements from each discounted option.
 	DistinctOwnUse bool
 }
 

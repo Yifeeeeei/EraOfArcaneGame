@@ -429,6 +429,7 @@ type PendingAction struct {
 	MinSelect       int                                                `json:"min_select"` // minimum selections required
 	MaxSelect       int                                                `json:"max_select"` // maximum selections allowed
 	Context         map[string]any                                     `json:"context,omitempty"`
+	CostOptions     []map[string]int                                   `json:"cost_options,omitempty"`
 	Cost            map[string]int                                     `json:"cost,omitempty"`
 	CanOverexert    bool                                               `json:"can_overexert,omitempty"`
 	Callback        func(selected []string)                            `json:"-"` // called when resolved

@@ -66,28 +66,21 @@ func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
 		return err
 	}
 	costPlan := newActionCostPlan(ps)
-	totalCost := make(map[string]int)
-	var paymentParts []spellPaymentPart
+	quotes := spellQuotes{{total: map[string]int{}}}
 	for _, defenseSkill := range defenseSkills {
-		partCost := costPlan.skillUseCost(e, defenseSkill, skillPurposeDefend, nil)
-		paymentParts = append(paymentParts, spellPaymentPart{defenseSkill, partCost})
-		totalCost = mergeElementCosts(totalCost, partCost)
+		quotes.add(defenseSkill, costPlan.skillUseCostOptions(e, defenseSkill, skillPurposeDefend, nil, 0), action)
 	}
 	for _, defenseScroll := range defenseScrolls {
-		partCost := costPlan.cardPlayCost(e, defenseScroll)
-		paymentParts = append(paymentParts, spellPaymentPart{defenseScroll, partCost})
-		totalCost = mergeElementCosts(totalCost, partCost)
+		quotes.add(defenseScroll, costOptions{costPlan.cardPlayCost(e, defenseScroll)}, action)
 	}
 	for _, boostSkill := range boostSkills {
-		partCost := costPlan.skillUseCost(e, boostSkill, skillPurposeDefenseBoost, nil)
-		paymentParts = append(paymentParts, spellPaymentPart{boostSkill, partCost})
-		totalCost = mergeElementCosts(totalCost, partCost)
+		quotes.add(boostSkill, costPlan.skillUseCostOptions(e, boostSkill, skillPurposeDefenseBoost, nil, 0), action)
 	}
 	for _, boostScroll := range boostScrolls {
-		partCost := costPlan.cardPlayCost(e, boostScroll)
-		paymentParts = append(paymentParts, spellPaymentPart{boostScroll, partCost})
-		totalCost = mergeElementCosts(totalCost, partCost)
+		quotes.add(boostScroll, costOptions{costPlan.cardPlayCost(e, boostScroll)}, action)
 	}
+	quote := quotes.choose(e, ps, action, overexertUnits, true)
+	paymentParts, totalCost := quote.parts, quote.total
 	if !e.canPayCostWithOverexertOptions(ps, totalCost, overexertUnits, e.playerHasLightWildcard(ps)) {
 		return fmt.Errorf("not enough elements for defense")
 	}
@@ -111,7 +104,7 @@ func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
 			for _, part := range paymentParts {
 				if part.card.copySource != nil {
 					available := e.availableElementsWithOverexert(ps, overexertUnits)
-					e.retryCopiedSpellPayment(playerID, action, totalCost, available, e.availableStrictArcaneWithOverexert(ps, overexertUnits), func(a ActionMessage) error { return e.handleDefend(playerID, a) })
+					e.retryCopiedSpellPayment(playerID, action, quotes.totals(), available, e.availableStrictArcaneWithOverexert(ps, overexertUnits), func(a ActionMessage) error { return e.handleDefend(playerID, a) })
 					return nil
 				}
 			}
@@ -128,7 +121,7 @@ func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
 					}
 					if copied {
 						available := e.availableElementsWithOverexert(ps, overexertUnits)
-						e.retryCopiedSpellPayment(playerID, action, totalCost, available, e.availableStrictArcaneWithOverexert(ps, overexertUnits), func(a ActionMessage) error { return e.handleDefend(playerID, a) })
+						e.retryCopiedSpellPayment(playerID, action, quotes.totals(), available, e.availableStrictArcaneWithOverexert(ps, overexertUnits), func(a ActionMessage) error { return e.handleDefend(playerID, a) })
 						return nil
 					}
 				}
@@ -598,12 +591,12 @@ func (e *Engine) promptDispelDefenseSpellIfEligible(attackerID, defenderID int, 
 	if len(candidates) == 0 {
 		return false
 	}
-	cost := e.effectiveSkillUseCost(e.State.Players[attackerID], dispel)
+	costs := e.skillUseCostOptions(e.State.Players[attackerID], dispel, skillPurposeReaction, nil, 0)
 	prompt, effect := "解咒:选择1个防御法术无效", "cancel_defense_spell"
 	if nullify {
 		prompt, effect = "冰封消解:选择1个防御威力来源并使其威力变为0", "ice_dissolve"
 	}
-	e.SetPendingActionWithError(attackerID, "dispel_defense_spell", prompt, candidates, 0, 1, cost, true,
+	e.setPendingPayment(attackerID, "dispel_defense_spell", prompt, candidates, 0, 1, costs, true, nil,
 		func(selected []string, data map[string]any) error {
 			if len(selected) == 0 {
 				e.finishDefenseResolution(defenderID, defenseSkills, boostSkills, overexerted)
@@ -613,7 +606,7 @@ func (e *Engine) promptDispelDefenseSpellIfEligible(attackerID, defenderID int, 
 			if source == nil {
 				return fmt.Errorf("invalid defense spell selection")
 			}
-			if err := e.payAndUseDispel(attackerID, dispel, cost, data); err != nil {
+			if err := e.payAndUseDispel(attackerID, dispel, costs, data); err != nil {
 				return err
 			}
 			e.emit(GameEvent{Type: "spell_reaction", Player: -1, Data: map[string]any{
@@ -649,7 +642,7 @@ func (e *Engine) findReadyDispelSkill(playerID int, mains []*CardInstance) (*Car
 	return nil, false
 }
 
-func (e *Engine) payAndUseDispel(playerID int, dispel *CardInstance, cost map[string]int, data map[string]any) error {
+func (e *Engine) payAndUseDispel(playerID int, dispel *CardInstance, costs costOptions, data map[string]any) error {
 	if dispel == nil {
 		return fmt.Errorf("dispel not found")
 	}
@@ -661,6 +654,7 @@ func (e *Engine) payAndUseDispel(playerID int, dispel *CardInstance, cost map[st
 	if err != nil {
 		return err
 	}
+	cost := costs.defenseCost(e, e.State.Players[playerID], overexertUnits, ActionMessage{Data: data})
 	if !e.canPayCostWithOverexertOptions(e.State.Players[playerID], cost, overexertUnits, e.playerHasLightWildcard(e.State.Players[playerID])) {
 		return fmt.Errorf("not enough elements")
 	}

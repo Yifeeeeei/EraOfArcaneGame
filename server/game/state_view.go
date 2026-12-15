@@ -111,7 +111,7 @@ func (e *Engine) stateForPlayerLocked(playerID int) map[string]any {
 		"pending_spell":        e.pendingSpellInfo(),
 		"pending_action": func() any {
 			if state.PendingAction != nil && state.PendingAction.PlayerID == playerID {
-				return map[string]any{
+				pending := map[string]any{
 					"type":          state.PendingAction.Type,
 					"decision_id":   state.PendingAction.DecisionID,
 					"ui":            pendingActionUI(state.PendingAction),
@@ -124,6 +124,10 @@ func (e *Engine) stateForPlayerLocked(playerID int) map[string]any {
 					"cost":          state.PendingAction.Cost,
 					"can_overexert": state.PendingAction.CanOverexert,
 				}
+				if len(state.PendingAction.CostOptions) > 1 {
+					pending["cost_options"] = state.PendingAction.CostOptions
+				}
+				return pending
 			}
 			return nil
 		}(),

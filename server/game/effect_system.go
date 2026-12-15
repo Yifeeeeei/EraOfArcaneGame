@@ -50,14 +50,15 @@ const (
 
 // EffectContext provides context for effect execution
 type EffectContext struct {
-	Engine       *Engine
-	Source       *CardInstance  // the card triggering the effect
-	Target       *CardInstance  // optional target
-	TargetPos    *Position      // optional target position
-	PlayerID     int            // source card's owner
-	OpponentID   int            // opponent of source card's owner
-	DamageAmount int            // for damage-related triggers
-	ExtraData    map[string]any // additional context data
+	Engine          *Engine
+	Source          *CardInstance  // the card triggering the effect
+	Target          *CardInstance  // optional target
+	TargetPos       *Position      // optional target position
+	PlayerID        int            // source card's owner
+	OpponentID      int            // opponent of source card's owner
+	DamageAmount    int            // for damage-related triggers
+	ExtraData       map[string]any // additional context data
+	genericDiscount int            // Unspecified reduction applied after element-specific modifiers.
 }
 
 // EffectHandler is a function that implements a card effect
