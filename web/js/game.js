@@ -182,18 +182,6 @@
             function invokePower() {
                 if (powerReady.value) sendAction('adventure_power', {}, null, true);
             }
-            function journeyArtwork(card) {
-                if (!riverSeat || card?.hidden || card?.is_hidden || !String(card?.number).startsWith('adventure-')) return null;
-                const id = card.number.slice(10), book = riverBook.value;
-                if (book?.journey.id === 'river') return null;
-                if (id === 'edict') return '3121009';
-                if (id === 'command') return '2121107';
-                return book?.nodes[id]?.art || book?.relics[id]?.art;
-            }
-            function matchArt(card) {
-                const number = journeyArtwork(card);
-                return ArcaneUI.artAttrs(number ? {number} : card);
-            }
             const riverReturn = computed(() => {
                 if (resultKind.value === 'draw') return '返回整备';
                 if (resultKind.value !== 'win') return '查看旅程';
@@ -607,10 +595,7 @@
             const ELEMENT_ICON_BASE = '/assets/elements/';
 
             function imageFallback(event) { ArcaneUI.imageError(event); }
-            function getCardImage(card) {
-                const number = journeyArtwork(card);
-                return number ? ArcaneUI.artwork({number}) : ArcaneUI.image(card);
-            }
+            const getCardImage = ArcaneUI.image;
 
             const ELEM_FULL = { '火':'火焰','水':'水纹','地':'地脉','气':'大气','光':'光辉','暗':'暗影','无':'奥术','血':'生命' };
             const ELEMENT_ORDER = ['火','水','气','地','光','暗','无'];
@@ -4106,7 +4091,7 @@
 
             return {
                 tutorial, currentLesson, nextLesson, openLesson, openingLesson, lessonError, tutorialDefenseHint, tutorialBoost, tutorialAllows, continueTutorial, locateTutorial, restartTutorial,
-                crest: ArcaneUI.crest, artAttrs: matchArt, showInspector, defenseReactionCard, resultDismissed, resultRevealTimer, revealResult, copyRoomLink, returnToLobby,
+                crest: ArcaneUI.crest, artAttrs: ArcaneUI.artAttrs, showInspector, defenseReactionCard, resultDismissed, resultRevealTimer, revealResult, copyRoomLink, returnToLobby,
                 adventure, journeyForecast, relicState, riverBook, riverTitle, riverPlace, riverSeat, homeURL, riverReturn, toggleRiverAid, powerReady, invokePower,
                 waitingHero, waitingCounts, playerName, resultKind, resultTitle, resultMotto, resultHero, resultSummary, slotStyle, squareAreaCells,
                 arenaElement, compactDock, fanRack, fanSize, fanPosition, poolPage, poolPages, poolCards, poolRack,

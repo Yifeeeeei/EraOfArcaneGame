@@ -265,7 +265,34 @@ dialog footer,
 .lantern-choices b { display: block; font: 600 18px var(--font-display); margin-bottom: 5px; color: var(--gold-bright); }
 .lantern-choices b::before { content: "◇　"; }
 .lantern-choices [aria-pressed="true"] b::before { content: "◆　"; }
-.report { border-block: 1px solid var(--arcane-line); padding-block: 6px; margin: 22px 0; }
+.report {
+  border-block: 1px solid var(--arcane-line);
+  padding: 8px 0 12px;
+  margin: 18px 0 22px;
+}
+.report header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.report h2 { margin: 0; font-size: 18px; letter-spacing: .1em; color: var(--vellum); }
+.report dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px 18px;
+  margin: 5px 0 0;
+}
+.report dt { font: 600 14px/1.7 var(--font-display); color: var(--gold); letter-spacing: .18em; }
+.report dd { margin: 0; }
+.report-battle, .report .relics { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.report-battle { align-items: baseline; }
+.report-battle strong { font: 600 16px/1.5 var(--font-display); color: var(--vellum); }
+.report-battle b { color: var(--gold-bright); font: 600 18px/1.4 Cinzel, serif; margin-right: 2px; }
+/* Keep each place intact and clip the separator at the start of a wrapped line. */
+.report-route { line-height: 1.8; color: #d9d0bf; text-wrap: balance; overflow: clip; }
+.report-route span { position: relative; display: inline-block; white-space: nowrap; }
+.report-route span:not(:last-child) { margin-right: 1.4em; }
+.report-route span + span::before { content: "›"; color: var(--gold); position: absolute; left: -.86em; }
+.report .relic { gap: 7px; min-height: 36px; }
+.report .relic:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 4px; }
+.report .relic .illustration { width: 30px; height: 30px; }
 .difficulty {
   flex-wrap: wrap;
   gap: 4px 20px;
@@ -389,6 +416,9 @@ dialog footer,
   isolation: isolate;
 }
 .vista .illustration, .vista::after { position: absolute; inset: 0; z-index: -1; }
+.vista img:is([src*="/c_"], [src*="/m_"]) { object-position: 50% 21%; }
+:is(.vista, #placeDetail .tableau) img:is([src$="/m_grave.webp"], [src$="/m_feast.webp"], [src$="/c_stairs.webp"]) { object-position: 50% 10%; }
+:is(.vista, #placeDetail .tableau) img:is([src$="/m_cup.webp"], [src$="/c_throne.webp"]) { object-position: center; }
 .vista::after { content: ""; background: linear-gradient(0deg, #1f211ffa, #1014146b 48%, transparent 72%), linear-gradient(80deg, #1619188f, transparent 58%); }
 .vista h1 { margin: 0; color: var(--vellum); font-size: clamp(26px, 2.2vw, 40px); letter-spacing: .08em; }
 .encounter-body { padding: 6px clamp(20px, 2.2vw, 35px) 24px; }
@@ -669,8 +699,8 @@ dialog footer { border-top: 1px solid var(--arcane-line); border-bottom: none; j
   .sanctum .blade .illustration { width: 15%; }
   .sanctum .blade { margin-block: 8px; padding-block: 8px; }
   .cover { padding-block: 16px 23px; }
-  .report { margin: 10px 0; padding: 0; }
-  .report p { margin: 5px 0; }
+  .report { margin: 10px 0; padding: 4px 0 8px; }
+  .report dl { row-gap: 4px; }
 }
 @media (max-width: 780px) {
   #adventure { --gutter: 13px; }
@@ -705,13 +735,15 @@ dialog footer { border-top: 1px solid var(--arcane-line); border-bottom: none; j
   .cover { margin: auto auto 0; padding: min(25vh, 190px) 12px max(38px, env(safe-area-inset-bottom)); }
   #adventure[data-stage="won"]::before { position: absolute; background-position: 54% 0; background-size: auto min(90vh, 820px); background-repeat: no-repeat; }
   #adventure[data-stage="won"]::after { position: absolute; background: linear-gradient(#110e0b0c 15vh, #100f0dc9 36vh, #0f0e0e min(88vh, 810px)); }
-  #adventure[data-stage="won"] .cover { padding-top: min(28vh, 245px); }
+  #adventure[data-stage="won"] .cover { padding-top: clamp(88px, 18dvh, 180px); }
   #adventure[data-stage="won"] .prelude { width: 100%; }
   .prelude { width: 100%; }
   .prelude > p { line-height: 1.8; }
   #adventure .bright { margin-top: 14px; }
   #adventure[data-stage="intro"] h1 { font-size: clamp(47px, 13vw, 65px); margin-bottom: 10px; }
   .prelude h1 { margin-bottom: 14px; }
+  .report { margin-block: 12px; padding-block: 6px 10px; }
+  .report dl { gap: 6px 12px; }
   .journey { grid-template-columns: 100%; width: var(--page); }
   .chart { --disc: 40px; min-height: 460px; }
   .place-name { font-size: 13px; padding: 2px 8px; }

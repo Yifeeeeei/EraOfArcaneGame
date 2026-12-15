@@ -147,7 +147,7 @@
       <div class="relics">
         <span v-if="!s.relics.length" class="caption">尚未获得遗物</span>
         <button class="relic" v-for="id in s.relics" :key="id" @click="preview(id)" :title="relics[id].text">
-          <illustration :number="relicArt(id)" :scene="relicScene(id)"></illustration>{{ relics[id].name }}
+          <illustration :number="relicArt(id)" :scene="id"></illustration>{{ relics[id].name }}
         </button>
       </div>
       <button class="plain" @click="openCamp">行囊 · {{ s.bag.length }} 张</button>
@@ -162,7 +162,7 @@
     </header>
     <div class="offer-list">
       <button class="offer" v-for="id in s.offers" :key="id" :data-adventure-offer="id" @click="preview(id,true)">
-        <illustration :number="rewardPacks?packArt(id):relicArt(id)" :scene="rewardPacks?'':relicScene(id)"></illustration>
+        <illustration :number="rewardPacks?packArt(id):relicArt(id)" :scene="rewardScene(id)"></illustration>
         <span class="offer-text">
           <strong>{{ (packs[id]||relics[id]).name }}</strong>
           <span>{{ (packs[id]||relics[id]).text }}</span>
@@ -217,12 +217,36 @@
         <p v-if="phase==='lost'">使用{{ journey.token }}，即可带上原有的牌与遗物，回到这场战斗前重新整备。</p>
         <p v-else>{{ journey.defeat }}</p>
       </template>
-      <div class="report">
-        <p v-if="lineup">{{ lineup }}</p>
-        <p v-if="last">{{ nodes[last.node].name }} · {{ last.turns }} 回合<span v-if="river&&last.aided">　艾尔文拦下了第 {{ last.aided }} 剑</span></p>
-        <p v-if="s.relics.length">遗物　{{ s.relics.map(id=>relics[id].name).join('、') }}</p>
-        <button class="plain" @click="openCamp">回看牌组与行囊　→</button>
-      </div>
+      <section class="report" aria-labelledby="report-title">
+        <header>
+          <h2 id="report-title">旅程回顾</h2>
+          <button class="plain" @click="openCamp">回看牌组与行囊　→</button>
+        </header>
+        <dl v-if="last || s.route.length || s.relics.length">
+          <template v-if="last">
+            <dt>{{ phase==='won'?'终战':'此战' }}</dt>
+            <dd class="report-battle">
+              <strong>{{ nodes[last.node].name }}</strong>
+              <span><b>{{ last.turns }}</b> 回合</span>
+              <span v-if="river&&last.aided">艾尔文拦下了第 {{ last.aided }} 剑</span>
+            </dd>
+          </template>
+          <template v-if="s.route.length">
+            <dt>路线</dt>
+            <dd class="report-route">
+              <span v-for="id in s.route" :key="id">{{ nodes[id].name }}</span>
+            </dd>
+          </template>
+          <template v-if="s.relics.length">
+            <dt>遗物</dt>
+            <dd class="relics">
+              <button class="relic" v-for="id in s.relics" :key="id" @click="preview(id)" :title="relics[id].text">
+                <illustration :number="relicArt(id)" :scene="id"></illustration>{{ relics[id].name }}
+              </button>
+            </dd>
+          </template>
+        </dl>
+      </section>
       <div v-if="phase==='lost'" class="actions">
         <button class="btn" @click="confirm('abandon')">结束旅程</button>
         <button class="btn btn-primary" data-adventure-retry :disabled="busy" @click="act('retry',{},'learn')">{{ river?'燃灯再战':'重新挑战' }}</button>
@@ -322,7 +346,7 @@
       <header><h2>{{ shownPack?'卡包':'遗物' }} · {{ (shownPack||shownRelic).name }}</h2>
         <button @click="dismiss('reward')" aria-label="关闭">×</button></header>
       <div class="dialog-body">
-        <illustration v-if="shownRelic" class="banner" :number="relicArt(offer)" :scene="relicScene(offer)"></illustration>
+        <illustration v-if="shownRelic" class="banner" :number="relicArt(offer)" :scene="offer"></illustration>
         <p v-if="shownRelic" class="relic-rule">{{ shownRelic.text }}</p>
         <p v-else class="pack-note">{{ claiming ? '本次可得 4 张主卡与 2 张技能' : '候选牌池 · 每包抽取 4 张主卡与 2 张技能' }}　·　◆ 必得</p>
         <div v-if="shownPack" class="pack-spread" :class="{pool:!claiming}">
@@ -371,7 +395,7 @@
         <p class="caption">已收集 {{ book[archiveTab]?.length||0 }} / {{ Object.keys(archiveTab==='packs'?packs:relics).length }}</p>
         <button class="pack-line" v-for="(item,id) in (archiveTab==='packs'?packs:relics)" :key="id"
           :disabled="!known(archiveTab,id)" @click="preview(id)">
-          <illustration v-if="known(archiveTab,id)" :scene="archiveTab==='relics'?relicScene(id):''" :number="archiveTab==='packs'?packArt(id):relicArt(id)"></illustration>
+          <illustration v-if="known(archiveTab,id)" :scene="rewardScene(id)" :number="archiveTab==='packs'?packArt(id):relicArt(id)"></illustration>
           <span v-else class="unseen">◇</span>
           <span>{{ known(archiveTab,id)?item.name:'尚未收集' }}</span>
           <small v-if="known(archiveTab,id)">查看　→</small>

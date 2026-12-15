@@ -5,6 +5,9 @@
 .river-battle[data-river=bridge] { --river-scene: url("../assets/adventure/bridge.webp"); }
 .river-battle[data-river=altar] { --river-scene: url("../assets/adventure/altar.webp"); }
 .river-battle .unit-cell img[src*="/adventure/"] { object-position: 50% 37%; }
+.river-battle .unit-cell img:is([src*="/adventure/c_"], [src*="/adventure/m_"]) { object-position: 50% 23%; }
+.river-battle .unit-cell img:is([src$="/m_grave.webp"], [src$="/m_feast.webp"], [src$="/c_stairs.webp"]) { object-position: 50% 12%; }
+.river-battle .unit-cell img:is([src$="/m_cup.webp"], [src$="/c_throne.webp"]) { object-position: center; }
 .river-battle .unit-cell img[src$="/altar.webp"] { object-position: 48% 10%; }
 .river-battle .hero-portrait img[src*="/adventure/"] {
   inset: 0;

@@ -14,7 +14,8 @@ async def check_unlocked_difficulty(page, failed, intro, started):
     progress = {**failed["book"], "wins": 1, "endings": ["spent"], "visited": path}
     won = {
         **failed, "stage": "won", "node": path[-1], "route": path, "choices": [],
-        "last": {**failed["last"], "node": path[-1], "result": "win", "life": 2},
+        "last": {**failed["last"], "node": path[-1], "result": "win", "life": 2, "turns": 5},
+        "relics": ["clasp", "scabbard"],
     }
     actions = []
     starts = []
@@ -39,6 +40,20 @@ async def check_unlocked_difficulty(page, failed, intro, started):
             actions.clear()
             starts.clear()
             await page.reload(wait_until="domcontentloaded")
+            if not previous_hard:
+                report = page.get_by_role("region", name="旅程回顾")
+                await report.wait_for()
+                assert await report.locator("dt").all_text_contents() == ["终战", "路线", "遗物"]
+                assert "5 回合" in await report.locator(".report-battle").inner_text()
+                route = await page.evaluate("ids => ids.map(id => ArcaneAdventure.nodes[id].name)", path)
+                assert await report.locator(".report-route span").all_text_contents() == route
+                await report.locator(".relic").last.click()
+                assert await page.locator("#reward[open] .relic-rule").inner_text()
+                assert not await page.locator("#reward[open] [data-adventure-claim]").count()
+                await page.keyboard.press("Escape")
+                await report.get_by_role("button", name="回看牌组与行囊").click()
+                await page.locator("#camp[open] .card-name").first.wait_for()
+                await page.keyboard.press("Escape")
             await page.click("[data-adventure-restart]")
             await page.wait_for_selector("[data-adventure-start]")
             assert await (ember if previous_hard else normal).is_checked()
@@ -83,6 +98,8 @@ async def check(browser):
         snapshot = await state(page)
         assert snapshot["adventure"]["node"] == node
         assert snapshot["opponent"]["hero"]["number"] == "adventure-" + node
+        portrait = page.locator(f'.hero-portrait img[src$="/adventure/{node}.webp"]').first
+        await portrait.evaluate("img => img.decode()")
         assert snapshot["you"]["hero"]["number"] == hero
         assert not await page.locator(".btn-match-action.draw").count()
         assert not await page.evaluate("ArcaneMatchSessions.list().some(s => s.player_id.startsWith('adv_'))")
@@ -93,6 +110,8 @@ async def check(browser):
         if node in ("c_gate", "m_rose"):
             cost = "消耗 3 军令" if node == "c_gate" else "支付 1 生命"
             assert cost in await notes.inner_text()
+            art = "command" if node == "c_gate" else "borrow"
+            await notes.locator(f'img[src$="/adventure/{art}.webp"]').evaluate("img => img.decode()")
         await page.keyboard.press("Escape")
         return [card["number"] for card in snapshot["you"]["hand"]]
 
@@ -143,6 +162,7 @@ async def check(browser):
     await lose(returning)
     await returning.wait_for_selector("[data-adventure-restart]")
     failed = await returning.evaluate("ArcaneAdventure.load()")
+    assert await returning.locator(".report dt").all_text_contents() == ["此战"]
     assert failed["stage"] == "failed" and failed["lamp"] == "spent"
     assert failed["book"]["visited"] == ["shoal"] and failed["book"]["wins"] == 0
     assert failed["book"]["runs"] == 1
@@ -193,6 +213,12 @@ async def check(browser):
         await returning.click("[data-adventure-start]")
         await returning.wait_for_selector("[data-adventure-enter]")
         assert await returning.locator("[data-adventure-node]").count() == 8
+        assert await returning.locator("[data-adventure-node]").evaluate_all("""points =>
+            Promise.all(points.map(async point => {
+                const img = point.querySelector('img');
+                await img.decode();
+                return img.src.endsWith('/adventure/' + point.dataset.adventureNode + '.webp');
+            })).then(matches => matches.every(Boolean))""")
         await returning.click(".party .portrait")
         assert await reader.locator(".power-trade b").inner_text() == cost
         await returning.keyboard.press("Escape")

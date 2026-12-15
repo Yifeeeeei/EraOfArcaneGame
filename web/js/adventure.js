@@ -7,7 +7,6 @@
   const journeyId = A.id, river = journeyId === "river";
   const groups = ArcaneDecks.groups;
   const backdrop = scene => `url("/assets/adventure/${scene}.webp")`;
-  const relicScene = id => river ? id : "";
   // The API returns maps keyed by id. The path and reward tiers set their reading order.
   function ordered(groups, entries) {
     return Object.fromEntries(groups.flat().map(id => [id, entries[id]]));
@@ -73,6 +72,7 @@
         }));
       });
       const endings = computed(() => journey.value.endings);
+      const rewardScene = id => packs.value[id] ? "pack-" + id : id;
       const packArt = id => packs.value[id].art;
       const relicArt = id => river ? ArcaneRiver.relicArt[id] : relics.value[id].art;
       const error = ref(""), difficulty = ref("normal"), title = ref(null);
@@ -101,7 +101,7 @@
       const scene = computed(() => {
         const { cover, map } = journey.value;
         if (phase.value === "intro") return cover;
-        if (phase.value === "light") return river ? "bridge" : nodes.value[s.value.node].scene || cover;
+        if (phase.value === "light") return river ? "bridge" : cover;
         if (phase.value === "won") return river ? "dawn" : endings.value[ending.value].scene || cover;
         return map;
       });
@@ -208,10 +208,9 @@
           journey.value = river ? { ...ArcaneRiver.journey, ...A.journey } : A.journey;
           document.title = journey.value.title + " · 奥术纪元";
           const route = ordered(A.journey.path, A.nodes);
-          if (river) {
-            for (const id in route) {
-              route[id] = { ...ArcaneRiver.places[id], ...route[id], scene: id === "bridge" ? "shadow" : id };
-            }
+          for (const id in route) {
+            if (river) route[id] = { ...ArcaneRiver.places[id], ...route[id] };
+            route[id].scene = UI.adventureScene(id);
           }
           points.value = route;
           packs.value = ordered(A.journey.packGroups, A.packs);
@@ -395,7 +394,6 @@
       const quantity = ids => groups(ids)
         .map(({ number, count }) => cards.value[number].name + (count > 1 ? " ×" + count : ""))
         .join("、");
-      const lineup = computed(() => s.value?.route?.map(id => nodes.value[id].name).join(" · "));
       const ink = id => (book.value.visited || []).includes(id);
       const known = (list, id) => (book.value[list] || []).includes(id);
       const packList = (key, zone) => groups(dealt(key).filter(id => L.zone(cards.value[id]) === zone));
@@ -411,12 +409,12 @@
       })[last.value.result] : "");
       return {
         s, phase, ready, busy, error, difficulty, hard, title, ended, last, lamp, ending, book, choices, variant, classic, map, routeHint, giftLabel,
-        journeyId, journey, library, river, scenery, portraitView, relicScene, hazard,
+        journeyId, journey, library, river, scenery, portraitView, rewardScene, hazard,
         nodes, packs, relics, endings, packCards, packArt, relicArt, cards, spot,
         current, enemyLoad, mapOpen, nodeStatus, nodeLabel, stepName, goTo, chart, extra, aid, chooseLight,
         inspected, inspect, preview, offer, shownPack, shownRelic, rewardPacks, claim, groups, quantity,
         load, act, panel, dismiss, consequence, confirm, openSave, restore, restoreCode, forget, secret,
-        reveal, copyText, copy, deck, deckCode, openArchive, archiveTab, ink, known, lineup, packList,
+        reveal, copyText, copy, deck, deckCode, openArchive, archiveTab, ink, known, packList,
         detail, memory, epilogue, claiming, added, bagFilter, filterBag, cardLine,
         team, history, editable, swapped, zone, incoming, unavailable, clearChoice, sortedBag, openCamp, closeCamp,
         setZone, select, swapError, swap, undo, equip, cost: UI.cost, elementIcon: UI.elementIcon,

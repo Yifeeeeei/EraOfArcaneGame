@@ -203,10 +203,15 @@
   function elementIcon(k) {
     return "/assets/elements/" + (elementNames[k] || "none") + ".png";
   }
+  // Adventure cards have stable content IDs, including virtual trigger sources.
+  // The bridge panorama and its enemy portrait are separate paintings.
+  function adventureScene(id) {
+    return id === "bridge" ? "shadow" : id;
+  }
   function image(card) {
     if (card?.hidden || card?.is_hidden) return "/assets/card-back.png";
-    const portrait = /^adventure-(shoal|bones|echo|bridge|frost|pillars|gate|altar|blade|clasp|flask|book|rations|mantle|shield|bell|scabbard)$/.exec(card?.number)?.[1];
-    if (portrait) return "/assets/adventure/" + (portrait === "bridge" ? "shadow" : portrait) + ".webp";
+    const portrait = /^adventure-([a-z][a-z0-9_]*)$/.exec(card?.number)?.[1];
+    if (portrait) return "/assets/adventure/" + adventureScene(portrait) + ".webp";
     return card?.output_path
       ? IMAGE_BASE +
           card.output_path.replace(/\\/g, "/").replace(/\/{2,}/g, "/")
@@ -341,6 +346,7 @@
     dialog,
     settings,
     elementIcon,
+    adventureScene,
     image,
     artwork,
     artAttrs,

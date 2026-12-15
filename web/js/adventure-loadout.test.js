@@ -27,6 +27,10 @@ test("volume routes, enemy dossiers, art and epilogues can all be opened", () =>
     const asset = id => assert.ok(existsSync(join(__dirname, "../assets/adventure", id + ".webp")), id);
     asset(j.map);
     asset(j.cover);
+    for (const id of Object.keys(book.nodes)) asset(id === "bridge" ? "shadow" : id);
+    for (const id of Object.keys(book.relics)) asset(id);
+    for (const id of Object.keys(book.packs)) asset("pack-" + id);
+    for (const id of {book:["blade"], crown:["edict", "command"], moon:["borrow"]}[file]) asset(id);
     assert.equal(j.path.length, 6);
     for (const [order, step] of j.path.entries()) {
       for (const id of step) {
