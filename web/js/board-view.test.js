@@ -42,6 +42,19 @@ test("front-right is top-right for you and bottom-left for your opponent", () =>
   );
 });
 
+test("a square can start on an empty cell but must include a unit in its chosen direction", () => {
+  const units = [[], [], []];
+  const choices = (c, r) => view.squareOptions(units, c, r).map(p => [p.col, p.row]);
+  assert.deepEqual(choices(1, 0), []);
+  units[0][1] = { has_stealth: true };
+  assert.deepEqual(choices(1, 0), [[0, 0]]);
+  assert.deepEqual(choices(2, 0), []);
+  units[1][1] = { is_hero: true };
+  assert.deepEqual(choices(1, 0), [[0, 0], [1, 0]]);
+  assert.deepEqual(choices(1, 1), [[0, 0], [0, 1], [1, 0], [1, 1]]);
+  assert.deepEqual(choices(2, 2), [[1, 1]]);
+});
+
 test("a square preview rotates the display while preserving its four wire positions", () => {
   const area = view.square({ col: 1, row: 0 });
   const own = view.cells("own", area, { col: 1, row: 1 });

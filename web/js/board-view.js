@@ -22,6 +22,20 @@
       [0, 1].map((dr) => ({ col: origin.col + dc, row: origin.row + dr })),
     );
   }
+  // Range applies to the chosen cell. Any of the four covered cells
+  // can supply the unit, including a unit behind the front row.
+  function squareOptions(units, col, row) {
+    const options = [];
+    for (let c = Math.max(0, col - 1); c <= Math.min(1, col); c++) {
+      for (let r = Math.max(0, row - 1); r <= Math.min(1, row); r++) {
+        const origin = { col: c, row: r };
+        if (square(origin).some(p => units?.[p.col]?.[p.row])) {
+          options.push({ ...origin, label: squareLabel(origin) });
+        }
+      }
+    }
+    return options;
+  }
   function coordinate(col, row) {
     return `${Number(col) + 1}列${Number(row) + 1}排`;
   }
@@ -53,5 +67,5 @@
       },
     };
   }
-  return { cells, square, coordinate, squareLabel, rack };
+  return { cells, square, squareOptions, coordinate, squareLabel, rack };
 });

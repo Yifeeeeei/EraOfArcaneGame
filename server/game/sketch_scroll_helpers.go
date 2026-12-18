@@ -68,17 +68,42 @@ func (e *Engine) resolveSketchScrollSkill(playerID int, skillID string) error {
 }
 
 func (e *Engine) spellTargetCandidates(playerID int, skill *CardInstance) []map[string]any {
+	return e.spellTargetCandidatesInArea(playerID, skill, "")
+}
+
+func (e *Engine) spellTargetCandidatesInArea(playerID int, skill *CardInstance, declaredArea SpellArea) []map[string]any {
 	candidates := make([]map[string]any, 0)
 	for _, enemy := range e.enemySeats(playerID) {
 		ps := e.State.Players[enemy]
+		var emptySquares []map[string]any
+		var offered [2][2]bool
 		for col := 0; col < 3; col++ {
 			for row := 0; row < 3; row++ {
 				unit := ps.Units[col][row]
-				target := SpellTarget{Type: "unit", Position: Position{Col: col, Row: row}, OwnerID: &enemy}
-				if unit == nil && e.spellAreaForTarget(skill, target) != SpellAreaSplashCross {
+				target := SpellTarget{Type: "unit", Position: Position{Col: col, Row: row}, OwnerID: &enemy, Area: declaredArea}
+				area := e.spellAreaForTarget(skill, target)
+				if unit == nil && area != SpellAreaSplashCross && area != SpellAreaSquare {
 					continue
 				}
 				if err := e.validateSpellTarget(playerID, skill, target); err != nil {
+					continue
+				}
+				if unit == nil && area == SpellAreaSquare {
+					// Retargeting can go straight to defense, without a second
+					// area prompt. Preserve an in-range center for each square.
+					for _, square := range e.occupiedSquares(enemy, skill, target) {
+						pos := *square.AreaOrigin
+						if offered[pos.Col][pos.Row] {
+							continue
+						}
+						offered[pos.Col][pos.Row] = true
+						emptySquares = append(emptySquares, map[string]any{
+							"instance_id": fmt.Sprintf("square:%d:%d:%d", enemy, pos.Col, pos.Row),
+							"name":        fmt.Sprintf("%s · %d–%d列 · %d–%d排方阵", ps.PlayerName, pos.Col+1, pos.Col+2, pos.Row+1, pos.Row+2),
+							"zone":        "area", "side": "enemy", "target_owner": enemy,
+							"position": target.Position, "area_origin": pos,
+						})
+					}
 					continue
 				}
 				if unit == nil {
@@ -93,6 +118,12 @@ func (e *Engine) spellTargetCandidates(playerID int, skill *CardInstance) []map[
 				candidate["target_owner"] = enemy
 				candidates = append(candidates, candidate)
 			}
+		}
+		candidates = append(candidates, emptySquares...)
+	}
+	if declaredArea != "" {
+		for _, candidate := range candidates {
+			candidate["area"] = declaredArea
 		}
 	}
 	return candidates

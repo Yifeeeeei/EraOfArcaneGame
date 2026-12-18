@@ -809,7 +809,7 @@
                                             <template v-if="entry.card"><span class="slot-card-name">{{ entry.card.is_hidden ? '盖放' : entry.card.name }}</span>
                                                 <img @mouseenter="previewCard(entry.card)" @error="imageFallback" v-bind="artAttrs(entry.card)" :alt="entry.card.name" class="slot-img"
                                                      :class="{horizontal: entry.card.is_horizontal}">
-                                                <div v-if="skillSlotStats(entry.card).length" class="slot-combat-stats"><b v-for="stat in skillSlotStats(entry.card)" :key="stat.key" class="combat-stat" :aria-label="stat.title" :class="{increased:stat.change > 0, decreased:stat.change < 0}" :title="stat.title">{{ stat.short }}{{ stat.value }}</b></div>
+                                                <div v-if="combatStats(entry.card).length" class="slot-combat-stats"><b v-for="stat in combatStats(entry.card)" :key="stat.key" class="combat-stat" :aria-label="stat.title" :class="{increased:stat.change > 0, decreased:stat.change < 0}" :title="stat.title">{{ stat.short }}{{ stat.value }}</b></div>
                                                 <div class="skill-badges">
                                                     <span v-if="entry.card.is_defense_only" class="badge badge-defense">仅防御</span>
                                                     <span v-if="entry.card.is_sorcery" class="badge badge-sorcery">咒术</span>
@@ -1442,7 +1442,8 @@
                             </div>
                             <p class="boost-hint">可用任意张合法法术强化。强化牌默认不触发自身的“攻击时”效果。</p>
                         </template>
-                        <button v-if="!skillNeedsTarget(selectedMainSpell)" class="btn btn-success" @click="selectedItemSpellScroll ? useSpellScrollAt() : castSpellWithoutTarget()">准备施放</button>
+                        <button v-if="pendingExtraTargetCast" class="btn" @click="castSpellAt()">跳过追加目标</button>
+                        <button v-else-if="!skillNeedsTarget(selectedMainSpell)" class="btn btn-success" @click="selectedItemSpellScroll ? useSpellScrollAt() : castSpellWithoutTarget()">准备施放</button>
                     </div>
                     <button v-if="selectedHandCard && selectedHandCard.type === '道具' && !selectedHandCard.is_terrain" class="btn" @click="selectHandCard(selectedHandCard)">准备使用 {{ selectedHandCard.name }}</button>
 

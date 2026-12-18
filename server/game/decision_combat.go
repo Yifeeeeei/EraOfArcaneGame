@@ -23,7 +23,8 @@ func (e *Engine) decisionSpellTargetsInArea(ps *PlayerState, skill *CardInstance
 		for col := 0; col < 3; col++ {
 			unit := e.State.Players[owner].Units[col][row]
 			target := SpellTarget{Type: "unit", Position: Position{Col: col, Row: row}, Area: area}
-			if unit == nil && e.spellAreaForTarget(skill, target) != SpellAreaSplashCross {
+			areaType := e.spellAreaForTarget(skill, target)
+			if unit == nil && areaType != SpellAreaSplashCross && areaType != SpellAreaSquare {
 				continue
 			}
 			if own || e.isTeamGame() {
@@ -86,14 +87,9 @@ func (e *Engine) decisionTargetVariants(player int, skill *CardInstance, target 
 		return []SpellTarget{target}
 	}
 	var targets []SpellTarget
-	for col := 0; col < 2; col++ {
-		for row := 0; row < 2; row++ {
-			pos := Position{Col: col, Row: row}
-			copy := target
-			copy.AreaOrigin = &pos
-			if e.validateSpellTarget(player, skill, copy) == nil {
-				targets = append(targets, copy)
-			}
+	for _, square := range e.occupiedSquares(e.targetBoard(player, target), skill, target) {
+		if e.validateSpellTarget(player, skill, square) == nil {
+			targets = append(targets, square)
 		}
 	}
 	return targets

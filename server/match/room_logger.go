@@ -195,7 +195,18 @@ func (r *Room) LogMalformedClientMessage(player int, playerID string, raw string
 }
 
 func (r *Room) LogGameEvent(event game.GameEvent, targetPlayer int) {
-	event.Data = logFields(event.Data, "winner", "amount", "turn_number", "power", "damage", "phase", "slot", "seat", "kind")
+	fields := logFields(event.Data, "winner", "amount", "turn_number", "power", "damage", "phase", "slot", "seat", "kind")
+	// Keep public spell numbers for matching casts to hits without persisting card payloads.
+	if targetPlayer == -1 && event.Player == -1 && (event.Type == "spell_cast" || event.Type == "spell_hit") {
+		skill, _ := event.Data["skill"].(map[string]any)
+		if number, _ := skill["number"].(string); len(number) == 7 && strings.Trim(number, "0123456789") == "" {
+			if fields == nil {
+				fields = make(map[string]any)
+			}
+			fields["card_number"] = number
+		}
+	}
+	event.Data = fields
 	r.Logger.Write("game_event", roomLogEntry{
 		Player: intPtr(event.Player), Target: intPtr(targetPlayer), Event: &event,
 	})

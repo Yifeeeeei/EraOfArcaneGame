@@ -30,27 +30,44 @@ OBSERVE = """owner => {
 }"""
 
 
-async def exercise(browser, defend):
+async def exercise(browser, defend, empty_center=False):
     room, pages, errors = await start(browser, from_workbench=True)
     actor = (await state(pages[0]))['current_turn']
     attacker, defender = pages[actor], pages[1 - actor]
-    await add(room, actor, '3621011', 'skill_slot')
-    await add(room, 1 - actor, '1121102', 'unit', col=1, row=0)
+    number, name = ('3121005', '烈焰风暴') if empty_center else ('3621011', '次元爆诞')
+    await add(room, actor, number, 'skill_slot')
+    # Either leave the whole row empty, or put a blocker OUTSIDE the selected
+    # square, so the only unit inside it is one row behind spell range.
+    if not empty_center or not defend:
+        await add(room, 1 - actor, '1121102', 'unit', col=2 if empty_center else 1, row=0)
     await add(room, 1 - actor, '3321002', 'skill_slot')
     await add(room, 1 - actor, '2121011', 'hand')
     for seat, page in enumerate(pages):
         api('/api/test-room/elements', dict(room_id=room, player=seat, mode='set',
                                              elements={e: 30 for e in '火水气地光暗无'}))
         await page.evaluate(OBSERVE, 1 - actor)
-    await select_cast(attacker, '次元爆诞')
-    await attacker.locator('.opponent-board .spell-target[data-col="1"][data-row="0"]').click()
-    await attacker.get_by_role('button', name='1–2列 · 1–2排方阵', exact=True).click()
+    await select_cast(attacker, name)
+    center = attacker.locator('.opponent-board .spell-target[data-col="1"][data-row="0"]')
+    if empty_center:
+        assert not await center.get_attribute('data-instance-id')
+        if not defend:
+            assert not await attacker.locator('.opponent-board .spell-target[data-col="1"][data-row="1"]').count()
+    await center.click()
+    choice = attacker.get_by_role('button', name='1–2列 · 1–2排方阵', exact=True)
+    await choice.hover()
+    cells = await attacker.locator('.opponent-board .spell-area-preview').evaluate_all(
+        'cells => cells.map(c => [Number(c.dataset.col), Number(c.dataset.row)])')
+    assert sorted(cells) == [[0, 0], [0, 1], [1, 0], [1, 1]], cells
+    await choice.click()
     await payment(attacker)
     await commit(attacker)
     await defender.locator('.defense-area-grid').wait_for()
     pending = (await state(defender))['pending_spell']
     assert pending['target']['area_origin'] == {'col': 0, 'row': 0}
+    assert pending['target']['position'] == {'col': 1, 'row': 0}
     assert len(pending['affected_positions']) == 4
+    if empty_center:
+        assert '落点（2列1排）' in await defender.locator('.defense-incoming').inner_text()
 
     if defend:
         you = (await state(defender))['you']
@@ -64,7 +81,7 @@ async def exercise(browser, defend):
         await commit(defender)
 
     expected = {'name': 'ward', 'positions': [[1, 0]]} if defend else {
-        'name': 'hit', 'positions': [[1, 0], [1, 1]]}
+        'name': 'hit', 'positions': [[1, 1]] if empty_center else [[1, 0], [1, 1]]}
     for page in pages:
         await page.wait_for_function('window.impacts.length && __arcaneDebug.gameState.value.phase === "main"')
         impacts = await page.evaluate('window.impacts')
@@ -80,6 +97,8 @@ async def run():
         try:
             await exercise(browser, defend=True)
             await exercise(browser, defend=False)
+            await exercise(browser, defend=True, empty_center=True)
+            await exercise(browser, defend=False, empty_center=True)
         finally:
             await browser.close()
 

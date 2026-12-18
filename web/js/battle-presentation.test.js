@@ -81,6 +81,7 @@ test("public record distinguishes attack value, blocked and actual damage", () =
   const render = (type, data, player=-1) => P.publicEvent({type, player, data}, seat => "席" + seat);
   const target = {owner:2, name:"单位"};
   assert.equal(render("spell_hit", {attacker:0, damage:4}).text, "席0 · 攻击 4");
+  assert.equal(render("spell_hit", {attacker:0, power:7, damage:2}).text, "席0 · 威力 7 · 攻击 2");
   assert.equal(render("shield_block", {owner:2, broken:true, shield:0, prevented:1}).text, "席2 · −1，剩余 0");
   assert.equal(render("damage_prevented", {target,amount:3}).text, "席2 · 单位 · 3 点");
   assert.equal(render("damage", {target,amount:1, remaining:0}).text, "席2 · 单位 · 生命 −1，剩余 0");
@@ -217,6 +218,26 @@ test("a card's next main attack preview yields to a declared spell contribution"
   assert.deepEqual(P.combatStats(card).map(stat => stat.title), ["攻击 2（+1）", "下次主攻威力 4（+2）"]);
   assert.equal(P.combatStats(card, 2)[1].title, "威力 2");
   assert.equal(P.combatStats(card, 0)[1].title, "威力 0（-2）");
+});
+
+test("the pending main and boosts show their own contributions, including zero", () => {
+  const card = { instance_id: "a", number: "3621101", base_power: 2, power: 2, base_attack: 1, current_attack: 1 };
+  const pending = {
+    skill: { ...card }, power: 7, attack: 2,
+    power_sources: [
+      { instance_id: "a", card_number: "3621101", power: 4, is_main: true },
+      { instance_id: "b", power: 3, is_main: false },
+      { instance_id: "c", power: 0, is_main: false },
+    ],
+  };
+  const stats = (props = {}, spell = pending) => P.combatStats({ ...card, ...props }, undefined, spell).map(s => s.value);
+  assert.deepEqual(stats(), [2, 4]);
+  assert.deepEqual(stats({ instance_id: "b" }), [1, 3]);
+  assert.deepEqual(stats({ instance_id: "c", next_attack_power: 4 }), [1, 0]);
+  assert.deepEqual(stats({ instance_id: "other" }), [1, 2]);
+  assert.deepEqual(stats({ number: "different" }), [1, 2]);
+  assert.deepEqual(stats({}, { ...pending, attack: 0, power_sources: undefined }), [0, 2]);
+  assert.deepEqual(stats({}, null), [1, 2]);
 });
 
 test("normal consumption and tap abilities use distinct action labels", () => {

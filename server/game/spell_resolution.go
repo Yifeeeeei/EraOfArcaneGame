@@ -238,6 +238,7 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 								"skill":              cardToInfo(skill),
 								"target":             target,
 								"damage":             dmg,
+								"power":              totalPower,
 								"affected_positions": positions,
 							},
 						})

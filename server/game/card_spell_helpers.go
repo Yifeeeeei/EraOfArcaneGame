@@ -163,6 +163,10 @@ func selectedSpellTargetFromCandidates(e *Engine, playerID int, skill *CardInsta
 			continue
 		}
 		target := SpellTarget{Type: "unit"}
+		target.Area, _ = candidate["area"].(SpellArea)
+		if origin, ok := candidate["area_origin"].(Position); ok {
+			target.AreaOrigin = &origin
+		}
 		if pos, ok := candidate["position"].(Position); ok {
 			target.Position = pos
 		} else {

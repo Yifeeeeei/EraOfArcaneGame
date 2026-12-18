@@ -72,7 +72,8 @@ func (e *Engine) promptSpellRetarget(playerID int, source *CardInstance, extraDa
 	}
 	spell := e.State.PendingSpell
 	attackerID := spell.AttackerID
-	candidates := e.spellTargetCandidates(attackerID, spell.Skill)
+	// Retargeting changes the center, not an area declared for this cast.
+	candidates := e.spellTargetCandidatesInArea(attackerID, spell.Skill, spell.Target.Area)
 	if len(candidates) == 0 {
 		markSpellCastCancelled(extraData)
 		e.cancelPendingSpell(playerID, source, cancelReasonPrefix+"_no_legal_target")

@@ -1162,7 +1162,7 @@
                 const card = cardAtSpellTarget(target);
                 const coord = Number.isFinite(col) && Number.isFinite(row) ? boardCoordinate(col, row) : '未知位置';
                 const board = isTeamMatch.value ? `${teamName(spellTargetOwnerID(target))} · ` : '';
-                return card ? `${board}${card.name}（${coord}）` : `${board}单位（${coord}）`;
+                return card ? `${board}${card.name}（${coord}）` : `${board}落点（${coord}）`;
             }
             function pendingSpellTargetLabel() {
                 return spellTargetLabel(pendingSpellView.value?.target);
@@ -1926,6 +1926,11 @@
                 return [[col, row], [col - 1, row], [col + 1, row], [col, row - 1], [col, row + 1]]
                     .some(([c, r]) => units?.[c]?.[r]);
             }
+            function emptyAreaTarget(units, area, col, row) {
+                if (pendingExtraTargetCast.value) return false;
+                if (area === 'square') return ArcaneBoardView.squareOptions(units, col, row).length > 0;
+                return area === 'splash_cross' && splashCoversUnit(units, col, row);
+            }
             function teamCellIsTarget(board, col, row) {
                 if (!isMyTurn.value || board.defeated) return false;
                 const unit = board.units?.[col]?.[row];
@@ -1940,14 +1945,14 @@
                 const spell = activeTargetSpell();
                 if (!spell || spell.companion_target_only && !unit?.is_companion) return false;
                 const area = spell.spell_area || 'single';
-                const splash = !pendingExtraTargetCast.value && area === 'splash_cross' && splashCoversUnit(board.units, col, row);
-                if (friendly) return !!spell.allows_friendly_target && (!!unit || splash);
+                const covered = !!unit || emptyAreaTarget(board.units, area, col, row);
+                if (friendly) return !!spell.allows_friendly_target && covered;
                 if (pendingExtraTargetCast.value && spell.extra_target_ignore_range) return !!unit && (!isStealthed(unit) || spell.allows_stealth_target);
                 if (area === 'single' && isStealthed(unit) && !spell.allows_stealth_target) return false;
                 if (area === 'front_row') return !!unit && row === front;
                 const inRange = activeTargetSpellHasPierce() || hasGlobalSpellRange() ||
                     (area === 'single' ? row === front : front < 0 || row <= front) || isTauntUnit(unit);
-                return inRange && (!!unit || splash || (area === 'column' && board.units?.[col]?.some(Boolean)));
+                return inRange && (covered || (area === 'column' && board.units?.[col]?.some(Boolean)));
             }
             function teamUnitClick(board, col, row, event) {
                 const unit = board.units?.[col]?.[row];
@@ -2278,9 +2283,7 @@
                 }
                 const inRange = activeTargetSpellHasPierce() || hasGlobalSpellRange() || (area !== 'single' ? opponentFrontRow.value < 0 || row <= opponentFrontRow.value : row === opponentFrontRow.value) || isTauntUnit(unit);
                 if (unit) return inRange;
-                if (area === 'splash_cross' && inRange && !pendingExtraTargetCast.value) {
-                    return splashCoversUnit(opponent.value.units, col, row);
-                }
+                if (inRange && emptyAreaTarget(opponent.value.units, area, col, row)) return true;
                 if (area === 'column' && inRange) {
                     return opponentColumnHasUnit(col);
                 }
@@ -2300,12 +2303,13 @@
             function isSpellAreaPreview(col, row) {
                 if (!activeTargetSpell() || (!hoveredOpponentCell.value && !squareAreaRequest.value)) return false;
                 const center = squareAreaRequest.value || hoveredOpponentCell.value;
+                if (squareAreaRequest.value && center.owner !== opponentBoardOwnerID()) return false;
                 if (!isValidOpponentTarget(center.col, center.row)) return false;
                 const area = activeTargetSpell().spell_area || 'single';
                 if (area === 'square') {
-                    const startCol = squareAreaRequest.value?.preview?.col ?? Math.min(Math.max(center.col, 0), 1);
-                    const startRow = squareAreaRequest.value?.preview?.row ?? Math.min(Math.max(center.row, 0), 1);
-                    return col >= startCol && col < startCol + 2 && row >= startRow && row < startRow + 2;
+                    const origin = squareAreaRequest.value?.preview ||
+                        ArcaneBoardView.squareOptions(opponent.value.units, center.col, center.row)[0];
+                    return !!origin && col >= origin.col && col < origin.col + 2 && row >= origin.row && row < origin.row + 2;
                 }
                 if (area === 'all') return true;
                 if (area === 'column') return col === center.col;
@@ -2320,8 +2324,7 @@
                 const spell = activeTargetSpell();
                 const unit = getMyUnit(col, row);
                 if (!spell || (spell.companion_target_only && !unit?.is_companion)) return false;
-                const splash = !pendingExtraTargetCast.value && spell.spell_area === 'splash_cross' && splashCoversUnit(myState.value.units, col, row);
-                if (!unit && !splash) return false;
+                if (!unit && !emptyAreaTarget(myState.value.units, spell.spell_area, col, row)) return false;
                 if (selectedItemSpellScroll.value?.preparation === 'fire_consume' && !selectedSpellScrollConsumeId.value) {
                     return false;
                 }
@@ -2487,14 +2490,9 @@
             }
 
             function requestSquareArea(card, col, row, submit, owner = opponentBoardOwnerID()) {
-                const options = [];
-                for (let c = 0; c < 2; c++) {
-                    for (let r = 0; r < 2; r++) {
-                        if (col >= c && col <= c + 1 && row >= r && row <= r + 1) {
-                            options.push({ col: c, row: r, label: ArcaneBoardView.squareLabel({col:c, row:r}) });
-                        }
-                    }
-                }
+                const board = isTeamMatch.value ? teamPlayer(owner) : owner === myBoardOwnerID() ? myState.value : opponent.value;
+                const options = ArcaneBoardView.squareOptions(board?.units, col, row);
+                if (!options.length) return;
                 if (options.length === 1) {
                     submit(options[0]);
                     return;
@@ -2561,7 +2559,7 @@
                     const data = { ...pendingExtraTargetCast.value, boost_ids: [...selectedBoostSkills.value] };
                     if (selectedSkill.value.rainbow_light_markers) data.rainbow_markers = {光:lightMarkers.value};
                     setOptionalSpellConsume(data, selectedSkillPowerConsumeSource(), selectedSpellPowerConsumeId.value);
-                    if (extraTargetCanRepeatMain(selectedSkill.value) || data.target_col !== col || data.target_row !== row) {
+                    if (col != null && row != null && (extraTargetCanRepeatMain(selectedSkill.value) || data.target_col !== col || data.target_row !== row)) {
                         data.extra_target_col = col;
                         data.extra_target_row = row;
                     }
@@ -2596,8 +2594,7 @@
                 }
                 if (selectedSkillNeedsExtraTarget(selectedSkill.value)) {
                     pendingExtraTargetCast.value = data;
-                    const repeatHint = extraTargetCanRepeatMain(selectedSkill.value) ? '可以再次点击同一目标。' : '再次点击同一目标则不选择额外目标。';
-                    addLog(`${selectedSkill.value.name}：再点击一个敌方单位作为额外目标；${repeatHint}`);
+                    addLog(`${selectedSkill.value.name}：选择一个额外目标，或点击“跳过追加目标”。`);
                     return;
                 }
                 setOptionalSpellConsume(data, selectedSkillPowerConsumeSource(), selectedSpellPowerConsumeId.value);
@@ -3080,14 +3077,17 @@
                 return Math.max(Number(paired ?? card?.effective_defense_boost_power ?? card?.power ?? 0), 0);
             }
 
-            function skillSlotStats(card) {
+            function combatStats(card) {
+                if (card?.owner !== mySlot.value || !card?.instance_id || (card.type !== '技能' && !card.is_spell_scroll)) {
+                    return ArcaneBattlePresentation.combatStats(card, undefined, pendingSpellView.value);
+                }
                 let power;
                 if (showDefenseWindow.value) {
                     if (currentDefenseSource.value?.instance_id === card.instance_id) power = defensePower(card);
                     else if (defenseStep.value !== 0 && availableBoostSkills.value.some(c => c.instance_id === card.instance_id)) power = defenseBoostPower(card);
                     else if (canUseSkillAsDefense(card)) power = defensePower(card);
                 } else power = attackPowerPreview.value?.powers[card.instance_id];
-                return ArcaneBattlePresentation.combatStats(card, power);
+                return ArcaneBattlePresentation.combatStats(card, power, pendingSpellView.value);
             }
 
             const canSubmitDefense = computed(() => {
@@ -3460,8 +3460,11 @@
             function pendingPositionLabel(candidate) {
                 const owner = pendingPositionOwner(candidate);
                 const board = owner != null ? boardName(owner) : pendingPositionSide(candidate) === 'enemy' ? '敌方' : '己方';
-                if (candidate.area_origin) return `${board} · ${ArcaneBoardView.squareLabel(candidate.area_origin)}`;
                 const pos = pendingCandidatePosition(candidate);
+                if (candidate.area_origin) {
+                    const center = candidate.position && pos ? ` · 落点 ${boardCoordinate(pos.col, pos.row)}` : '';
+                    return `${board} · ${ArcaneBoardView.squareLabel(candidate.area_origin)}${center}`;
+                }
                 if (!pos) return candidate?.name || '位置';
                 return `${board} · ${boardCoordinate(pos.col, pos.row)}`;
             }
@@ -3475,7 +3478,7 @@
 
             function pendingPositionCells(candidate) {
                 if (candidate.area_origin) {
-                    return boardCells(pendingPositionSide(candidate), ArcaneBoardView.square(candidate.area_origin), pendingAction.value?.context?.center);
+                    return boardCells(pendingPositionSide(candidate), ArcaneBoardView.square(candidate.area_origin), pendingAction.value?.context?.center ?? candidate.position);
                 }
                 const pos = pendingCandidatePosition(candidate);
                 return boardCells(pendingPositionSide(candidate), pos ? [pos] : []);
@@ -3785,6 +3788,7 @@
                     const name = selectedItemSpellScroll.value.name;
                     if (selectedItemSpellScroll.value.preparation === 'fire_consume' && !selectedSpellScrollConsumeId.value) return `在右侧选择要消耗的友方火焰伙伴，再选择敌方目标使用 ${name}。`;
                     if (selectedItemSpellScroll.value.preparation === 'companion_support' && !selectedSpellScrollSupportId.value) return `先选择生命值+负载大于5的友方伙伴支援，再选择目标使用 ${name}。`;
+                    if (selectedItemSpellScroll.value.spell_area === 'square') return '落点可以是空格，方阵内至少要有一个单位。';
                     if (!skillNeedsTarget(selectedItemSpellScroll.value)) return `确认强化后点击“准备施放”使用 ${name}。`;
                     return `选择敌方目标使用 ${name}。`;
                 }
@@ -3799,6 +3803,7 @@
                 if (selectedSkill.value?.companion_target_only) return `选择法力范围内的一名伙伴，使用 ${selectedSkill.value.name}。`;
                 if (pendingExtraTargetCast.value && selectedSkillNeedsExtraTarget(selectedSkill.value)) return `选择 ${selectedSkill.value.name} 的额外目标。`;
                 if (selectedSkill.value && selectedSkillPowerConsumeSource() && !selectedSpellPowerConsumeId.value) return `可先选择友方火焰伙伴消耗，或直接选择目标施放 ${selectedSkill.value.name}。`;
+                if (selectedSkill.value?.spell_area === 'square') return '落点可以是空格，方阵内至少要有一个单位。';
                 if (selectedSkill.value && !skillNeedsTarget(selectedSkill.value)) return `${selectedSkill.value.name} 无需预选单位；确认强化后点击“准备施放”。`;
                 if (selectedSkill.value) return `选择敌方目标施放 ${selectedSkill.value.name}。`;
                 return '消耗竖置卡牌获得元素，再召唤、学习、施法或攻击。';
@@ -4053,7 +4058,7 @@
                         break;
                     case 'spell_reaction': addLog(`${d.card?.name || '响应咒术'} 使法术威力变为 ${d.power}`); break;
                     case 'defense_success': addLog('防御成功！'); break;
-                    case 'spell_hit': addLog(`${d.skill?.name || '法术'}命中 · 攻击 ${d.damage}`); break;
+                    case 'spell_hit': addLog(`${d.skill?.name || '法术'}命中${Number.isFinite(d.power) ? ` · 威力 ${d.power}` : ''} · 攻击 ${d.damage}`); break;
                     case 'adventure':
                         addLog(d.message);
                         if (d.kind !== 'warning') ArcaneUI.toast(d.message);
@@ -4307,21 +4312,21 @@
                 isMyTurn, showDefenseWindow, pendingSpellView, myFrontRow, opponentFrontRow,
                 incomingDrawOffer, outgoingDrawOffer, canUseMatchActions,
                 getCardImage, getElementIcon, getMyUnit, getOpponentUnit, getMyTerrain, getOpponentTerrain, elemFull, costHTML, descriptionHTML, hasCost, hasUseCost, hasGain, playCost, learnCost, entryCostLabel, effectLabels,
-                combatStats: ArcaneBattlePresentation.combatStats, lifePercent: ArcaneBattlePresentation.lifePercent, entryCost,
+                combatStats, lifePercent: ArcaneBattlePresentation.lifePercent, entryCost,
                 pendingSpellTargetLabel, pendingSpellExtraTargetLabels, pendingSpellSources, pendingSpellAreas,
                 showCardDetail, previewCard, mulligan, selectHandCard, isConsumable, canSummonAt,
                 handleCellClick, canConsumeUnit, consumeCard,
                 handleUnitImageClick, handleTerrainClick,
                 canAttackWith, selectAttacker, isAttackTarget,
                 abilityLabel, consumeActionLabel, compactAbilityLabel, castDetailSkill, useDetailAbility,
-                canCastSkill, selectSkillToCast, canBoostWith, toggleBoostSkill, attackBoostCards, attackPowerPreview, skillSlotStats, noDefend, lightMarkers,
+                canCastSkill, selectSkillToCast, canBoostWith, toggleBoostSkill, attackBoostCards, attackPowerPreview, noDefend, lightMarkers,
                 guideKicker, currentHint, waitingNotice, clearSelection, statusEntries,
                 hasActiveTargeting, activeTargetSpell, isValidOpponentTarget, isSpellTarget, isFriendlySpellTarget, isFriendlyHeroSpellTarget, handleMyHeroClick, canUseMyCell, teamRackClick,
                 myBoardOwnerID, opponentBoardOwnerID, isPendingSpellCenter, isPendingSpellAffected, boardCoordinate, boardName,
                 canShowCostHint, missingCostText, attackActionCost, reactionActionCost, canLearnSkill, costLabel,
                 skillReplaceRequest, replaceableSkills, confirmSkillReplacement,
                 equipmentReplaceRequest, replaceableEquipment, confirmEquipmentReplacement,
-                squareAreaRequest, chooseSquareArea,
+                squareAreaRequest, chooseSquareArea, pendingExtraTargetCast, castSpellAt,
                 paymentRequest, paymentSelection, paymentElements, selectedPaymentTotal, discountPayments,
                 canAddPayment, addPayment, isPaymentSelectionValid, paymentRemainingText, confirmPayment, cancelPayment, totalCost,
                 consumeGainRequest, consumeGainSelection, consumeGainElements, selectedConsumeGainTotal,

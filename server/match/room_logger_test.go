@@ -69,6 +69,13 @@ func TestRoomLogDiagnosticsOmitPrivateFields(t *testing.T) {
 	room.LogMalformedClientMessage(0, secret, secret, errors.New("invalid message"))
 	room.LogGameEvent(game.GameEvent{Type: "damage", Data: data}, -1)
 	room.LogGameEvent(game.GameEvent{Type: "timeout", Data: map[string]any{"kind": "defense", "seat": 1}}, -1)
+	for _, evt := range []game.GameEvent{
+		{Type: "spell_cast", Player: -1, Data: map[string]any{"skill": map[string]any{"number": "3621101", "hand": secret}, "power": 7}},
+		{Type: "spell_hit", Player: -1, Data: map[string]any{"skill": map[string]any{"number": "3421013"}, "damage": 3}},
+	} {
+		room.LogGameEvent(evt, -1)
+		room.LogGameEvent(evt, 0)
+	}
 	room.Logger.logSync(0, data)
 	raw, err := os.ReadFile(room.Logger.Path())
 	if err != nil {
@@ -80,6 +87,11 @@ func TestRoomLogDiagnosticsOmitPrivateFields(t *testing.T) {
 	for _, want := range []string{"mulligan", "submit_pending_without_action", "invalid message", "rejected", "damage", "state_sync", `"kind":"defense"`, `"seat":1`} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("missing diagnostic %q", want)
+		}
+	}
+	for _, number := range []string{"3621101", "3421013"} {
+		if strings.Count(string(raw), number) != 1 {
+			t.Errorf("expected only public spell number %s", number)
 		}
 	}
 	if action.RequestID != secret || action.Data["player_id"] != secret {

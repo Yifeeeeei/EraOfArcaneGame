@@ -96,17 +96,6 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 	if err != nil {
 		return err
 	}
-	if (target.Area == SpellAreaSquare || (skill.copySource != nil && e.spellAreaForTarget(skill, target) == SpellAreaSquare)) && target.AreaOrigin == nil {
-		handled, err := e.chooseEffectSpellSquare(playerID, skill, target, func(chosen SpellTarget) error {
-			data := copyActionData(action)
-			data["area_col"] = float64(chosen.AreaOrigin.Col)
-			data["area_row"] = float64(chosen.AreaOrigin.Row)
-			return retry(ActionMessage{Data: data})
-		})
-		if handled {
-			return err
-		}
-	}
 	targetUnit := e.spellTargetUnitForCaster(playerID, target)
 
 	options, err := e.prepareSpellOptions(playerID, skill, target, action)
@@ -139,6 +128,20 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 	hasPierce := e.spellHasPierceWithBoosts(playerID, skill, boostSources) || options.Pierce
 	if err := e.validateSpellTargetWithPierce(playerID, skill, target, hasPierce); err != nil {
 		return err
+	}
+	// Check range before offering a choice. Legacy occupied centers keep their
+	// deterministic default, while empty centers require an occupied square.
+	if target.AreaOrigin == nil && e.spellAreaForTarget(skill, target) == SpellAreaSquare &&
+		(target.Area == SpellAreaSquare || skill.copySource != nil || targetUnit == nil) {
+		handled, err := e.chooseEffectSpellSquare(playerID, skill, target, func(chosen SpellTarget) error {
+			data := copyActionData(action)
+			data["area_col"] = float64(chosen.AreaOrigin.Col)
+			data["area_row"] = float64(chosen.AreaOrigin.Row)
+			return retry(ActionMessage{Data: data})
+		})
+		if handled {
+			return err
+		}
 	}
 	extraTargets := make([]SpellTarget, 0, 1)
 	if (options.AllowExtraTarget || e.hasNextDriveSpellExtraTarget(ps, skill)) && hasExtraTarget {

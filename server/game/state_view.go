@@ -180,19 +180,41 @@ func (e *Engine) GetStateForSpectator() map[string]any {
 
 func (e *Engine) pendingSpellInfo() any {
 	spell := e.State.PendingSpell
-	if spell == nil {
+	if spell == nil || spell.Skill == nil {
 		return nil
 	}
 	defendedPlayer := e.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target)
 	units := e.spellHitUnits(spell.AttackerID, defendedPlayer, spell.Skill, spell.Target, spell.ExtraTargets)
+	attack := e.spellHitAttack(spell.AttackerID, defendedPlayer, spell.Skill, spell.Target, spell.BoostSkills, units)
+	// One-shot power bonuses have already been spent. The declared
+	// contributions survive on the cast, not on the field card.
+	declared := func(card *CardInstance) map[string]any {
+		view := e.cardToInfo(card)
+		if view != nil {
+			for _, source := range spell.PowerSources {
+				if source.InstanceID == card.InstanceID {
+					view["power"] = source.Power
+					delete(view, "next_attack_power")
+					break
+				}
+			}
+		}
+		return view
+	}
+	main := declared(spell.Skill)
+	main["attack"], main["current_attack"] = attack, attack
+	boosts := make([]map[string]any, len(spell.BoostSkills))
+	for i, card := range spell.BoostSkills {
+		boosts[i] = declared(card)
+	}
 	info := map[string]any{
 		"attacker":           spell.AttackerID,
-		"skill":              e.cardToInfo(spell.Skill),
+		"skill":              main,
 		"target":             spell.Target,
 		"power":              spell.TotalPower,
-		"attack":             e.spellHitAttack(spell.AttackerID, defendedPlayer, spell.Skill, spell.Target, spell.BoostSkills, units),
+		"attack":             attack,
 		"power_sources":      append([]SpellPowerSource(nil), spell.PowerSources...),
-		"boost_skills":       e.cardsToInfo(spell.BoostSkills),
+		"boost_skills":       boosts,
 		"extra_targets":      append([]SpellTarget(nil), e.spellTargetsOnBoard(spell.AttackerID, spell.Target, spell.ExtraTargets)...),
 		"affected_positions": e.pendingSpellAffectedPositions(spell),
 	}

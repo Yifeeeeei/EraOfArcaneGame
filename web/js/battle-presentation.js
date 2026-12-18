@@ -125,12 +125,22 @@
     const mainPower = powers[main.instance_id] ?? 0;
     return {total, main: mainPower, boost: total - mainPower, powers, pending};
   }
-  function combatStats(card, declaredPower) {
+  function combatStats(card, declaredPower, pending) {
     if (!card || card.hidden || card.is_hidden) return [];
+    // A committed spell may have spent a one-use bonus already. Match the
+    // exact source so a second copy never inherits this cast's contribution.
+    const id = card.instance_id;
+    const matches = source => source.instance_id === id &&
+      (!source.card_number || !card.number || source.card_number === card.number);
+    const source = id && pending?.power_sources?.find(matches);
+    const main = id && pending?.skill?.instance_id === id &&
+      (!pending.skill.number || !card.number || pending.skill.number === card.number);
+    if (Number.isFinite(source?.power)) declaredPower = source.power;
+    const attack = main && Number.isFinite(pending.attack) ? pending.attack : card.current_attack ?? card.attack;
     const nextAttack = declaredPower == null && Number.isFinite(card.next_attack_power);
     const power = declaredPower ?? (nextAttack ? card.next_attack_power : card.power);
     return [
-      ["attack", "攻击", "攻", card.current_attack ?? card.attack],
+      ["attack", "攻击", "攻", attack],
       ["power", nextAttack ? "下次主攻威力" : "威力", "威", power],
     ].flatMap(([key, label, short, value]) => {
       const base = card[`base_${key}`] ?? card[key];
@@ -270,7 +280,8 @@
         note = join(boosts ? "强化 " + boosts : d.boost_count > 0 && `强化 ×${d.boost_count}`,
           !sorcery && Number.isFinite(d.power) && `威力 ${d.power}`, aim);
       } else {
-        note = join(aim, Number.isFinite(d.damage) && `攻击 ${d.damage}`, d.reason === "target_lost" && "目标失效");
+        note = join(aim, type === "spell_hit" && Number.isFinite(d.power) && `威力 ${d.power}`,
+          Number.isFinite(d.damage) && `攻击 ${d.damage}`, d.reason === "target_lost" && "目标失效");
       }
     } else if (type === "defense_attempt") {
       note = join(spellSources(d, true), `防御 ${d.defense_power} / 来袭 ${d.attack_power}`,
