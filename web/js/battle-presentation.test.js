@@ -80,6 +80,11 @@ test("an aura can suppress a stack without clearing its duration", () => {
 test("public record distinguishes attack value, blocked and actual damage", () => {
   const render = (type, data, player=-1) => P.publicEvent({type, player, data}, seat => "席" + seat);
   const target = {owner:2, name:"单位"};
+  for (const defense_use of [false, true]) {
+    const boost = render("spell_reaction", {player:1, card:{name:"火球术"}, effect:"ice_dissolve_boost", defense_use, boost_power:3, power:6});
+    assert.equal(boost.label, defense_use ? "追加防御强化" : "追加攻击强化");
+    assert.equal(boost.text, "席1 · 火球术 · +3 威 · 总威力 6");
+  }
   assert.equal(render("spell_hit", {attacker:0, damage:4}).text, "席0 · 攻击 4");
   assert.equal(render("spell_hit", {attacker:0, power:7, damage:2}).text, "席0 · 威力 7 · 攻击 2");
   assert.equal(render("shield_block", {owner:2, broken:true, shield:0, prevented:1}).text, "席2 · −1，剩余 0");

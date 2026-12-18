@@ -149,6 +149,8 @@ func applyIceDissolveToSource(ctx *EffectContext, spell *SpellCast, instanceID s
 		return
 	}
 	removed := 0
+	// The original spell_cast event retains its declared breakdown.
+	spell.PowerSources = append([]SpellPowerSource(nil), spell.PowerSources...)
 	for i := range spell.PowerSources {
 		if spell.PowerSources[i].InstanceID != instanceID {
 			continue
@@ -160,6 +162,10 @@ func applyIceDissolveToSource(ctx *EffectContext, spell *SpellCast, instanceID s
 	if removed == 0 && ((spell.Skill != nil && spell.Skill.InstanceID == instanceID) || instanceID == "__total_power__") {
 		removed = spell.TotalPower
 	}
+	if removed <= 0 {
+		return
+	}
+	spell.dissolvePower(instanceID)
 	spell.TotalPower = max(spell.TotalPower-removed, 0)
 	ctx.Engine.emit(GameEvent{
 		Type:   "spell_reaction",
@@ -173,6 +179,10 @@ func applyIceDissolveToSource(ctx *EffectContext, spell *SpellCast, instanceID s
 			"power_source_power": removed,
 		},
 	})
+	if ctx.Engine.State.PendingSpell == spell {
+		window := &iceBoostWindow{spell: spell, player: spell.AttackerID, main: spell.Skill, initialPower: spell.TotalPower + removed}
+		window.prompt(ctx.Engine)
+	}
 }
 
 func ailimerShuffleShacklesOnce(ctx *EffectContext) {

@@ -1218,12 +1218,25 @@
                 </div>
                 <div v-if="pendingAction.ui?.kind === 'resource_distribution'" class="load-distribution"><p>总共最多支付 {{ pendingAction.ui.max_total }} 点。自由选择负载种类，也可支付最后一点生命。</p><div v-for="id in pendingSelected"><strong>{{ pendingAction.candidates.find(c => c.instance_id === id)?.name }}</strong><label>生命<input type="number" min="0" :max="Math.min(pendingAction.ui.max_total, pendingAction.candidates.find(c=>c.instance_id===id)?.current_life || 0)" :value="loadDistribution[id]?.life || 0" @input="setLoadDistribution(id,'life',$event.target.value)"></label><label v-for="(n,elem) in pendingAction.candidates.find(c=>c.instance_id===id)?.payable_load" v-show="n>0">{{ elem }}负载<input type="number" min="0" :max="Math.min(n,pendingAction.ui.max_total)" :value="loadDistribution[id]?.[elem] || 0" @input="setLoadDistribution(id,elem,$event.target.value)"></label></div></div>
                 <div v-if="pendingAction.ui?.kind === 'allocation'" class="load-distribution"><p>分配总量 {{ pendingAction.ui.total }}</p><label v-for="id in pendingSelected">{{ pendingAction.candidates.find(c => c.instance_id === id)?.name }}<input type="number" min="1" :max="pendingAction.ui.total" v-model.number="allocationAmounts[id]"></label></div>
-                <div v-if="pendingAction.ui?.kind === 'load_distribution'" class="load-distribution"><div v-for="id in pendingSelected"><strong>{{ pendingAction.candidates.find(c => c.instance_id === id)?.name }}</strong><label v-for="elem in ELEMENT_ORDER">{{ elemFull(elem) }}<input type="number" min="0" :value="loadDistribution[id]?.[elem] || 0" @input="setLoadDistribution(id, elem, $event.target.value)"></label></div></div>
+                <div v-if="loadPartners.length === 2" class="communion-load">
+                    <div class="communion-pair">
+                        <strong v-for="c in loadPartners" :key="c.instance_id">{{ c.name }}<small v-if="c.position">{{ boardCoordinate(c.position.col, c.position.row) }}</small></strong>
+                    </div>
+                    <div v-for="elem in sharedElements" :key="elem" class="communion-row">
+                        <b>{{ partnerLoad(loadPartners[0], elem) }}</b>
+                        <button class="mini-btn" :disabled="!canTransferLoad(loadPartners[1],elem)" :aria-label="'向左转移1点'+elemFull(elem)+'负载'" @click="transferLoad(elem,1)">←</button>
+                        <span>{{ elemFull(elem) }}</span>
+                        <button class="mini-btn" :disabled="!canTransferLoad(loadPartners[0],elem)" :aria-label="'向右转移1点'+elemFull(elem)+'负载'" @click="transferLoad(elem,0)">→</button>
+                        <b>{{ partnerLoad(loadPartners[1], elem) }}</b>
+                    </div>
+                    <small v-if="!sharedElements.length">两名伙伴当前均无负载</small>
+                </div>
                 <div v-if="!entryDevour" class="pending-info">
                     已选 {{ pendingSelected.length }} / {{ pendingAction.min_select }}-{{ pendingAction.max_select }}
                 </div>
                 <div v-if="pendingCanOverexert()" class="defense-skills-section">
-                    <h3>发动费用 {{ costLabel(pendingAction.cost_options || pendingAction.cost || {}) }}</h3>
+                    <h3 v-if="pendingAction.type === 'ice_dissolve_boost'">{{ pendingSelected.length ? '强化费用 ' + costLabel(pendingSelectionCost()) : '可透支支付强化费用' }}</h3>
+                    <h3 v-else>发动费用 {{ costLabel(pendingAction.cost_options || pendingAction.cost || {}) }}</h3>
                     <div class="defense-skill-list" v-if="pendingOverexertUnits.length > 0">
                         <button v-for="unit in pendingOverexertUnits" :key="unit.instance_id"
                                 class="defense-skill-card interaction-card overexert-card"

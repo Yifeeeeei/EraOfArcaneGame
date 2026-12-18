@@ -35,7 +35,18 @@ func (b Card1521101MoonlitSpirit) OnSpellCast(ctx *EffectContext) error {
 	if !b.MatchesSpellCast(ctx) {
 		return nil
 	}
-	ctx.Source.Statuses[moonlitSpiritAuraSpentStatus] = 1
+	spell := ctx.Engine.State.PendingSpell
+	if spell == nil || spell.Skill != ctx.SpellEvent().Spell {
+		return nil
+	}
+	// Keep the aura for this whole attack, including a late boost. Only the
+	// instance that witnessed the attack loses its aura when it resolves.
+	spirit := ctx.Source
+	spell.afterResolution = append(spell.afterResolution, func() {
+		if ctx.Engine.cardStillOnField(spirit) {
+			spirit.Statuses[moonlitSpiritAuraSpentStatus] = 1
+		}
+	})
 	return nil
 }
 

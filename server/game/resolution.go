@@ -99,6 +99,17 @@ func (e *Engine) completeActionResolutions(action *PendingAction) {
 	}
 }
 
+// Apply changes deferred by this attack before the caller can start another
+// spell. Replaced attacks follow the same completion path as hits and misses.
+func (e *Engine) finishAttackUses(spell *SpellCast) {
+	for _, finish := range spell.afterResolution {
+		finish()
+	}
+	spell.afterResolution = nil
+	uses := append([]*CardInstance{spell.Skill}, spell.BoostSkills...)
+	e.finishSkillUses(append(uses, spell.usedDefenseSpells...)...)
+}
+
 func (e *Engine) completePendingSpell(spell *SpellCast) bool {
 	if spell == nil || e.State.PendingSpell != spell {
 		return false
@@ -110,7 +121,7 @@ func (e *Engine) completePendingSpell(spell *SpellCast) bool {
 		e.State.Phase = PhaseMain
 	}
 	e.runResolution("finish spell use", func() {
-		e.finishSkillUses(append(append([]*CardInstance{spell.Skill}, spell.BoostSkills...), spell.usedDefenseSpells...)...)
+		e.finishAttackUses(spell)
 	}, func() {
 		if e.adventure != nil && e.adventure.defended == spell {
 			e.adventure.defended = nil
@@ -152,8 +163,7 @@ func (e *Engine) replacePendingSpell(start func() error) error {
 	clearFiveRainbowBeamSelection(original.Skill)
 	waiters := original.resolutions
 	original.resolutions = nil
-	uses := append(append([]*CardInstance{original.Skill}, original.BoostSkills...), original.usedDefenseSpells...)
-	frame := e.newResolutionFrame("finish replaced spell use", []func(){func() { e.finishSkillUses(uses...) }})
+	frame := e.newResolutionFrame("finish replaced spell use", []func(){func() { e.finishAttackUses(original) }})
 	frame.baselineSpell = original
 	e.resumeResolution(frame)
 	e.resumeSpellWaiters(waiters)

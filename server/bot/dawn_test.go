@@ -37,6 +37,32 @@ func playDawnDecision(t *testing.T, e *game.Engine, p *Policy, player int, wantA
 	return d
 }
 
+func TestDawnShelterUsesCurrentLearnAndCastCosts(t *testing.T) {
+	e, _ := dawnScenario(t)
+	e.State.Players[0].SkillPool = []*game.CardInstance{dawnTestCard(dawnShelter, 0)}
+	raw, err := json.Marshal(e.GetStateForPlayer(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d dawnPosition
+	if err := json.Unmarshal(raw, &d.state); err != nil {
+		t.Fatal(err)
+	}
+	d.You.Units[0][0] = &card{Number: dawnPegasus, Type: "伙伴", Life: 1, Statuses: map[string]int{game.StatusBurn: 1}}
+	c := dawnFind(d.You.Pool, dawnShelter)
+	if c == nil || c.LearnCost["光"] != 1 || c.AttackCost["光"] != 2 {
+		t.Fatalf("missing projected shelter costs: %+v", c)
+	}
+	d.available = dawnLight(2)
+	if d.skillValue(c) != 0 {
+		t.Fatal("two light cannot pay for learning and casting shelter")
+	}
+	d.available = dawnLight(3)
+	if d.skillValue(c) == 0 {
+		t.Fatal("three light should allow learning and casting to protect the pegasus")
+	}
+}
+
 func TestDawnProfileFollowsOfficialCatalog(t *testing.T) {
 	raw, err := os.ReadFile("../../web/assets/preconstructed-decks.json")
 	if err != nil {

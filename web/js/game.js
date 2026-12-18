@@ -3296,8 +3296,31 @@
                 const [id] = order.splice(index, 1);
                 order.splice(next, 0, id);
             }
+            const loadPartners = computed(() => {
+                const action = pendingAction.value;
+                if (action?.ui?.kind !== 'load_distribution' || pendingSelected.value.length !== 2) return [];
+                return pendingSelected.value.map(id => action.candidates.find(c => c.instance_id === id)).filter(Boolean);
+            });
+            function partnerLoad(partner, elem) {
+                return loadDistribution.value[partner.instance_id]?.[elem] ?? partner.elements_gain?.[elem] ?? 0;
+            }
+            const sharedElements = computed(() => ELEMENT_ORDER.filter(elem =>
+                loadPartners.value.some(partner => partner.elements_gain?.[elem] > 0)));
+            function canTransferLoad(source, elem) {
+                return partnerLoad(source, elem) > (source.fixed_load?.[elem] || 0);
+            }
+            function transferLoad(elem, from) {
+                const source = loadPartners.value[from], target = loadPartners.value[1 - from];
+                if (!source || !target || !canTransferLoad(source, elem)) return;
+                setLoadDistribution(source.instance_id, elem, partnerLoad(source, elem) - 1);
+                setLoadDistribution(target.instance_id, elem, partnerLoad(target, elem) + 1);
+            }
+
             function pendingCandidateDetail(candidate) {
                 if (!candidate) return '';
+                if (pendingAction.value?.type === 'ice_dissolve_boost') {
+                    return `强化 +${candidate.power} 威 · 花费 ${costLabel(candidate.payment_cost_options || candidate.payment_cost || {})}`;
+                }
                 const parts = [];
                 if (candidate.number) {
                     const current = findVisibleCard(candidate.instance_id);
@@ -3328,6 +3351,7 @@
             }
 
             function pendingConfirmLabel() {
+                if (pendingAction.value?.type === 'ice_dissolve_boost') return pendingSelected.value.length ? '追加强化' : '结束强化';
                 if (entryDevour.value) return '确认吞噬';
                 if (pendingAction.value?.max_select === 0 && !isDeckReorderPending()) return '确认';
                 if (!pendingSelected.value.length && pendingAction.value?.min_select === 0 && !isDeckReorderPending()) return '不选择 / 放弃发动';
@@ -3471,6 +3495,7 @@
                 const id = candidate.instance_id;
                 const idx = pendingSelected.value.indexOf(id);
                 if (idx >= 0) {
+                    if (pendingAction.value?.ui?.kind === 'load_distribution') loadDistribution.value = {};
                     pendingSelected.value.splice(idx, 1);
                 } else {
                     if (pendingAction.value?.ui?.unique_by === 'side' && candidate.side) {
@@ -3501,7 +3526,11 @@
                 sendClientLog('info', 'pending_selection_submitted', { type: pendingAction.value.type, count: pendingSelected.value.length });
                 const payload = { selected: [...pendingSelected.value] };
                 if (pendingAction.value.ui?.kind === 'trigger_order') return sendAction('resolve_action', payload);
-                if (pendingAction.value.ui?.kind === 'load_distribution') payload.load_distribution = Object.fromEntries(pendingSelected.value.map(id => [id, loadDistribution.value[id] || {}]));
+                if (pendingAction.value.ui?.kind === 'load_distribution') {
+                    payload.load_distribution = Object.fromEntries(loadPartners.value.map(c => [
+                        c.instance_id, { ...c.elements_gain, ...loadDistribution.value[c.instance_id] }
+                    ]));
+                }
                 if (pendingAction.value.ui?.kind === 'allocation') payload.allocations = Object.fromEntries(pendingSelected.value.map(id => [id, Number(allocationAmounts.value[id] || 0)]));
                 if (pendingAction.value.ui?.kind === 'resource_distribution') {
                     payload.payments = pendingSelected.value.flatMap(id => Object.entries(loadDistribution.value[id] || {}).filter(([,n])=>Number(n)>0).map(([resource,n])=>({instance_id:id, amount:Number(n), mode:resource==='life'?'life':'load', ...(resource==='life'?{}:{element:resource})})));
@@ -3539,6 +3568,10 @@
 
             function pendingSelectionCost() {
                 if (!pendingSelected.value.length) return {};
+                if (pendingAction.value.type === 'ice_dissolve_boost') {
+                    const chosen = pendingAction.value.candidates.find(c => c.instance_id === pendingSelected.value[0]);
+                    return chosen?.payment_cost_options || chosen?.payment_cost || {};
+                }
                 const costs = pendingSelected.value.map(id=>pendingAction.value.candidates.find(c=>c.instance_id===id)?.payment_cost).filter(Boolean);
                 if (!costs.length) return pendingAction.value.cost_options || pendingAction.value.cost || {};
                 const total = {};
@@ -4009,7 +4042,13 @@
                             ? `玩家${d.attacker+1} 使用咒术 ${d.skill.name}`
                             : `玩家${d.attacker+1} 施放 ${d.skill.name} 威力:${d.power}`);
                         break;
-                    case 'spell_reaction': addLog(`${d.card?.name || '响应咒术'} 使法术威力变为 ${d.power}`); break;
+                    case 'spell_reaction':
+                        if (d.effect === 'ice_dissolve_boost') {
+                            addLog(`${d.card?.name} 追加强化 +${d.boost_power} 威，${d.defense_use ? '防御' : '攻击'}总威力 ${d.power}`);
+                        } else {
+                            addLog(`${d.card?.name || '响应咒术'} 使${d.defense_use ? '防御' : '法术'}威力变为 ${d.power}`);
+                        }
+                        break;
                     case 'defense_success': addLog('防御成功！'); break;
                     case 'spell_hit': addLog(`${d.skill?.name || '法术'}命中${Number.isFinite(d.power) ? ` · 威力 ${d.power}` : ''} · 攻击 ${d.damage}`); break;
                     case 'adventure':
@@ -4251,7 +4290,7 @@
                 waitingHero, waitingCounts, playerName, resultKind, resultTitle, resultMotto, resultHero, resultSummary, slotStyle, squareAreaCells,
                 arenaElement, compactDock, fanRack, fanSize, fanPosition, poolPage, poolPages, poolCards, poolRack,
                 fanPage, fanSpread, fanLayout, fanPreviewID, fanPageCount, currentFanPage, fanCards, fanPreviewCard, showFanPreview, previewHand, changeFanPage, activateFanCard, navigateFan, selectedBattleCard,
-                publicEventLog, localLogOpen, resourceModes, skillNeedsTarget, castSpellWithoutTarget, railTab, mobileSection, openMobileSection, reloadMatch, allocationAmounts, imageFallback, actionDraft, actionBusy, decisionError, workspaceMode, decisionOwnerLabel, draftTitle, draftSummary, commitDraft, cancelDraft, guardInteraction, legacyURL, loadDistribution, setLoadDistribution, paymentAvailable, removePayment,
+                publicEventLog, localLogOpen, resourceModes, skillNeedsTarget, castSpellWithoutTarget, railTab, mobileSection, openMobileSection, reloadMatch, allocationAmounts, imageFallback, actionDraft, actionBusy, decisionError, workspaceMode, decisionOwnerLabel, draftTitle, draftSummary, commitDraft, cancelDraft, guardInteraction, legacyURL, loadDistribution, setLoadDistribution, loadPartners, partnerLoad, sharedElements, canTransferLoad, transferLoad, paymentAvailable, removePayment,
                 consumeSequence, canStartConsumeAll, toggleConsumeAll,
                 connected, connectionStatus, error,
                 gameState, mySlot, roomID, isSpectator, mulliganSubmitted, detailCard, hoverCard, recentDiscardCard, graveyardFlash, activePreviewCard,
@@ -4299,7 +4338,7 @@
                 entryDevour, entryDevourLabel, entryDevourProgress, pendingSelectionValid,
                 triggerSequence, moveTrigger, resetTriggerOrder,
                 isPendingPositionCandidate, pendingPositionLabel, pendingPositionCells,
-                pendingCanOverexert, isCounterPending, pendingOverexertUnits, pendingOverexertSelected, togglePendingOverexert,
+                pendingCanOverexert, pendingSelectionCost, isCounterPending, pendingOverexertUnits, pendingOverexertSelected, togglePendingOverexert,
                 isDeckReorderPending, pendingOrderedCandidates, movePendingCandidate, togglePendingBottom, isPendingBottom,
                 zoneLabel,
                 openPileView, closePileView, canActWithDetail,

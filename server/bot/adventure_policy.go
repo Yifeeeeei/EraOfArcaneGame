@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"maps"
 	"sort"
 	"strings"
 
@@ -199,6 +200,22 @@ func (p *Policy) riverMain(s state, opts map[string]game.DecisionCard) Decision 
 	sort.SliceStable(moves, func(i, j int) bool { return moves[i].score > moves[j].score })
 	if p.steps < 80 {
 		for _, m := range moves {
+			if m.move.Action == "cast_spell" {
+				if spell := s.You.find(text(m.move.Data["instance_id"])); spell != nil && spell.Number == "3621010" {
+					// A companion tapped for mana cannot pay the sacrifice.
+					for _, offering := range s.You.units() {
+						if !canOffer(s, offering) {
+							continue
+						}
+						available := maps.Clone(opts)
+						delete(available, offering.ID)
+						if a, ok := p.fund(s, available, m.move, m.cost); ok {
+							return Decision{a, m.reason}
+						}
+					}
+					continue
+				}
+			}
 			if a, ok := p.fund(s, opts, m.move, m.cost); ok {
 				return Decision{a, m.reason}
 			}
@@ -334,7 +351,9 @@ func (p *Policy) riverDeployScore(attack dawnPosition, c *card, boardSize, learn
 		}
 	case "gate", "c_cellar":
 		blast := dawnFind(s.You.Skills, "3621010")
-		if blast == nil || !attack.options[blast.ID].CanCast || !attack.payable(plus(c.Cost, attack.options[blast.ID].UseCost)) {
+		// Before the first offering arrives, the engine correctly marks the
+		// spell uncastable. We can still prepare an otherwise ready spell.
+		if !dawnReady(blast) || !attack.payable(plus(c.Cost, attack.options[blast.ID].UseCost)) {
 			break
 		}
 		// Set up the necklace before the sacrifice. If an expendable
@@ -458,9 +477,13 @@ func fearDemonOffering(s state, candidates []string) *card {
 	return nil
 }
 
+func canOffer(s state, unit *card) bool {
+	return !unit.Horizontal && unit.Type == "伙伴" && unit.Category == model.ElementShadow && unit.Position != nil && unit.Position.Row == s.You.front()
+}
+
 func hasOffering(s state) bool {
 	for _, unit := range s.You.units() {
-		if unit.Type == "伙伴" && unit.Category == model.ElementShadow && unit.Position != nil && unit.Position.Row == s.You.front() {
+		if canOffer(s, unit) {
 			return true
 		}
 	}

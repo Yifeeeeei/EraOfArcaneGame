@@ -326,6 +326,9 @@
         label = "伤害来源";
         note = target && "→ " + target;
       }
+    } else if (type === "spell_reaction" && d.effect === "ice_dissolve_boost") {
+      label = d.defense_use ? "追加防御强化" : "追加攻击强化";
+      note = join(`+${d.boost_power} 威`, `总威力 ${d.power}`);
     } else if (type === "load_loss") {
       note = join(target, `${d.element === "无" ? "奥术" : d.element} −${d.amount}`);
     } else if (type === "charge_change") {

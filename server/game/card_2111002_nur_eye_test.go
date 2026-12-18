@@ -129,3 +129,42 @@ func TestNurEyePrayerTiersAndLiveSpellStats(t *testing.T) {
 		})
 	}
 }
+
+func TestNurEyeUsesCurrentManaRangeForEachTarget(t *testing.T) {
+	e := setupEffectTest(t)
+	p := e.State.Players[0]
+	eye := e.newCardInstance(baseCard(t, "2111002"), 0, 1)
+	p.Equipment[0] = eye
+	eye.Statuses[nurEyeFireMark] = 6
+	own := placeUnit(baseCard(t, "1021002"), 0, 0, 2, e)
+	own.Statuses[StatusStealth] = 1
+	front := placeUnit(baseCard(t, "1021002"), 1, 0, 0, e)
+	back := placeUnit(baseCard(t, "1021002"), 1, 0, 2, e)
+	lure := placeUnit(baseCard(t, "1021002"), 1, 2, 2, e)
+	lure.Statuses["引魔"] = 1
+	hidden := placeUnit(baseCard(t, "1021002"), 1, 2, 0, e)
+	hidden.Statuses[StatusStealth] = 1
+	e.triggerPrayerAbilities(0)
+	choice := e.State.PendingAction
+	if choice == nil || choice.Type != "nur_eye_fire_damage" {
+		t.Fatal("expected a mandatory four-or-more-marker prayer")
+	}
+	allowed := map[string]bool{}
+	for _, c := range choice.Candidates {
+		allowed[c["instance_id"].(string)] = true
+	}
+	if !allowed[p.Hero.InstanceID] || !allowed[own.InstanceID] || !allowed[front.InstanceID] || !allowed[lure.InstanceID] ||
+		allowed[hidden.InstanceID] || allowed[back.InstanceID] || allowed[e.State.Players[1].Hero.InstanceID] {
+		t.Fatalf("wrong mana range: %+v", allowed)
+	}
+	for _, invalid := range []*CardInstance{back, hidden} {
+		if err := resolvePendingSelectionWithData(e, 0, []string{invalid.InstanceID}, nil); err == nil || e.State.PendingAction != choice {
+			t.Fatal("a rejected target must leave the damage choice open")
+		}
+	}
+	life := lure.CurrentLife
+	resolvePendingSelection(t, e, 0, lure.InstanceID)
+	if life-lure.CurrentLife != 2 || eye.Statuses[nurEyeFireMark] != 0 || eye.Statuses["火焰标记"] != 0 {
+		t.Fatalf("the chosen unit must take exactly two damage without refilling the Eye: life=%d marks=%v", lure.CurrentLife, eye.Statuses)
+	}
+}

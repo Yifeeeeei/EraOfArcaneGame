@@ -5130,7 +5130,7 @@ func TestRoyalConflictPermanentSkillCostAndGraveyardBurstEffects(t *testing.T) {
 	t.Run("dreamcatcher buffs learned spirit spells only", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
 		p0 := engine.State.Players[0]
-		spiritSpell := readySkill(baseCard(t, "3421101"), 0)
+		spiritSpell := readySkill(baseCard(t, "3421104"), 0)
 		shadowSpiritSpell := readySkill(baseCard(t, "3621105"), 0)
 		nonSpiritSpell := readySkill(baseCard(t, "3221103"), 0)
 		p0.Skills[0] = spiritSpell
@@ -6271,14 +6271,17 @@ func TestRoyalConflictUtilityCompanionAndHeroEffects(t *testing.T) {
 		if engine.State.PendingSpell == nil || engine.State.PendingSpell.TotalPower != firstSpell.Card.Power+2 {
 			t.Fatalf("1521101 should boost the spell attack that spends it, pending=%+v", engine.State.PendingSpell)
 		}
+		if spirit.Statuses[moonlitSpiritAuraSpentStatus] != 0 || engine.effectiveSpellPower(0, secondSpell, nil) != secondSpell.Card.Power+2 {
+			t.Fatal("1521101 must keep its aura during defense and additional boosts")
+		}
+		if err := engine.HandleAction(1, ActionMessage{Action: "no_defend", Data: map[string]any{}}); err != nil {
+			t.Fatalf("resolve moonlit boosted spell: %v", err)
+		}
 		if spirit.Statuses[moonlitSpiritAuraSpentStatus] != 1 {
 			t.Fatalf("1521101 should lose aura after friendly spell attack, statuses=%v", spirit.Statuses)
 		}
 		if got := engine.effectiveSpellPower(0, secondSpell, nil); got != secondSpell.Card.Power {
 			t.Fatalf("1521101 should not boost later spells after aura is spent, got=%d", got)
-		}
-		if err := engine.HandleAction(1, ActionMessage{Action: "no_defend", Data: map[string]any{}}); err != nil {
-			t.Fatalf("resolve moonlit boosted spell: %v", err)
 		}
 
 		enemyEngine := setupReportedBugEngine(t)
@@ -8241,6 +8244,8 @@ func TestRoyalConflictSimpleSkillEffects(t *testing.T) {
 		for i := range p0.Skills {
 			p0.Skills[i] = nil
 		}
+		engine.State.TurnNumber = 2
+		engine.State.IsFirstTurn = false
 		airFlow := NewCardInstance(baseCard(t, "3321110"), 0, engine.State.TurnNumber)
 		fireSkill := NewCardInstance(baseCard(t, "3121109"), 0, engine.State.TurnNumber)
 		airSkill := NewCardInstance(baseCard(t, "3321106"), 0, engine.State.TurnNumber)
@@ -11515,7 +11520,7 @@ func TestRoyalConflictIceSoulSealCancelCountersLowPowerBoosts(t *testing.T) {
 			TotalPower: 99,
 		}
 		done := false
-		if !engine.promptDefenseSpellCastCounters(1, 0, []*CardInstance{defense}, []*CardInstance{boost}, nil, func() { done = true }) {
+		if !engine.promptDefenseSpellCastCounters(0, []*CardInstance{defense}, []*CardInstance{boost}, nil, true, func() { done = true }) {
 			t.Fatalf("2221112 should open a counter window for low-power defense boost")
 		}
 		resolvePendingSelection(t, engine, 1, counter.InstanceID)

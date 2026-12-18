@@ -104,11 +104,15 @@ func TestMoonlitSpiritAndIllusionRequireMainAttack(t *testing.T) {
 			e.State.PendingSpell = &SpellCast{Skill: spell, AttackerID: 0}
 			data := map[string]any{"cast_player": 0, "attacker": 0, "purpose": string(tc.purpose), "boost_use": isBoostPurpose(tc.purpose)}
 			e.triggerEffects(TriggerOnSpellCast, spirit, spell, data)
-			if got := spirit.Statuses[moonlitSpiritAuraSpentStatus] > 0; got != tc.attack {
-				t.Errorf("月霞之灵 aura spent = %v", got)
+			if spirit.Statuses[moonlitSpiritAuraSpentStatus] != 0 {
+				t.Fatal("月霞之灵 lost its aura before the attack resolved")
 			}
 			if got := e.counterTrapConditionMet(illusion, TriggerOnSpellCast, spell, data); got != tc.attack {
 				t.Errorf("幻术卷轴 counter = %v", got)
+			}
+			e.completePendingSpell(e.State.PendingSpell)
+			if got := spirit.Statuses[moonlitSpiritAuraSpentStatus] > 0; got != tc.attack {
+				t.Errorf("月霞之灵 aura spent = %v", got)
 			}
 		})
 	}

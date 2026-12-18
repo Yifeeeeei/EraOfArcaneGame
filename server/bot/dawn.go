@@ -469,7 +469,7 @@ func (d dawnPosition) skillValue(c *card) int {
 			return 565
 		}
 	case dawnShelter:
-		if best := d.bestAlly(d.shelterValue); best > 0 && d.payable(plus(c.LearnCost, dawnLight(1))) {
+		if best := d.bestAlly(d.shelterValue); best > 0 && d.payable(plus(c.LearnCost, c.AttackCost)) {
 			return best + 5
 		}
 	case dawnHealing:

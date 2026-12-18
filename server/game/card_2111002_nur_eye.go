@@ -2,6 +2,7 @@ package game
 
 import (
 	"eraofarcane/model"
+	"fmt"
 )
 
 type Card2111002NurEye struct{ AlwaysActive }
@@ -12,17 +13,15 @@ func (Card2111002NurEye) Name() string { return "努尔之眼" }
 
 func (Card2111002NurEye) IsPrayerAbility() bool { return true }
 
-func (Card2111002NurEye) MatchesDamage(ctx *EffectContext, event DamageEvent) bool {
-	return event.Amount > 0 && event.IsFire() && !(event.Kind == "effect" && event.Source != nil && event.Source.Card != nil && event.Source.Card.Number == ctx.Source.Card.Number)
+func (eye Card2111002NurEye) MatchesDamage(_ *EffectContext, event DamageEvent) bool {
+	fromEye := event.Kind == "effect" && event.Source != nil && event.Source.Card != nil && event.Source.Card.Number == eye.ID()
+	return event.Amount > 0 && event.IsFire() && !fromEye
 }
 
 func (Card2111002NurEye) DamageScope() DamageScope { return DamageAny }
 
 func (eye Card2111002NurEye) OnDamaged(ctx *EffectContext, event DamageEvent) error {
-	if event.Amount > 0 && event.IsFire() {
-		if event.Kind == "effect" && event.Source != nil && event.Source.Card != nil && event.Source.Card.Number == eye.ID() {
-			return nil
-		}
+	if eye.MatchesDamage(ctx, event) {
 		ctx.Source.Statuses[nurEyeFireMark] += event.Amount
 		ctx.Source.Statuses["火焰标记"] = ctx.Source.Statuses[nurEyeFireMark]
 	}
@@ -44,16 +43,22 @@ func (Card2111002NurEye) OnPerTurn(ctx *EffectContext) error {
 	case 3:
 		addNurEyeTurnSpellBonus(ctx, TempModCurrentTurnElementDamage, 1)
 	default:
-		candidates := append(ctx.Engine.friendlyUnits(ctx.PlayerID, true, nil), ctx.Engine.enemyUnits(ctx.PlayerID, true, nil)...)
-		ctx.Engine.SetPendingAction(ctx.PlayerID, "nur_eye_fire_damage", "努尔之眼:选择1个单位造成2点火焰伤害", candidates, 1, 1, func(selected []string) {
-			for _, ps := range ctx.Engine.State.Players {
-				target := ctx.Engine.findUnitOnGrid(ps, firstSelected(selected))
-				if target != nil {
-					ctx.DealDamage(target, 2)
-					return
+		candidates := ctx.Engine.alliedUnits(ctx.PlayerID, true, nil)
+		for _, unit := range ctx.Engine.enemyUnitsInSpellRange(ctx.PlayerID) {
+			candidates = append(candidates, candidateInfo(unit, "unit", "enemy"))
+		}
+		if len(candidates) == 0 {
+			return nil
+		}
+		ctx.Engine.SetPendingActionWithError(ctx.PlayerID, "nur_eye_fire_damage", "努尔之眼:选择法力范围内1个单位造成2点火焰伤害", candidates, 1, 1, nil, false,
+			func(selected []string, _ map[string]any) error {
+				target := selectedUnitFromCandidates(ctx.Engine, selected, candidates)
+				if target == nil || target.Position == nil || !ctx.Engine.isInSpellRangeOn(ctx.PlayerID, target.OwnerID, target.Position.Col, target.Position.Row, false) {
+					return fmt.Errorf("努尔之眼的目标不在法力范围内")
 				}
-			}
-		})
+				ctx.DealDamage(target, 2)
+				return nil
+			})
 	}
 	return nil
 }

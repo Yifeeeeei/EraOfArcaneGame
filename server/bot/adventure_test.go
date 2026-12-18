@@ -208,7 +208,7 @@ func TestRiverGateKeepsEnoughShadowForBlast(t *testing.T) {
 		{ID: "slave", Number: "1621008", Type: "伙伴", Category: model.ElementShadow, MaxLife: 3, Cost: map[string]int{"暗": 1}},
 	}
 	opts := map[string]game.DecisionCard{
-		"blast": {CanCast: true, UseCost: map[string]int{"暗": 2}},
+		"blast": {UseCost: map[string]int{"暗": 2}},
 		"slave": {CanSummon: true}, "knight": {CanSummon: true},
 	}
 	if d := p.riverMain(s, opts); d.Action.Action != "summon" || d.Action.Data["instance_id"] != "slave" || number(d.Action.Data["row"]) != 0 {
@@ -217,8 +217,20 @@ func TestRiverGateKeepsEnoughShadowForBlast(t *testing.T) {
 	slave := s.You.Hand[1]
 	slave.Position = &game.Position{Col: 1}
 	s.You.Units[1][0], s.You.Hand, s.You.Elements["暗"] = slave, s.You.Hand[:1], 2
+	slave.Horizontal = true
+	if hasOffering(s) {
+		t.Fatal("a just-summoned horizontal companion cannot pay for Blood Demon Blast")
+	}
+	slave.Horizontal = false
+	opts["blast"] = game.DecisionCard{CanCast: true, UseCost: map[string]int{"暗": 2}}
 	if d := p.riverMain(s, opts); d.Action.Action != "cast_spell" || d.Reason != "血魔爆" {
 		t.Fatalf("spent remaining shadow on another summon: %+v", d)
+	}
+	s.You.Elements["暗"] = 1
+	s.You.Hand = nil
+	opts[slave.ID] = game.DecisionCard{CanConsume: true, ConsumeGain: map[string]int{"暗": 1}}
+	if d := p.riverMain(s, opts); d.Action.Action != "end_turn" {
+		t.Fatalf("must not tap the only offering to fund its own sacrifice: %+v", d)
 	}
 }
 

@@ -1973,6 +1973,26 @@
 .pending-info {
   margin: 10px 0;
 }
+.communion-load {
+  text-align: center;
+  margin: 8px 0;
+  padding: 8px 0;
+  border-block: 1px solid var(--arcane-line);
+}
+.communion-pair, .communion-row {
+  display: grid;
+  gap: 5px;
+  align-items: center;
+  grid-template-columns: 1fr 1fr;
+}
+.communion-pair small { display: block; opacity: .75; font-weight: normal; }
+.communion-row {
+  grid-template-columns: 1fr 36px minmax(42px,auto) 36px 1fr;
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.communion-row .mini-btn { min-height: 28px; font-size: 16px; }
+.communion-row .mini-btn:disabled { opacity: .35; }
 .load-distribution label {
   font-size: 11px;
   display: flex;

@@ -26,11 +26,13 @@ func (Card3221008IceDissolve) OnSpellReaction(ctx *EffectContext, spell *SpellCa
 		candidates = append(candidates, map[string]any{
 			"instance_id": source.InstanceID,
 			"name":        source.CardName,
+			"number":      source.CardNumber,
+			"side":        "enemy",
 			"power":       source.Power,
 			"is_main":     source.IsMain,
 		})
 	}
-	ctx.Engine.SetPendingAction(ctx.PlayerID, "ice_dissolve_power_source", "冰封消解:选择1个法术威力变为0", candidates, 1, 1, func(selected []string) {
+	ctx.Engine.SetPendingAction(ctx.PlayerID, "ice_dissolve_power_source", "冰封消解 · 选择一个威力来源归零，对方仍可强化", candidates, 1, 1, func(selected []string) {
 		if len(selected) == 0 {
 			return
 		}

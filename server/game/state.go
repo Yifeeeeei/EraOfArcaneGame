@@ -482,9 +482,11 @@ type SpellCast struct {
 	defensePower        int
 	attackPowerBonuses  spellPowerBonuses
 	defensePowerBonuses spellPowerBonuses
+	dissolvedPower      map[string]bool // Sources zeroed for this spell battle only.
 	// Number of earlier casts of this card number, excluding this committed cast.
 	priorSameNumberCasts *int
 	usedDefenseSpells    []*CardInstance
+	afterResolution      []func()
 	resolutions          []*resolutionFrame
 }
 

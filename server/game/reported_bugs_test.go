@@ -11048,7 +11048,7 @@ func TestHighRiskCompanionAndHeroSemantics(t *testing.T) {
 		}
 	})
 
-	t.Run("hero passive cards participate in field triggers", func(t *testing.T) {
+	t.Run("No Face checks the field once at prayer, never on entry", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
 		p0 := engine.State.Players[0]
 		noFace := NewCardInstance(baseCard(t, "4011002"), 0, 1)
@@ -11059,8 +11059,12 @@ func TestHighRiskCompanionAndHeroSemantics(t *testing.T) {
 
 		engine.triggerFieldEffectsWithData(TriggerOnUnitEnter, 0, entering, map[string]any{"entered_player": 0})
 
+		if noFace.CurrentLife != noFace.Card.Life {
+			t.Fatal("matching friendly entry should no longer hurt No Face")
+		}
+		engine.triggerPrayerAbilities(0)
 		if noFace.CurrentLife != noFace.Card.Life-1 {
-			t.Fatalf("No Face should damage its hero on same-element friendly entry, life=%d", noFace.CurrentLife)
+			t.Fatalf("matching categories should cause one point at prayer, life=%d", noFace.CurrentLife)
 		}
 	})
 

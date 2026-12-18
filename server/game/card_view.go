@@ -550,6 +550,9 @@ func (e *Engine) projectCardForPlayer(ps *PlayerState, card *CardInstance, isOwn
 		}
 		info["requires_extra_target"] = card.Card.Number == "3321001" || card.Card.Number == "3621107"
 		info["extra_target_can_repeat"] = e.allowsSameSpellExtraTarget(ps, card)
+		if info["can_attack"] == true && e.validateSkillUsePermissionModifiers(card, skillPurposeAttack) != nil {
+			info["can_attack"] = false
+		}
 		if e.validateSkillUsePermissionModifiers(card, skillPurposeDefend) != nil {
 			info["can_defend"] = false
 		}
@@ -750,4 +753,5 @@ func (e *Engine) refreshPendingSpellPowerForModifiedSkill(playerID int, skill *C
 	}
 	powerTargets := append([]SpellTarget{spell.Target}, spell.ExtraTargets...)
 	spell.TotalPower, spell.PowerSources = e.attackSpellPower(playerID, spell.Skill, spell.BoostSkills, spell.attackPowerBonuses, powerTargets...)
+	spell.keepDissolvedPowerZero()
 }

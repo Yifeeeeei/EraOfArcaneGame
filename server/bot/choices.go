@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"eraofarcane/game"
 	"maps"
+	"slices"
 	"sort"
 )
 
@@ -14,6 +15,9 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 	}
 	if pa.Type == "entry_devour" {
 		return p.chooseEntryDevour(pa)
+	}
+	if pa.Type == "ice_dissolve_boost" {
+		return p.chooseIceBoost(s, opts)
 	}
 	if p.profile == DreamWaterProfileID {
 		if decision, ok := p.dreamChoice(newDreamPosition(s, opts)); ok {
@@ -43,6 +47,9 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 		}
 		if ci.Type == "人物" {
 			score += 100
+		}
+		if pa.Type == "nur_eye_fire_damage" && text(c["side"]) != "enemy" {
+			return -10000
 		}
 		if pa.Type == "swordsmanship_teacher_buff" && ci.Position != nil {
 			score += 100 - ci.Position.Row*40 + ci.Life*3
@@ -145,12 +152,11 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 			}
 		case "load_distribution":
 			distribution := map[string]any{}
-			for _, id := range selected {
-				element := "火"
-				if p.isThunderlight() {
-					element = "气"
+			for _, candidate := range candidates {
+				id := text(candidate["instance_id"])
+				if slices.Contains(selected, id) {
+					distribution[id] = elements(candidate["elements_gain"])
 				}
-				distribution[id] = map[string]int{element: 1}
 			}
 			data["load_distribution"] = distribution
 		case "resource_distribution":
@@ -222,6 +228,53 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 	// A broken/unsupported mandatory callback must never spin forever. This is
 	// a visible terminal failure, not a fabricated successful rules resolution.
 	return Decision{action("surrender", nil), "AI 异常退出：强制选择的默认方案均被规则拒绝，请保留房间日志"}
+}
+
+// Restore the attack's declared power or reach the defense threshold.
+// Do not spend another card once the goal is met.
+func (p *Policy) chooseIceBoost(s state, opts map[string]game.DecisionCard) Decision {
+	pa := s.Pending
+	goal := number(pa.Context["initial_power"])
+	if pa.Context["defending"] == true {
+		goal = number(pa.Context["required_power"])
+	}
+	gap := goal - number(pa.Context["power"])
+	best := Decision{action("resolve_action", map[string]any{"decision_id": pa.ID, "selected": []string{}}), "结束强化，保留剩余法术"}
+	if gap <= 0 {
+		return best
+	}
+	if pa.Context["defending"] == true {
+		possible := 0
+		for _, candidate := range pa.Candidates {
+			possible += number(candidate["power"])
+		}
+		if possible < gap {
+			return best
+		}
+	}
+	bestScore := 0
+	for _, card := range pa.Candidates {
+		power := number(card["power"])
+		cost := elements(card["payment_cost"])
+		if card["can_select"] == false || power <= 0 {
+			continue
+		}
+		pay, units, ok := defensivePayment(s, opts, cost, pa.Overexert)
+		if !ok || (!pa.Overexert && len(units) > 0) {
+			continue
+		}
+		data := map[string]any{"decision_id": pa.ID, "selected": []string{text(card["instance_id"])}, "payment": pay}
+		if pa.Overexert {
+			data["overexert_ids"] = units
+		}
+		move := action("resolve_action", data)
+		score := 20*min(power, gap) - 2*sum(cost) - len(units)
+		if score > bestScore && !p.blocked[Fingerprint(move)] {
+			bestScore = score
+			best = Decision{move, "冰封消解后追加法术强化"}
+		}
+	}
+	return best
 }
 
 func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
