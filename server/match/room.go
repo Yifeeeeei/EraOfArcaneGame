@@ -621,6 +621,7 @@ func (r *Room) StartGame() error {
 		seats[i] = game.MatchSeat{
 			Name: player.Name, Deck: player.Deck, IsBot: player.IsBot,
 			DreamWaterChallenge: player.botProfile == bot.DreamWaterProfileID,
+			Enhancement:         bot.EnhancementForProfile(player.botProfile),
 		}
 	}
 	tutorial := r.tutorial

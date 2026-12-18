@@ -333,10 +333,17 @@
             }
             function chooseRoomBot(seat) {
                 ArcaneUI.dialog('添加 AI',
-                    '<form><label class="setting-row">AI 卡组<select name="profile" required></select></label><div class="dialog-footer"><button type="submit" class="btn btn-primary">添加</button></div></form>',
+                    '<form><label class="setting-row">AI 卡组<select name="profile" required></select></label><p class="setting-order-help" aria-live="polite"></p><div class="dialog-footer"><button type="submit" class="btn btn-primary">添加</button></div></form>',
                     (host, close) => {
                         const select = host.querySelector('select');
                         for (const profile of ArcaneBotProfiles) select.add(new Option(profile.name, profile.id));
+                        const details = host.querySelector('.setting-order-help');
+                        const describe = () => {
+                            const profile = ArcaneBotProfiles[select.selectedIndex];
+                            details.textContent = [profile.description, profile.enhancement].filter(Boolean).join(' ');
+                        };
+                        select.addEventListener('change', describe);
+                        describe();
                         host.querySelector('form').addEventListener('submit', event => {
                             event.preventDefault();
                             roomLobbyAction('room_add_bot', {seat, profile: select.value});

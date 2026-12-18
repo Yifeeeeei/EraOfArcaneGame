@@ -54,21 +54,22 @@ func (e *Engine) decisionSpellTargetsInArea(ps *PlayerState, skill *CardInstance
 					base.StrongerImpacts = e.decisionSpellImpacts(player, skill, damage, affected)
 				}
 				targets = append(targets, e.withDecisionTerrainHits(player, owner, skill, variant, base, considerBuff))
-				if own || !e.hasNextDriveSpellExtraTarget(ps, skill) {
+				if own || !(spellOffersExtraTarget(skill) || e.hasNextDriveSpellExtraTarget(ps, skill)) {
 					continue
 				}
 				for _, extra := range e.getAllFieldCards(e.State.Players[owner]) {
 					if extra.Position == nil {
 						continue
 					}
-					t := SpellTarget{Type: "unit", Position: *extra.Position}
+					t := SpellTarget{Type: "unit", Position: *extra.Position, OwnerID: variant.OwnerID}
 					if e.validateSpellExtraTargetForSkill(player, skill, variant, t, e.skillHasPierce(player, skill)) != nil {
 						continue
 					}
 					expanded := base
 					expanded.ExtraTarget = extra.Position
-					group := append(append([]*CardInstance{}, affected...), extra)
-					expanded.Impacts = e.decisionSpellImpacts(player, skill, base.Damage, group)
+					group := e.spellHitUnits(player, owner, skill, variant, []SpellTarget{t})
+					expanded.Damage = e.effectiveSpellDamage(player, skill, max(0, attack), nil, group)
+					expanded.Impacts = e.decisionSpellImpacts(player, skill, expanded.Damage, group)
 					if considerBuff {
 						damage := e.effectiveSpellDamage(player, skill, max(0, attack+1), nil, group)
 						expanded.StrongerImpacts = e.decisionSpellImpacts(player, skill, damage, group)

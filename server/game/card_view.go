@@ -548,7 +548,7 @@ func (e *Engine) projectCardForPlayer(ps *PlayerState, card *CardInstance, isOwn
 			info["power"] = e.currentSpellPower(card)
 			e.addCurrentSpellAttack(info, card)
 		}
-		info["requires_extra_target"] = card.Card.Number == "3321001" || card.Card.Number == "3621107"
+		info["requires_extra_target"] = spellOffersExtraTarget(card)
 		info["extra_target_can_repeat"] = e.allowsSameSpellExtraTarget(ps, card)
 		if info["can_attack"] == true && e.validateSkillUsePermissionModifiers(card, skillPurposeAttack) != nil {
 			info["can_attack"] = false

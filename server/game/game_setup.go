@@ -5,11 +5,21 @@ import (
 	"fmt"
 )
 
+// BotEnhancement is assigned by the server from the chosen practice profile.
+// A deck alone never enables a benefit.
+type BotEnhancement string
+
+const (
+	BotCorrosion BotEnhancement = "corrosion"
+	BotRedMoon   BotEnhancement = "red_moon"
+)
+
 type MatchSeat struct {
 	Name                string
 	Deck                *model.Deck
 	IsBot               bool
 	DreamWaterChallenge bool
+	Enhancement         BotEnhancement
 }
 
 // SetupTeamGame uses seats 0–1 against seats 2–3. A negative first team is
@@ -72,7 +82,10 @@ func (e *Engine) setupMatch(mode MatchMode, seats []MatchSeat, firstPlayer int, 
 	for i, seat := range seats {
 		player := NewPlayerState(i, seat.Name, seat.Deck)
 		player.IsBot = seat.IsBot
-		player.dreamWaterChallenge = seat.IsBot && seat.DreamWaterChallenge
+		if seat.IsBot && e.adventure == nil {
+			player.dreamWaterChallenge = seat.DreamWaterChallenge
+			player.botEnhancement = seat.Enhancement
+		}
 		e.State.Players[i] = player
 		e.initPlayerCards(player, 0)
 	}

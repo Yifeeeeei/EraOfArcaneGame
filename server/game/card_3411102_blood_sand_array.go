@@ -10,6 +10,13 @@ type Card3411102BloodSandArray struct{ AlwaysActive }
 func (Card3411102BloodSandArray) ID() string   { return "3411102" }
 func (Card3411102BloodSandArray) Name() string { return "蔽天阵 血沙" }
 
+func (Card3411102BloodSandArray) ModifySelfCardPlayCost(ctx *EffectContext, cost map[string]int) {
+	if ctx.Engine.State.Players[ctx.PlayerID].botEnhancement == BotCorrosion {
+		reduceCost(cost, model.ElementEarth, 1)
+		reduceCost(cost, model.ElementShadow, 1)
+	}
+}
+
 const bloodSandArrayMarkerStatus = "蔽天阵 血沙标记物"
 
 type bloodSandPayment struct {
@@ -59,6 +66,8 @@ func (Card3411102BloodSandArray) OnTurnStartFor(ctx *EffectContext, playerID int
 		id := fmt.Sprintf("%s:%s", card.InstanceID, payment.element)
 		candidate := candidateInfo(card, zone, "own")
 		candidate["instance_id"] = id
+		candidate["source_instance_id"] = card.InstanceID
+		candidate["load_element"] = payment.element
 		candidate["name"] = fmt.Sprintf("%s：%s", card.Card.Name, label)
 		candidates = append(candidates, candidate)
 		payments[id] = payment

@@ -50,7 +50,6 @@ func (e *Engine) SetupAdventureGame(seats [2]MatchSeat, firstPlayer int, cfg Adv
 		firstPlayer = e.randomIntn(2)
 	}
 	seats[1].Name, seats[1].IsBot = enc.Enemy, true
-	seats[0].DreamWaterChallenge, seats[1].DreamWaterChallenge = false, false
 	cfg.Route = slices.Clone(cfg.Route)
 	cfg.Relics = append([]string{}, cfg.Relics...)
 	journey := content.ByNode(cfg.Node).Journey.ID

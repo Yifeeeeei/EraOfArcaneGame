@@ -258,6 +258,7 @@
   height: 100%;
   object-fit: cover;
 }
+.solo-enhancement { display: block; color: var(--arcane-gold-bright); }
 .solo-description { min-height: 52px; font-size: 14px; line-height: 1.8; margin: 16px 0; color: #c6bc9f; }
 .lobby-layout--tutorial { grid-template-columns: minmax(0, clamp(960px, 63vw, 1260px)); }
 .tutorial-entry { display: grid; grid-template-columns: 36% 1fr; padding: 0; }

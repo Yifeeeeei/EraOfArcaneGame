@@ -273,7 +273,7 @@ func TestDreamChangesRangeTowardRemainingLoads(t *testing.T) {
 }
 
 func TestSharedDefenseValuesFreezeAndSpellsWithEffectDamage(t *testing.T) {
-	for _, profile := range []string{ProfileID, ThunderlightProfileID, DawnProfileID, DreamWaterProfileID} {
+	for _, profile := range []string{ProfileID, ThunderlightProfileID, DawnProfileID, DreamWaterProfileID, CorrosionProfileID, RedMoonProfileID} {
 		for _, number := range []string{"3221108", "3121111"} {
 			t.Run(profile+"/"+number, func(t *testing.T) {
 				e := scenario(t)

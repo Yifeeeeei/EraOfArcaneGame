@@ -3,6 +3,7 @@
 package bot
 
 import (
+	"eraofarcane/game"
 	"eraofarcane/model"
 	"fmt"
 )
@@ -29,6 +30,14 @@ const DreamWaterProfileID = "royal-dream-water-v1"
 const DreamWaterDeckRevision = DeckRevision
 const DreamWaterDeckCode = "4211002 // 1021007 1211001 1211102 1211103 1221001 1221001 1221007 1221007 1221010 1221010 1221011 1221012 1221012 1221014 1221014 1221104 1221112 1221112 1221115 2021003 2021101 2021101 2211001 2221001 2221001 2221007 2221014 2221101 2221101 2221107 // 3211101 3221002 3221003 3221007 3221008 3221101 3221102 3221103 3221108 3221109 // 2201101 2201102 2201103 3201001"
 
+const CorrosionProfileID = "royal-corrosion-earth-v1"
+const CorrosionDeckRevision = DeckRevision
+const CorrosionDeckCode = "4411101 // 1421010 1421010 1421014 1421014 1421102 1421102 1421103 1421103 1421104 1421105 1421105 1421106 1421106 1421107 1421107 1421108 1421108 2411101 2421007 2421102 2421104 2421105 2421105 2421107 2421108 2421109 2411102 2421112 1421115 1421003 // 3421004 3421011 3421012 3421101 3421103 3421104 3421105 3421106 3411102 3421003 // 1401101"
+
+const RedMoonProfileID = "royal-red-moon-v1"
+const RedMoonDeckRevision = DeckRevision
+const RedMoonDeckCode = "4611101 // 1021014 1611001 1611101 1611102 1611103 1621001 1621002 1621002 1621003 1621008 1621008 1621009 1621009 1621011 1621011 1621012 1621101 1621101 1621108 1621109 1621109 1621110 1621111 1621113 1621113 2611002 2621012 2621101 2621101 2621105 // 3021004 3611101 3621002 3621003 3621007 3621013 3621101 3621104 3621106 3621107 // 1601101 3601101"
+
 type Profile struct {
 	ID, Name, DeckCode, DeckRevision string
 }
@@ -42,10 +51,26 @@ func LookupProfile(id string) (Profile, error) {
 	case DawnProfileID:
 		return Profile{DawnProfileID, "破晓光 · 蕾曦娅", DawnDeckCode, DawnDeckRevision}, nil
 	case DreamWaterProfileID:
-		return Profile{DreamWaterProfileID, "幻梦水 · 沃尔波特（挑战）", DreamWaterDeckCode, DreamWaterDeckRevision}, nil
+		return Profile{DreamWaterProfileID, "幻梦水 · 沃尔波特（强化）", DreamWaterDeckCode, DreamWaterDeckRevision}, nil
+	case CorrosionProfileID:
+		return Profile{CorrosionProfileID, "腐蚀地 · 杰德（强化）", CorrosionDeckCode, CorrosionDeckRevision}, nil
+	case RedMoonProfileID:
+		return Profile{RedMoonProfileID, "红月暗 · 休伯特（强化）", RedMoonDeckCode, RedMoonDeckRevision}, nil
 	default:
 		return Profile{}, fmt.Errorf("unknown AI profile")
 	}
+}
+
+// EnhancementForProfile maps the server-selected opponent to its seat rules.
+// Choosing the same deck in a human seat never grants these adjustments.
+func EnhancementForProfile(id string) game.BotEnhancement {
+	switch id {
+	case CorrosionProfileID:
+		return game.BotCorrosion
+	case RedMoonProfileID:
+		return game.BotRedMoon
+	}
+	return ""
 }
 
 func NewForProfile(id string) (*Policy, error) {

@@ -159,7 +159,7 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 		}
 	}
 	extraTargets := make([]SpellTarget, 0, 1)
-	if (options.AllowExtraTarget || e.hasNextDriveSpellExtraTarget(ps, skill)) && hasExtraTarget {
+	if hasExtraTarget && (spellOffersExtraTarget(skill) || e.hasNextDriveSpellExtraTarget(ps, skill)) {
 		extra := SpellTarget{Type: "unit", Position: extraTargetPos, OwnerID: target.OwnerID}
 		if err := e.validateSpellExtraTargetForSkill(playerID, skill, target, extra, hasPierce); err != nil {
 			return err

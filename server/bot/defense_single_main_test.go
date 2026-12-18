@@ -8,7 +8,7 @@ import (
 )
 
 func TestDuelPoliciesSelectOneMainAndAHandScrollBoost(t *testing.T) {
-	for _, profile := range []string{ProfileID, ThunderlightProfileID, DawnProfileID, DreamWaterProfileID} {
+	for _, profile := range []string{ProfileID, ThunderlightProfileID, DawnProfileID, DreamWaterProfileID, CorrosionProfileID, RedMoonProfileID} {
 		for _, kind := range []string{"skill", "scroll"} {
 			t.Run(profile+"/"+kind, func(t *testing.T) {
 				e := scenario(t)

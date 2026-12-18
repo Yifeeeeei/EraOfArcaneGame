@@ -316,7 +316,10 @@
           <div v-if="selectedSoloHero" :key="selectedSoloId" class="solo-opponent-cover">
             <img v-bind="artAttrs(selectedSoloHero)" @error="imageError" :alt="selectedSoloHero.name">
           </div>
-          <p class="solo-description">{{ selectedSoloOpponent?.description }}</p>
+          <p class="solo-description" aria-live="polite">
+            {{ selectedSoloOpponent?.description }}
+            <span v-if="selectedSoloOpponent?.enhancement" class="solo-enhancement">{{ selectedSoloOpponent.enhancement }}</span>
+          </p>
           <p v-if="!selectedDeck" class="muted solo-caption">请先选择出战卡组。</p>
           <button class="btn btn-primary enter-match" @click="createRoom(true)" :disabled="busy || !selectedDeck || !selectedSoloOpponent" data-solo-start>{{ busy ? '正在准备…' : '开始单人对局' }}</button>
         </section>

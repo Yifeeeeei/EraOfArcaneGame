@@ -4,12 +4,11 @@ package game
 // hooks customize common casting operations without adding card-number branches
 // to the cast handler. Commit and ResolveInstead must not fail validation.
 type SpellCastOptions struct {
-	Pierce           bool
-	AllowExtraTarget bool
-	ExtraTargets     func(hasPierce bool) ([]SpellTarget, error)
-	Discount         int
-	Commit           func()
-	ResolveInstead   func()
+	Pierce         bool
+	ExtraTargets   func(hasPierce bool) ([]SpellTarget, error)
+	Discount       int
+	Commit         func()
+	ResolveInstead func()
 }
 
 type SpellPreparationBehavior interface {

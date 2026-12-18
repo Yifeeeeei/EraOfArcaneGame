@@ -13,6 +13,16 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 	if pa == nil {
 		return Decision{}
 	}
+	switch p.profile {
+	case CorrosionProfileID:
+		if decision, ok := p.corrosionChoice(s, opts); ok {
+			return decision
+		}
+	case RedMoonProfileID:
+		if decision, ok := p.redMoonChoice(s, opts); ok {
+			return decision
+		}
+	}
 	if pa.Type == "entry_devour" {
 		return p.chooseEntryDevour(pa)
 	}
@@ -41,6 +51,9 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 		var ci card
 		raw, _ := json.Marshal(c)
 		_ = json.Unmarshal(raw, &ci)
+		if pa.Type == "blood_sand_array_payment" || pa.Type == "rotten_ancient_tree_heart_remove_load" {
+			return fieldPaymentValue(&ci, text(c["load_element"]))
+		}
 		score := p.keepValue(&ci, s)
 		if text(c["side"]) == "enemy" || number(c["owner"]) == s.Opponent.ID && c["owner"] != nil {
 			score = targetScore(&ci, s, 1, false, false)
@@ -228,6 +241,33 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 	// A broken/unsupported mandatory callback must never spin forever. This is
 	// a visible terminal failure, not a fabricated successful rules resolution.
 	return Decision{action("surrender", nil), "AI 异常退出：强制选择的默认方案均被规则拒绝，请保留房间日志"}
+}
+
+// Losing spare life on a companion usually costs less than permanently
+// reducing income. Never sacrifice the hero when another payment exists.
+func fieldPaymentValue(c *card, element string) int {
+	if element == "" {
+		if c.Type == "人物" {
+			if c.Life <= 1 {
+				return -1000
+			}
+			return c.Life*5 - 22
+		}
+		if c.Life > 1 {
+			return 40 + c.Life - sum(c.Gain)
+		}
+		return -30 - sum(c.Gain)
+	}
+	if c.Type == "人物" {
+		return -15
+	}
+	if c.Number == "1421105" { // 失活的根须 regains its load at prayer.
+		return 80
+	}
+	if c.Statuses["冻结"] > 0 || c.Statuses["眩晕"] > 0 {
+		return 25
+	}
+	return 12 - sum(c.Gain)
 }
 
 // Restore the attack's declared power or reach the defense threshold.

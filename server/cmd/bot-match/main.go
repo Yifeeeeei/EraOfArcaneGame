@@ -144,6 +144,7 @@ func run() error {
 		seats[i] = game.MatchSeat{
 			Name: profile.Name, Deck: decks[i], IsBot: true,
 			DreamWaterChallenge: profile.ID == bot.DreamWaterProfileID,
+			Enhancement:         bot.EnhancementForProfile(profile.ID),
 		}
 	}
 	if matchMode == game.ModeTeams {

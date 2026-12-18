@@ -14,7 +14,9 @@ const soloProfiles = {
   'royal-fire-aggro-v1': { label: '快攻火', hero: '4111002' },
   'royal-thunderlight-midrange-v1': { label: '雷光气', hero: '4311101' },
   'royal-dawn-light-v1': { label: '破晓光', hero: '4511003' },
-  'royal-dream-water-v1': { label: '幻梦水', hero: '4211002' },
+  'royal-dream-water-v1': { label: '幻梦水', hero: '4211002', enhanced: '心海迷离' },
+  'royal-corrosion-earth-v1': { label: '腐蚀地', hero: '4411101', enhanced: '蔽天阵 血沙' },
+  'royal-red-moon-v1': { label: '红月暗', hero: '4611101', enhanced: '冷却减少 1' },
 };
 async function api(route, data) {
   const response = await fetch(base + route, data === undefined ? {} : {
@@ -150,8 +152,11 @@ async function solo(browser, profile = 'royal-fire-aggro-v1') {
   assert(await page.locator('.room-browser').count() === 0, 'single-player mode contains multiplayer rooms');
   assert(soloRequests === 0, 'opening single-player mode created a room');
   const opponentMenu = page.locator('#solo-opponent');
-  for (const [id, { hero }] of Object.entries(soloProfiles)) {
+  for (const [id, { hero, enhanced }] of Object.entries(soloProfiles)) {
     await opponentMenu.selectOption(id);
+    const selected = await opponentMenu.locator('option:checked').innerText();
+    assert(selected.includes('（强化）') === Boolean(enhanced), 'wrong enhancement label for ' + id);
+    if (enhanced) assert((await page.locator('.solo-description').innerText()).includes(enhanced), 'missing opponent rule for ' + id);
     await page.waitForFunction(number => {
       const covers = document.querySelectorAll('.solo-opponent-cover img');
       return covers.length === 1 && covers[0].getAttribute('src').includes(`/${number}.`);

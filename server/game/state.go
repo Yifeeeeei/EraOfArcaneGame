@@ -190,6 +190,7 @@ type PlayerState struct {
 	friendlyUnitDamageThisTurn int
 
 	dreamWaterChallenge    bool
+	botEnhancement         BotEnhancement
 	mindSeaOpeningCastUsed bool
 
 	// Legacy charge pool. Do not use this for 精通; mastery is a per-card

@@ -8,6 +8,17 @@ type SpellAffectedUnitsBehavior interface {
 	AffectedSpellUnits(*EffectContext, int, SpellTarget) ([]*CardInstance, bool)
 }
 
+// OptionalExtraTargetBehavior describes a spell's own second selection.
+// The client, decision previews and cast validation all use this pure query.
+type OptionalExtraTargetBehavior interface {
+	HasActiveExtraTarget(*CardInstance) bool
+}
+
+func spellOffersExtraTarget(skill *CardInstance) bool {
+	b, ok := cardBehavior(skill).(OptionalExtraTargetBehavior)
+	return ok && b.HasActiveExtraTarget(skill)
+}
+
 type SpellTargetExpansionBehavior interface {
 	HasActiveSpellTargetExpansion(*CardInstance) bool
 	ExpandSpellTargets(*EffectContext, SpellTarget, []SpellTarget, []*CardInstance) []SpellTarget
