@@ -18386,7 +18386,7 @@ func (CardDef3411102) Card() model.Card {
 		Type:            "技能",
 		Name:            "蔽天阵 血沙",
 		Category:        "地",
-		Tag:             "传奇-法术-创造",
+		Tag:             "传奇-法术-代赎",
 		Description:     "范围:全场.诱发:双方回合开始时,必须支付各自场上的1点负载或\\血.诱发:每当有卡牌因效果失去1点负载或\\血,此卡获得+1\\威",
 		Quote:           "遮沙蔽风了",
 		ElementsCost:    map[string]int{"地": 4, "暗": 2},

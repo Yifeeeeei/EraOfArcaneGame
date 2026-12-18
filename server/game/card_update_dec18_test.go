@@ -5,6 +5,51 @@ import (
 	"testing"
 )
 
+func TestBloodSandAtonementAndDevotionContract(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		shield, loss int
+		emerald      bool
+	}{
+		{"self damage increases power", 0, 1, false},
+		{"shield does not absorb contract damage", 1, 1, false},
+		{"emerald prevents life loss and power gain", 1, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, array := displaySpellDuel(t, "3411102")
+			if !hasCardTag(array.Card, "代赎") || hasCardTag(array.Card, "创造") ||
+				!hasCardTag(array.Card, "传奇") || !isCombatSpellCard(array.Card) || e.effectiveSpellArea(array) != SpellAreaAll {
+				t.Fatalf("wrong spell type or area: %s", array.Card.Tag)
+			}
+			p := e.State.Players[0]
+			p.Shield = tc.shield
+			contract := NewCardInstance(baseCard(t, "2621104"), 0, 1)
+			p.Equipment[0] = contract
+			if tc.emerald {
+				p.Equipment[1] = NewCardInstance(baseCard(t, "2411101"), 0, 1)
+			}
+			archive := placeUnit(baseCard(t, "1121110"), 0, 0, 0, e)
+			// A second scroll makes a mistaken Creation trigger observable
+			// regardless of which effect would have drawn the first one.
+			for range 2 {
+				p.Deck = append(p.Deck, NewCardInstance(baseCard(t, "2121112"), 0, 1))
+			}
+			life, power := p.Hero.CurrentLife, e.currentSpellPower(array)
+			if err := e.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
+				"instance_id": array.InstanceID, "target_type": "unit", "target_col": 1, "target_row": 1,
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			if e.State.PendingSpell == nil || e.State.PendingAction != nil || contract.UsedThisTurn != 1 || len(p.Hand) != 1 || archive.UltimateUsed {
+				t.Fatalf("expected a single draw from the contract only, uses=%d hand=%d archive=%v", contract.UsedThisTurn, len(p.Hand), archive.UltimateUsed)
+			}
+			if p.Shield != tc.shield || p.Hero.CurrentLife != life-tc.loss || e.currentSpellPower(array) != power+tc.loss {
+				t.Fatalf("shield=%d life lost=%d power gained=%d", p.Shield, life-p.Hero.CurrentLife, e.currentSpellPower(array)-power)
+			}
+		})
+	}
+}
+
 func TestDecemberCostsAtPayment(t *testing.T) {
 	t.Run("tycoon", func(t *testing.T) {
 		e := setupReportedBugEngine(t)

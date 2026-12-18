@@ -182,10 +182,7 @@ func (Card2621104DevotionContract) OnSpellCast(ctx *EffectContext) error {
 	if !isFriendlySpellCast(ctx) || !hasCardTag(ctx.Target.Card, "代赎") || !useTriggeredTurn(ctx.Source) {
 		return nil
 	}
-	hero := ctx.Engine.State.Players[ctx.PlayerID].Hero
-	if hero != nil {
-		ctx.Engine.ApplyDamage(DamageRequest{Target: hero, Amount: 1, Kind: "devotion_contract", SourcePlayer: ctx.PlayerID, SourceKnown: true, Source: ctx.Source})
-	}
+	ctx.DealDamage(ctx.Engine.State.Players[ctx.PlayerID].Hero, 1)
 	ctx.Engine.drawCards(ctx.PlayerID, 1)
 	return nil
 }
