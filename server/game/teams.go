@@ -48,13 +48,16 @@ func (e *Engine) mayPlay(id int) bool {
 }
 
 // Only independent own-seat choices may follow another seat's action.
-func (e *Engine) canRebaseTeamAction(seat int, action ActionMessage, expected uint64) bool {
-	if !e.isTeamGame() || expected >= e.revision {
+func (e *Engine) canRebaseIndependentAction(seat int, action ActionMessage, expected uint64) bool {
+	if expected >= e.revision {
 		return false
 	}
 	if action.Action == "mulligan" {
 		return e.State.Phase == PhaseMulligan && !e.State.MulliganDone[seat] &&
 			e.lastMulliganRevision == e.revision && expected >= e.mulliganBaseRevision
+	}
+	if !e.isTeamGame() {
+		return false
 	}
 	last := e.lastTeamMain
 	if e.State.Phase != PhaseMain || e.State.PendingAction != nil || e.State.PendingSpell != nil ||

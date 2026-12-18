@@ -84,7 +84,7 @@ func (e *Engine) HandleActionWithRevision(playerID int, action ActionMessage) (r
 		return 0, false, nil
 	}
 	if action.ExpectedRevision != nil && *action.ExpectedRevision != e.revision &&
-		!e.canRebaseTeamAction(playerID, action, *action.ExpectedRevision) {
+		!e.canRebaseIndependentAction(playerID, action, *action.ExpectedRevision) {
 		return 0, false, fmt.Errorf("战场已更新，请重新选择 (stale revision)")
 	}
 	if err := e.validateTutorialAction(playerID, &action); err != nil {
@@ -115,7 +115,7 @@ func (e *Engine) HandleActionWithRevision(playerID int, action ActionMessage) (r
 	startPhase, startTurn := e.State.Phase, e.State.CurrentTurn
 	consume := e.beforeTeamConsume(playerID, action)
 	defer func() {
-		if e.isTeamGame() && actionErr == nil && startPhase == PhaseMulligan && action.Action == "mulligan" {
+		if e.adventure == nil && e.tutorial == nil && actionErr == nil && startPhase == PhaseMulligan && action.Action == "mulligan" {
 			// Only consecutive, independent opening choices may share a snapshot.
 			// Any intervening change (including a test-room hand edit) breaks the run.
 			if e.lastMulliganRevision != e.revision {
