@@ -235,6 +235,12 @@ func (j *wsJoin) validate(rm *match.RoomManager, roomID string) (int, error) {
 	if j.room == nil {
 		return http.StatusNotFound, fmt.Errorf("room not found")
 	}
+	// Give legacy query clients the same validation message before upgrading.
+	if !spectator {
+		if err := match.ValidateDeckVersion(j.deck, j.room.Options.Version); err != nil {
+			return http.StatusBadRequest, err
+		}
+	}
 	return http.StatusOK, nil
 }
 

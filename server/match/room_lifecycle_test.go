@@ -49,7 +49,7 @@ func newTeamForBroadcast(tb testing.TB, send func(game.GameEvent)) *Room {
 	return room
 }
 
-func BenchmarkTeamBroadcastWithReplay(b *testing.B) {
+func BenchmarkTeamBroadcastWithLogging(b *testing.B) {
 	room := newTeamForBroadcast(b, func(game.GameEvent) {})
 	b.ReportAllocs()
 	for b.Loop() {
@@ -57,14 +57,14 @@ func BenchmarkTeamBroadcastWithReplay(b *testing.B) {
 	}
 }
 
-func TestTeamSyncReplayPreservesPublicSnapshotsPerRecipient(t *testing.T) {
+func TestTeamSyncLogsOnlyDeliveredRevisionAndPublicViewsStaySeparate(t *testing.T) {
 	var deliveries []game.GameEvent
 	var engine *game.Engine
 	room := newTeamForBroadcast(t, func(e game.GameEvent) {
 		if e.Type == "state_sync" {
 			deliveries = append(deliveries, e)
 			// Simulate another action completing between two deliveries, while
-			// the first public snapshot is already cached for this batch.
+			// the first recipient has already seen the prior revision.
 			if len(deliveries) == 1 {
 				if err := engine.HandleAction(0, game.ActionMessage{Action: "mulligan", Data: map[string]any{"keep": true}}); err != nil {
 					t.Fatal(err)
@@ -91,11 +91,15 @@ func TestTeamSyncReplayPreservesPublicSnapshotsPerRecipient(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := 0
+	var syncBytes, snapshotBytes int
 	for _, line := range bytes.Split(bytes.TrimSpace(data), []byte{'\n'}) {
 		var row struct {
 			Kind     string          `json:"kind"`
 			Player   int             `json:"player"`
 			Snapshot json.RawMessage `json:"snapshot"`
+			Data     struct {
+				Revision *uint64 `json:"revision"`
+			} `json:"data"`
 		}
 		if err := json.Unmarshal(line, &row); err != nil {
 			t.Fatal(err)
@@ -107,12 +111,15 @@ func TestTeamSyncReplayPreservesPublicSnapshotsPerRecipient(t *testing.T) {
 			t.Fatalf("unexpected sync recipient at record %d", n)
 		}
 		event := deliveries[n]
-		if !bytes.Equal(public[event.Data["revision"].(uint64)], row.Snapshot) {
-			t.Fatalf("sync %d missing or logged a non-public snapshot", n)
+		revision := event.Data["revision"].(uint64)
+		syncBytes += len(line) + 1
+		snapshotBytes += len(public[revision])
+		if row.Data.Revision == nil || *row.Data.Revision != revision || row.Snapshot != nil {
+			t.Fatalf("sync %d missing its revision or included a snapshot", n)
 		}
 		if row.Player < 0 {
 			raw, err := json.Marshal(event.Data)
-			if err != nil || !bytes.Equal(raw, row.Snapshot) {
+			if err != nil || !bytes.Equal(raw, public[revision]) {
 				t.Fatal("viewer received a different snapshot")
 			}
 		} else if you := event.Data["you"].(map[string]any); you["player_id"] != row.Player || you["hand"] == nil {
@@ -121,7 +128,11 @@ func TestTeamSyncReplayPreservesPublicSnapshotsPerRecipient(t *testing.T) {
 		n++
 	}
 	if n != len(deliveries) {
-		t.Fatal("replay is missing state_sync records")
+		t.Fatal("room log is missing state_sync diagnostics")
+	}
+	t.Logf("%d sync records: %d bytes, previous snapshots alone: %d bytes", n, syncBytes, snapshotBytes)
+	if syncBytes >= snapshotBytes {
+		t.Fatal("state_sync diagnostics no longer smaller than full snapshots")
 	}
 }
 
@@ -253,6 +264,119 @@ func TestOnlyUnoccupiedRoomsExpire(t *testing.T) {
 		}
 		if _, err := room.JoinRoom("human", "Player", nil, nil); err == nil {
 			t.Fatal("expired room accepted a stale join")
+		}
+	})
+}
+
+func TestCustomLobbyReleasesAfterLastHumanLeaves(t *testing.T) {
+	t.Setenv("ARCANE_ROOM_LOG_DIR", t.TempDir())
+	synctest.Test(t, func(t *testing.T) {
+		manager := NewRoomManager()
+		req := RoomRequest{RoomID: "7214", Mode: game.ModeTeams}
+		room, err := manager.CreateMultiplayerRoom(req, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wait := func(seconds int) {
+			time.Sleep(time.Duration(seconds) * time.Second)
+			synctest.Wait()
+		}
+		wait(31)
+		join := func(id string) PlayerSeat {
+			seat, err := room.JoinRoom(id, id, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return seat
+		}
+		first, second := join("a"), join("b")
+		if err := room.setTeamBot(room.Players[0], 2, &RoomPlayer{IsBot: true, IsConnected: true}); err != nil {
+			t.Fatal(err)
+		}
+		first.Disconnect()
+		wait(31)
+		if !second.IsCurrent() {
+			t.Fatal("a remaining player lost the room")
+		}
+		second.Disconnect()
+		wait(29)
+		rejoined := join("c")
+		wait(2)
+		if !rejoined.IsCurrent() {
+			t.Fatal("joining just before expiry did not cancel the timer")
+		}
+		viewer, err := room.ConnectSpectator("viewer", "Viewer", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rejoined.Disconnect()
+		wait(29)
+		if manager.GetRoom(req.RoomID) != room {
+			t.Fatal("number released before 30 seconds")
+		}
+		wait(1)
+		if manager.GetRoom(req.RoomID) != nil {
+			t.Fatal("AI or spectator retained the abandoned lobby")
+		}
+		select {
+		case <-viewer.Done:
+		default:
+			t.Fatal("spectator not retired when the empty lobby expired")
+		}
+		next, err := manager.CreateMultiplayerRoom(req, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer manager.RemoveRoom(req.RoomID)
+		viewer.Disconnect()
+		wait(31)
+		if manager.GetRoom(req.RoomID) != next {
+			t.Fatal("reused number inherited an old timer or expired before the first join")
+		}
+	})
+}
+
+func TestCustomRoomRetainsSeatAfterGameStarted(t *testing.T) {
+	t.Setenv("ARCANE_ROOM_LOG_DIR", t.TempDir())
+	if cards.CardDB == nil {
+		if err := cards.LoadCards(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	game.SetCardDB(cards.PlayableCardDB)
+	synctest.Test(t, func(t *testing.T) {
+		manager := NewRoomManager()
+		room, err := manager.CreateMultiplayerRoom(RoomRequest{RoomID: "7214"}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer manager.RemoveRoom(room.ID)
+		var seats []PlayerSeat
+		for _, id := range []string{"a", "b"} {
+			deck, err := bot.Deck()
+			if err != nil {
+				t.Fatal(err)
+			}
+			seat, err := room.JoinRoom(id, id, deck, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := seat.SetReady(true); err != nil {
+				t.Fatal(err)
+			}
+			seats = append(seats, seat)
+		}
+		if err := room.StartGame(); err != nil {
+			t.Fatal(err)
+		}
+		for _, seat := range seats {
+			seat.Disconnect()
+		}
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		seat, err := room.ResumePlayer("a", nil)
+		if err != nil || !seat.Reconnected {
+			t.Fatalf("lost an active game after 30s: %v", err)
 		}
 	})
 }

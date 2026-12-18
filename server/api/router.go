@@ -32,14 +32,15 @@ func SetupRoutesWithOptions(mux *http.ServeMux, rm *match.RoomManager, opts Rout
 	// API routes (registered before static file handler)
 	mux.HandleFunc("GET /api/cards", cardCatalogHandler())
 	mux.HandleFunc("/api/deck/validate", handleValidateDeck)
-	mux.HandleFunc("/api/room/create", handleCreateRoom(rm))
+	mux.HandleFunc("GET /api/room/options", handleRoomOptions)
+	mux.HandleFunc("/api/room/create", handleCreateRoom(rm, false))
 	mux.HandleFunc("/api/solo/create", handleCreateSoloRoom(rm))
 	mux.HandleFunc("/api/tutorial/create", handleCreateTutorialRoom(rm))
 	registerAdventure(mux, rm, opts.AdventureDir)
 	mux.HandleFunc("/api/room/list", handleListRooms(rm))
 	mux.HandleFunc("/api/room/info", handleRoomInfo(rm))
 	if opts.TestRooms {
-		mux.HandleFunc("/api/test-room/create", handleCreateTestRoom(rm))
+		mux.HandleFunc("/api/test-room/create", handleCreateRoom(rm, true))
 		mux.HandleFunc("/api/test-room/add-card", handleTestRoomAddCard(rm))
 		mux.HandleFunc("/api/test-room/elements", handleTestRoomElements(rm))
 		mux.HandleFunc("/api/test-room/card-state", handleTestRoomCardState(rm))
@@ -156,6 +157,7 @@ func handleValidateDeck(w http.ResponseWriter, r *http.Request) {
 
 	var req struct {
 		DeckCode string `json:"deck_code"`
+		Version  string `json:"version"`
 	}
 	if err := decodeRequest(w, r, &req); err != nil {
 		jsonError(w, "invalid request body", http.StatusBadRequest)
@@ -172,14 +174,19 @@ func handleValidateDeck(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if err := match.ValidateDeckVersion(deck, req.Version); err != nil {
+		jsonError(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 
 	// Return deck info
 	heroCard := cards.PlayableCardDB[deck.HeroID]
+	versions := match.RoomVersions(req.Version)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
 		"valid":              true,
-		"card_pool":          strings.Join(cards.SupportedVersionNames, " · "),
-		"supported_versions": cards.SupportedVersionNames,
+		"card_pool":          strings.Join(versions, " · "),
+		"supported_versions": versions,
 		"hero_name":          heroCard.Name,
 		"hero_id":            deck.HeroID,
 		"main_count":         len(deck.MainDeck),
@@ -188,72 +195,47 @@ func handleValidateDeck(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func handleCreateRoom(rm *match.RoomManager) http.HandlerFunc {
+func handleRoomOptions(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"versions":           cards.SupportedVersionNames,
+		"turn_seconds":       match.TurnDurations,
+		"disconnect_seconds": match.DisconnectDurations,
+	})
+}
+
+func handleCreateRoom(rm *match.RoomManager, testMode bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
 
-		room, err := createRequestedRoom(w, r, rm, false)
+		var req match.RoomRequest
+		if err := decodeRequest(w, r, &req); err != nil && err != io.EOF {
+			jsonError(w, "房间设置格式不正确", http.StatusBadRequest)
+			return
+		}
+		room, err := rm.CreateMultiplayerRoom(req, testMode)
 		if err != nil {
+			switch err {
+			case match.ErrRoomCapacity:
+				roomCreationError(w, err)
+			case match.ErrRoomNumberTaken:
+				jsonError(w, err.Error(), http.StatusConflict)
+			default:
+				jsonError(w, err.Error(), http.StatusBadRequest)
+			}
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
-			"room_id": room.ID,
-			"mode":    room.Mode,
-		})
+		json.NewEncoder(w).Encode(struct {
+			RoomID   string         `json:"room_id"`
+			Mode     game.MatchMode `json:"mode"`
+			TestMode bool           `json:"test_mode,omitempty"`
+			match.RoomOptions
+		}{room.ID, room.Mode, room.TestMode, room.Options})
 	}
-}
-
-func handleCreateTestRoom(rm *match.RoomManager) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "POST" {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-
-		room, err := createRequestedRoom(w, r, rm, true)
-		if err != nil {
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
-			"room_id":   room.ID,
-			"test_mode": true,
-			"mode":      room.Mode,
-		})
-	}
-}
-
-func createRequestedRoom(w http.ResponseWriter, r *http.Request, rm *match.RoomManager, testMode bool) (*match.Room, error) {
-	var req struct {
-		Mode game.MatchMode `json:"mode"`
-	}
-	if err := decodeRequest(w, r, &req); err != nil && err != io.EOF {
-		jsonError(w, "invalid room options", http.StatusBadRequest)
-		return nil, err
-	}
-	var room *match.Room
-	switch req.Mode {
-	case game.ModeTeams:
-		room = rm.CreateTeamRoom(testMode)
-	case "", game.ModeDuel:
-		if testMode {
-			room = rm.CreateTestRoom()
-		} else {
-			room = rm.CreateRoom()
-		}
-	default:
-		jsonError(w, "invalid room mode", http.StatusBadRequest)
-		return nil, fmt.Errorf("invalid room mode")
-	}
-	if room == nil {
-		roomCreationError(w, match.ErrRoomCapacity)
-		return nil, match.ErrRoomCapacity
-	}
-	return room, nil
 }
 
 func roomCreationError(w http.ResponseWriter, err error) {

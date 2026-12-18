@@ -203,7 +203,15 @@ func (r *Room) playBotAction(engine *game.Engine, ai roomBot) bool {
 	}
 	r.LogRoomEvent("bot_decision", map[string]any{"seat": ai.slot, "profile": ai.profile, "reason": decision.Reason})
 	r.LogClientAction(ai.slot, ai.id, decision.Action)
-	_, executed, err := r.handleMatchAction(engine, ai.slot, decision.Action)
+	// Teams share an action clock. Serialize only the actual command with
+	// human actions and timeout callbacks, not bot deliberation.
+	if r.Mode == game.ModeTeams {
+		r.seatMu.Lock()
+	}
+	_, executed, err := r.playSeatAction(engine, ai.slot, decision.Action)
+	if r.Mode == game.ModeTeams {
+		r.seatMu.Unlock()
+	}
 	if a != nil && err == errBattleWrite {
 		// A storage outage is not a rejected move. Don't exhaust the bot's
 		// choices (or let it concede) while trying to persist this decision.

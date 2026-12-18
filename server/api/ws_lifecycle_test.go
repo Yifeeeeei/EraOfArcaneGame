@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"eraofarcane/match"
 	"io"
 	"net"
 	"net/http"
@@ -18,6 +19,73 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+func TestWebSocketDuelPresenceAndSharedDeadline(t *testing.T) {
+	server, manager := setupTestServer(t)
+	defer server.Close()
+	grace := 30
+	room, err := manager.CreateMultiplayerRoom(match.RoomRequest{
+		TurnSeconds: 60, DisconnectSeconds: &grace,
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.RemoveRoom(room.ID)
+	connect := func(id string) *websocket.Conn {
+		t.Helper()
+		c := connectWS(t, server, room.ID, id, id)
+		t.Cleanup(func() { c.Close() })
+		if readMessage(t, c)["type"] != "joined" {
+			t.Fatal("join failed")
+		}
+		return c
+	}
+	checkPresence := func(c *websocket.Conn, online bool) float64 {
+		t.Helper()
+		e := readMessage(t, c)["event"].(map[string]any)
+		data := e["data"].(map[string]any)
+		if e["type"] != "seat_presence" || data["connected"].([]any)[0] != online {
+			t.Fatalf("expected seat 0 online=%v, received %v", online, e["type"])
+		}
+		if online {
+			if data["disconnect_deadlines_ms"] != nil {
+				t.Fatal("reconnect retained deadline")
+			}
+			return 0
+		}
+		end := data["disconnect_deadlines_ms"].([]any)[0].(float64)
+		if remain := end - data["server_ms"].(float64); remain <= 0 || remain > 30000 {
+			t.Fatalf("unexpected disconnect deadline %v", remain)
+		}
+		return end
+	}
+	clock := func(c *websocket.Conn) float64 {
+		t.Helper()
+		return pr163ReadStateSync(t, c)["turn_clock"].(map[string]any)["deadline_ms"].(float64)
+	}
+	a, b := connect("a"), connect("b")
+	for _, c := range []*websocket.Conn{a, b} {
+		sendAction(t, c, "room_ready", map[string]any{"ready": true})
+	}
+	opening := clock(a)
+	if clock(b) != opening {
+		t.Fatal("different opening clocks")
+	}
+	a.Close()
+	offline := checkPresence(b, false)
+	watch := connectSpectatorWS(t, server, room.ID, "watch", "viewer")
+	defer watch.Close()
+	if readMessage(t, watch)["type"] != "joined" || checkPresence(watch, false) != offline || clock(watch) != opening {
+		t.Fatal("late viewer missing original deadlines")
+	}
+	a = connect("a")
+	for _, c := range []*websocket.Conn{a, b, watch} {
+		checkPresence(c, true)
+	}
+	if clock(a) != opening {
+		t.Fatal("reconnect reset turn clock")
+	}
+}
+
 func TestWebSocketTeamPresenceAndPrivateResync(t *testing.T) {
 	server, manager := setupTestServer(t)
 	defer server.Close()
@@ -28,6 +96,20 @@ func TestWebSocketTeamPresenceAndPrivateResync(t *testing.T) {
 		msg := readMessage(t, c)
 		event, _ := msg["event"].(map[string]any)
 		want := map[string]any{"connected": []any{true, true, online, true}}
+		if !online {
+			data, _ := event["data"].(map[string]any)
+			ends, _ := data["disconnect_deadlines_ms"].([]any)
+			now, _ := data["server_ms"].(float64)
+			if len(ends) != 4 || now <= 0 {
+				t.Fatalf("missing disconnect countdown: %v", data)
+			}
+			end, _ := ends[2].(float64)
+			if left := end - now; left <= 0 || left > 90000 {
+				t.Fatalf("invalid remaining grace: %v", left)
+			}
+			want["disconnect_deadlines_ms"] = []any{float64(0), float64(0), end, float64(0)}
+			want["server_ms"] = now
+		}
 		if msg["type"] != "game_event" || event["type"] != "seat_presence" ||
 			event["player"] != float64(-1) || !reflect.DeepEqual(event["data"], want) {
 			t.Fatalf("expected presence only (seat 2 online=%v), received %v", online, event["type"])

@@ -6,6 +6,10 @@ import "time"
 // This also covers never-joined rooms and paused solo/tutorial matches.
 const roomIdleTimeout = 24 * time.Hour
 
+// A host can reuse a chosen number shortly after everyone leaves the lobby.
+// Keep a short grace period for navigation, refresh and seat changes.
+const customLobbyIdleTimeout = 30 * time.Second
+
 // The socket writer is the sole receiver. A normal close is the zero value,
 // while a takeover must explicitly stop the displaced client's retries.
 type ConnectionEnd uint8
@@ -32,7 +36,10 @@ func replaceConnection(done *chan ConnectionEnd) {
 
 // Call with r.mu held. Reconnecting invalidates even an already-firing timer.
 func (r *Room) updateIdleTimerLocked() {
-	idle := r.manager != nil && !r.closed && !r.isFinished && len(r.Spectators) == 0
+	// Spectators do not reserve a chosen number after the last human leaves
+	// before play. Neither initial navigation nor a live match uses this rule.
+	abandonedLobby := r.customNumber && r.hadHuman && !r.IsStarted && !r.isStarting
+	idle := r.manager != nil && !r.closed && !r.isFinished && (abandonedLobby || len(r.Spectators) == 0)
 	for _, p := range r.Players {
 		if p != nil && p.IsConnected && !p.IsBot {
 			idle = false
@@ -46,8 +53,12 @@ func (r *Room) updateIdleTimerLocked() {
 		return
 	}
 	if r.idleTimer == nil {
+		timeout := roomIdleTimeout
+		if abandonedLobby {
+			timeout = customLobbyIdleTimeout
+		}
 		var timer *time.Timer
-		timer = time.AfterFunc(roomIdleTimeout, func() {
+		timer = time.AfterFunc(timeout, func() {
 			r.mu.Lock()
 			if r.idleTimer != timer {
 				r.mu.Unlock()
