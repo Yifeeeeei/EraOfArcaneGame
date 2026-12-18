@@ -51,9 +51,12 @@ func (e *Engine) burrowExtraTargetsFromAction(playerID int, skill *CardInstance,
 		if err != nil {
 			return nil, fmt.Errorf("invalid burrow extra target")
 		}
-		extra := SpellTarget{Type: "unit", Position: pos}
+		extra := SpellTarget{Type: "unit", Position: pos, OwnerID: mainTarget.OwnerID}
 		if err := e.validateSpellExtraTarget(playerID, extra); err != nil {
 			return nil, err
+		}
+		if e.hasStealthFromOpponent(playerID, e.spellTargetUnitForCaster(playerID, extra)) {
+			return nil, fmt.Errorf("extra target cannot select a stealthed enemy")
 		}
 		if seen[extra.Position] {
 			return nil, fmt.Errorf("duplicate burrow extra target")

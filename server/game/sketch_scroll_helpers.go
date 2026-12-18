@@ -82,7 +82,7 @@ func (e *Engine) spellTargetCandidatesInArea(playerID int, skill *CardInstance, 
 				unit := ps.Units[col][row]
 				target := SpellTarget{Type: "unit", Position: Position{Col: col, Row: row}, OwnerID: &enemy, Area: declaredArea}
 				area := e.spellAreaForTarget(skill, target)
-				if unit == nil && area != SpellAreaSplashCross && area != SpellAreaSquare {
+				if unit == nil && area == SpellAreaSingle && e.destructibleTerrainAt(enemy, target.Position) == nil {
 					continue
 				}
 				if err := e.validateSpellTarget(playerID, skill, target); err != nil {
@@ -107,8 +107,15 @@ func (e *Engine) spellTargetCandidatesInArea(playerID int, skill *CardInstance, 
 					continue
 				}
 				if unit == nil {
+					kind := string(area)
+					switch area {
+					case SpellAreaSplashCross:
+						kind = "splash"
+					case SpellAreaSingle:
+						kind = "terrain"
+					}
 					candidates = append(candidates, map[string]any{
-						"instance_id": fmt.Sprintf("splash:%d:%d:%d", enemy, col, row),
+						"instance_id": fmt.Sprintf("%s:%d:%d:%d", kind, enemy, col, row),
 						"name":        fmt.Sprintf("%s · 第%d列第%d排", ps.PlayerName, col+1, row+1),
 						"zone":        "area", "side": "enemy", "target_owner": enemy, "position": target.Position,
 					})

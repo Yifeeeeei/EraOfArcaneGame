@@ -91,6 +91,13 @@ test("public record distinguishes attack value, blocked and actual damage", () =
   assert.equal(render("seat_presence", {}), null);
 });
 
+test("terrain destruction names the board and square without recording a unit's life loss", () => {
+  const {coordinate} = require("./board-view.js");
+  const data = {player:1, owner_id:0, position:{col:0,row:2}, card:{name:"城墙"}};
+  const event = P.publicEvent({type:"terrain_destroyed", player:-1, data}, seat => "席" + seat, {coordinate});
+  assert.deepEqual(event, {label:"地形摧毁", text:"席0 · 城墙 · 1列3排", tone:""});
+});
+
 test("public history identifies the committed spell combination, target and defense payment", () => {
   const {coordinate} = require("./board-view.js");
   const render = (type, data) => P.publicEvent({type, player:-1, data}, seat => "席" + seat, {coordinate});

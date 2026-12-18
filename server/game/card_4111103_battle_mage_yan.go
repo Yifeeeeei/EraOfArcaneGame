@@ -29,7 +29,6 @@ func (b Card4111103BattleMageYan) OnSpellHit(ctx *EffectContext) error {
 		return nil
 	}
 	e, source := ctx.Engine, ctx.Source
-	event := ctx.SpellEvent()
 	cost := map[string]int{model.ElementFire: 1}
 	player := e.State.Players[ctx.PlayerID]
 	if !e.canPayCost(player, cost) {
@@ -37,7 +36,7 @@ func (b Card4111103BattleMageYan) OnSpellHit(ctx *EffectContext) error {
 	}
 	targets := spellInstancesFromData(ctx.ExtraData, "affected_units")
 	if target, ok := ctx.ExtraData["target"].(SpellTarget); ok && target.Type == "hero" && len(targets) == 0 {
-		targets = []*CardInstance{e.playerHeroCard(e.spellDefenderID(ctx.PlayerID, event.Spell, target))}
+		targets = []*CardInstance{e.playerHeroCard(e.targetBoard(ctx.PlayerID, target))}
 	}
 	var candidates []map[string]any
 	for _, unit := range targets {

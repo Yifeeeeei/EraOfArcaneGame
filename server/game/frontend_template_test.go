@@ -247,12 +247,17 @@ func TestGameHTMLRoom5543TargetingRegressions(t *testing.T) {
 		t.Fatalf("read game.html: %v", err)
 	}
 	html := string(content)
+	// board-view.test.js covers front-row geometry and friendly targeting.
+	// Check that every board and both casting paths use those rules.
 	for _, want := range []string{
 		"target_owner: targetOwner",
 		"hasActiveTargeting, activeTargetSpell,",
-		"if (area === 'front_row') {",
-		"return !!unit && row === opponentFrontRow.value;",
-		"function canAttackSpellTargetFriendlyUnit(spell)",
+		"js/board-view.js",
+		"return ArcaneBoardView.spellTarget(board, col, row, spell,",
+		"return boardSpellTarget(opponent.value, opponentBoardOwnerID(), col, row);",
+		"return boardSpellTarget(myState.value, myBoardOwnerID(), col, row);",
+		"return boardSpellTarget(board, owner, col, row);",
+		"selectedSkill.value && isFriendlySpellTarget(col, row)",
 		"selectedItemSpellScroll.value && isFriendlySpellTarget(col, row)",
 		"if (card.unavailable_reason) return false;",
 		"if (card.unavailable_reason) return card.unavailable_reason;",

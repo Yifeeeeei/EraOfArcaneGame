@@ -57,12 +57,7 @@ func (e *Engine) promptCursedFireImmediateScrollUse(playerID int, source *CardIn
 			})
 		return
 	}
-	candidates := e.enemyUnits(playerID, true, func(target *CardInstance) bool {
-		if target == nil || target.Position == nil {
-			return false
-		}
-		return e.validateSpellTarget(playerID, scroll, SpellTarget{Type: "unit", Position: *target.Position}) == nil
-	})
+	candidates := e.spellTargetCandidates(playerID, scroll)
 	if len(candidates) == 0 {
 		return
 	}
@@ -72,12 +67,11 @@ func (e *Engine) promptCursedFireImmediateScrollUse(playerID int, source *CardIn
 			if len(selected) == 0 {
 				return nil
 			}
-			target := e.findUnitByInstanceID(firstSelected(selected))
-			if target == nil || target.Position == nil {
-				return nil
+			target := selectedSpellTargetFromCandidates(e, playerID, scroll, firstSelected(selected), candidates)
+			if target == nil {
+				return fmt.Errorf("invalid cursed fire scroll target")
 			}
-			targetOwner := target.OwnerID
-			return e.useCursedFireScrollFromHand(playerID, scroll, SpellTarget{Type: "unit", Position: *target.Position, OwnerID: &targetOwner})
+			return e.useCursedFireScrollFromHand(playerID, scroll, *target)
 		})
 }
 

@@ -1,9 +1,8 @@
-/* Presentation coordinates only. Wire coordinates always remain unchanged. */
+/* UI targeting hints and board geometry use wire coordinates, even on mirrored boards. */
 (function (root, factory) {
-  const view = factory();
-  if (typeof module === "object" && module.exports) module.exports = view;
-  else root.ArcaneBoardView = view;
-})(typeof window === "undefined" ? globalThis : window, function () {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("./battle-presentation.js"));
+  else root.ArcaneBoardView = factory(root.ArcaneBattlePresentation);
+})(typeof window === "undefined" ? globalThis : window, function ({activeStatus}) {
   function cells(side, active = [], center = null, mirrorEnemyColumns = true) {
     const rows = side === "enemy" ? [2, 1, 0] : [0, 1, 2];
     const cols = mirrorEnemyColumns ? rows : [0, 1, 2];
@@ -22,19 +21,95 @@
       [0, 1].map((dr) => ({ col: origin.col + dc, row: origin.row + dr })),
     );
   }
-  // Range applies to the chosen cell. Any of the four covered cells
-  // can supply the unit, including a unit behind the front row.
-  function squareOptions(units, col, row) {
+  function occupied(units, terrain, {col, row}) {
+    return !!units?.[col]?.[row] || terrain?.[col]?.[row]?.can_be_destroyed === true;
+  }
+  // Range applies to the landing cell. Any covered cell can supply the hit.
+  function squareOptions(units, col, row, terrain) {
     const options = [];
     for (let c = Math.max(0, col - 1); c <= Math.min(1, col); c++) {
       for (let r = Math.max(0, row - 1); r <= Math.min(1, row); r++) {
         const origin = { col: c, row: r };
-        if (square(origin).some(p => units?.[p.col]?.[p.row])) {
+        if (square(origin).some(p => occupied(units, terrain, p))) {
           options.push({ ...origin, label: squareLabel(origin) });
         }
       }
     }
     return options;
+  }
+  function stealthed(card) {
+    return card?.has_stealth ?? (activeStatus(card, "隐蔽") && !activeStatus(card, "石化"));
+  }
+  function frontRow(board) {
+    for (let row = 0; row < 3; row++) {
+      if (board?.units?.some(col => col?.[row] && !stealthed(col[row]))) return row;
+    }
+    return -1;
+  }
+  function attackTarget(board, col, row) {
+    const unit = board?.units?.[col]?.[row];
+    return !board?.defeated && !!unit && !stealthed(unit) && row === frontRow(board);
+  }
+  function fieldHas(board, key) {
+    if (!board) return false;
+    const active = card => !!card?.[key] && !activeStatus(card, "石化");
+    return active(board.hero) || board.units?.some(c => c?.some(active)) ||
+      board.equipment?.some(active) || board.skills?.some(active) || !!board.terrain?.some(c => c?.some(active));
+  }
+  function spellArea(spell, choice) {
+    const choices = spell?.spell_area_choices;
+    if (choices?.length) return choices.includes(choice) ? choice : choices[0];
+    return spell?.spell_area || "single";
+  }
+  const positions = [0, 1, 2].flatMap(col => [0, 1, 2].map(row => ({col, row})));
+  function areaCells(board, area, col, row, origin) {
+    switch (area) {
+      case "all": return positions;
+      case "front_row": {
+        const front = frontRow(board);
+        return positions.filter(p => p.row === front);
+      }
+      case "column": return positions.filter(p => p.col === col);
+      case "splash_cross": return positions.filter(p => Math.abs(p.col - col) + Math.abs(p.row - row) <= 1);
+      case "square": return origin ? square(origin) : [];
+      default: return [{col, row}];
+    }
+  }
+  // The server supplies the active traits. Check only the opposing board for
+  // shielding and only the caster's own field for global range or 火云扇.
+  function inRange(board, col, row, spell, caster, boostPierce) {
+    const front = frontRow(board);
+    if (front < 0 || row <= front) return true;
+    const unit = board.units?.[col]?.[row];
+    if (unit && !stealthed(unit) && (unit.has_taunt || unit.statuses?.["引魔"] > 0)) return true;
+    if (fieldHas(caster, "has_global_spell_range")) return true;
+    if ((spell.category === "火" || spell.category === "气") && !board.units?.[col]?.[row - 1] &&
+        fieldHas(caster, "allow_open_lane_spell")) return true;
+    const tagPierce = spell.pierce_companion_tag && unit?.is_companion && unit.tag?.includes(spell.pierce_companion_tag);
+    return !!(spell.has_pierce || boostPierce || tagPierce) && !fieldHas(board, "has_shielding");
+  }
+  function spellTarget(board, col, row, spell, {side = "enemy", caster, choice, boostPierce, extra} = {}) {
+    if (!board || board.defeated || !spell?.needs_target || !Number.isInteger(col) || !Number.isInteger(row) ||
+        col < 0 || col > 2 || row < 0 || row > 2) return false;
+    const unit = board.units?.[col]?.[row];
+    const own = side === "own", enemy = side === "enemy";
+    if (!enemy && !spell.allows_friendly_target && !(own && spell.can_attack !== false && !spell.is_sorcery)) return false;
+    if (spell.friendly_target_only && (!own || !unit)) return false;
+    if (spell.companion_target_only && !unit?.is_companion) return false;
+    if (spell.requires_unstealthed_target && stealthed(unit)) return false;
+    // Each additional selection names a unit. Its reach never turns it into an area.
+    const area = extra ? "single" : spellArea(spell, choice);
+    if (area === "front_row") return enemy && row === frontRow(board);
+    const terrain = spell.is_sorcery ? null : board.terrain;
+    if (area === "single") {
+      if (enemy && stealthed(unit)) return !!spell.allows_stealth_target;
+      if (!unit && (extra || !occupied(board.units, terrain, {col, row}))) return false;
+    } else if (area === "square") {
+      if (!squareOptions(board.units, col, row, terrain).length) return false;
+    } else if (!areaCells(board, area, col, row).some(p => occupied(board.units, terrain, p))) {
+      return false;
+    }
+    return !enemy || !!(extra && spell.extra_target_ignore_range) || inRange(board, col, row, spell, caster, boostPierce);
   }
   function coordinate(col, row) {
     return `${Number(col) + 1}列${Number(row) + 1}排`;
@@ -67,5 +142,5 @@
       },
     };
   }
-  return { cells, square, squareOptions, coordinate, squareLabel, rack };
+  return { cells, square, squareOptions, coordinate, squareLabel, rack, frontRow, attackTarget, spellArea, spellTarget, areaCells };
 });

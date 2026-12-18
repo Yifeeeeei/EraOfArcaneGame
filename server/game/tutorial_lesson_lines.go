@@ -27,7 +27,7 @@ func linesLesson(l *lessonPlan) {
 	l.Open("芙雅夫人会把两名守卫放在最前排。找到一个落点，让玄冰阵同时击中守卫和她。")
 	l.Consume(0, "hero", "人物")
 	l.Summon(0, "fish", "北海飞鱼", 0, 0, map[string]int{"水": 1})
-	l.Move("装备凝霜手镯", "飞鱼守在侧翼，也能护住中间的人物。只要前方这排有非隐蔽单位，整排就构成防线。", "选择凝霜手镯，点击「装备」。", "equip", "bracelet", "equip", lessonCard("bracelet", map[string]int{"水": 1}))
+	l.Move("装备凝霜手镯", "从前往后找，第一个非隐蔽单位所在的整排就是前排。飞鱼守在侧翼，也能护住中间的贝莉。", "选择凝霜手镯，点击「装备」。", "equip", "bracelet", "equip", lessonCard("bracelet", map[string]int{"水": 1}))
 	l.End(0)
 	l.Consume(1, "enemy", "人物")
 	l.Summon(1, "puppet", "鲜血傀儡", 0, 0, map[string]int{"暗": 2})
@@ -35,7 +35,7 @@ func linesLesson(l *lessonPlan) {
 	l.End(1)
 
 	l.Chapter("法力范围")
-	l.Read("中间有空位，人物仍在防线后", "鲜血傀儡入场让芙雅夫人失去 2 生命。她还剩 4 生命。普通单体法术的法力范围只及敌方前排，此刻只能选中两名守卫。", "opponent", "")
+	l.Read("中间有空位，人物仍在防线后", "你的法力范围包括己方全场、敌方前排和更靠前的格子。鲜血傀儡入场后，芙雅夫人还剩 4 生命。她在守卫身后，普通单体法术现在只能打到两名守卫。", "opponent", "")
 	l.Consume(0, "hero", "人物")
 	l.Consume(0, "bracelet", "凝霜手镯")
 	l.Learn(0, "cross", "玄冰阵", map[string]int{"水": 5})
@@ -59,7 +59,7 @@ func linesLesson(l *lessonPlan) {
 	l.End(0)
 	l.Consume(1, "enemy", "人物")
 	l.Cast(1, "arrow", "暗影箭", 1, 1, map[string]int{"暗": 2})
-	l.Move("暗影箭越过飞鱼", "穿透允许越过法力范围，直接指定后方的人物。飞鱼还在前排，这一箭也能射中贝莉。", "在右侧选择「不防御」，承受 1 点伤害。", "no_defend", "", "no_defend", lessonData(map[string]any{}))
+	l.Move("暗影箭越过飞鱼", "穿透能无视法力范围，直接指定飞鱼身后的贝莉。即使有穿透，也不能单独指定隐蔽单位。", "在右侧选择「不防御」，承受 1 点伤害。", "no_defend", "", "no_defend", lessonData(map[string]any{}))
 	l.End(1)
 
 	l.Chapter("打开缺口")

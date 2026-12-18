@@ -852,7 +852,43 @@ func (e *Engine) validateSpellTarget(playerID int, skill *CardInstance, target S
 	return e.validateSpellTargetWithPierce(playerID, skill, target, e.skillHasPierce(playerID, skill))
 }
 
+// Bind legacy shortcuts before quoting costs, validating the target or
+// opening a defense window. An explicit owner always wins over inference.
+func (e *Engine) normalizeDeclaredSpellTarget(playerID int, skill *CardInstance, target SpellTarget) (SpellTarget, error) {
+	if target.Type != "hero" && (target.Type != "unit" || target.OwnerID != nil || e.isTeamGame() || !target.Position.Valid()) {
+		return target, nil
+	}
+	friendly, ok := cardBehavior(skill).(FriendlySpellTargetBehavior)
+	allowed := ok && friendly.HasActiveFriendlySpellTarget(skill) && friendly.AllowsFriendlySpellTarget()
+	if target.Type == "hero" {
+		if !allowed || (target.OwnerID != nil && *target.OwnerID != playerID) || e.spellAreaForTarget(skill, target) != SpellAreaSingle {
+			return target, fmt.Errorf("hero shortcut requires a friendly single-target spell")
+		}
+		ps := e.State.Players[playerID]
+		hero := ps.Hero
+		if hero == nil || hero.Card == nil || !hero.Card.IsHero() || hero.OwnerID != playerID || hero.CurrentLife <= 0 ||
+			hero.Position == nil || !hero.Position.Valid() || ps.Units[hero.Position.Col][hero.Position.Row] != hero {
+			return target, fmt.Errorf("hero is not on the battlefield")
+		}
+		target.Type, target.Position, target.OwnerID = "unit", *hero.Position, &playerID
+		return target, nil
+	}
+	if allowed && e.spellAreaForTarget(skill, target) == SpellAreaSingle {
+		owner := e.opponentID(playerID)
+		col, row := target.Position.Col, target.Position.Row
+		if e.liveSeat(owner) && e.State.Players[owner].Units[col][row] == nil && e.State.Players[playerID].Units[col][row] != nil {
+			owner = playerID
+		}
+		target.OwnerID = &owner
+	}
+	return target, nil
+}
+
 func (e *Engine) validateSpellTargetWithPierce(playerID int, skill *CardInstance, target SpellTarget, hasPierce bool) error {
+	target, err := e.normalizeDeclaredSpellTarget(playerID, skill, target)
+	if err != nil {
+		return err
+	}
 	if err := e.validateSpellAreaSelection(skill, target); err != nil {
 		return err
 	}
@@ -860,15 +896,6 @@ func (e *Engine) validateSpellTargetWithPierce(playerID int, skill *CardInstance
 		if target.Type == "" || target.Type == "none" {
 			return nil
 		}
-	}
-	if target.Type == "hero" {
-		if skillTargetsOnlyCompanions(skill) {
-			return fmt.Errorf("%s只能选择伙伴", skill.Card.Name)
-		}
-		if friendly, ok := behaviorForNumber(skill.Card.Number).(FriendlySpellTargetBehavior); ok && friendly.HasActiveFriendlySpellTarget(skill) && friendly.AllowsFriendlySpellTarget() {
-			return nil
-		}
-		return fmt.Errorf("spell cannot target hero")
 	}
 	if target.Type != "unit" {
 		return fmt.Errorf("unsupported spell target type: %s", target.Type)
@@ -882,92 +909,54 @@ func (e *Engine) validateSpellTargetWithPierce(playerID int, skill *CardInstance
 		return fmt.Errorf("invalid spell target owner")
 	}
 	area := e.spellAreaForTarget(skill, target)
-	if e.sameTeam(playerID, targetOwnerID) {
-		if e.isTeamGame() && targetOwnerID != playerID {
-			friendly, ok := cardBehavior(skill).(FriendlySpellTargetBehavior)
-			if !ok || !friendly.HasActiveFriendlySpellTarget(skill) || !friendly.AllowsFriendlySpellTarget() {
-				return fmt.Errorf("此法术不能选择友方目标")
-			}
+	board := e.State.Players[targetOwnerID]
+	unit := board.Units[target.Position.Col][target.Position.Row]
+	friendly := e.sameTeam(playerID, targetOwnerID)
+	if friendly && e.isTeamGame() && targetOwnerID != playerID {
+		permission, ok := cardBehavior(skill).(FriendlySpellTargetBehavior)
+		if !ok || !permission.HasActiveFriendlySpellTarget(skill) || !permission.AllowsFriendlySpellTarget() {
+			return fmt.Errorf("此法术不能选择友方目标")
 		}
-		targetUnit := e.State.Players[targetOwnerID].Units[target.Position.Col][target.Position.Row]
-		if targetUnit != nil {
-			if err := e.validateCardSpecificSpellTarget(playerID, skill, target, targetUnit); err != nil {
-				return err
-			}
-			return nil
-		}
-		if e.canUseEmptyAreaCenter(targetOwnerID, skill, target, area) {
-			return e.validateCardSpecificSpellTarget(playerID, skill, target, nil)
-		}
-		return fmt.Errorf("no friendly unit at target position")
 	}
 
-	opponent := e.State.Players[targetOwnerID]
-	if opponent.Units[target.Position.Col][target.Position.Row] == nil {
-		if e.canUseEmptyAreaCenter(targetOwnerID, skill, target, area) {
-			if err := e.validateCardSpecificSpellTarget(playerID, skill, target, nil); err != nil {
-				return err
-			}
-			if target.ignoreRange || e.spellTargetGrants(playerID, skill, target).IgnoreRange || e.isAreaCenterInRange(playerID, skill, target, hasPierce) {
-				return nil
-			}
-			return fmt.Errorf("area center is not in spell range")
-		}
-		if area == SpellAreaColumn {
-			for row := 0; row < 3; row++ {
-				if opponent.Units[target.Position.Col][row] == nil {
-					continue
-				}
-				frontRow := opponent.GetFrontRow()
-				if e.isInSpellRangeOn(playerID, targetOwnerID, target.Position.Col, target.Position.Row, hasPierce) || frontRow == -1 || target.Position.Row == frontRow {
-					return nil
-				}
+	if area == SpellAreaSingle {
+		if unit == nil {
+			if !isCombatSpellCard(skill.Card) || e.destructibleTerrainAt(targetOwnerID, target.Position) == nil {
+				return fmt.Errorf("no unit or destructible terrain at target position")
 			}
 		}
-		if target.OwnerID == nil {
-			if friendly, ok := behaviorForNumber(skill.Card.Number).(FriendlySpellTargetBehavior); ok && friendly.HasActiveFriendlySpellTarget(skill) && friendly.AllowsFriendlySpellTarget() {
-				ownUnit := e.State.Players[playerID].Units[target.Position.Col][target.Position.Row]
-				if ownUnit != nil {
-					return e.validateCardSpecificSpellTarget(playerID, skill, target, ownUnit)
-				}
-			}
+	} else if area == SpellAreaFrontRow {
+		if friendly || target.Position.Row != board.GetFrontRow() {
+			return fmt.Errorf("front-row spell target must be in the opposing front row")
 		}
-		return fmt.Errorf("no enemy unit at target position")
+	} else if area == SpellAreaSquare && target.AreaOrigin == nil {
+		if len(e.occupiedSquares(targetOwnerID, skill, target)) == 0 {
+			return fmt.Errorf("no targets in any square containing that center")
+		}
+	} else if !e.spellAreaHasTargets(targetOwnerID, skill, target) {
+		return fmt.Errorf("no unit or destructible terrain in spell area")
 	}
-	targetUnit := opponent.Units[target.Position.Col][target.Position.Row]
-	if err := e.validateCardSpecificSpellTarget(playerID, skill, target, targetUnit); err != nil {
+	if err := e.validateCardSpecificSpellTarget(playerID, skill, target, unit); err != nil {
 		return err
 	}
-	if sinMatchesTargetTag(skill, targetUnit) {
-		hasPierce = true
-	}
-
-	if area == SpellAreaFrontRow {
-		frontRow := opponent.GetFrontRow()
-		if frontRow >= 0 && target.Position.Row != frontRow {
-			return fmt.Errorf("front-row spell target must be in the actual front row")
-		}
-	}
-
-	if e.hasStealthFromOpponent(playerID, targetUnit) && e.spellAllowsStealthTarget(skill) {
+	if friendly || area == SpellAreaFrontRow {
 		return nil
 	}
-	if area == SpellAreaSingle && e.hasStealthFromOpponent(playerID, targetUnit) {
+	// Unit selection checks stealth before any grant, even pierce and
+	// unrestricted range. An area selects the cell, including a hidden one.
+	if area == SpellAreaSingle && e.hasStealthFromOpponent(playerID, unit) {
+		if e.spellAllowsStealthTarget(skill) {
+			return nil
+		}
 		return fmt.Errorf("single-target spell cannot select a stealthed enemy")
 	}
 	if target.ignoreRange || e.spellTargetGrants(playerID, skill, target).IgnoreRange {
 		return nil
 	}
-	if area != SpellAreaSingle {
-		if e.isAreaCenterInRange(playerID, skill, target, hasPierce) {
-			return nil
-		}
-		return fmt.Errorf("area center is not in spell range")
-	}
-	if !e.isInSpellRangeOn(playerID, targetOwnerID, target.Position.Col, target.Position.Row, hasPierce) {
+	hasPierce = hasPierce || sinMatchesTargetTag(skill, unit)
+	if !e.isPositionInSpellRangeOn(playerID, targetOwnerID, target.Position.Col, target.Position.Row, hasPierce) {
 		return fmt.Errorf("target is not in spell range")
 	}
-
 	return nil
 }
 
@@ -1014,6 +1003,10 @@ func (e *Engine) validateSpellExtraTarget(playerID int, target SpellTarget) erro
 }
 
 func (e *Engine) validateSpellExtraTargetForSkill(playerID int, skill *CardInstance, mainTarget SpellTarget, extra SpellTarget, hasPierce bool) error {
+	// Additional individually selected targets never inherit an area center's
+	// ability to select hidden units or empty cells around a legal target.
+	extra.Area = SpellAreaSingle
+	extra.ignoreRange = e.extraTargetIgnoresRange(playerID, skill)
 	if e.isTeamGame() {
 		owner := e.targetBoard(playerID, mainTarget)
 		if extra.OwnerID != nil && *extra.OwnerID != owner {
@@ -1021,21 +1014,11 @@ func (e *Engine) validateSpellExtraTargetForSkill(playerID int, skill *CardInsta
 		}
 		extra.OwnerID = &owner
 	}
-	if extra.Type == mainTarget.Type && extra.Position == mainTarget.Position {
-		if e.allowsSameSpellExtraTarget(e.State.Players[playerID], skill) {
-			return e.validateSpellTargetWithPierce(playerID, skill, extra, hasPierce)
-		}
-		return fmt.Errorf("extra target cannot be the same as the main target")
-	}
 	if err := e.validateSpellExtraTarget(playerID, extra); err != nil {
 		return err
 	}
-	unit := e.State.Players[e.targetBoard(playerID, extra)].Units[extra.Position.Col][extra.Position.Row]
-	if e.hasStealthFromOpponent(playerID, unit) && !e.spellAllowsStealthTarget(skill) {
-		return fmt.Errorf("extra target cannot select a stealthed enemy")
-	}
-	if e.extraTargetIgnoresRange(playerID, skill) {
-		return nil
+	if extra.Type == mainTarget.Type && extra.Position == mainTarget.Position && !e.allowsSameSpellExtraTarget(e.State.Players[playerID], skill) {
+		return fmt.Errorf("extra target cannot be the same as the main target")
 	}
 	return e.validateSpellTargetWithPierce(playerID, skill, extra, hasPierce)
 }

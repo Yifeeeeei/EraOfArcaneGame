@@ -7229,7 +7229,7 @@ func TestSkillPendingChoiceEffects(t *testing.T) {
 	t.Run("healing spell can target and heal the hero", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
 		p0 := engine.State.Players[0]
-		p0.Hero = NewCardInstance(baseCard(t, "4311002"), 0, 1)
+		p0.Hero = placeUnit(baseCard(t, "4311002"), 0, 1, 1, engine)
 		p0.Hero.CurrentLife = 3
 		skill := readySkill(baseCard(t, "3521001"), 0)
 		p0.Skills[0] = skill

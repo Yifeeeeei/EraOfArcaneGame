@@ -124,7 +124,7 @@ func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 	}
 	if spell := e.State.PendingSpell; spell != nil && e.State.Phase == PhaseDefenseWindow && e.decisionPlayer() == player {
 		result.RequiredDefensePower = e.requiredDefensePowerForSpell(spell.Skill, spell.TotalPower)
-		protected := e.State.Players[e.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target)].Hero
+		protected := e.State.Players[e.targetBoard(spell.AttackerID, spell.Target)].Hero
 		if protected != nil && !e.rejectsNegativeStatusApplication(protected, StatusBurn) {
 			result.IncomingBurn = max(0, e.decisionSpellHitStatuses(spell.Skill, protected)[StatusBurn])
 		}
@@ -264,12 +264,13 @@ func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 	counterWindow := pending != nil && (pending.Type == "counter_trigger" || pending.Type == "frost_heart_sacrifice")
 	if spell := e.State.PendingSpell; spell != nil && (e.State.Phase == PhaseDefenseWindow || counterWindow) &&
 		e.defenseSeat(spell) == player && e.decisionPlayer() == player {
-		target := e.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target)
-		affected := e.spellAffectedUnits(target, spell.Skill, spell.Target)
-		for _, t := range e.spellTargetsOnBoard(spell.AttackerID, spell.Target, spell.ExtraTargets) {
-			if unit := e.spellTargetUnitForCaster(spell.AttackerID, t); unit != nil {
-				affected = append(affected, unit)
-			}
+		target := e.targetBoard(spell.AttackerID, spell.Target)
+		affected := e.spellHitUnits(spell.AttackerID, target, spell.Skill, spell.Target, spell.ExtraTargets)
+		for _, hit := range e.spellTerrainImpacts(spell.AttackerID, target, spell.Skill, spell.Target, spell.ExtraTargets) {
+			id := hit.card.InstanceID
+			opt := result.Cards[id]
+			opt.Incoming = &DecisionImpact{InstanceID: id, Destroyed: true}
+			result.Cards[id] = opt
 		}
 		for _, impact := range e.decisionIncomingImpacts(spell, target, affected) {
 			opt := result.Cards[impact.InstanceID]

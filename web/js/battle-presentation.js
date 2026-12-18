@@ -195,7 +195,7 @@
     spell_cancelled:"法术取消", spell_hit_cancelled:"取消命中", defense_success:"防御成功", defense_attempt:"尝试防御",
     defense_delegated:"移交防御", damage:"受到伤害", damage_prevented:"阻止伤害", unit_attack:"直接攻击",
     unit_destroyed:"单位死亡", unit_returned:"返回手牌", unit_moved:"单位移动", ability_used:"发动能力",
-    place_terrain:"放置地形", discard:"弃置", use_item:"使用道具", consume:"消耗", player_defeated:"败阵",
+    place_terrain:"放置地形", terrain_destroyed:"地形摧毁", discard:"弃置", use_item:"使用道具", consume:"消耗", player_defeated:"败阵",
     draw_offer:"请求和局", draw_offer_declined:"拒绝和局", effect_trigger:"规则效果", load_loss:"失去负载",
     blood_rose_contract_bind:"绑定技能", blood_rose_curse_bind:"绑定技能", natural_communion_distribute:"分配负载",
     item_cancelled:"道具取消", boost_spell_cancelled:"取消强化", spell_power_reduced:"降低威力",
@@ -295,7 +295,8 @@
       if (d.strict_arcane_gained > 0) amounts.无 = (amounts.无 || 0) + d.strict_arcane_gained;
       note = Object.entries(amounts).filter(([,n]) => n > 0)
         .map(([key,n]) => (key === "无" ? "奥术" : key) + " +" + n).join("  ");
-    } else if (type === "summon" || type === "place_terrain") {
+    } else if (type === "summon" || type === "place_terrain" || type === "terrain_destroyed") {
+      if (type === "terrain_destroyed") owner = d.owner_id ?? owner;
       note = square(d.position);
     } else if (type === "unit_moved") {
       note = [square(d.from), square(d.to)].filter(Boolean).join(" → ");

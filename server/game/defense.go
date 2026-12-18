@@ -405,7 +405,7 @@ func (e *Engine) finishDefenseResolution(playerID int, defenseSkills []*CardInst
 	}
 	attackPower := e.State.PendingSpell.TotalPower
 	e.State.PendingSpell.defensePower = totalDefPower
-	targetSeat := e.spellDefenderID(e.State.PendingSpell.AttackerID, e.State.PendingSpell.Skill, e.State.PendingSpell.Target)
+	targetSeat := e.targetBoard(e.State.PendingSpell.AttackerID, e.State.PendingSpell.Target)
 
 	e.emit(GameEvent{
 		Type:   "defense_attempt",
@@ -487,7 +487,7 @@ func (e *Engine) finishDefenseResult(playerID int, defenseSuccess bool) {
 				"defender":      playerID,
 				"attacker":      spell.AttackerID,
 				"target":        spell.Target,
-				"target_player": e.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target),
+				"target_player": e.targetBoard(spell.AttackerID, spell.Target),
 			},
 		})
 		if e.promptSpellMissOrCancelledCounters(spell.AttackerID, spell.Skill, spell.BoostSkills, spell.ExtraTargets, "defended") {

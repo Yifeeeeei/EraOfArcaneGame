@@ -65,6 +65,21 @@ func cardToInfo(ci *CardInstance) map[string]any {
 	if len(ci.BoundSkills) > 0 {
 		info["bound_skills"] = cardsToInfo(ci.BoundSkills)
 	}
+	if cardHasShielding(ci) {
+		info["has_shielding"] = true
+	}
+	switch cardBehavior(ci).(type) {
+	case Card2121102FireCloudFan:
+		info["allow_open_lane_spell"] = true
+	case Card3521104Sin:
+		if tag := sinPierceTag(ci); tag != "" {
+			info["pierce_companion_tag"] = tag
+		}
+	case Card3601101BloodFeast:
+		info["friendly_target_only"] = true
+	case Card3221104WaterEscape:
+		info["requires_unstealthed_target"] = true
+	}
 	if len(ci.UnderCards) > 0 {
 		info["under_cards"] = cardsToInfo(ci.UnderCards)
 	}
@@ -324,7 +339,11 @@ func (e *Engine) playerStateToInfo(ps *PlayerState, isOwner bool) map[string]any
 	terrain := [3][3]any{}
 	for col := 0; col < 3; col++ {
 		for row := 0; row < 3; row++ {
-			terrain[col][row] = e.projectCardForPlayer(ps, ps.Terrain[col][row], isOwner)
+			if card := ps.Terrain[col][row]; card != nil {
+				view := e.projectCardForPlayer(ps, card, isOwner)
+				view["can_be_destroyed"] = terrainCanBeDestroyed(card)
+				terrain[col][row] = view
+			}
 		}
 	}
 	info["terrain"] = terrain

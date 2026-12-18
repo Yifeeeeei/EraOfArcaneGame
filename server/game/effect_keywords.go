@@ -50,7 +50,7 @@ func (e *Engine) ApplyKeywordOnSkillUse(skill *CardInstance) {
 }
 
 // IsInSpellRange checks if a target position is in the caster's spell range
-// Default spell range: all friendly units + enemy front row
+// Default spell range: all friendly cells + enemy cells up to the first visible row.
 // 穿透 (Pierce): can target any unit
 // 隐蔽 (Stealth): can't be targeted by opponents unless explicitly allowed
 // 引魔 (Taunt): always in range
@@ -60,7 +60,7 @@ func (e *Engine) IsInSpellRange(casterID int, targetCol, targetRow int, hasPierc
 }
 
 func (e *Engine) isInSpellRangeOn(casterID, ownerID, targetCol, targetRow int, hasPierce bool) bool {
-	if !e.liveSeat(ownerID) {
+	if !e.liveSeat(ownerID) || !validGridPosition(targetCol, targetRow) {
 		return false
 	}
 	opponent := e.State.Players[ownerID]
@@ -78,7 +78,7 @@ func (e *Engine) isPositionInSpellRange(casterID, targetCol, targetRow int, hasP
 }
 
 func (e *Engine) isPositionInSpellRangeOn(casterID, ownerID, targetCol, targetRow int, hasPierce bool) bool {
-	if !e.liveSeat(ownerID) {
+	if !e.liveSeat(ownerID) || !validGridPosition(targetCol, targetRow) {
 		return false
 	}
 	if e.sameTeam(casterID, ownerID) {
@@ -110,22 +110,14 @@ func (e *Engine) isPositionInSpellRangeOn(casterID, ownerID, targetCol, targetRo
 		return true // pierce can target any non-stealth unit or area
 	}
 
-	// Default: enemy front row only. Stealth units do not block spell range.
+	// Empty cells and hidden units may be area centers up to the first
+	// visible row. Stealth prevents taunt from extending range behind it.
 	frontRow := e.spellRangeFrontRowAgainst(opponent, casterID)
-	if frontRow == -1 {
-		return true // no enemy units, any position is valid
-	}
-
-	if target == nil {
-		return false
-	}
-
-	// 引魔 (Taunt) units are always in range
-	if target.Statuses["引魔"] > 0 || cardHasTaunt(target) {
+	if frontRow == -1 || targetRow <= frontRow {
 		return true
 	}
-
-	return targetRow <= frontRow
+	return target != nil && !e.hasStealthFromOpponent(casterID, target) &&
+		(target.Statuses["引魔"] > 0 || cardHasTaunt(target))
 }
 
 // IsInAttackRange checks if a unit can attack a target

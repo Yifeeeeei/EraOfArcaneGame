@@ -35,14 +35,14 @@ func (e *Engine) dispatchPreparedSpell(spell *SpellCast, data map[string]any, vi
 		if e.State.PendingSpell == nil {
 			return
 		}
-		if !e.spellAllowsDefense(playerID, skill, target) {
+		if !e.spellAllowsDefense(playerID, target) {
 			e.resolvePendingSpellHit()
 			return
 		}
 		e.openDefenseWindow()
 	}
 	resumeDefense := func() {
-		if e.spellAllowsDefense(playerID, skill, target) {
+		if e.spellAllowsDefense(playerID, target) {
 			e.State.ResumePhase = PhaseDefenseWindow
 		}
 	}

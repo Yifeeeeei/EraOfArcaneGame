@@ -2390,21 +2390,21 @@
   border: 2px dashed #87b5b0;
   background: #87b5b01a;
 }
-.unit-cell.spell-area-preview {
-  background: repeating-linear-gradient(
-    45deg,
-    #c9ab7020 0 5px,
-    transparent 5px 10px
-  );
-  outline: 2px solid #c9ab70;
-  outline-offset: -2px;
-}
 .spell-scope-mark {
   display: none;
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 3;
+}
+.unit-cell.spell-area-preview > .spell-scope-mark {
+  display: block;
+  background: repeating-linear-gradient(
+    45deg,
+    #c9ab7020 0 5px,
+    transparent 5px 10px
+  );
+  box-shadow: inset 0 0 0 2px #c9ab70;
 }
 .unit-cell.pending-spell-affected > .spell-scope-mark {
   display: block;
@@ -2436,10 +2436,10 @@
   border-color: #403e3755;
   cursor: not-allowed;
 }
-.unit-cell.invalid-target .unit-card-face {
+.unit-cell.invalid-target:not(.spell-area-preview) .unit-card-face {
   filter: brightness(0.48);
 }
-.unit-cell.stealthed {
+.unit-cell.stealthed:not(.spell-target) {
   border-style: dashed;
   border-color: #85b9bd8c;
 }

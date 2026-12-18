@@ -30,8 +30,8 @@
     <link rel="stylesheet" href="css/replay.css">
     <script src="js/adventure-client.js"></script>
     <script src="js/adventure-story.js"></script>
-    <script src="js/board-view.js"></script>
     <script src="js/battle-presentation.js"></script>
+    <script src="js/board-view.js"></script>
     <script src="js/payment-choice.js"></script>
     <script src="js/spell-vfx.js"></script>
     <script src="js/battle-effects.js"></script>
@@ -510,13 +510,15 @@
                                                 :class="{occupied:board.units?.[col]?.[row], 'front-row':teamFrontRow(board) === row,
                                                     stealthed:board.units?.[col]?.[row]?.has_stealth, 'has-terrain':board.terrain?.[col]?.[row],
                                                     'spell-target':teamCellIsTarget(board,col,row),
+                                                    'spell-area-preview':isSpellAreaPreview(col,row,board.player_id),
                                                     'pending-spell-affected':isPendingSpellAffected(board.player_id,col,row),
                                                     'pending-spell-center':isPendingSpellCenter(board.player_id,col,row)}"
                                                 :data-owner-id="board.player_id" :data-col="col" :data-row="row" :data-coordinate="boardCoordinate(col,row)"
                                                 :data-instance-id="board.units?.[col]?.[row]?.instance_id"
-                                                :aria-label="board.player_name+' '+boardCoordinate(col,row)+' '+(board.units?.[col]?.[row]?.name || '空位')"
+                                                :aria-label="board.player_name+' '+boardCoordinate(col,row)+' '+(board.units?.[col]?.[row]?.name || board.terrain?.[col]?.[row]?.name || '空位')"
                                                 v-bind="board.player_id===mySlot ? defenseCardAttrs(board.units?.[col]?.[row]) : {}"
-                                                @mouseenter="previewCard(board.units?.[col]?.[row] || board.terrain?.[col]?.[row])"
+                                                @mouseenter="hoverSpellCell(col,row,board.player_id); previewCard(board.units?.[col]?.[row] || board.terrain?.[col]?.[row])"
+                                                @mouseleave="clearHoverSpellCell(col,row,board.player_id)"
                                                 @contextmenu.prevent="openBoardCardMenu($event,board.player_id,board.units?.[col]?.[row] || board.terrain?.[col]?.[row],'field')"
                                                 @click="teamUnitClick(board,col,row,$event)">
                                             <template v-if="board.terrain?.[col]?.[row]">
@@ -605,8 +607,8 @@
                                      'pending-spell-affected': isPendingSpellAffected(opponentBoardOwnerID(), col, row),
                                      'invalid-target': hasActiveTargeting && !isValidOpponentTarget(col, row)
                                  }"
-                                 @mouseenter="hoverOpponentCell(col, row)"
-                                 @mouseleave="clearHoverOpponentCell(col, row)"
+                                 @mouseenter="hoverSpellCell(col, row)"
+                                 @mouseleave="clearHoverSpellCell(col, row)"
                                  @contextmenu.prevent="showCardDetail(getOpponentUnit(col,row) || getOpponentTerrain(col,row))"
                                  @click="handleCellClick(1 - mySlot, col, row)">
                                 <span class="spell-scope-mark" aria-hidden="true"></span>
@@ -753,10 +755,13 @@
                                      'summon-target': selectedHandCard && canSummonAt(col, row),
                                      'terrain-target': selectedHandCard && selectedHandCard.is_terrain && !getMyTerrain(col, row),
                                      'spell-target': isFriendlySpellTarget(col, row),
+                                     'spell-area-preview': isSpellAreaPreview(col, row, myBoardOwnerID()),
                                      'pending-spell-center': isPendingSpellCenter(myBoardOwnerID(), col, row),
                                      'pending-spell-affected': isPendingSpellAffected(myBoardOwnerID(), col, row),
                                      'invalid-target': (selectedHandCard && !canUseMyCell(col, row)) || (activeTargetSpell() && !isFriendlySpellTarget(col, row))
                                  }"
+                                 @mouseenter="hoverSpellCell(col, row, myBoardOwnerID())"
+                                 @mouseleave="clearHoverSpellCell(col, row, myBoardOwnerID())"
                                  @contextmenu.prevent="openBoardCardMenu($event,mySlot,getMyUnit(col,row) || getMyTerrain(col,row),'field')"
                                  @click="handleCellClick(mySlot, col, row)">
                                 <span class="spell-scope-mark" aria-hidden="true"></span>
@@ -1408,7 +1413,7 @@
 
                 <div v-if="workspaceMode === 'square'" class="workspace-mechanism" data-square-area>
                     <div class="decision-scroll">
-                        <h3>选择方阵</h3><p>{{ squareAreaRequest.card.name }} · 中心 {{ boardCoordinate(squareAreaRequest.col, squareAreaRequest.row) }}</p>
+                        <h3>选择方阵</h3><p>{{ squareAreaRequest.card.name }} · 落点 {{ boardCoordinate(squareAreaRequest.col, squareAreaRequest.row) }}</p>
                         <p>选择包含中心的 2×2 区域；下图与战场朝向一致。</p>
                         <div class="square-area-options"><button v-for="origin in squareAreaRequest.options" :key="origin.col+','+origin.row" class="square-area-option" :aria-label="origin.label" @mouseenter="squareAreaRequest.preview=origin" @focus="squareAreaRequest.preview=origin" @click="chooseSquareArea(origin)"><span class="area-side-label">{{ boardName(squareAreaRequest.owner) }} · 战场</span><span class="pending-position-board"><span v-for="cell in squareAreaCells(origin)" :key="cell.key" class="pending-position-cell" :data-col="cell.col" :data-row="cell.row" :title="boardCoordinate(cell.col,cell.row)" :class="{active:cell.active,center:cell.center,front:cell.row===0}"></span></span><span>{{ origin.label }}</span></button></div>
                     </div>
@@ -1424,6 +1429,12 @@
                     <button v-if="selectedHandCard || selectedAttacker || selectedMainSpell" class="btn" @click="clearSelection">取消本地选择</button>
                     <div v-if="selectedMainSpell" class="local-selection">
                         <strong data-attack-summary="main">{{ selectedMainSpell.is_sorcery ? '咒术' : '主攻' }} · {{ selectedMainSpell.name }}</strong>
+                        <div v-if="selectedMainSpell.spell_area_choices?.length > 1 && !pendingExtraTargetCast"
+                             class="payment-adjust" role="group" aria-label="法术范围">
+                            <button v-for="area in selectedMainSpell.spell_area_choices" :key="area" type="button"
+                                    class="btn" :class="{'btn-primary':activeSpellArea === area}"
+                                    :aria-pressed="activeSpellArea === area" @click="spellAreaChoice = area">{{ spellAreaLabels[area] }}</button>
+                        </div>
                         <p>当前费用 {{ costLabel(attackActionCost(selectedMainSpell, selectedBoostSkills)) }}</p>
                         <div v-if="selectedMainSpell.rainbow_light_markers" class="payment-adjust">
                             <button type="button" class="mini-btn" aria-label="减少光标记" :disabled="lightMarkers === 0" @click.stop="lightMarkers--">−</button>

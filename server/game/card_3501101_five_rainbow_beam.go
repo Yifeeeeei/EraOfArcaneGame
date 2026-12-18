@@ -171,15 +171,15 @@ func (e *Engine) fiveRainbowBeamExtraTargetsFromAction(playerID int, skill *Card
 		if err != nil {
 			return nil, fmt.Errorf("invalid five rainbow beam extra target")
 		}
-		extra := SpellTarget{Type: "unit", Position: pos}
-		if ownerF, ok := data["owner"].(float64); ok {
-			owner := int(ownerF)
+		extra := SpellTarget{Type: "unit", Position: pos, OwnerID: mainTarget.OwnerID}
+		if rawOwner, ok := data["owner"]; ok {
+			owner, err := e.targetSeat(playerID, map[string]any{"target_owner": rawOwner})
+			if err != nil {
+				return nil, err
+			}
 			extra.OwnerID = &owner
 		}
-		if extra.Position == mainTarget.Position && !e.allowsSameSpellExtraTarget(e.State.Players[playerID], skill) {
-			continue
-		}
-		if err := e.validateSpellTargetWithPierce(playerID, skill, extra, hasPierce); err != nil {
+		if err := e.validateSpellExtraTargetForSkill(playerID, skill, mainTarget, extra, hasPierce); err != nil {
 			return nil, err
 		}
 		result = append(result, extra)

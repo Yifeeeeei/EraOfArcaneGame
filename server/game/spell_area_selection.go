@@ -15,7 +15,7 @@ func (e *Engine) occupiedSquares(owner int, skill *CardInstance, target SpellTar
 			}
 			square := target
 			square.AreaOrigin = &origin
-			if len(e.spellAffectedUnits(owner, skill, square)) != 0 {
+			if e.spellAreaHasTargets(owner, skill, square) {
 				squares = append(squares, square)
 			}
 		}
@@ -26,13 +26,6 @@ func (e *Engine) occupiedSquares(owner int, skill *CardInstance, target SpellTar
 func squareContains(origin, center Position) bool {
 	return origin.Col >= 0 && origin.Col < 2 && origin.Row >= 0 && origin.Row < 2 &&
 		center.Col >= origin.Col && center.Col <= origin.Col+1 && center.Row >= origin.Row && center.Row <= origin.Row+1
-}
-
-func (e *Engine) canUseEmptyAreaCenter(owner int, skill *CardInstance, target SpellTarget, area SpellArea) bool {
-	if area == SpellAreaSquare && target.AreaOrigin == nil {
-		return len(e.occupiedSquares(owner, skill, target)) != 0
-	}
-	return (area == SpellAreaSquare || area == SpellAreaSplashCross) && len(e.spellAffectedUnits(owner, skill, target)) != 0
 }
 
 // Effects that cast another spell choose its square before the shared cast
@@ -77,7 +70,7 @@ func (e *Engine) chooseEffectSpellSquare(playerID int, skill *CardInstance, targ
 		return true, cast(target)
 	}
 	if len(candidates) == 0 {
-		return true, fmt.Errorf("所选方阵内至少要有一个单位")
+		return true, fmt.Errorf("所选方阵内至少要有一个单位或可摧毁地形")
 	}
 	e.SetPendingActionWithErrorAndContext(playerID, "spell_square_area", "选择"+skill.Card.Name+"的方阵", candidates, 1, 1, nil, false, map[string]any{"source": cardToInfo(skill), "center": target.Position}, func(selected []string, _ map[string]any) error {
 		origin, ok := origins[firstSelected(selected)]
@@ -125,27 +118,4 @@ func (e *Engine) validateSpellAreaSelection(skill *CardInstance, target SpellTar
 		return fmt.Errorf("square area must contain its selected center")
 	}
 	return nil
-}
-
-func (e *Engine) isAreaCenterInRange(playerID int, skill *CardInstance, target SpellTarget, pierce bool) bool {
-	ps, op := e.State.Players[playerID], e.State.Players[e.targetBoard(playerID, target)]
-	for _, source := range e.getAllFieldCards(ps) {
-		if !e.hasEffectiveStatus(source, StatusPetrify) && cardHasActiveGlobalSpellRange(source) {
-			return true
-		}
-	}
-	for _, source := range e.getAllFieldCards(op) {
-		if cardHasShielding(source) && !e.hasEffectiveStatus(source, StatusPetrify) {
-			pierce = false
-		}
-	}
-	if pierce {
-		return true
-	}
-	unit := op.Units[target.Position.Col][target.Position.Row]
-	if unit != nil && (unit.Statuses["引魔"] > 0 || cardHasTaunt(unit)) {
-		return true
-	}
-	front := e.spellRangeFrontRowAgainst(op, playerID)
-	return front < 0 || target.Position.Row <= front
 }

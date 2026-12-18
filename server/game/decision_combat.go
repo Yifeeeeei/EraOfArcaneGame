@@ -23,8 +23,7 @@ func (e *Engine) decisionSpellTargetsInArea(ps *PlayerState, skill *CardInstance
 		for col := 0; col < 3; col++ {
 			unit := e.State.Players[owner].Units[col][row]
 			target := SpellTarget{Type: "unit", Position: Position{Col: col, Row: row}, Area: area}
-			areaType := e.spellAreaForTarget(skill, target)
-			if unit == nil && areaType != SpellAreaSplashCross && areaType != SpellAreaSquare {
+			if unit == nil && e.spellAreaForTarget(skill, target) == SpellAreaSingle && e.destructibleTerrainAt(owner, target.Position) == nil {
 				continue
 			}
 			if own || e.isTeamGame() {
@@ -54,7 +53,7 @@ func (e *Engine) decisionSpellTargetsInArea(ps *PlayerState, skill *CardInstance
 					damage := e.effectiveSpellDamage(player, skill, max(0, attack+1), nil, affected)
 					base.StrongerImpacts = e.decisionSpellImpacts(player, skill, damage, affected)
 				}
-				targets = append(targets, base)
+				targets = append(targets, e.withDecisionTerrainHits(player, owner, skill, variant, base, considerBuff))
 				if own || !e.hasNextDriveSpellExtraTarget(ps, skill) {
 					continue
 				}
@@ -74,12 +73,33 @@ func (e *Engine) decisionSpellTargetsInArea(ps *PlayerState, skill *CardInstance
 						damage := e.effectiveSpellDamage(player, skill, max(0, attack+1), nil, group)
 						expanded.StrongerImpacts = e.decisionSpellImpacts(player, skill, damage, group)
 					}
-					targets = append(targets, expanded)
+					targets = append(targets, e.withDecisionTerrainHits(player, owner, skill, variant, expanded, considerBuff))
 				}
 			}
 		}
 	}
 	return targets
+}
+
+func (e *Engine) withDecisionTerrainHits(player, owner int, skill *CardInstance, target SpellTarget, choice DecisionTarget, considerBuff bool) DecisionTarget {
+	if e.State.Players[owner].Terrain == ([3][3]*CardInstance{}) {
+		return choice
+	}
+	var extras []SpellTarget
+	if choice.ExtraTarget != nil {
+		extras = []SpellTarget{{Type: "unit", Position: *choice.ExtraTarget, OwnerID: &owner}}
+	}
+	for _, hit := range e.spellTerrainImpacts(player, owner, skill, target, extras) {
+		if len(choice.Impacts) == 0 {
+			choice.Damage = 0
+		}
+		impact := DecisionImpact{InstanceID: hit.card.InstanceID, Destroyed: true}
+		choice.Impacts = append(choice.Impacts, impact)
+		if considerBuff {
+			choice.StrongerImpacts = append(choice.StrongerImpacts, impact)
+		}
+	}
+	return choice
 }
 
 func (e *Engine) decisionTargetVariants(player int, skill *CardInstance, target SpellTarget) []SpellTarget {

@@ -4,7 +4,7 @@ func (e *Engine) pendingSpellAffectedPositions(spell *SpellCast) []map[string]in
 	if e == nil || spell == nil || spell.Skill == nil {
 		return []map[string]int{}
 	}
-	defenderID := e.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target)
+	defenderID := e.targetBoard(spell.AttackerID, spell.Target)
 	positions := make([]map[string]int, 0, 9+len(spell.ExtraTargets))
 	seen := make(map[[3]int]bool)
 	addPosition := func(ownerID, col, row int) {
@@ -19,49 +19,8 @@ func (e *Engine) pendingSpellAffectedPositions(spell *SpellCast) []map[string]in
 		positions = append(positions, map[string]int{"owner_id": ownerID, "col": col, "row": row})
 	}
 
-	if spell.Target.Type == "unit" && spell.Target.Position.Valid() {
-		if affected, ok := e.customSpellAffectedUnits(defenderID, spell.Skill, spell.Target); ok {
-			for _, unit := range affected {
-				if unit != nil && unit.Position != nil {
-					addPosition(unit.OwnerID, unit.Position.Col, unit.Position.Row)
-				}
-			}
-		} else {
-			col := spell.Target.Position.Col
-			row := spell.Target.Position.Row
-			switch e.spellAreaForTarget(spell.Skill, spell.Target) {
-			case SpellAreaSquare:
-				origin := squareAreaOrigin(spell.Target)
-				startCol, startRow := origin.Col, origin.Row
-				for areaCol := startCol; areaCol < startCol+2; areaCol++ {
-					for areaRow := startRow; areaRow < startRow+2; areaRow++ {
-						addPosition(defenderID, areaCol, areaRow)
-					}
-				}
-			case SpellAreaAll:
-				for areaCol := 0; areaCol < 3; areaCol++ {
-					for areaRow := 0; areaRow < 3; areaRow++ {
-						addPosition(defenderID, areaCol, areaRow)
-					}
-				}
-			case SpellAreaColumn:
-				for areaRow := 0; areaRow < 3; areaRow++ {
-					addPosition(defenderID, col, areaRow)
-				}
-			case SpellAreaFrontRow:
-				if frontRow := e.State.Players[defenderID].GetFrontRow(); frontRow >= 0 {
-					for areaCol := 0; areaCol < 3; areaCol++ {
-						addPosition(defenderID, areaCol, frontRow)
-					}
-				}
-			case SpellAreaSplashCross:
-				for _, delta := range []struct{ col, row int }{{0, 0}, {-1, 0}, {1, 0}, {0, -1}, {0, 1}} {
-					addPosition(defenderID, col+delta.col, row+delta.row)
-				}
-			default:
-				addPosition(defenderID, col, row)
-			}
-		}
+	for _, pos := range e.spellAffectedPositions(defenderID, spell.Skill, spell.Target) {
+		addPosition(defenderID, pos.Col, pos.Row)
 	}
 
 	for _, extraTarget := range e.spellTargetsOnBoard(spell.AttackerID, spell.Target, spell.ExtraTargets) {
@@ -183,9 +142,12 @@ func (e *Engine) pendingSpellInfo() any {
 	if spell == nil || spell.Skill == nil {
 		return nil
 	}
-	defendedPlayer := e.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target)
+	defendedPlayer := e.targetBoard(spell.AttackerID, spell.Target)
 	units := e.spellHitUnits(spell.AttackerID, defendedPlayer, spell.Skill, spell.Target, spell.ExtraTargets)
-	attack := e.spellHitAttack(spell.AttackerID, defendedPlayer, spell.Skill, spell.Target, spell.BoostSkills, units)
+	attack := 0
+	if len(units) != 0 || len(e.spellTerrainImpacts(spell.AttackerID, defendedPlayer, spell.Skill, spell.Target, spell.ExtraTargets)) == 0 {
+		attack = e.spellHitAttack(spell.AttackerID, defendedPlayer, spell.Skill, spell.Target, spell.BoostSkills, units)
+	}
 	// One-shot power bonuses have already been spent. The declared
 	// contributions survive on the cast, not on the field card.
 	declared := func(card *CardInstance) map[string]any {
@@ -202,6 +164,7 @@ func (e *Engine) pendingSpellInfo() any {
 		return view
 	}
 	main := declared(spell.Skill)
+	main["spell_area"] = e.spellAreaForTarget(spell.Skill, spell.Target)
 	main["attack"], main["current_attack"] = attack, attack
 	boosts := make([]map[string]any, len(spell.BoostSkills))
 	for i, card := range spell.BoostSkills {
@@ -220,7 +183,7 @@ func (e *Engine) pendingSpellInfo() any {
 	}
 	if e.isTeamGame() {
 		defender := e.defenseSeat(spell)
-		info["target_player"] = e.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target)
+		info["target_player"] = e.targetBoard(spell.AttackerID, spell.Target)
 		info["defender"] = defender
 		info["can_delegate"] = e.alternateDefender(spell, defender) >= 0
 		if spell.defense != nil {

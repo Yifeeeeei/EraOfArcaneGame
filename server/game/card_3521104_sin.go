@@ -62,16 +62,23 @@ func validCompanionTagChoice(tag string) bool {
 	return false
 }
 
-func sinMatchesTargetTag(skill *CardInstance, target *CardInstance) bool {
-	if skill == nil || target == nil || target.Card == nil || !target.Card.IsCompanion() {
-		return false
+func sinPierceTag(skill *CardInstance) string {
+	if skill == nil {
+		return ""
 	}
 	for status, amount := range skill.Statuses {
 		if amount <= 0 || !strings.HasPrefix(status, sinTargetTagStatusPrefix) {
 			continue
 		}
-		tag := strings.TrimPrefix(status, sinTargetTagStatusPrefix)
-		return hasCardTag(target.Card, tag)
+		return strings.TrimPrefix(status, sinTargetTagStatusPrefix)
 	}
-	return false
+	return ""
+}
+
+func sinMatchesTargetTag(skill *CardInstance, target *CardInstance) bool {
+	if target == nil || target.Card == nil || !target.Card.IsCompanion() {
+		return false
+	}
+	tag := sinPierceTag(skill)
+	return tag != "" && hasCardTag(target.Card, tag)
 }

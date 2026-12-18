@@ -96,6 +96,21 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 	if err != nil {
 		return err
 	}
+	target, err = e.normalizeDeclaredSpellTarget(playerID, skill, target)
+	if err != nil {
+		return err
+	}
+	if (target.Type == "" || target.Type == "none") && e.spellAreaForTarget(skill, target) == SpellAreaFrontRow {
+		target.Type = "unit"
+		if err := e.setDeclaredTargetSeat(playerID, action.Data, &target); err != nil {
+			return err
+		}
+		board := e.targetBoard(playerID, target)
+		if !e.liveSeat(board) || e.State.Players[board].GetFrontRow() < 0 {
+			return fmt.Errorf("no opposing front row")
+		}
+		target.Position = Position{Col: 1, Row: e.State.Players[board].GetFrontRow()}
+	}
 	targetUnit := e.spellTargetUnitForCaster(playerID, target)
 
 	options, err := e.prepareSpellOptions(playerID, skill, target, action)
@@ -395,6 +410,10 @@ func (e *Engine) startFreeSpellCastNoBoost(playerID int, skill *CardInstance, ta
 		return fmt.Errorf("skill not found in skill area or bound skills")
 	}
 	if err := e.validateSkillForPurpose(skill, skillPurposeAttack); err != nil {
+		return err
+	}
+	target, err := e.normalizeDeclaredSpellTarget(playerID, skill, target)
+	if err != nil {
 		return err
 	}
 	if err := e.validateSpellTargetWithPierce(playerID, skill, target, e.skillHasPierce(playerID, skill)); err != nil {
