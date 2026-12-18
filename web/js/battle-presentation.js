@@ -243,11 +243,15 @@
       note = "选择初始手牌";
     } else if (type === "game_start") {
       if (!team && Number.isInteger(d.first_player)) note = boardName(d.first_player) + "先手";
+    } else if (type === "timeout") {
+      label = "操作超时";
+      owner = d.seat;
+      note = ({turn:"自动结束出牌",mulligan:"保留手牌",disconnect:"未能重新连接",choice:"选择超时",defense:"防御超时"})[d.kind];
     } else if (type === "game_over") {
       if (d.winner === -2) note = d.reason === "draw_agreement" ? "双方同意和局" : "平局";
       else if (d.winner >= 0) {
         const winner = team ? (d.winner === 0 ? "甲队" : "乙队") : boardName(d.winner);
-        note = join(d.reason === "surrender" && Number.isInteger(d.actor) && boardName(d.actor) + "投降", winner + "获胜");
+        note = join(d.reason === "timeout" && d.timeout, d.reason === "surrender" && Number.isInteger(d.actor) && boardName(d.actor) + "投降", winner + "获胜");
       }
     } else if (type === "turn_start") {
       note = d.team == null ? boardName(d.current_player) : d.team === 0 ? "甲队" : "乙队";

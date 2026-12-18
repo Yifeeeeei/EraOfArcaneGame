@@ -1,0 +1,43 @@
+.room-clocks { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:14px; color:var(--arcane-gold-bright); font-variant-numeric:tabular-nums; }
+.room-clocks .urgent { color:#ff9176; font-weight:700; }
+.room-waiting .scene-heading .waiting-rules { color:var(--arcane-gold); margin-top:6px; }
+.record-offer { display:flex; align-items:center; justify-content:center; gap:12px; margin:20px auto 12px; flex-wrap:wrap; }
+.record-offer span { text-align:left; font-size:16px; }
+.record-offer small { display:block; margin-top:4px; font-size:12px; color:var(--arcane-muted); }
+.playback-bar { display:flex; flex:none; align-items:center; gap:14px; min-height:var(--match-header-height); padding:6px 20px; background:linear-gradient(#211e1a,#12100e); border-bottom:1px solid var(--arcane-line); color:var(--arcane-gold-bright); font-size:14px; }
+.playback-bar input { min-width:70px; flex:1; accent-color:var(--arcane-gold); }
+.playback-bar select { width:auto; padding:5px 8px; font-size:13px; min-height:32px; }
+.playback-bar strong,.playback-title { max-width:18vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.playback-count { min-width:65px; text-align:center; font-variant-numeric:tabular-nums; }
+.playback-actions { display:flex; align-items:center; gap:4px; }
+.playback-actions .btn { min-width:60px; min-height:32px; padding:5px 8px; }
+.archive-page { min-height:100dvh; background:linear-gradient(#0e0c0add,#090909c9),url(../assets/backgrounds/royal-hall.png) center/cover fixed; }
+.archive-page .site-header { justify-content:space-between; color:var(--arcane-muted); }
+.battle-archive { max-width:1050px; padding:clamp(26px,7vh,88px) 5vw; margin:auto; }
+.battle-archive h1 { font-size:clamp(30px,4vw,44px); letter-spacing:.14em; margin:.3em 0; }
+.battle-archive p,.archive-entry small { color:var(--arcane-muted); line-height:1.7; }
+.battle-archive p { margin:0 0 28px; }
+.archive-entry { display:grid; grid-template-columns:84px minmax(0,1fr) auto; align-items:center; gap:18px; margin:14px auto; padding:20px 24px; }
+.archive-entry strong { font-size:20px; text-align:center; color:#e0bea1; }
+.archive-entry .victory { color:var(--arcane-gold-bright); }
+.archive-entry h2 { font-size:19px; letter-spacing:.04em; margin:6px 0; overflow-wrap:anywhere; }
+.archive-entry small { font-size:12px; }
+.archive-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.archive-empty { padding:8vh 12px; text-align:center; }
+.archive-empty h2 { margin-bottom:10px; }
+@media (max-width:820px), (max-width:1099px) and (pointer:coarse) {
+  .room-clocks { grid-column:1/-1; font-size:12px; }
+  .playback-bar { display:flex; padding:5px 9px; gap:5px; flex-wrap:wrap; min-height:0; font-size:12px; }
+  .playback-title { display:none; }
+  .playback-bar input { order:1; flex:1 1 45%; }
+  .playback-bar strong { order:3; max-width:40vw; }
+  .playback-count { order:2; }
+  .playback-actions { margin-left:auto; }
+  .playback-actions .mini-btn { min-width:32px; }
+  .playback-bar select { min-width:0; padding:4px; }
+  .record-offer { margin:10px auto; gap:8px; }
+  .record-offer span { flex-basis:100%; text-align:center; }
+  .archive-entry { grid-template-columns:auto minmax(0,1fr); padding:14px; gap:12px; }
+  .archive-entry strong { font-size:16px; }
+  .archive-actions { grid-column:1/-1; justify-content:flex-end; }
+}

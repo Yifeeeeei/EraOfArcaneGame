@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>奥术纪元 · 战斗记录</title>
+    <link rel="icon" href="/favicon.ico">
+    <link rel="stylesheet" href="css/main.css">
+    <link rel="stylesheet" href="css/replay.css">
+    <script src="vendor/vue.global.prod.js"></script>
+    <script src="js/arcane-ui.js"></script>
+    <script src="js/replays.js"></script>
+</head>
+<body class="archive-page">
+<div id="app" v-cloak>
+    <header class="site-header">
+        <a class="brand" href="/"><span v-html="crest"></span>返回大厅</a>
+        <span>共 {{records.length}} 场 · {{size(total)}}</span>
+    </header>
+    <main class="battle-archive">
+        <div class="eyebrow">CHRONICLES OF ARCANE</div>
+        <h1>战斗记录</h1>
+        <p>回放沿用保存时的视角，仅存于本浏览器。清除站点数据会移除这些记录。</p>
+        <p v-if="error" role="alert" class="notice-error">{{error}}</p>
+        <div v-else-if="!ready" role="status">正在翻阅记录…</div>
+        <section v-else-if="!records.length" class="surface archive-empty">
+            <h2>暂无战斗记录</h2>
+            <p>对局结束时选择「保存战斗记录」，即可在此回看。</p>
+            <a class="btn btn-primary" href="/?mode=multiplayer">前往多人对战</a>
+        </section>
+        <article v-for="r in records" :key="r.id" class="surface archive-entry">
+            <strong :class="{victory:r.result==='胜利'}">{{r.result}}</strong>
+            <div>
+                <small>{{date(r.at)}}　·　{{r.type}}　·　房间 {{r.room}}</small>
+                <h2>{{r.players.join('　/　')}}</h2>
+                <small>{{r.turns}} 回合 · {{r.steps}} 步 · {{size(r.bytes)}} · {{r.slot<0?'观战视角':'席位 '+(r.slot+1)}}
+                    <template v-if="r.partial"> · 部分片段缺失</template></small>
+            </div>
+            <div class="archive-actions" v-if="deleting===r.id">
+                <span>删除这场回放？</span>
+                <button class="mini-btn" @click="deleting=''">取消</button>
+                <button class="btn" @click="remove(r.id)">确认删除</button>
+            </div>
+            <div class="archive-actions" v-else>
+                <a class="btn btn-primary" :href="'/game.html?replay='+r.id">观看回放</a>
+                <button class="mini-btn" @click="deleting=r.id">删除</button>
+            </div>
+        </article>
+    </main>
+</div>
+<script src="js/replay-library.js"></script>
+</body>
+</html>

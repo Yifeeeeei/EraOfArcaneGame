@@ -203,13 +203,16 @@
     createApp({
         components: { CardKeywordNotes: ArcaneCardKeywords.component, TutorialGuide: ArcaneTutorial.component },
         setup() {
+            const params = ArcaneMatchSessions.readEntry(window.location);
+            const replayID = params.get('replay');
+            const replayMode = params.has('replay');
             const connected = ref(false);
             const connectionStatus = ref('连接中...');
             const error = ref('');
             let ws = null;
 
             const gameState = ref(null);
-            const adventure = computed(() => gameState.value?.adventure || null);
+            const adventure = computed(() => replayMode ? null : gameState.value?.adventure || null);
             const riverBook = ref(null);
             const riverPlace = computed(() => riverBook.value?.nodes[adventure.value?.node] || {});
             const riverTitle = computed(() => riverPlace.value.name || riverBook.value?.journey.title || '旅程');
@@ -247,7 +250,7 @@
                     sendAction('adventure_aid', {enabled: !adventure.value.aid_enabled}, null, true);
                 }
             }
-            const tutorial = computed(() => gameState.value?.tutorial || null);
+            const tutorial = computed(() => replayMode ? null : gameState.value?.tutorial || null);
             function tutorialAllows(action, card = null) { return ArcaneTutorial.permits(tutorial.value, action, card?.instance_id); }
             const currentLesson = computed(() => ArcaneTutorial.lessons.find(l => l.id === tutorial.value?.lesson_id));
             const nextLesson = computed(() => currentLesson.value &&
@@ -310,7 +313,7 @@
                 return [...boards].sort((a,b) => Number(a.team === ownTeam) - Number(b.team === ownTeam) ||
                     Number(b.player_id === own) - Number(a.player_id === own) || a.player_id - b.player_id)
                     .map(publicBoard => {
-                        const board = publicBoard.player_id === own && !isSpectator
+                        const board = publicBoard.player_id === own && !publicOnly.value
                             ? {...publicBoard, ...myState.value} : publicBoard;
                         const bound = ArcaneBattlePresentation.boundSkillEntries(board);
                         const online = seatPresence.value[board.player_id] ?? roomSeats.value[board.player_id]?.is_connected;
@@ -378,7 +381,7 @@
                 if (!s) return '';
                 if (s.winner === -2) return '双方以和局结束了这场对决。';
                 if (isTeamMatch.value) return `${s.winner === 0 ? '甲队' : '乙队'}赢得了这场对决。`;
-                const winner = isSpectator ? (s.winner === 0 ? s.you : s.opponent) : (s.winner === mySlot.value ? s.you : s.opponent);
+                const winner = s.winner === (publicOnly.value ? 0 : mySlot.value) ? s.you : s.opponent;
                 return `${winner?.player_name || '玩家' + (s.winner + 1)}赢得了这场对决。`;
             });
             async function copyRoomLink() {
@@ -723,14 +726,87 @@
                 return entries.map(([k, v]) => `${elemFull(k)}${v}`).join(' ');
             }
 
-            const params = ArcaneMatchSessions.readEntry(window.location);
             const roomID = params.get('room');
             const playerID = params.get('player_id');
             const playerName = params.get('player_name');
             const deckCode = params.get('deck_code');
-            const isSpectator = params.get('role') === 'spectator';
-            const riverSeat = !!playerID?.startsWith('adv_');
-            const homeURL = riverSeat ? '/adventure.html?journey=' + encodeURIComponent(params.get('journey') || 'river') : '/';
+            const isSpectator = replayMode || params.get('role') === 'spectator';
+            const publicOnly = computed(() => isSpectator && (!replayMode || mySlot.value < 0));
+            const timers = ArcaneRoomUI.useTimers(mySlot, isSpectator);
+            const waitingRules = computed(() => ArcaneRoomUI.rules(roomInfo.value));
+            const baseOnly = computed(() => roomInfo.value?.version === '基础包');
+            const capture = replayMode ? null : ArcaneReplays.recorder(new URLSearchParams(location.search).get('entry'));
+            const recording = ref('ask');
+            const savedReplay = ref('');
+            const playback = ArcanePlayback.controls(renderPlayback);
+            const playbackTurn = computed(() => playback.view.checkpoints.filter(c => c.i <= playback.view.index).at(-1)?.i || 0);
+            const timeoutReason = ref('');
+            function suspendReplay() {
+                capture?.suspend(mySlot.value);
+            }
+            async function saveReplay() {
+                if (!capture || recording.value === 'busy' || savedReplay.value) return;
+                recording.value = 'busy';
+                try {
+                    savedReplay.value = await ArcaneReplays.save(capture.finish({
+                        room:roomID, slot:mySlot.value, result:resultTitle.value,
+                        version:roomInfo.value?.version || '',
+                        type:adventure.value ? '冒险' : tutorial.value ? '教程' :
+                            gameState.value?.bot_opponent ? '单人' : isTeamMatch.value ? '2v2' : '1v1',
+                    }));
+                    recording.value = 'done';
+                } catch {
+                    recording.value = 'error';
+                }
+            }
+            async function openPlayback() {
+                connectionStatus.value = '正在读取战斗记录';
+                try {
+                    const replay = await ArcaneReplays.load(replayID);
+                    resultDismissed.value = true;
+                    mySlot.value = replay.meta.slot;
+                    playback.init(replay);
+                    connected.value = true;
+                } catch {
+                    connectionStatus.value = '无法读取战斗记录';
+                    error.value = '记录可能已删除，或保存在其他浏览器中。';
+                }
+            }
+            function renderPlayback(frames, index, animate) {
+                const frame = frames[index];
+                const previous = animate ? gameState.value : null;
+                if (!animate) {
+                    window.ArcaneEffects?.clear();
+                    window.ArcaneBattleAudio?.reset();
+                }
+                detailCard.value = hoverCard.value = pileSelection.value = null;
+                const observer = mySlot.value < 0;
+                if (animate) {
+                    for (const evt of frame.events) {
+                        window.ArcaneEffects?.event(evt,previous,mySlot.value,observer);
+                        window.ArcaneBattleAudio?.event(evt,previous,mySlot.value,observer);
+                    }
+                }
+                gameState.value = frame.state;
+                if (animate) {
+                    window.ArcaneEffects?.snapshot(frame.state,previous,mySlot.value,observer);
+                    window.ArcaneBattleAudio?.snapshot(frame.state,previous,mySlot.value,observer);
+                }
+                const log = [];
+                for (let i=index; i>=0 && log.length<180; --i) {
+                    const f = frames[i];
+                    for (let j=f.events.length-1; j>=0 && log.length<180; --j) {
+                        const event = f.events[j];
+                        const row = ArcaneBattlePresentation.publicEvent(event,boardName,{
+                            coordinate:boardCoordinate, team:isTeamMatch.value,
+                        });
+                        if (row) log.push({...row,turn:event.data.turn_number ?? f.state.turn_number});
+                    }
+                }
+                publicEventLog.value = log;
+            }
+            const riverSeat = !replayMode && !!playerID?.startsWith('adv_');
+            const homeURL = replayMode ? '/replays.html' : riverSeat ? '/adventure.html?journey=' + encodeURIComponent(params.get('journey') || 'river') : '/';
             if (riverSeat) {
                 document.body.classList.add('river-battle');
                 window.ArcaneAdventure.catalog().then(book => { riverBook.value = book; }).catch(err => ArcaneUI.toast(err.message));
@@ -758,7 +834,9 @@
                 });
             }
 
-            if (!roomID || !playerID || (!isSpectator && !deckCode)) {
+            if (replayMode) {
+                document.body.classList.add('playback-mode');
+            } else if (!roomID || !playerID || (!isSpectator && !deckCode)) {
                 error.value = '缺少参数，请从大厅进入';
                 connectionStatus.value = '连接失败';
             }
@@ -795,7 +873,7 @@
             const showFanPreview = computed(() => workspaceMode.value === 'idle' && !!fanPreviewCard.value && !hasActiveTargeting.value && !selectedHandCard.value && !selectedSkill.value && !selectedAttacker.value);
             function previewHand(card) { fanPreviewID.value = card.instance_id; previewCard(card); }
             function changeFanPage(delta) { fanPage.value = Math.max(0, Math.min(fanPageCount.value - 1, currentFanPage.value + delta)); }
-            function activateFanCard(card) { fanPreviewID.value = ''; selectedBattleID.value = ''; selectHandCard(card); }
+            function activateFanCard(card) { if (replayMode) return showCardDetail(card); fanPreviewID.value = ''; selectedBattleID.value = ''; selectHandCard(card); }
             async function navigateFan(event, card) {
                 if (event.key === 'Escape') { fanPreviewID.value = ''; return; }
                 if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
@@ -988,7 +1066,7 @@
             function getMyUnit(col, row) { return myState.value.units?.[col]?.[row] || null; }
             function getOpponentUnit(col, row) { return opponent.value.units?.[col]?.[row] || null; }
             function myBoardOwnerID() {
-                return isSpectator ? 0 : currentPlayerSlot();
+                return publicOnly.value ? 0 : currentPlayerSlot();
             }
             function opponentBoardOwnerID() {
                 if (isTeamMatch.value) return Number(opponent.value.player_id ?? -1);
@@ -998,7 +1076,7 @@
             const boardCoordinate = ArcaneBoardView.coordinate;
             function boardName(owner) {
                 if (isTeamMatch.value) return teamName(owner);
-                if (isSpectator) return '玩家' + (Number(owner) + 1);
+                if (publicOnly.value) return '玩家' + (Number(owner) + 1);
                 return Number(owner) === myBoardOwnerID() ? '己方' : '敌方';
             }
             function boardSide(owner) {
@@ -1136,6 +1214,7 @@
             }
             function showCardDetail(card) {
                 if (!card || card.is_hidden || card.hidden) return;
+                if (replayMode) playback.stop();
                 const current = findVisibleCard(card.instance_id);
                 const visible = !card.copy_source && card.number === current?.number ? current : card;
                 previewCard(visible);
@@ -1280,6 +1359,7 @@
             });
             let pileAnchor;
             function openPileView(owner, zone) {
+                if (replayMode) playback.stop();
                 pileAnchor = document.activeElement;
                 pileSelection.value = {owner, zone};
                 nextTick(() => document.querySelector('.pile-modal .close-btn')?.focus({preventScroll:true}));
@@ -1494,6 +1574,7 @@
             }
             async function showCardContextMenu(event, card, source) {
                 if (!card || card.is_hidden || card.hidden) return;
+                if (replayMode) return showCardDetail(card);
                 previewCard(card);
                 menuAnchor = event?.currentTarget || document.activeElement;
                 const rect = menuAnchor?.getBoundingClientRect?.();
@@ -3642,6 +3723,7 @@
 
             const guideKicker = computed(() => {
                 if (!gameState.value) return '连接';
+                if (replayMode) return '战斗回放';
                 if (isSpectator) return '观战';
                 if (gameState.value.phase === 'mulligan') return '起手';
                 if (showDefenseWindow.value) return '防御窗口';
@@ -3681,6 +3763,13 @@
 
             const currentHint = computed(() => {
                 if (!gameState.value) return '等待游戏状态同步。';
+                if (replayMode) {
+                    const s = gameState.value;
+                    if (s.phase === 'game_over') return resultSummary.value;
+                    if (s.phase === 'mulligan') return '双方起手';
+                    const last = publicEventLog.value[0];
+                    return last ? [last.label,last.text].filter(Boolean).join(' · ') : '第 ' + s.turn_number + ' 回合';
+                }
                 if (isSpectator) return waitingNotice.value || '观战模式只显示公开信息。';
                 if (gameState.value.phase === 'mulligan') return mulliganSubmitted.value ? (isTeamMatch.value ? '等待其他席位确认起手…' : '等待对手确认起手...') : '查看起手牌，选择保留或全部重抽。';
                 if (isTeamMatch.value && gameState.value.phase === 'defense_window') {
@@ -3792,6 +3881,7 @@
                     }
                 },
                 disconnected(code, retry) {
+                    capture?.interrupted();
                     ws = null;
                     window.ArcaneEffects?.clear();
                     revealResult();
@@ -3874,7 +3964,17 @@
                 }
                 if (evt.type === 'seat_presence') {
                     if (Array.isArray(d.connected)) seatPresence.value = d.connected;
+                    timers.presence(d);
                     return;
+                }
+                if (evt.type === 'game_over' && d.reason === 'surrender' && timeoutReason.value) {
+                    evt = {...evt, data:{...d, reason:'timeout', timeout:timeoutReason.value}};
+                }
+                if (evt.type !== 'state_sync') capture?.event(evt);
+                if (evt.type === 'timeout') {
+                    const note = '席位 ' + (d.seat + 1) + ' · ' + ArcaneRoomUI.labels[d.kind] + '超时';
+                    if (['disconnect','choice'].includes(d.kind)) timeoutReason.value = note;
+                    ArcaneUI.toast(note);
                 }
                 try { window.ArcaneEffects?.event(evt, gameState.value, mySlot.value, isSpectator); }
                 catch (error) { sendClientLog('warn', 'presentation_event_failed', {error:String(error)}); }
@@ -3897,6 +3997,9 @@
                         if (session.revision !== null && d.revision < session.revision) break;
                         ArcaneMatchSessions.markStarted(params);
                         const previous = connected.value ? gameState.value : null;
+                        capture?.snapshot(d,mySlot.value);
+                        timers.snapshot(d);
+                        if (d.phase !== 'game_over') timeoutReason.value = '';
                         acceptSnapshot(d);
                         try { window.ArcaneEffects?.snapshot(d, previous, mySlot.value, isSpectator); }
                         catch (error) { sendClientLog('warn', 'presentation_snapshot_failed', {error:String(error)}); }
@@ -3962,7 +4065,8 @@
                     case 'game_over':
                         endedByHeroDefeat = d.reason === 'hero_killed' || d.reason === 'both_heroes_killed';
                         ArcaneMatchSessions.remove(roomID, playerID);
-                        if (d.reason === 'surrender') addLog(`玩家${d.actor+1} 投降，玩家${d.winner+1} 获胜`);
+                        if (evt.data?.reason === 'timeout') addLog(timeoutReason.value);
+                        else if (d.reason === 'surrender') addLog(`玩家${d.actor+1} 投降，玩家${d.winner+1} 获胜`);
                         else if (d.reason === 'draw_agreement') addLog('双方同意和局');
                         else if (isTeamMatch.value) addLog(d.winner === -2 ? '游戏结束 · 平局' : `${d.winner===0?'甲队':'乙队'}获胜`);
                         else addLog(d.winner === -2 ? '游戏结束 平局' : `游戏结束 玩家${d.winner+1} 获胜`);
@@ -4157,7 +4261,11 @@
                         availableDefenseBoostCandidates,
                     };
                 }
-                if (roomID && playerID && (isSpectator || deckCode)) transport.connect();
+                if (replayMode) openPlayback();
+                else if (roomID && playerID && (isSpectator || deckCode)) {
+                    window.addEventListener('pagehide', suspendReplay);
+                    transport.connect();
+                }
             });
             onUnmounted(() => {
                 revealResult();
@@ -4171,10 +4279,13 @@
                     window.removeEventListener('unhandledrejection', onUnhandledRejection);
                     window.removeEventListener('keydown', onMatchKeydown);
                 }
+                window.removeEventListener('pagehide', suspendReplay);
                 transport.stop();
             });
 
             return {
+                waitingRules, baseOnly, clockItems: timers.items, timeoutReason, publicOnly,
+                replayMode, playback, play:playback.view, playbackTurn, savedReplay, recording, saveReplay,
                 tutorial, currentLesson, nextLesson, openLesson, openingLesson, lessonError, tutorialDefenseHint, tutorialBoost, tutorialAllows, continueTutorial, locateTutorial, restartTutorial,
                 crest: ArcaneUI.crest, artAttrs: ArcaneUI.artAttrs, showInspector, defenseReactionCard, resultDismissed, resultRevealTimer, revealResult, copyRoomLink, returnToLobby,
                 adventure, journeyForecast, relicState, riverBook, riverTitle, riverPlace, riverSeat, homeURL, riverReturn, toggleRiverAid, powerReady, invokePower,

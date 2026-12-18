@@ -24,6 +24,10 @@
     <script src="js/arcane-audio.js" data-music="throne"></script>
     <script src="js/deck-store.js"></script>
     <script src="js/match-sessions.js"></script>
+    <script src="js/room-ui.js"></script>
+    <script src="js/replays.js"></script>
+    <script src="js/playback.js"></script>
+    <link rel="stylesheet" href="css/replay.css">
     <script src="js/adventure-client.js"></script>
     <script src="js/adventure-story.js"></script>
     <script src="js/board-view.js"></script>
@@ -35,7 +39,26 @@
 </head>
 <body class="match-page">
     <div id="app" v-cloak>
-        <header class="match-status">
+        <header v-if="replayMode" class="playback-bar" aria-label="战斗回放">
+            <a href="/replays.html">‹ 战斗记录</a>
+            <span class="playback-title">{{play.name}}</span>
+            <div class="playback-actions">
+                <button class="mini-btn" aria-label="上一步" :disabled="!play.index" @click="playback.step(play.index-1)">◀</button>
+                <button class="btn" data-replay-play @click="playback.toggle" :disabled="play.length<2">{{play.playing ? '暂停' : play.index===play.length-1 ? '重播' : '播放'}}</button>
+                <button class="mini-btn" aria-label="下一步" :disabled="play.index>=play.length-1" @click="playback.step(play.index+1)">▶</button>
+            </div>
+            <input type="range" aria-label="回放进度" min="0" :max="Math.max(0,play.length-1)" :value="play.index" @input="playback.step($event.target.value)">
+            <span class="playback-count">{{play.index+1}} / {{play.length}}</span>
+            <select aria-label="跳转回合" :value="playbackTurn" @change="playback.step($event.target.value)">
+                <option v-for="c in play.checkpoints" :key="c.i" :value="c.i">{{c.label}}</option>
+            </select>
+            <select v-model="play.speed" aria-label="回放速度" @change="playback.schedule">
+                <option v-for="speed in [0.5,1,2,4]" :key="speed" :value="speed">{{speed}}×</option>
+            </select>
+            <strong v-if="gameState?.phase==='game_over'">{{resultSummary}}</strong>
+            <strong v-else-if="play.gap">从同步处继续</strong>
+        </header>
+        <header v-else class="match-status">
             <a :href="homeURL" class="brand" @click.prevent="returnToLobby"><span v-html="crest"></span><span><strong>{{ riverSeat ? '返回旅程' : '奥术纪元' }}</strong><small>{{ riverSeat ? riverBook?.journey.title || 'ADVENTURE' : 'ERA OF ARCANE' }}</small></span></a>
             <button v-if="adventure" type="button" data-adventure-guide class="match-room river-guide" @click="$refs.riverNotes.showModal()">
                 {{ riverTitle }} · 战情与遗物 {{ adventure.relics.length || '' }} <span aria-hidden="true">◇</span>
@@ -44,7 +67,11 @@
             <span v-else class="match-room">房间 {{ roomID }}<template v-if="gameState"> · <template v-if="gameState.phase === 'mulligan'">起手准备</template><template v-else>第 {{ gameState.turn_number }} 回合</template></template></span>
             <span class="match-turn" v-if="gameState && gameState.phase !== 'game_over' && gameState.phase !== 'mulligan'">{{ isTeamMatch ? (gameState.active_team === 0 ? '甲队回合' : '乙队回合') : '回合：' + (isSpectator ? '玩家' + ((gameState.current_turn || 0) + 1) : isMyTurn ? '己方' : '对方') }}</span>
             <strong aria-live="polite"><template v-if="gameState">决策：</template>{{ decisionOwnerLabel }}</strong>
+            <span v-if="clockItems.length && gameState?.phase!=='game_over'" class="room-clocks">
+                <span v-for="timer in clockItems" :key="timer.key" :class="{urgent:timer.urgent}">{{timer.text}}</span>
+            </span>
             <span class="connection-dot">{{ connected ? '已连接' : '已断线' }}</span>
+            <button v-if="resultDismissed && gameState?.phase==='game_over'" class="mini-btn match-reveal-result" @click="resultDismissed=false">查看结果</button>
             <button v-if="resultRevealTimer !== null" class="mini-btn match-reveal-result" type="button" @click="revealResult">查看结果</button>
             <button class="mini-btn" data-open-settings aria-label="界面设置">⚙</button>
             <button v-if="gameState && !isTeamMatch && myState.hero && opponent.hero"
@@ -65,9 +92,10 @@
                 <div class="eyebrow">{{ gameState ? 'CONNECTION INTERRUPTED' : 'ENTERING THE ARCANE HALL' }}</div>
                 <h2 id="connection-title" aria-live="polite">{{ connectionStatus }}</h2>
                 <p v-if="gameState">战场仍在此处。<br>重新连接后，将同步最新状态。</p>
-                <p v-else-if="!error && connectionStatus !== '此席位已在其他页面连接'">正在为你打开这场对决。</p>
+                <p v-else-if="!error && !replayMode && connectionStatus !== '此席位已在其他页面连接'">正在为你打开这场对决。</p>
                 <div v-if="error" class="error-msg">{{ error }}</div>
-                <div class="scene-actions"><button v-if="gameState" data-reconnect class="btn btn-primary" @click="reloadMatch">重连并同步</button><a :href="homeURL" class="btn">{{ riverSeat ? '返回旅程' : '返回大厅' }}</a></div>
+                <div v-if="replayMode" class="scene-actions"><a href="/replays.html" class="btn">返回战斗记录</a></div>
+                <div v-else class="scene-actions"><button v-if="gameState" data-reconnect class="btn btn-primary" @click="reloadMatch">重连并同步</button><a :href="homeURL" class="btn">{{ riverSeat ? '返回旅程' : '返回大厅' }}</a></div>
                 <p v-if="gameState" class="connection-footnote">刚才的行动不会自动重发。<br>连接恢复后，请先核对战场与当前决策。</p>
             </div>
         </div>
@@ -79,6 +107,7 @@
                         <h2>{{ isTeamMatch ? '2v2 组队对局' : '1v1 对战' }}</h2>
                         <p v-if="roomRequiresReady">{{ isTeamMatch ? '四名玩家准备后进入起手阶段。' : '双方准备后进入起手阶段。' }}</p>
                         <p v-else>席位就绪后进入起手阶段。</p>
+                        <p v-if="waitingRules" class="waiting-rules">{{waitingRules}}<template v-if="isTeamMatch && baseOnly"> · 基础包仅支持真人组队</template></p>
                     </div>
                     <a :href="homeURL" class="btn">{{ riverSeat ? '返回旅程' : '离开房间' }}</a>
                 </header>
@@ -99,7 +128,7 @@
                                     <div v-if="isTeamMatch && !isSpectator && mySlot >= 0 && (!seat.name || seat.is_bot)" class="seat-actions">
                                         <template v-if="!seat.name">
                                             <button type="button" class="mini-btn" @click="roomLobbyAction('room_move',{seat:seat.slot})">移至此席</button>
-                                            <button type="button" class="mini-btn" @click="chooseRoomBot(seat.slot)">添加 AI</button>
+                                            <button v-if="!baseOnly" type="button" class="mini-btn" @click="chooseRoomBot(seat.slot)">添加 AI</button>
                                         </template>
                                         <button v-else type="button" class="mini-btn" @click="roomLobbyAction('room_remove_bot',{seat:seat.slot})">移除 AI</button>
                                     </div>
@@ -133,6 +162,23 @@
                 <div class="result-motto">{{ adventure ? riverTitle : resultMotto }}</div>
                 <p v-if="gameState.bot_error" class="notice-error" role="alert">{{ gameState.bot_error }}</p>
                 <div class="result-stats"><div><strong>{{ String(gameState.turn_number || 0).padStart(2,'0') }}</strong><small>结束回合</small></div><div v-if="resultHero"><strong>{{ resultHero.current_life }} / {{ resultHero.max_life ?? resultHero.life }}</strong><small>{{ isSpectator ? (gameState.winner === -2 ? '玩家1人物生命' : '获胜人物生命') : '人物剩余生命' }}</small></div><div><strong>{{ roomID }}</strong><small>对局房间</small></div></div>
+                <p v-if="timeoutReason" class="result-summary">{{timeoutReason}}</p>
+                <div class="record-offer" data-replay-offer>
+                    <template v-if="savedReplay">
+                        <span role="status">已保存到本浏览器</span>
+                        <a class="btn" :href="'/game.html?replay='+savedReplay">观看回放</a>
+                    </template>
+                    <template v-else-if="recording==='skip'">
+                        <span>本局不保存</span>
+                        <button class="mini-btn" @click="recording='ask'">重新选择</button>
+                    </template>
+                    <template v-else>
+                        <span v-if="recording==='error'" role="alert">保存失败，请检查浏览器存储空间或权限</span>
+                        <span v-else>保存本场战斗记录？<small>仅保存在本浏览器 · {{ isSpectator ? '观战视角' : '你的视角，含己方手牌' }}</small></span>
+                        <button class="btn" data-save-replay :disabled="recording==='busy'" @click="saveReplay">{{recording==='busy' ? '保存中…' : '保存战斗记录'}}</button>
+                        <button class="mini-btn" :disabled="recording==='busy'" @click="recording='skip'">不保存</button>
+                    </template>
+                </div>
                 <div v-if="tutorial?.completed" class="tutorial-complete">
                     <h3>{{ currentLesson?.title }} · 已完成</h3><p>{{ currentLesson?.recap }}</p>
                     <p role="alert" v-if="lessonError">{{ lessonError }}</p>
@@ -143,7 +189,7 @@
                         <a v-else class="btn btn-primary" href="/?mode=solo">单人练习</a>
                     </nav>
                 </div>
-                <div class="scene-actions"><button class="btn" @click="resultDismissed=true; localLogOpen=false; openMobileSection('battle-log')">查看战场与记录</button><a :href="homeURL" class="btn btn-primary" data-result-return>{{ riverSeat ? riverReturn : '返回大厅' }} →</a></div>
+                <div class="scene-actions"><button class="btn" @click="resultDismissed=true; localLogOpen=false; openMobileSection('battle-log')">查看战场与记录</button><a :href="homeURL" class="btn btn-primary" data-result-return @click="recording==='busy' && $event.preventDefault()">{{ riverSeat ? riverReturn : '返回大厅' }} →</a></div>
             </div>
         </div>
 
@@ -289,7 +335,7 @@
         <nav v-if="gameState" class="mobile-jump" aria-label="手机对局导航">
             <a v-if="tutorial" href="#tutorial-guide" :aria-current="mobileSection === 'tutorial-guide' ? 'location' : null" @click.prevent="openMobileSection('tutorial-guide')">教学</a>
             <a href="#arena" :aria-current="mobileSection === 'arena' ? 'location' : null" @click.prevent="openMobileSection('arena')">战场</a>
-            <a v-if="!isSpectator" href="#hand" :aria-current="mobileSection === 'hand' ? 'location' : null" @click.prevent="openMobileSection('hand', 'hand')">手牌</a>
+            <a v-if="!publicOnly" href="#hand" :aria-current="mobileSection === 'hand' ? 'location' : null" @click.prevent="openMobileSection('hand', 'hand')">手牌</a>
             <a v-if="isSpectator" href="#battle-log" :aria-current="mobileSection === 'battle-log' ? 'location' : null" @click.prevent="openMobileSection('battle-log')">记录</a>
             <a v-else href="#match-dock" :aria-current="mobileSection === 'match-dock' ? 'location' : null" @click.prevent="openMobileSection('match-dock', 'skills')">技能池</a>
             <a v-if="!isSpectator" href="#decision" :aria-current="mobileSection === 'decision' ? 'location' : null" :class="{ 'decision-needed': !!decisionCue }" @click.prevent="openMobileSection('decision')">决策</a>
@@ -298,9 +344,9 @@
                 {{ adventure.journey === 'crown' ? '擂鼓' : '借月' }}
                 <small>{{ adventure.power_used ? '已用' : adventure.journey === 'crown' ? adventure.command+'/'+adventure.cost : adventure.cost ? '−1 生命' : '免费' }}</small>
             </button>
-            <a v-if="!isTeamMatch || !isSpectator" href="#players" :aria-current="mobileSection === 'players' ? 'location' : null" @click.prevent="openMobileSection('players')">状态</a>
+            <a v-if="!isTeamMatch || !publicOnly" href="#players" :aria-current="mobileSection === 'players' ? 'location' : null" @click.prevent="openMobileSection('players')">状态</a>
         </nav>
-        <div v-if="gameState" class="game-layout" :class="{'is-team-match':isTeamMatch,'is-team-spectator':isTeamMatch && isSpectator, 'compact-dock':compactDock}" :data-mode="workspaceMode" :inert="!connected || (gameState.phase === 'game_over' && !resultDismissed)" @click.capture="guardInteraction" @keydown.capture="defenseKeydown">
+        <div v-if="gameState" class="game-layout" :class="{'is-team-match':isTeamMatch,'is-team-spectator':isTeamMatch && publicOnly, 'compact-dock':compactDock}" :data-mode="workspaceMode" :inert="!connected || (gameState.phase === 'game_over' && !resultDismissed)" @click.capture="guardInteraction" @keydown.capture="defenseKeydown">
 
             <!-- ── LEFT SIDEBAR ── -->
             <div class="sidebar-left" id="players">
@@ -351,7 +397,7 @@
                 <hr class="sidebar-divider">
 
                 <!-- My Panel -->
-                <div v-if="!isTeamMatch || !isSpectator" class="player-panel is-active">
+                <div v-if="!isTeamMatch || !publicOnly" class="player-panel is-active">
                     <div class="panel-header">
                         <span class="name">{{ myState.player_name || (isSpectator ? '玩家1' : '你') }}</span>
                         <span v-if="isTeamMatch ? isMyTurn : gameState.current_turn === (isSpectator ? 0 : mySlot)" class="turn-badge active">{{ isSpectator ? '当前回合' : isTeamMatch ? '己队回合' : '你的回合' }}</span>
@@ -377,7 +423,7 @@
                         </div>
                     </div>
                     <div class="player-meta">
-                        <span>手牌 {{ isSpectator ? (myState.hand_count || 0) : myHand.length }}</span>
+                        <span>手牌 {{ publicOnly ? (myState.hand_count || 0) : myHand.length }}</span>
                         <span v-if="myState.strict_arcane" title="只能支付奥术费用">严格奥术 {{ myState.strict_arcane }}</span>
                         <span>卡组 {{ myState.deck_count || 0 }}</span>
                     </div>
@@ -674,7 +720,7 @@
                         <span v-else class="divider-text">
                             回合 {{ gameState.turn_number }}
                             <span class="turn-indicator" :class="isMyTurn ? 'my-turn' : 'opp-turn'">
-                                {{ isSpectator ? '玩家' + (gameState.current_turn + 1) + '的回合' : isMyTurn ? '你的回合' : '对手回合' }}
+                                {{ replayMode && gameState.phase==='game_over' ? '终局' : isSpectator ? '玩家' + (gameState.current_turn + 1) + '的回合' : isMyTurn ? '你的回合' : '对手回合' }}
                             </span>
                         </span>
                         <span class="vfx-time-dial" aria-hidden="true"></span>
@@ -893,7 +939,7 @@
 
             <aside class="log-panel" id="battle-log" aria-label="对局记录">
                     <div class="log-heading"><h3>{{ localLogOpen ? '本地操作记录' : '公开事件' }}</h3><span>最新在前</span>
-                        <button class="mini-btn" type="button" data-inspect @click="localLogOpen=!localLogOpen">{{ localLogOpen ? '公开事件' : '本地记录' }}</button>
+                        <button v-if="!replayMode" class="mini-btn" type="button" data-inspect @click="localLogOpen=!localLogOpen">{{ localLogOpen ? '公开事件' : '本地记录' }}</button>
                     </div>
                     <div v-if="localLogOpen" class="local-log">
                         <div v-for="(msg, i) in actionLog" :key="i" class="log-entry">{{ msg }}</div>
@@ -924,7 +970,7 @@
                 <p v-else>将鼠标移到可见卡牌上查看详情。</p>
             </aside>
             <nav id="match-dock" class="dock-tabs" aria-label="手牌与技能池">
-                <button data-inspect @click="railTab = 'hand'" :aria-pressed="railTab === 'hand'">{{ isSpectator ? '隐藏手牌' : '手牌 ' + myHand.length }}</button>
+                <button data-inspect @click="railTab = 'hand'" :aria-pressed="railTab === 'hand'">{{ publicOnly ? '隐藏手牌' : '手牌 ' + myHand.length }}</button>
                 <button v-if="!isSpectator" data-inspect @click="railTab = 'skills'" :aria-pressed="railTab === 'skills'">技能池</button>
                 <button v-if="!compactDock" data-inspect @click="openMobileSection('battle-log')">记录</button>
                 <button v-if="isTestRoom && !isSpectator" data-inspect @click="railTab = 'tools'" :aria-pressed="railTab === 'tools'">测试</button>
@@ -1423,7 +1469,7 @@
                     <span>{{ currentFanPage+1 }} / {{ fanPageCount }}</span>
                     <button data-inspect @click="changeFanPage(1)" :disabled="currentFanPage+1 >= fanPageCount" aria-label="下一页手牌">›</button>
                 </div>
-                <div v-if="isSpectator" class="waiting">观战：手牌不可见</div>
+                <div v-if="publicOnly" class="waiting">观战：手牌不可见</div>
                 <div v-else-if="!myHand.length" class="empty-hand">暂无手牌</div>
                 <div v-else class="hand-cards card-rack" :style="fanRack.style" :class="{'dense-fan':fanRack.dense}">
                     <div v-for="(card,index) in fanCards" :key="card.instance_id" v-bind="defenseCardAttrs(card)" class="hand-card" role="button" tabindex="0"
