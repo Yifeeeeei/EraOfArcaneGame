@@ -21,7 +21,7 @@ func thunderPay(s state, available, cost map[string]int) (map[string]int, bool) 
 func thunderIncomes(s state, opts map[string]game.DecisionCard, cost map[string]int) []income {
 	choices := incomes(s, opts, cost)
 	for _, c := range s.You.Hand {
-		if c.Number == "2321103" && sum(c.Cost) == 0 {
+		if c.Number == "2321103" && opts[c.ID].CanUseItem && sum(c.Cost) == 0 {
 			choices = append(choices, income{c, map[string]int{"气": 1}, action("use_item", map[string]any{"instance_id": c.ID}), 1})
 		}
 	}

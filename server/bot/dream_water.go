@@ -50,6 +50,7 @@ type dreamPosition struct {
 	nextWater, pressure, defense, enemyDefense int
 	spellDamage, directDamage                  int
 	guardActive                                bool
+	mindActive                                 bool
 	afterDispel                                int
 	available                                  map[string]int
 }
@@ -67,6 +68,9 @@ func newDreamPosition(s state, opts map[string]game.DecisionCard) dreamPosition 
 		ordinal++
 	}
 	for _, modifier := range s.You.Modifiers {
+		if d.mind != nil && modifier.Type == game.TempModSkillPowerBonus && modifier.SourceCardNumber == dreamMind && modifier.TargetInstanceID == d.mind.ID {
+			d.mindActive = true
+		}
 		if modifier.Type == game.TempModAllSpellDamageZeroUntilEnd && modifier.ExpiresAtOrdinal > ordinal {
 			d.guardActive = true
 		}

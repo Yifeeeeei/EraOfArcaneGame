@@ -126,6 +126,11 @@ func (p *Policy) dreamChoice(d dreamPosition) (Decision, bool) {
 				if _, ok := payment(d.state, d.available, plus(pa.Cost, o.UseCost)); !ok {
 					return 0
 				}
+				// Wendy acts before the defender commits and before the next
+				// area is selected. The current target preview is stale here.
+				if c.Number == dreamMind && d.You.ID == d.Turn {
+					return 100
+				}
 				score := d.bestTarget(o.Targets)
 				for _, source := range d.You.field() {
 					if source != nil && (source.Number == dreamMage && d.opts[source.ID].CanUltimate ||

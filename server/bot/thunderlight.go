@@ -134,6 +134,23 @@ func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decisio
 			ready++
 		}
 	}
+	// Air needs both a spell package and renewable sources. A charged
+	// set or Thunder Beast lets a smaller board convert its spells sooner.
+	economy := p.development(s, opts)
+	engine := beasts > 0 || items >= 3 && armor > 0 || ownCount(s, "1321010") > 0
+	mature := airKnown >= 2 && independent >= 2 && totalAir >= 6 &&
+		(economy.Load >= 11 || engine && economy.Load >= 9)
+	// Without another development play or after two stalled rounds, use
+	// available attacks. A finish and valuable disarm are always considered.
+	stranded := airKnown < 2
+	for _, c := range s.You.Pool {
+		if c != nil && c.Category == "气" && opts[c.ID].CanLearn {
+			stranded = false
+			break
+		}
+	}
+	pressure := economy.Committed || mature || economy.IdleRounds >= 2 || stranded ||
+		s.You.Hero != nil && s.You.Hero.Life <= 2
 	waitArmorer := false
 	if noEquipment(s) && deckEquipment(s) > 0 {
 		for _, c := range s.You.Hand {
@@ -235,7 +252,7 @@ func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decisio
 				score += 110
 			}
 			add(thunderBoardPriority(score), action("summon", map[string]any{"instance_id": c.ID, "col": pos.Col, "row": pos.Row, "devour_ids": devour}), c.Cost, score, "雷光发育：部署伙伴并保护气光来源", keep, devour)
-		} else if c.Equipment {
+		} else if c.Equipment && o.CanUseItem {
 			score := 365
 			if grow {
 				score = 425
@@ -278,7 +295,7 @@ func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decisio
 			if score > 0 {
 				add(thunderBoardPriority(score), action("equip", map[string]any{"instance_id": c.ID, "replace_id": replace}), c.Cost, score, "部署雷光组件：先检索，按缺件与光负载安排", nil, nil)
 			}
-		} else if c.Number == "2021101" && len(s.You.Deck) > 0 {
+		} else if c.Number == "2021101" && o.CanUseItem && len(s.You.Deck) > 0 {
 			score := 480
 			if len(s.You.Hand) >= 6 {
 				score = 230
@@ -295,8 +312,12 @@ func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decisio
 				continue
 			}
 			score := thunderAttackValue(s, target)
+			if score <= 0 && pressure && (ready >= 2 || economy.Committed || economy.IdleRounds >= 2) {
+				score = shieldPressure(s, target)
+			}
 			if c.Number == disarmNumber {
-				if disarmValue == 0 || target.Power <= defense && !thunderSpareLight(s, opts, target.Cost) {
+				if disarmValue == 0 || !pressure && (disarmValue < 415 || target.Power <= defense) ||
+					target.Power <= defense && !thunderSpareLight(s, opts, target.Cost) {
 					continue
 				}
 				score = disarmValue
@@ -350,7 +371,7 @@ func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decisio
 			if t == nil {
 				continue
 			}
-			damage := max(0, c.Attack-s.Opponent.Shield)
+			damage := max(0, c.Attack)
 			if damage == 0 || t.Statuses["防止致命"] > 0 && damage >= t.Life {
 				continue
 			}
@@ -458,7 +479,7 @@ func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decisio
 	})
 	if p.steps < 100 {
 		for _, m := range moves {
-			if m.score <= 0 {
+			if m.score <= 0 || m.priority == thunderAttack && !pressure {
 				continue
 			}
 			if _, ok := thunderPay(s, available, plus(m.cost, m.reserve)); !ok {
@@ -473,6 +494,9 @@ func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decisio
 				}
 			}
 			if move, ok := p.thunderFund(s, opts, m); ok {
+				if mature && m.priority == thunderAttack && (move.Action == "cast_spell" || move.Action == "attack") {
+					p.commitOffense()
+				}
 				return Decision{move, m.reason}
 			}
 		}

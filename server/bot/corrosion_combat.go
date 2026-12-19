@@ -19,12 +19,28 @@ func (d corrosionPosition) combat(moves *dawnMoves) {
 				hits = append(hits, game.DecisionImpact{InstanceID: id, Damage: amount})
 			}
 			result := d.damageValue(hits)
-			score := 380 + min(330, 3*result.points)
-			if len(damage) > 0 && d.Number >= 4 {
-				score += 98
+			// Don't start trading spells while we're still developing. The
+			// exceptions are a finish or removing an immediate lethal threat.
+			rescue := false
+			if d.emergency {
+				rescue = c.Number == corDecay && corrosionSpells(d.Opponent) > 0
+				for _, hit := range hits {
+					u := d.Opponent.find(hit.InstanceID)
+					if u == nil {
+						continue
+					}
+					attacker := u.Attack > 0 && !u.Horizontal && u.Position != nil && u.Position.Row == d.Opponent.front()
+					if hit.Damage >= u.Life && (attacker || u.Aura) || c.Number == corAge && sum(u.Gain) >= 2 {
+						rescue = true
+					}
+				}
 			}
-			if d.Number >= 6 {
-				score += 95
+			if !result.lethal && !rescue && !d.stalled && (!d.economy.Committed || corrosionSpells(d.You) < 2 && c.Number != corEcho) {
+				continue
+			}
+			score := 835 + min(330, 3*result.points)
+			if rescue {
+				score += 125
 			}
 			if d.Opponent.Shield > 0 && target.Damage > 0 {
 				score += 70
@@ -63,9 +79,9 @@ func (d corrosionPosition) combat(moves *dawnMoves) {
 			if ok {
 				moves.add(dawnCast(c, target, nil, boosts), cost, score-8*sum(cost)-30*len(boosts), "施放"+c.Name+"，按可见防御和命中收益选择目标")
 			} else if target.Power > 0 && d.payable(target.Cost) {
-				probe := 265 + min(200, result.points)
+				probe := 665 + min(200, result.points)
 				if c.Number == corEcho {
-					probe = 525 + min(180, result.points)
+					probe = 875 + min(180, result.points)
 					if target.ExtraTarget != nil {
 						probe += 92
 					}
@@ -76,7 +92,9 @@ func (d corrosionPosition) combat(moves *dawnMoves) {
 						probe += 215
 					}
 				}
-				moves.add(dawnCast(c, target, nil, nil), target.Cost, probe, "以"+c.Name+"消耗对手防御")
+				if d.economy.Committed || d.stalled || result.lethal {
+					moves.add(dawnCast(c, target, nil, nil), target.Cost, probe, "以"+c.Name+"消耗对手防御")
+				}
 			}
 		}
 	}
@@ -112,18 +130,19 @@ func (d corrosionPosition) supportEarth(moves *dawnMoves) {
 			switch c.Number {
 			case corGardener:
 				if c.Statuses["地脉标记"] >= 2 && d.You.DeckCount > 0 {
-					moves.add(dawnAbility(c, "per_turn"), nil, 865, "种植园丁消耗标记补牌")
+					moves.add(dawnAbility(c, "per_turn"), nil, 1095, "种植园丁消耗标记补牌")
 				}
 			case corPickaxe:
 				if d.You.DeckCount > 0 {
-					moves.add(dawnAbility(c, "per_turn"), nil, 854, "地穴精灵矿镐寻找组合牌")
+					moves.add(dawnAbility(c, "per_turn"), nil, 1080, "地穴精灵矿镐寻找组合牌")
 				}
 			case corGem:
 				if tapped != nil && sum(tapped.Gain) >= 2 && c.Statuses["秋枫宝钻标记物"] > 0 && d.needRefresh(tapped, nil) {
 					moves.add(dawnAbility(c, "per_turn"), nil, 812, "秋枫宝钻重置高负载伙伴")
 				}
 			case corEcho:
-				if c.Horizontal && c.Used == 0 && o.CanCastAfterReset && d.payable(o.UseCost) {
+				finish := d.Opponent.Hero != nil && d.Opponent.Hero.Life+d.Opponent.Shield <= 2
+				if (d.economy.Committed || d.stalled || finish) && c.Horizontal && c.Used == 0 && o.CanCastAfterReset && d.payable(o.UseCost) {
 					root := dawnFind(d.You.units(), corRoot)
 					canRestore := root != nil && root.Gain["地"] == 1
 					if !canRestore && d.earth <= 4 {
@@ -156,9 +175,9 @@ func (d corrosionPosition) supportEarth(moves *dawnMoves) {
 			}
 		case corGrowth:
 			if growing != nil {
-				score := 688
-				if d.strongest < 3 || growing.Number == corDeer || d.Number <= 3 {
-					score = 837
+				score := 622
+				if !d.economy.Committed || growing.Number == corDeer {
+					score = 910
 				}
 				moves.add(cast, o.UseCost, score, "自然生长强化即将重置的伙伴")
 			} else if ready != nil && sum(ready.Gain) > 0 && sum(ready.Gain) < 4 && d.payable(o.UseCost) {
@@ -170,13 +189,19 @@ func (d corrosionPosition) supportEarth(moves *dawnMoves) {
 			}
 			score := 0
 			if d.You.DeckCount > 0 && len(d.You.Hand) > 0 {
-				score = 355
+				score = 672
+				if !d.economy.Committed && d.partners >= 2 {
+					score = 822
+				}
 			}
-			if deer := dawnFind(d.You.units(), corDeer); deer != nil && deer.Used == 0 {
-				score = 842
+			for _, u := range d.You.units() {
+				if u.Number == corDeer && u.Used == 0 && corrosionResettable(u) {
+					score = 1225
+					break
+				}
 			}
 			if lizard := dawnFind(d.You.units(), corLizard); lizard != nil && d.options[lizard.ID].CanConsume && d.space > 0 {
-				score = max(score, 605)
+				score = max(score, 868)
 			}
 			moves.add(cast, o.UseCost, score, "森之洞察调整手牌并触发灵媒联动")
 		}
@@ -190,7 +215,9 @@ func (d corrosionPosition) needRefresh(host *card, fee map[string]int) bool {
 		_, ok := payment(d.state, after, plus(fee, cost))
 		return ok && !d.payable(cost)
 	}
-	var casts []map[string]int
+	// A large host may finance several plays individually affordable now.
+	// Refresh before paying the first spell makes the second one possible.
+	var plans []map[string]int
 	for _, list := range [][]*card{d.You.spells(), d.You.Pool, d.You.Hand} {
 		for _, c := range list {
 			if c == nil {
@@ -199,19 +226,11 @@ func (d corrosionPosition) needRefresh(host *card, fee map[string]int) bool {
 			o := d.options[c.ID]
 			var cost map[string]int
 			switch {
-			case o.CanCast && !c.Sorcery:
+			case o.CanCast && !c.Sorcery && d.wantsAttacks():
 				cost = o.UseCost
-				// Two affordable spells may still require refreshing before
-				// the first cast, or the reset fee will no longer be available.
-				for _, other := range casts {
-					if unlocks(plus(other, cost)) {
-						return true
-					}
-				}
-				casts = append(casts, cost)
 			case o.CanLearn && d.earthLearn(c) > 0:
 				cost = c.LearnCost
-			case (o.CanSummon && d.space > 0 || o.CanUseItem || c.Equipment && c.CanPlace) && d.handScore(c) > 0:
+			case (o.CanSummon && d.space > 0 || o.CanUseItem || c.Equipment && c.CanPlace && o.CanUseItem) && d.handScore(c) > 0:
 				cost = c.Cost
 			default:
 				continue
@@ -219,6 +238,12 @@ func (d corrosionPosition) needRefresh(host *card, fee map[string]int) bool {
 			if unlocks(cost) {
 				return true
 			}
+			for _, other := range plans {
+				if unlocks(plus(other, cost)) {
+					return true
+				}
+			}
+			plans = append(plans, cost)
 		}
 	}
 	return false

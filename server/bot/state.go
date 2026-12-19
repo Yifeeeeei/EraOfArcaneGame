@@ -154,6 +154,7 @@ type Policy struct {
 	steps               int
 	cycled              map[string]bool
 	dawnFollowUp        string
+	growth              developmentHistory
 }
 
 func New() *Policy { return &Policy{blocked: map[string]bool{}} }

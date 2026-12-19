@@ -27,8 +27,13 @@ func (d dreamPosition) impactValue(t game.DecisionTarget) int {
 		value += spellStatusLoss(unit, hit, d.opts[unit.ID].CanOverexert)
 		if unit.Type == "人物" {
 			value += 14 * damage
-			if unit.Life-damage <= 2 {
-				value += 14 * damage
+			if finishControl && damage > 0 {
+				// The area can be changed after each cast. Keep the enemy
+				// hero in the selected shape while wearing down the board.
+				value += 32 * damage
+			}
+			if unit.Life-damage <= 3 {
+				value += 24 * damage
 			}
 		} else {
 			value += 3 * damage
@@ -61,29 +66,36 @@ func (d dreamPosition) attackMoves(add dreamMoveAdder) {
 			value := d.impactValue(target)
 			if c.Number == dreamMind {
 				follow := d.mindFollowup(target.Cost)
-				if value < 15 && follow < 2 {
+				if value == 0 && (d.mindActive || follow > 0) {
+					value = shieldPressure(d.state, target)
+				}
+				if value == 0 {
 					continue
 				}
-				base, plainValue := 385, value
+				// A blocked opening shot spends the once-per-match choice of
+				// area. Only offer it with a funded answer or a second cast.
+				base := 385
 				switch {
+				case target.Power > d.enemyDefense && value >= 500:
+					base = 1350
+				case d.mindActive:
+					base = 705
+				case follow > 0:
+					base = 565 + 30*min(3, follow)
 				case target.Power > d.enemyDefense:
 					base += 55
-				case follow == 0:
-					base -= 180
-					plainValue /= 3
-					if reserve := d.dispelReserve(target); reserve != nil {
-						add(dawnCast(c, target, nil, nil), target.Cost, 440+value, "先留费用用冰封消解拆掉最强防御来源", reserve)
-					}
-				default:
-					base += 34 * min(3, follow)
 				}
-				add(dawnCast(c, target, nil, nil), target.Cost, base+plainValue, "用心海迷离切断可见的行动与负载")
+				if target.Power > d.enemyDefense || follow > 0 {
+					add(dawnCast(c, target, nil, nil), target.Cost, base+value, "用心海迷离切断可见的行动与负载")
+				} else if reserve := d.dispelReserve(target); reserve != nil {
+					add(dawnCast(c, target, nil, nil), target.Cost, max(base, 490)+value, "先留费用用冰封消解拆掉最强防御来源", reserve)
+				}
 				if reserve := d.wendyReserve(target.Cost); reserve != nil && (value >= 24 || target.Power <= d.enemyDefense) {
 					add(dawnCast(c, target, nil, nil), target.Cost, base+value+48, "用心海迷离打开雯迪连发窗口", reserve)
 				}
 				for _, boost := range d.You.spells() {
-					if boost != nil && boost != c && d.opts[boost.ID].CanAttackBoost && target.Power <= d.enemyDefense && target.Power+d.opts[boost.ID].AttackBoostPower > d.enemyDefense && value >= 26 {
-						add(dawnCast(c, target, nil, []string{boost.ID}), plus(target.Cost, d.opts[boost.ID].AttackBoostCost), 465+value, "强化恰好跨过公开防御威力")
+					if boost != nil && boost != c && d.opts[boost.ID].CanAttackBoost && target.Power <= d.enemyDefense && target.Power+d.opts[boost.ID].AttackBoostPower > d.enemyDefense && value >= 15 {
+						add(dawnCast(c, target, nil, []string{boost.ID}), plus(target.Cost, d.opts[boost.ID].AttackBoostCost), max(base+5, 465)+value, "强化恰好跨过公开防御威力")
 					}
 				}
 				continue
@@ -98,11 +110,12 @@ func (d dreamPosition) attackMoves(add dreamMoveAdder) {
 			}
 			if d.waveRefreshCost(c) > 0 && d.mind != nil && d.mind.Horizontal && d.opts[d.mind.ID].CanCastAfterReset {
 				follow := plus(target.Cost, d.waveAdjustedMindCost(c))
-				if _, ok := payment(d.state, d.available, follow); ok && d.bestTarget(d.opts[d.mind.ID].Targets) >= 18 {
-					add(dawnCast(c, target, nil, nil), target.Cost, 480+min(45, value), "用低费法术触发踏浪术并留足下一发心海迷离")
+				if _, ok := payment(d.state, d.available, follow); ok && d.bestTarget(d.opts[d.mind.ID].Targets) > 0 {
+					add(dawnCast(c, target, nil, nil), target.Cost, 690+min(45, value), "用低费法术触发踏浪术并留足下一发心海迷离")
 				}
 			}
-			if value >= 44 && d.nextWater >= 8 && target.Power > d.enemyDefense && (c.Number == dreamSlash || c.Number == dreamDragon) {
+			followup := d.mindActive && dreamStarter(c) && c.Attack > 0
+			if value >= 44 && d.nextWater >= 8 && target.Power > d.enemyDefense && (c.Number == dreamSlash || c.Number == dreamDragon || followup) {
 				add(dawnCast(c, target, nil, nil), target.Cost, 405+value, "处理可见威胁或补人物伤害")
 			}
 		}
@@ -113,14 +126,18 @@ func (d dreamPosition) attackMoves(add dreamMoveAdder) {
 		}
 		for _, pos := range d.opts[unit.ID].AttackTargets {
 			target := d.Opponent.Units[pos.Col][pos.Row]
-			if target == nil || target.Life+d.Opponent.Shield > unit.Attack {
+			if target == nil {
+				continue
+			}
+			damage := unit.Attack
+			if damage <= 0 || damage < target.Life && (target.Type != "人物" || !d.mindActive) {
 				continue
 			}
 			score := 390 + 19*sum(target.Gain)
-			if target.Type == "人物" {
+			if target.Type == "人物" && damage >= target.Life {
 				score = 1450
 			}
-			add(action("attack", map[string]any{"attacker_id": unit.ID, "target_col": pos.Col, "target_row": pos.Row}), d.opts[unit.ID].DirectAttackCost, score, "雯迪攻击可以击杀当前目标")
+			add(action("attack", map[string]any{"attacker_id": unit.ID, "target_col": pos.Col, "target_row": pos.Row}), d.opts[unit.ID].DirectAttackCost, score, "雯迪清除前排或追击人物")
 		}
 	}
 }
@@ -263,13 +280,16 @@ func (d dreamPosition) refreshMoves(add dreamMoveAdder) {
 	}
 	mind := d.opts[d.mind.ID]
 	value := d.bestTarget(mind.Targets)
-	if d.mind.Horizontal && mind.CanCastAfterReset && value >= 18 {
+	if d.mind.Horizontal && mind.CanCastAfterReset && (value >= 18 || d.mindActive && value > 0) {
 		for _, c := range d.You.field() {
 			if c == nil {
 				continue
 			}
 			var move game.ActionMessage
 			score := 465 + min(110, value)
+			if d.mindActive {
+				score += 250
+			}
 			switch {
 			case c.Number == dreamMage && sum(mind.UseCost) < 3 && d.opts[c.ID].CanUltimate:
 				move = dawnAbility(c, "ultimate")
@@ -291,7 +311,7 @@ func (d dreamPosition) refreshMoves(add dreamMoveAdder) {
 				}
 				budget := plus(d.opts[wave.ID].UseCost, plus(d.opts[c.ID].UseCost, plus(mind.UseCost, map[string]int{"水": 1})))
 				if _, ok := payment(d.state, d.available, budget); ok {
-					add(dawnCast(wave, game.DecisionTarget{Type: "none"}, nil, nil), d.opts[wave.ID].UseCost, 486+min(value, 70), "开启踏浪术，已预算触发牌、加费和下一发")
+					add(dawnCast(wave, game.DecisionTarget{Type: "none"}, nil, nil), d.opts[wave.ID].UseCost, 670+min(value, 70), "开启踏浪术，已预算触发牌、加费和下一发")
 				}
 			}
 		}

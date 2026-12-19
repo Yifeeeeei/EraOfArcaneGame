@@ -69,19 +69,16 @@ func redMoonKeepsHand(s state) bool {
 	return cheap > 0 && cheap+support >= 2 || seat != s.First && support >= 2
 }
 
-// The first two turns build repeatable shadow income. Blood Feast and
-// Pledge pay for that development, then Pledge can deliver its stored attack.
 type moonPosition struct {
 	dawnPosition
+	economy                          development
+	growing, preparing, canSearch    bool
 	load, attackSpells, ready, slots int
 	active, haste, exposed           bool
 }
 
 func newMoonPosition(s state, opts map[string]game.DecisionCard) moonPosition {
 	d := moonPosition{dawnPosition: newDawnPosition(s, opts), slots: s.You.SkillSlots}
-	if s.EnemyDefensePower != nil {
-		d.enemyDefense = *s.EnemyDefensePower
-	}
 	if s.You.Hero != nil && s.You.front() != 0 {
 		power, spell, direct := dreamPublicPressure(s)
 		// A wounded count needs a blocker sooner. Public spell pressure
@@ -123,8 +120,40 @@ func newMoonPosition(s state, opts map[string]game.DecisionCard) moonPosition {
 	return d
 }
 
+// Build a board that can pay for several attacks after an enemy turn.
+// Once the engine has come online, a single removal must not restart setup.
+func (p *Policy) assessMoonBoard(d *moonPosition) {
+	e := p.development(d.state, d.options)
+	d.economy = e
+	anchors := 0
+	for _, u := range d.You.units() {
+		if u.Type != "伙伴" {
+			continue
+		}
+		if sum(u.Gain) >= 2 || u.Number == moonRobert && u.Statuses["robert_black_pine_markers"] >= 2 {
+			anchors++
+		}
+		if u.Number == moonSummoner && u.Used == 0 {
+			d.canSearch = true
+		}
+	}
+	ready := e.Companions >= 3 && anchors >= 2 && e.Load >= 14 ||
+		e.Companions >= 4 && anchors >= 2 && e.Load >= 11 ||
+		e.Companions >= 5 && e.Load >= 10 || e.Companions >= 6
+	if ready && !e.Committed {
+		p.commitOffense()
+		d.economy.Committed = true
+	}
+	// Falling behind or exhausting the deck warrants a counterattack, but
+	// doesn't permanently commit the deck just because a round elapsed.
+	recover := d.Number >= 5 && e.IdleRounds >= 2 || d.Number >= 7 && e.IdleRounds > 0 || d.Number >= 4 && d.You.DeckCount == 0
+	d.growing = !d.economy.Committed && !recover && !d.active
+	d.preparing = !d.growing || e.Companions >= 3 && e.Load >= 8 || e.Companions >= 2 && e.Peak >= 9
+}
+
 func (p *Policy) redMoonMain(s state, opts map[string]game.DecisionCard) Decision {
 	d := newMoonPosition(s, opts)
+	p.assessMoonBoard(&d)
 	var moves dawnMoves
 	d.moonCombat(&moves)
 	d.moonDevelop(&moves, p.cycled)
@@ -161,16 +190,12 @@ func (d moonPosition) moonDevelop(moves *dawnMoves, cycled map[string]bool) {
 			if d.exposed && pos.Row == 0 {
 				score = max(score, 915+min(c.Life, 3)*8-sum(c.Cost))
 			}
-			if d.attackSpells == 0 && d.Number == 1 && c.Number == moonPain && !d.hasUnit(moonPain) && sum(d.available) == 2 && dawnFind(d.You.Hand, moonKnight) != nil {
-				// Knight + Feast uses the same two shadow and starts generating
-				// shadow in time to deploy Pain Soul on the following turn.
-				score = 790
-			}
 			if len(material) > 0 {
 				d.tapBeforeLoss(moves, material, score)
+				d.bankRevival(moves, material, c.Cost, score)
 			}
 			moves.add(action("summon", map[string]any{"instance_id": c.ID, "col": pos.Col, "row": pos.Row, "devour_ids": material}), c.Cost, score, "红月暗部署"+c.Name)
-		case c.Equipment && c.CanPlace:
+		case c.Equipment && c.CanPlace && opt.CanUseItem:
 			score := 375
 			switch c.Number {
 			case moonCloak:
@@ -187,7 +212,7 @@ func (d moonPosition) moonDevelop(moves *dawnMoves, cycled map[string]bool) {
 					if d.Number <= 3 && !d.active && dawnFind(d.You.Equipment, moonWand) == nil {
 						for _, spell := range d.You.spells() {
 							if spell != nil && (spell.Number == moonFeast || spell.Number == moonPledge) && d.options[spell.ID].CanCast && len(d.options[spell.ID].FriendlyTargets) > 0 {
-								score = 910
+								score = 959
 							}
 						}
 					}
@@ -199,6 +224,8 @@ func (d moonPosition) moonDevelop(moves *dawnMoves, cycled map[string]bool) {
 		case c.Number == moonContract && opt.CanUseItem:
 			for _, u := range d.You.units() {
 				if d.exchange(u, d.You.Elements, c.Cost) > 0 {
+					d.tapBeforeLoss(moves, []string{u.ID}, 720)
+					d.bankRevival(moves, []string{u.ID}, c.Cost, 720)
 					moves.add(action("use_item", map[string]any{"instance_id": c.ID}), c.Cost, 720, "以低代价遗言伙伴交换对方关键伙伴")
 					break
 				}
@@ -222,7 +249,8 @@ func (d moonPosition) moonDevelop(moves *dawnMoves, cycled map[string]bool) {
 				if old == nil || cycled[id] {
 					continue
 				}
-				if old.Number == moonEngrave || (old.Number == moonWall || old.Number == moonSeal) && (c.Number == moonWill || c.Number == moonPunish || c.Number == moonRite) {
+				upgrade := c.Number == moonWill || c.Number == moonPunish || c.Number == moonRite
+				if old.Number == moonEngrave || upgrade && (old.Number == moonWall || old.Number == moonSeal || old.Number == moonDevour || old.Number == moonReap && d.frontCount() < 2) {
 					replace = id
 					break
 				}
@@ -243,11 +271,14 @@ func (d moonPosition) moonDevelop(moves *dawnMoves, cycled map[string]bool) {
 			if !d.options[c.ID].CanUltimate || d.You.DeckCount == 0 || len(d.You.Hand) > 3 {
 				continue
 			}
-			for _, u := range d.You.units() {
-				if d.fodder(u) >= 35 {
-					moves.add(dawnAbility(c, "ultimate"), nil, 610, "灵魂祭司献祭遗言伙伴续牌")
-					break
+			if u := d.offering(); u != nil {
+				score := 1010
+				if d.exposed && u.Number != moonKnight || d.You.front() == 0 && d.economy.Companions == 1 {
+					score = 619
 				}
+				d.tapBeforeLoss(moves, []string{u.ID}, score)
+				d.bankRevival(moves, []string{u.ID}, nil, score)
+				moves.add(dawnAbility(c, "ultimate"), nil, score, "灵魂祭司献祭伙伴，借遗言与抽牌补充场面")
 			}
 		}
 	}
@@ -257,77 +288,89 @@ func (d moonPosition) moonDevelop(moves *dawnMoves, cycled map[string]bool) {
 }
 
 func (d moonPosition) skillScore(c *card) int {
-	early := d.Number < 3 && d.load < 7
+	e := d.economy
 	switch c.Number {
 	case moonFeast:
-		if d.haste || d.hasUnit(moonPain) || d.hasUnit(moonKnight) || d.hasUnit(moonHusk) {
-			return 900
+		if d.haste || d.hasUnit(moonPain) || d.hasUnit(moonKnight) || d.hasUnit(moonHusk) || d.hasUnit(moonThorn) {
+			return 940
 		}
-		if d.Number == 1 && sum(d.available) >= 3 {
-			return 805
+		if e.Companions > 0 {
+			return 861
 		}
-		return 628
-	case moonPledge:
-		if d.haste || d.attackSpells == 0 {
-			return 805
-		}
-		return 640
-	case moonWill:
-		if d.Number >= 2 && (d.attackSpells > 0 || d.load >= 5) {
-			return 760
-		}
-		return 520
-	case moonPunish:
-		if d.Number >= 2 && d.attackSpells < 2 {
-			return 730
-		}
-		return 585
+		return 451
 	case moonSuck:
 		if d.You.Hero.Life <= 4 || d.exposed {
-			return 775
+			return 957
 		}
-		if d.load >= 6 {
-			return 684
+		if d.hasUnit(moonPain) || d.hasUnit(moonRobert) || e.Companions >= 2 {
+			return 893
 		}
-		return 425
+		return 594
+	case moonPledge:
+		if d.haste || d.hasUnit(moonPain) && dawnFind(d.You.spells(), moonFeast) == nil {
+			return 881
+		}
+		if e.Companions >= 2 && e.Load >= 6 {
+			return 828
+		}
+		return 443
 	case moonRite:
-		// Learning can be free for this profile. Avoid using the junior's
-		// haste on the rite before any meaningful attack is possible.
 		if d.haste && d.ready == 0 {
 			return 0
 		}
-		if d.attackSpells == 0 && !d.hasUnit(moonWing) {
+		if dawnFind(d.You.Hand, moonWitch) != nil && e.Liquid >= 7 {
+			return 1090
+		}
+		if d.preparing && (d.attackSpells > 0 || ownCount(d.state, moonWing) > 0) && (!d.growing || d.Number >= 3) {
+			return 942
+		}
+		return 0
+	case moonWall:
+		if d.exposed && d.attackSpells < 2 {
+			return 866
+		}
+		if d.You.Hero.Life <= 3 {
+			return 738
+		}
+		return 0
+	}
+	// A slot reserved for an expensive finisher cannot feed a spirit,
+	// replace a spent companion or pay for a deathrattle this round.
+	if d.growing && !d.exposed && (!d.preparing || d.Number < 3) {
+		if d.Number <= 2 || e.Companions == 0 {
 			return 0
 		}
-		if early && d.attackSpells < 2 && !d.hasUnit(moonWing) && (d.Number == 1 || sum(c.LearnCost) > 0) {
-			return 0
+		if c.Number == moonWill && d.attackSpells < 2 {
+			return 365
 		}
-		return 720
+		return 0
+	}
+	switch c.Number {
+	case moonWill:
+		if !d.growing {
+			return 963
+		}
+		return 860
+	case moonPunish:
+		if !d.growing {
+			return 819
+		}
+		return 623
 	case moonReap:
 		if d.frontCount() >= 2 {
-			return 695
+			return 834
 		}
-		return 340
+		return 337
 	case moonDevour:
 		for _, u := range d.Opponent.units() {
 			if u.Type == "伙伴" && (sum(u.Gain) >= 3 || u.Life >= 4) {
-				return 685
+				return 852
 			}
 		}
-		return 315
-	case moonWall:
-		if d.exposed && d.attackSpells < 2 {
-			return 807
-		}
-		if d.You.Hero.Life <= 3 && d.attackSpells > 0 {
-			return 637
-		}
-		if d.attackSpells > 1 {
-			return 270
-		}
+		return 391
 	case moonSeal:
 		if d.frontCount() > 0 && d.attackSpells >= 1 {
-			return 390
+			return 449
 		}
 	}
 	return 0
@@ -344,84 +387,100 @@ func (d moonPosition) frontCount() int {
 }
 
 func (d moonPosition) partnerScore(c *card) int {
-	opening := d.load < 7
+	grow := d.growing || d.economy.Companions < 3
 	switch c.Number {
 	case moonPain:
-		if opening {
-			return 850
+		if grow {
+			return 914
 		}
-		return 514
-	case moonKnight:
-		if opening || d.You.front() != 0 {
-			return 835
+		return 614
+	case moonKnight, moonHusk:
+		if grow || d.You.front() != 0 {
+			return 923
 		}
-		return 452
-	case moonHusk:
-		if opening {
-			return 815
-		}
-		return 440
+		return 577
 	case moonSlave:
 		if dawnFind(d.You.Hand, moonFear) != nil || dawnFind(d.You.Hand, moonChild) != nil {
-			return 875
+			return 954
 		}
 		if d.You.front() != 0 {
-			return 680
+			return 888
+		}
+		if grow && dawnFind(d.You.Hand, moonPriest) != nil {
+			return 816
 		}
 		return 210
 	case moonChild, moonFear:
-		return 920
+		return 1038
 	case moonRobert:
-		if opening {
-			return 770
+		if grow && d.economy.Companions > 0 {
+			return 1008
 		}
-		return 460
+		return 846
+	case moonSummoner:
+		if d.You.DeckCount > 0 && d.economy.Companions >= 1 && !d.canSearch {
+			return 1018
+		}
+		if grow {
+			return 865
+		}
+		return 507
+	case moonPriest:
+		if len(d.You.Hand) <= 4 && d.You.DeckCount > 0 && d.offering() != nil {
+			return 976
+		}
+		if grow {
+			return 885
+		}
+		return 514
+	case moonObserver:
+		if grow && d.You.DeckCount > 0 && len(d.You.Hand) < 4 {
+			return 904
+		}
+		return 562
 	case moonWing:
-		if opening {
-			return 778
+		if grow {
+			return 869
 		}
-		return 555
+		return 690
 	case moonWitch:
 		if dawnFind(d.You.Skills, moonRite) != nil && d.load >= 8 {
-			return 435
+			return 930
 		}
-		return 270
+		return 410
 	case moonBeast:
-		if d.active {
-			return 875
+		if d.active || grow && d.economy.Companions >= 2 {
+			return 885
 		}
-		if d.Number > 1 {
-			return 620
+		return 693
+	case moonElf, moonPigeon, moonThorn, moonProphet:
+		if grow || d.You.front() != 0 {
+			return 898
 		}
-		return 415
-	case moonElf, moonPigeon, moonThorn:
-		if opening || d.You.front() != 0 {
-			return 687
-		}
-		return 365
-	case moonProphet:
-		if opening || d.You.front() != 0 {
-			return 693
-		}
-		return 384
-	case moonPriest, moonSummoner, moonObserver:
-		if opening || len(d.You.Hand) <= 2 {
-			return 704
-		}
-		return 398
+		return 531
 	case moonJunior:
 		if d.haste {
 			return 0
 		}
-		if d.attackSpells == 0 && sum(d.available) >= 3 {
-			return 824
+		if d.attackSpells == 0 && d.economy.Liquid >= 3 {
+			return 902
 		}
-		if sum(d.available) >= 6 {
-			return 625
+		if grow {
+			return 748
 		}
-		return 380
+		return 483
 	}
 	return 300
+}
+
+func (d moonPosition) offering() *card {
+	var best *card
+	for _, u := range d.You.units() {
+		if d.fodder(u) >= 35 && (best == nil || d.fodder(u) > d.fodder(best)) {
+			best = u
+		}
+	}
+	return best
 }
 
 // Front-line bodies buy time, while repeatable income stays out of range.
@@ -452,22 +511,22 @@ func (d moonPosition) fodder(c *card) int {
 	switch c.Number {
 	case moonKnight:
 		if c.Statuses["失去遗言"] == 0 {
-			return 90
+			return 96
 		}
 		return 22
 	case moonSlave:
-		return 83
+		return 85
 	case moonHusk:
-		return 74
+		return 78
 	case moonElf:
 		if len(d.You.units()) >= 3 {
-			return 71
+			return 79
 		}
 		return 40
 	case moonPigeon:
-		return 72
+		return 81
 	case moonThorn:
-		return 59
+		return 82
 	case moonProphet:
 		return 58
 	case moonJunior:
@@ -480,32 +539,52 @@ func (d moonPosition) meal(c *card) ([]string, bool) {
 	if c.Number != moonFear && c.Number != moonChild {
 		return nil, true
 	}
-	candidates := d.options[c.ID].DevourCandidates
-	best := 0
-	var ids []string
-	for _, id := range candidates {
-		u := d.You.find(id)
-		score := d.fodder(u)
-		if score <= 0 {
-			continue
+	// A single deathrattle may both pay the cost and replace itself. For
+	// Fear Demon, compare every sufficient subset of up to three bodies.
+	var food []*card
+	for _, id := range d.options[c.ID].DevourCandidates {
+		if u := d.You.find(id); d.fodder(u) > 0 && u.Life > 0 {
+			food = append(food, u)
 		}
-		if c.Number == moonChild || u.Life >= 3 {
-			if score > best {
-				ids, best = []string{id}, score
-			}
-			continue
-		}
-		for _, other := range candidates {
-			v := d.You.find(other)
-			if id == other || d.fodder(v) < 35 || u.Life+v.Life < 3 {
+	}
+	var best []string
+	bestCost := 100
+	for mask := 1; mask < 1<<len(food); mask++ {
+		price, life := 0, 0
+		var ids []string
+		for i, u := range food {
+			if mask&(1<<i) == 0 {
 				continue
 			}
-			if pair := score + d.fodder(v) - 95; pair > best {
-				ids, best = []string{id, other}, pair
+			life += u.Life
+			price += 100 - d.fodder(u)
+			ids = append(ids, u.ID)
+		}
+		if c.Number == moonChild && len(ids) != 1 || c.Number == moonFear && (life < 3 || len(ids) > 3) {
+			continue
+		}
+		if price < bestCost {
+			bestCost, best = price, ids
+		}
+	}
+	return best, len(best) > 0
+}
+
+// A thorn can be revived for one shadow after a friendly sacrifice. Its
+// death trigger cannot tap a payer, so bank this before the body leaves.
+func (d moonPosition) bankRevival(moves *dawnMoves, ids []string, cost map[string]int, score int) {
+	for _, id := range ids {
+		if c := d.You.find(id); c != nil && c.Number == moonThorn {
+			total := plus(cost, map[string]int{"暗": 1})
+			if _, ok := payment(d.state, d.You.Elements, total); ok || !d.payable(total) {
+				return
+			}
+			for _, src := range incomes(d.state, d.options, total) {
+				moves.add(src.move, nil, score+1, "预留血荆棘遗言所需的暗元素")
+				return
 			}
 		}
 	}
-	return ids, best > 0
 }
 
 func (d moonPosition) tapBeforeLoss(moves *dawnMoves, ids []string, score int) {

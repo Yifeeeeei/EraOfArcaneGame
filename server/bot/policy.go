@@ -15,6 +15,11 @@ type intent struct {
 }
 
 func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, error) {
+	return p.NextWithTrace(observation, nil)
+}
+
+// NextWithTrace optionally records the same detached state used to decide.
+func (p *Policy) NextWithTrace(observation game.DecisionObservation, trace *EconomySnapshot) (Decision, bool, error) {
 	var s state
 	if err := json.Unmarshal(observation.State, &s); err != nil {
 		return Decision{}, false, err
@@ -177,6 +182,9 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 	}
 	revision := s.Revision
 	d.Action.ExpectedRevision = &revision
+	if trace != nil {
+		*trace = economyBefore(s, observation.Cards, d.Action)
+	}
 	return d, true, nil
 }
 
@@ -201,6 +209,10 @@ func (p *Policy) main(s state, opts map[string]game.DecisionCard) Decision {
 		if c != nil && opts[c.ID].CanCast && !c.Sorcery {
 			readySpells++
 		}
+	}
+	var firePlan dawnPosition
+	if p.encounter == "" && s.Adventure.Node == "" {
+		firePlan = newDawnPosition(s, opts)
 	}
 	// Attack policy has one explicit opposing-card exception requested by the
 	// author: remove Pegasus before wasting spells on its protected allies.
@@ -228,6 +240,9 @@ func (p *Policy) main(s state, opts map[string]game.DecisionCard) Decision {
 			continue
 		}
 		o := opts[c.ID]
+		if c.Scroll && !o.CanUseItem {
+			continue
+		}
 		if c.Sorcery {
 			if s.Suppressed && (c.Number == "3121007" || c.Number == "3121008") {
 				continue
@@ -259,16 +274,24 @@ func (p *Policy) main(s state, opts map[string]game.DecisionCard) Decision {
 			if unit == nil {
 				continue
 			}
-			productive := false
+			productive, lethal, kills := false, false, 0
+			damage := 0
 			for _, hit := range target.Impacts {
+				if hit.InstanceID == unit.ID {
+					damage += hit.Damage
+				}
 				if hit.Damage > 0 || hit.Burn > 0 {
 					productive = true
 				}
+				if u := s.Opponent.find(hit.InstanceID); u != nil && hit.Damage >= u.Life {
+					kills++
+					lethal = lethal || u.Type == "人物"
+				}
 			}
-			if !productive {
+			if !productive && (readySpells < 2 || shieldPressure(s, target) == 0) {
 				continue
 			}
-			score := targetScore(unit, s, target.Damage, pegasus, c.Number == "3121015")
+			score := targetScore(unit, s, damage, pegasus, c.Number == "3121015")
 			switch c.Number {
 			case "3121109":
 				score += 48
@@ -293,18 +316,8 @@ func (p *Policy) main(s state, opts map[string]game.DecisionCard) Decision {
 				}
 			}
 			if c.Area == "front_row" {
-				n := 0
-				kills := 0
-				for _, u := range s.Opponent.units() {
-					if u.Position.Row == s.Opponent.front() {
-						n++
-						if u.Life <= target.Damage {
-							kills++
-						}
-					}
-				}
 				score += kills * 35
-				if n > 1 && kills == 0 {
+				if len(target.Impacts) > 1 && kills == 0 {
 					score -= 80
 				}
 			}
@@ -314,14 +327,29 @@ func (p *Policy) main(s state, opts map[string]game.DecisionCard) Decision {
 			if s.Suppressed {
 				score -= 170
 			}
-			add(action(map[bool]string{true: "use_item", false: "cast_spell"}[c.Scroll], map[string]any{"instance_id": c.ID, "target_type": target.Type, "target_col": target.Position.Col, "target_row": target.Position.Row, "boost_ids": []string{}}), target.Cost, score, "进攻：人物优先，受保护时清理阻挡／珀伽索斯")
+			if lethal {
+				score = max(score, 1100)
+			}
+			// Force through a finish or a hit that pays for the rest of
+			// the turn. Ordinary chip damage should not exhaust the hand.
+			if !c.Scroll && !s.Suppressed && target.Power <= firePlan.enemyDefense &&
+				(lethal || c.Number == "3121109" || kills >= 2) && firePlan.options != nil {
+				if cost, boosts, ok := firePlan.attackBudget(c, target, 0, nil); ok {
+					add(dawnCast(c, target, nil, boosts), cost, score+60, "集中强化，确保关键一击超过公开防御威力")
+				}
+			}
+			move := dawnCast(c, target, nil, []string{})
+			if c.Scroll {
+				move.Action = "use_item"
+			}
+			add(move, target.Cost, score, "进攻：人物优先，受保护时清理阻挡／珀伽索斯")
 		}
 	}
 	for _, c := range s.You.Hand {
 		if c == nil {
 			continue
 		}
-		if c.Type == "伙伴" {
+		if c.Type == "伙伴" && opts[c.ID].CanSummon {
 			score := 210
 			if grow {
 				score = 390
@@ -395,7 +423,7 @@ func (p *Policy) main(s state, opts map[string]game.DecisionCard) Decision {
 				}
 			}
 			add(action("summon", map[string]any{"instance_id": c.ID, "col": pos.Col, "row": pos.Row, "devour_ids": devour}), c.Cost, score, "部署伙伴：建立独立负载／准备特殊效果")
-		} else if c.Equipment {
+		} else if c.Equipment && opts[c.ID].CanUseItem {
 			score := 180
 			switch c.Number {
 			case "2121006":
@@ -436,9 +464,9 @@ func (p *Policy) main(s state, opts map[string]game.DecisionCard) Decision {
 				}
 			}
 			add(action("equip", map[string]any{"instance_id": c.ID, "replace_id": replace}), c.Cost, score, "部署装备资源，遵守神器与其他装备互斥")
-		} else if c.Number == "2021107" && len(s.You.Hand) <= 2 {
+		} else if c.Number == "2021107" && opts[c.ID].CanUseItem && len(s.You.Hand) <= 2 {
 			add(action("use_item", map[string]any{"instance_id": c.ID}), c.Cost, 170, "重塑：消化有用手牌后补充两张牌")
-		} else if c.Counter && hasEquipmentSpace(s.You) {
+		} else if c.Counter && opts[c.ID].CanUseItem && hasEquipmentSpace(s.You) {
 			add(action("use_item", map[string]any{"instance_id": c.ID}), nil, 100, "免费盖放火焰符文，触发时另作决定")
 		}
 	}
@@ -449,7 +477,7 @@ func (p *Policy) main(s state, opts map[string]game.DecisionCard) Decision {
 	}
 	if !first {
 		for _, c := range s.You.Pool {
-			if c == nil {
+			if c == nil || !opts[c.ID].CanLearn {
 				continue
 			}
 			score := 0
@@ -535,7 +563,7 @@ func targetScore(c *card, s state, damage int, pegasus, wind bool) int {
 	score := 300
 	if c.Type == "人物" {
 		score = 420
-		if damage >= c.Life+s.Opponent.Shield {
+		if damage >= c.Life {
 			score = 1100
 		}
 	}

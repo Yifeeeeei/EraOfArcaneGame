@@ -24,7 +24,7 @@ func (p *Policy) redMoonChoice(s state, opts map[string]game.DecisionCard) (Deci
 	count := 1
 	switch pa.Type {
 	case "blood_feast_reward":
-		heal := d.You.Hero.Life < d.You.Hero.MaxLife && (d.You.Hero.Life <= 2 || d.load >= 8 && sum(d.available) >= 3)
+		heal := d.You.Hero.Life < d.You.Hero.MaxLife && (d.You.Hero.Life <= 2 || d.You.Hero.Life <= 4 && d.exposed || d.load >= 10 && sum(d.available) >= 4)
 		value = func(c *card) int {
 			if c.ID == "heal_hero" && heal || c.ID == "gain_shadow" && !heal {
 				return 100
@@ -40,12 +40,14 @@ func (p *Policy) redMoonChoice(s state, opts map[string]game.DecisionCard) (Deci
 		}
 	case "okoru_observe":
 		value = d.handValue
-		// Looking is free. Draw only if an immediate play is worth losing
-		// life, then arrange the remaining cards for future draw phases.
-		count = min(1, max(0, d.You.Hero.Life-4-d.You.Hero.Statuses[game.StatusBurn]))
-		if len(d.You.Hand) > 2 || sum(d.available) < 2 {
-			count = 0
+		// With Bloodsuck available, convert the surplus life into the next
+		// two bodies. Never spend the health needed for a visible attack.
+		_, incoming, direct := dreamPublicPressure(s)
+		floor := 4
+		if d.exposed {
+			floor = max(floor, incoming+direct+1)
 		}
+		count = min(2, max(0, 4-len(d.You.Hand)), max(0, d.You.Hero.Life-floor-d.You.Hero.Statuses[game.StatusBurn]))
 	case "demon_summoner_search":
 		value = d.handValue
 	case "discard", "discard_hand", "engrave_discard":
@@ -54,10 +56,19 @@ func (p *Policy) redMoonChoice(s state, opts map[string]game.DecisionCard) (Deci
 	case "bloodsuck_buff", "red_moon_devour_life":
 		value = func(c *card) int {
 			if c.Type == "人物" {
+				if c.Life <= 4 || d.exposed {
+					return 185
+				}
 				return 100
 			}
-			if c.Number == moonPain && c.Life == 1 && d.You.Hero.Life >= 6 {
-				return 110
+			if c.Number == moonPain && c.Life <= 2 {
+				return 146
+			}
+			if sum(c.Gain) >= 2 && c.Life == 1 && d.You.Hero.Life >= 6 {
+				return 125
+			}
+			if c.Number == moonRobert && c.Life <= 1 {
+				return 118
 			}
 			return sum(c.Gain) * 8
 		}
@@ -102,7 +113,7 @@ func (p *Policy) redMoonChoice(s state, opts map[string]game.DecisionCard) (Deci
 			}
 			return score
 		}
-	case "bone_knight_reborn_position":
+	case "bone_knight_reborn_position", "blood_thorn_resummon_position":
 		value = func(c *card) int {
 			if c.Position == nil {
 				return 0
@@ -131,8 +142,11 @@ func (p *Policy) redMoonChoice(s state, opts map[string]game.DecisionCard) (Deci
 		return Decision{}, false
 	}
 	sort.SliceStable(choices, func(i, j int) bool { return value(&choices[i]) > value(&choices[j]) })
-	if pa.Type == "okoru_observe" && value(&choices[0]) < 75 {
-		count = 0
+	if pa.Type == "okoru_observe" {
+		count = min(count, len(choices))
+		for count > 0 && value(&choices[count-1]) < 65 {
+			count--
+		}
 	}
 	count = min(count, pa.Max, len(choices))
 	if count < pa.Min {
@@ -144,6 +158,13 @@ func (p *Policy) redMoonChoice(s state, opts map[string]game.DecisionCard) (Deci
 		selected = append(selected, c.ID)
 	}
 	data["selected"] = selected
+	if len(selected) > 0 && sum(pa.Cost) > 0 {
+		pay, ok := payment(s, s.You.Elements, pa.Cost)
+		if !ok {
+			return Decision{}, false
+		}
+		data["payment"] = pay
+	}
 	if pa.Type == "okoru_observe" {
 		top, bottom := []string{}, []string{}
 		for _, c := range choices[count:] {
@@ -161,20 +182,28 @@ func (p *Policy) redMoonChoice(s state, opts map[string]game.DecisionCard) (Deci
 
 func (d moonPosition) handValue(c *card) int {
 	switch c.Number {
-	case moonPain, moonKnight:
-		return 96
-	case moonWand, moonWing, moonCloak, moonElf, moonHusk:
-		return 83
+	case moonKnight, moonPain:
+		if !d.hasUnit(c.Number) {
+			return 97
+		}
+		return 82
 	case moonFear, moonChild:
-		if d.hasUnit(moonSlave) || d.hasUnit(moonKnight) {
-			return 81
+		if d.hasUnit(moonSlave) || d.hasUnit(moonKnight) || d.hasUnit(moonThorn) || dawnFind(d.You.Hand, moonSlave) != nil {
+			return 103
+		}
+		if len(d.You.units()) >= 4 {
+			return 79
 		}
 		return 24
-	case moonWitch, moonBeast:
-		if d.load >= 7 {
-			return 88
+	case moonSummoner, moonPriest, moonPigeon, moonRobert, moonThorn:
+		return 87
+	case moonWitch, moonBeast, moonWing:
+		if d.load >= 8 {
+			return 101
 		}
-		return 20
+		return 75
+	case moonWand, moonCloak, moonElf, moonHusk:
+		return 72
 	case moonContract, moonSlave:
 		return 34
 	}

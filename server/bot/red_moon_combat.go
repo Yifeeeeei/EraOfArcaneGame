@@ -1,13 +1,16 @@
 package bot
 
-import "eraofarcane/game"
+import (
+	"eraofarcane/game"
+	"slices"
+)
 
 func (d moonPosition) moonCombat(moves *dawnMoves) {
 	for _, u := range d.You.units() {
 		o := d.options[u.ID]
 		for _, pos := range o.AttackTargets {
 			t := d.Opponent.Units[pos.Col][pos.Row]
-			if t == nil {
+			if t == nil || d.growing && !d.urgentHit(t, u.Attack) {
 				continue
 			}
 			score := 530
@@ -27,7 +30,7 @@ func (d moonPosition) moonCombat(moves *dawnMoves) {
 			continue
 		}
 		o := d.options[c.ID]
-		if c.Number == moonPledge || c.Number == moonFeast {
+		if c.Number == moonPledge || c.Number == moonFeast || c.Number == moonSuck {
 			for _, t := range o.FriendlyTargets {
 				d.selfSpell(moves, c, t)
 			}
@@ -36,7 +39,7 @@ func (d moonPosition) moonCombat(moves *dawnMoves) {
 			continue
 		}
 		for _, t := range o.Targets {
-			if !d.payable(t.Cost) {
+			if !d.payable(t.Cost) || d.growing && !d.urgentSpell(c, t) {
 				continue
 			}
 			score := d.damageScore(c, t)
@@ -49,11 +52,37 @@ func (d moonPosition) moonCombat(moves *dawnMoves) {
 				if cost, boosts, ok := d.attackBudget(c, t, 0, nil); ok && len(boosts) > 0 && score >= 600 {
 					moves.add(dawnCast(c, t, nil, boosts), cost, d.burstScore(score-22*len(boosts)), "集中强化"+c.Name+"越过当前防御")
 				}
-				score = min(595, score-125)
+				// Preserve target ranking even when a block is possible. A
+				// flat ceiling made a single hit tie with two on the same hero.
+				score = min(820, 125+score/2)
 			}
 			moves.add(dawnCast(c, t, nil, nil), t.Cost, d.burstScore(score), "红月暗以"+c.Name+"压制敌方战场")
 		}
 	}
+}
+
+// During development, don't cash in a spell or a direct attack just
+// because there is a valid enemy. Preserve it for defense unless it can
+// finish the game, remove an immediate threat or sustain a wounded count.
+func (d moonPosition) urgentHit(target *card, damage int) bool {
+	if target == nil || damage < target.Life {
+		return false
+	}
+	return target.Type == "人物" || d.exposed || d.You.Hero.Life <= 3 || target.Attack >= d.You.Hero.Life
+}
+
+func (d moonPosition) urgentSpell(c *card, t game.DecisionTarget) bool {
+	if c.Number == moonSuck && d.You.Hero.Life <= 4 {
+		return true
+	}
+	damage := map[string]int{}
+	for _, hit := range t.Impacts {
+		damage[hit.InstanceID] += hit.Damage
+		if d.urgentHit(d.Opponent.find(hit.InstanceID), damage[hit.InstanceID]) {
+			return true
+		}
+	}
+	return false
 }
 
 // Once Red Moon is active, even an attack into a possible defense takes
@@ -79,7 +108,18 @@ func (d moonPosition) launch(moves *dawnMoves) {
 					return
 				}
 			}
-			moves.add(dawnAbility(body, "per_turn"), nil, 1760, "血影之躯为下一击争取额外目标")
+			// Will Erosion already offers a second target. Keep the
+			// marker's power unless a different spell can use the extra hit.
+			for _, c := range d.You.spells() {
+				if c == nil || c.Sorcery || c.Number == moonWill || c.Number == moonFeast {
+					continue
+				}
+				o := d.options[c.ID]
+				if o.CanCast && len(o.Targets) > 0 && d.payable(o.Targets[0].Cost) {
+					moves.add(dawnAbility(body, "per_turn"), nil, 1760, "血影之躯为下一击争取额外目标")
+					break
+				}
+			}
 		}
 		return
 	}
@@ -87,12 +127,11 @@ func (d moonPosition) launch(moves *dawnMoves) {
 		return
 	}
 	fee := d.options[rite.ID].UseCost
-	wing := d.hasUnit(moonWing)
+	wing := ownCount(d.state, moonWing) > 0
 	lethalWing := wing && d.Opponent.Hero.Life == 1 && d.Opponent.Hero.Position != nil && d.Opponent.Hero.Position.Row == d.Opponent.front() && !d.Opponent.Hero.Stealth
 	// Do not spend the cooldown to power a friendly Pledge. Budget at
 	// least one real attack after the rite, or finish with Scarlet Wings.
-	burst := false
-	var followup map[string]int
+	var first, second map[string]int
 	for _, c := range d.You.spells() {
 		if c == nil || c.Sorcery || c.Number == moonFeast || !d.options[c.ID].CanCast {
 			continue
@@ -103,21 +142,31 @@ func (d moonPosition) launch(moves *dawnMoves) {
 		o := d.options[c.ID]
 		for _, target := range o.Targets {
 			if d.payable(plus(fee, target.Cost)) && d.damageScore(c, target) > 0 && (!d.Suppressed || c.Number == moonDevour || d.Opponent.Shield > 0) {
-				if !burst || sum(target.Cost) < sum(followup) {
-					followup = target.Cost
+				if first == nil || sum(target.Cost) < sum(first) {
+					first, second = target.Cost, first
+				} else if second == nil || sum(target.Cost) < sum(second) {
+					second = target.Cost
 				}
-				burst = true
 				break
 			}
 		}
 	}
-	if !lethalWing && (!burst || d.Number < 3 || d.load < 6 && d.ready < 2 && !wing && d.Number < 5) {
+	burst := first != nil
+	followup := first
+	if second != nil && d.payable(plus(plus(fee, first), second)) {
+		followup = plus(first, second)
+	}
+	// A piercing double hit can close a game even when the economy
+	// never reached full size. Keep the rite ready for development otherwise.
+	will := dawnFind(d.You.Skills, moonWill)
+	finish := will != nil && d.options[will.ID].CanCast && d.Opponent.Hero.Life <= 2 && !d.Opponent.Hero.Stealth && d.Opponent.Shield <= 0 && d.payable(plus(fee, d.options[will.ID].UseCost))
+	if !lethalWing && (!burst || d.growing && !finish) {
 		return
 	}
 	// Deploy a payoff before activation only when both the rite and the
 	// follow-up spell remain affordable. Wings must already be on board
 	// when the rite resolves for their extra damage to trigger.
-	if burst && !lethalWing {
+	if burst && !lethalWing && !finish {
 		for _, c := range d.You.Hand {
 			if c == nil || !d.payable(plus(plus(fee, followup), c.Cost)) {
 				continue
@@ -128,77 +177,120 @@ func (d moonPosition) launch(moves *dawnMoves) {
 					continue
 				}
 				if pos, ok := d.place(c, nil); ok {
-					score := 983
+					score := 1068
 					if c.Number == moonWing {
-						score = 988
+						score = 1073
 					}
 					moves.add(dawnSummon(c, pos), c.Cost, score, "预留红月与进攻费用，先部署"+c.Name)
 				}
 			case moonPendant:
-				if c.CanPlace && dawnFind(d.You.Equipment, moonPendant) == nil {
-					moves.add(action("equip", map[string]any{"instance_id": c.ID}), c.Cost, 982, "预留后续攻击费用，提前佩戴红月吊坠")
+				if c.CanPlace && d.options[c.ID].CanUseItem && dawnFind(d.You.Equipment, moonPendant) == nil {
+					moves.add(action("equip", map[string]any{"instance_id": c.ID}), c.Cost, 1067, "预留后续攻击费用，提前佩戴红月吊坠")
 				}
 			}
 		}
 	}
 	if pendant := dawnFind(d.You.Equipment, moonPendant); pendant != nil && d.options[pendant.ID].CanPerTurn {
-		d.tapBeforeLoss(moves, []string{pendant.ID}, 998)
-		moves.add(dawnAbility(pendant, "per_turn"), nil, 998, "献祭红月吊坠，延长本次红月")
+		d.tapBeforeLoss(moves, []string{pendant.ID}, 1083)
+		moves.add(dawnAbility(pendant, "per_turn"), nil, 1083, "献祭红月吊坠，延长本次红月")
 	}
-	moves.add(dawnCast(rite, game.DecisionTarget{Type: "none"}, nil, nil), fee, 975, "攻击法术和费用齐备，开启红月")
+	// The witch becomes a body with no load when Red Moon resolves.
+	// Tap her before the transformation so both follow-ups stay funded.
+	if witch := dawnFind(d.You.units(), moonWitch); witch != nil && d.options[witch.ID].CanConsume {
+		moves.add(action("consume", map[string]any{"instance_id": witch.ID}), nil, 1061, "魔巫变身前取走暗元素，留给红月连击")
+	}
+	moves.add(dawnCast(rite, game.DecisionTarget{Type: "none"}, nil, nil), fee, 1060, "攻击法术和费用齐备，开启红月")
 }
 
-// Re-evaluate the exact predicted friendly damage. A charged Pledge hits
-// twice as hard and must not kill the very load carrier we want to grow.
+// Quote damage and cost against the actual friendly target. Bloodsuck
+// grants +2 life on hit even when used defensively on our own board.
+// Pledge, in contrast, requires actual damage and can become lethal after
+// a friendly hit. Never sacrifice a load engine for its refund.
 func (d moonPosition) selfSpell(moves *dawnMoves, c *card, t game.DecisionTarget) {
 	u := d.You.find(t.InstanceID)
 	if u == nil || len(t.Impacts) != 1 || !d.payable(t.Cost) {
 		return
 	}
 	damage := t.Impacts[0].Damage
-	pledge := c.Number == moonPledge
+	life := u.Life - damage
+	suck, pledge := c.Number == moonSuck, c.Number == moonPledge
 	if damage <= 0 && pledge {
 		return
 	}
 	score := 0
-	lethal := damage >= u.Life
 	switch {
 	case u.Type == "人物":
-		if lethal || u.Life-damage-u.Statuses[game.StatusBurn] < 4 {
+		if life <= u.Statuses[game.StatusBurn] {
 			return
 		}
 		_, incoming, direct := dreamPublicPressure(d.state)
-		if u.Life-damage <= incoming+direct {
+		if suck {
+			if damage <= 1 && (d.growing || d.You.Hero.Life <= 4) {
+				score = 842
+				if d.You.Hero.Life <= 4 {
+					score = 1070
+				} else if soul := dawnFind(d.You.units(), moonPain); soul != nil && soul.Life == 1 && life > incoming+direct {
+					// A wounded spirit can't take the hit. Draw on the count
+					// instead and redirect the life gain to the spirit.
+					score = 1030
+				}
+			}
+		} else if d.growing && damage <= 1 && life >= 5 && life-u.Statuses[game.StatusBurn] > incoming+direct {
+			// Only draw on the hero if the spell actually funds a board play.
+			for _, ally := range d.You.Hand {
+				if ally != nil && d.options[ally.ID].CanSummon && !d.payable(ally.Cost) && sum(ally.Cost) <= d.economy.Liquid+2-sum(t.Cost) {
+					score = 666
+					break
+				}
+			}
+		}
+	case u.Number == moonPain && u.Used == 0 && damage > 0 && life > 0:
+		score = 1090
+		if suck {
+			score = 1115
+		}
+	case life <= 0 && d.fodder(u) >= 35:
+		score = 892 + d.fodder(u)
+		if d.canSearch {
+			score += 52
+		}
+		if u.Number == moonSlave && dawnFind(d.You.Hand, moonFear) != nil {
 			return
 		}
-		if d.Number <= 3 && d.load < 8 && (damage == 1 || !pledge && damage == 0) {
-			score = 715
+		if u.Number == moonThorn && suck && sum(t.Cost)+1 > d.economy.Liquid {
+			return
 		}
-	case damage == 0 && !pledge:
-		score = 805
-	case u.Number == moonPain && u.Used == 0 && !lethal:
-		score = 1080
-	case lethal && d.fodder(u) >= 35:
-		score = 805 + d.fodder(u)
-	case !lethal && d.fodder(u) > 0:
-		score = 775
-	case !lethal && (d.hasUnit(moonRobert) || u.Number == moonPain) && u.Life-damage >= 2:
-		score = 655
+	case life > 0 && d.fodder(u) > 0:
+		score = 851
+		if d.growing && (u.Number == moonPigeon || u.Number == moonThorn || u.Number == moonElf) {
+			score = 937
+		}
+	case life > 0 && (d.hasUnit(moonRobert) || u.Number == moonPain) && (life >= 2 || suck):
+		score = 725
+	case damage == 0:
+		score = 807
 	}
 	if score == 0 {
 		return
 	}
-	if pledge {
-		if damage > 1 || d.active || d.Number >= 4 && d.attackSpells > 1 {
-			score -= 335
+	reason := "以" + c.Name + "触发友方受伤或遗言，回收暗元素"
+	if suck {
+		reason = "噬血命中友方，触发伙伴效果并提高友方生命上限"
+		if !d.growing && d.You.Hero.Life > 4 {
+			score -= 432
 		}
-	} else {
+	} else if pledge && (damage > 1 && !d.growing || d.active || !d.growing && d.attackSpells > 1) {
+		score -= 360
+	} else if !pledge {
 		score += 10
 	}
-	if lethal {
+	if life <= 0 {
 		d.tapBeforeLoss(moves, []string{u.ID}, score)
+		if suck {
+			d.bankRevival(moves, []string{u.ID}, t.Cost, score)
+		}
 	}
-	moves.add(dawnCast(c, t, &d.You.ID, nil), t.Cost, score, "以"+c.Name+"触发友方受伤或遗言，回收暗元素")
+	moves.add(dawnCast(c, t, &d.You.ID, nil), t.Cost, score, reason)
 }
 
 func (d moonPosition) damageScore(c *card, t game.DecisionTarget) int {
@@ -216,7 +308,11 @@ func (d moonPosition) damageScore(c *card, t game.DecisionTarget) int {
 			if damage >= u.Life && damage > 0 {
 				return 1800
 			}
-			score += min(damage, u.Life) * 98
+			value := 98
+			if d.active || d.economy.Committed {
+				value = 161
+			}
+			score += min(damage, u.Life) * value
 			if damage > 0 && u.Life-damage <= 2 {
 				score += 70
 			}
@@ -250,8 +346,10 @@ func (d moonPosition) damageScore(c *card, t game.DecisionTarget) int {
 			score += 125
 		}
 	}
-	if c.Number == moonPledge && d.Number <= 2 {
-		score -= 140
+	if t.ExtraTarget != nil {
+		// A second legal target is free. Don't drop it when the two
+		// candidate scores would otherwise both reach the same cap.
+		return min(990, 555+score)
 	}
 	return min(950, 525+score)
 }
@@ -292,6 +390,18 @@ func (p *Policy) redMoonDefend(s state, opts map[string]game.DecisionCard) Decis
 	if dawnReady(rite) && dawnReady(dawnFind(s.You.Skills, moonWill)) {
 		reserve = 3
 	}
+	// A healthy hero can trade a hit for a ready attack. This matters
+	// even with ample income: defending with every skill leaves no spell
+	// for the rite, regardless of how many sources remain untapped.
+	var counter *card
+	if p.growth.committed && remaining >= 5 && rite != nil {
+		for _, n := range []string{moonWill, moonSuck, moonReap, moonPledge} {
+			if c := dawnFind(s.You.spells(), n); dawnReady(c) {
+				counter = c
+				break
+			}
+		}
+	}
 	income := 0
 	for _, c := range s.You.field() {
 		if c != nil && opts[c.ID].CanOverexert {
@@ -300,7 +410,7 @@ func (p *Policy) redMoonDefend(s state, opts map[string]game.DecisionCard) Decis
 	}
 	best, chosen := 10000, decline
 	eachDefense(availableDefenseSources(s, opts), func(main *card, boosts []string, cost map[string]int, power int) {
-		if power < s.defensePower() {
+		if power < s.defensePower() || counter != nil && (counter.ID == main.ID || slices.Contains(boosts, counter.ID)) {
 			return
 		}
 		consider := func(pay map[string]int, ids []string) {

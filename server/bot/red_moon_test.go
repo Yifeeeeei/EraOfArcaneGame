@@ -52,6 +52,7 @@ func TestRedMoonSparesWoundedEngineAndHero(t *testing.T) {
 	e.State.Players[0].Hero.CurrentLife = 2
 	soul := put(t, e, moonPain, 0, 0, 2)
 	soul.CurrentLife = 1
+	put(t, e, moonFear, 1, 1, 0).CurrentLife = 1
 	d := playDawnDecision(t, e, p, 0, "cast_spell")
 	if owner, ok := d.Action.Data["target_owner"]; ok && number(owner) == 0 {
 		t.Fatalf("would lose the engine or wound a vulnerable hero: %+v", d)
@@ -82,8 +83,10 @@ func TestRedMoonCommitsAttackBeforeFurtherSetup(t *testing.T) {
 	e, p := moonScenario(t, 3, moonRite, moonPledge, moonWill, moonFeast)
 	own := e.State.Players[0]
 	put(t, e, moonPain, 0, 0, 2)
-	put(t, e, moonRobert, 0, 2, 2)
+	put(t, e, moonRobert, 0, 2, 2).IsHorizontal = true
 	put(t, e, moonSlave, 0, 0, 0)
+	put(t, e, moonSummoner, 0, 0, 1).IsHorizontal = true
+	put(t, e, moonPriest, 0, 2, 1).IsHorizontal = true
 	own.Hero.IsHorizontal = true
 	own.Elements[model.ElementShadow] = 2
 	own.Hand = []*game.CardInstance{dawnTestCard(moonBeast, 0)}
@@ -171,4 +174,135 @@ func TestRedMoonDevoursLowValueBlocker(t *testing.T) {
 	if len(ids) != 1 || ids[0] != slave.InstanceID || d.Action.Data["row"] != float64(0) {
 		t.Fatalf("expected slave devour and front line placement: %+v", d)
 	}
+}
+
+func TestRedMoonDevelopsBoardBeforeReadyRite(t *testing.T) {
+	e, p := moonScenario(t, 3, moonRite, moonWill)
+	own := e.State.Players[0]
+	own.Deck = []*game.CardInstance{dawnTestCard(moonChild, 0)}
+	own.Hand = []*game.CardInstance{dawnTestCard(moonSummoner, 0), dawnTestCard(moonPigeon, 0)}
+	put(t, e, moonPain, 0, 0, 2)
+	put(t, e, moonKnight, 0, 1, 0)
+	summoner := own.Hand[0]
+	d := playDawnDecision(t, e, p, 0, "summon")
+	if d.Action.Data["instance_id"] != summoner.InstanceID || p.growth.committed {
+		t.Fatalf("expected setup before the rite: %+v", d)
+	}
+}
+
+func TestRedMoonBloodsuckFarmsLifeAndLoad(t *testing.T) {
+	for _, kind := range []string{"hero", "spirit"} {
+		t.Run(kind, func(t *testing.T) {
+			e, p := moonScenario(t, 2, moonSuck)
+			target := e.State.Players[0].Hero
+			if kind == "spirit" {
+				target = put(t, e, moonPain, 0, 0, 2)
+			}
+			before := target.CurrentLife
+			d := playDawnDecision(t, e, p, 0, "cast_spell")
+			if d.Action.Data["target_owner"] != float64(0) || number(d.Action.Data["target_row"]) != target.Position.Row || number(d.Action.Data["target_col"]) != target.Position.Col {
+				t.Fatalf("wrong friendly target: %+v", d)
+			}
+			if e.State.Phase == game.PhaseDefenseWindow {
+				if err := e.HandleAction(1, action("no_defend", nil)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			playDawnDecision(t, e, p, 0, "resolve_action")
+			if target.CurrentLife != before+1 || target.Statuses["max_life_bonus"] != 2 || kind == "spirit" && target.UsedThisTurn != 1 {
+				t.Fatalf("expected net +1 life and partner growth: life %d, statuses %v, uses %d", target.CurrentLife, target.Statuses, target.UsedThisTurn)
+			}
+		})
+	}
+}
+
+func TestRedMoonGrowsBoardByDevouringAndReviving(t *testing.T) {
+	for _, n := range []string{moonKnight, moonThorn} {
+		t.Run(n, func(t *testing.T) {
+			e, p := moonScenario(t, 2)
+			own := e.State.Players[0]
+			food := put(t, e, n, 0, 1, 0)
+			food.IsHorizontal = true
+			child := dawnTestCard(moonChild, 0)
+			own.Hand = []*game.CardInstance{child}
+			if n == moonThorn {
+				own.Elements[model.ElementShadow] = child.Card.ElementsCost[model.ElementShadow]
+				playDawnDecision(t, e, p, 0, "consume")
+			}
+			playDawnDecision(t, e, p, 0, "summon")
+			playDawnDecision(t, e, p, 0, "resolve_action")
+			playDawnDecision(t, e, p, 0, "resolve_action")
+			var revived *game.CardInstance
+			for _, col := range own.Units {
+				for _, c := range col {
+					if c != nil && c.InstanceID == food.InstanceID {
+						revived = c
+					}
+				}
+			}
+			if revived == nil || child.Position == nil || own.Units[child.Position.Col][child.Position.Row] != child {
+				t.Fatal("expected both a revived partner and the new summon")
+			}
+			if n == moonKnight && revived.Statuses["失去遗言"] != 1 {
+				t.Fatal("knight did not revive")
+			}
+		})
+	}
+}
+
+func TestRedMoonPriestCashesInDeathrattle(t *testing.T) {
+	e, p := moonScenario(t, 2)
+	own := e.State.Players[0]
+	own.Deck = []*game.CardInstance{dawnTestCard(moonChild, 0), dawnTestCard(moonThorn, 0), dawnTestCard(moonBeast, 0)}
+	put(t, e, moonPriest, 0, 0, 2)
+	put(t, e, moonPigeon, 0, 1, 0).IsHorizontal = true
+	playDawnDecision(t, e, p, 0, "use_ability")
+	playDawnDecision(t, e, p, 0, "resolve_action")
+	if len(own.Hand) != 3 || own.Units[1][0] != nil {
+		t.Fatalf("expected two draws and pigeon deathrattle, got %d cards", len(own.Hand))
+	}
+}
+
+func TestRedMoonBanksWitchIncomeForTwoSpells(t *testing.T) {
+	e, p := moonScenario(t, 4, moonRite, moonWill, moonPledge)
+	own := e.State.Players[0]
+	own.Elements[model.ElementShadow] = 2
+	own.Hero.IsHorizontal = true
+	witch := put(t, e, moonWitch, 0, 0, 2)
+	own.Hand = []*game.CardInstance{dawnTestCard(moonWing, 0)}
+	d := playDawnDecision(t, e, p, 0, "consume")
+	if d.Action.Data["instance_id"] != witch.InstanceID {
+		t.Fatalf("expected to bank the witch's load: %+v", d)
+	}
+	d = playDawnDecision(t, e, p, 0, "cast_spell")
+	if d.Action.Data["instance_id"] != own.Skills[0].InstanceID || witch.Card.Number != moonBody {
+		t.Fatal("expected rite and transformation")
+	}
+	for i := 0; i < 2; i++ {
+		d = playDawnDecision(t, e, p, 0, "cast_spell")
+		if d.Action.Data["target_owner"] == float64(0) || d.Action.Data["target_type"] != "unit" {
+			t.Fatalf("expected attack %d: %+v", i+1, d)
+		}
+		if e.State.Phase == game.PhaseDefenseWindow {
+			if err := e.HandleAction(1, action("no_defend", nil)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func TestRedMoonDoubleHitDespiteStrongDefense(t *testing.T) {
+	e, p := moonScenario(t, 4, moonWill)
+	wall := put(t, e, moonWall, 1, 0, 0)
+	wall.PowerBonus = 15
+	d := playDawnDecision(t, e, p, 0, "cast_spell")
+	if d.Action.Data["extra_target_row"] != float64(1) {
+		t.Fatalf("giving up a free hit because the enemy might defend: %+v", d)
+	}
+}
+
+func TestRedMoonSavesAttacksDuringDevelopment(t *testing.T) {
+	e, p := moonScenario(t, 2, moonWill)
+	put(t, e, moonFear, 0, 1, 0)
+	playDawnDecision(t, e, p, 0, "end_turn")
 }

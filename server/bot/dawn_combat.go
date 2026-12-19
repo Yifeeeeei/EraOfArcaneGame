@@ -1,6 +1,10 @@
 package bot
 
-import "eraofarcane/game"
+import (
+	"maps"
+
+	"eraofarcane/game"
+)
 
 func dawnReady(c *card) bool {
 	return c != nil && !c.Horizontal && c.Statuses[game.StatusCooldown] == 0 && c.Statuses[game.StatusPetrify] == 0 && c.Statuses[game.StatusSeal] == 0
@@ -507,6 +511,9 @@ func (d dawnPosition) addAttacks(moves *dawnMoves) {
 		opt := d.options[c.ID]
 		for _, t := range opt.Targets {
 			value := d.damageValue(t.Impacts)
+			if value.points == 0 && d.Adventure.Node == "" && (c.Number == dawnSpell || d.canPressure()) {
+				value.points = shieldPressure(d.state, t)
+			}
 			if value.points == 0 || d.Adventure.Node == "" && c.Number != dawnSpell && !value.lethal && ownTurn(d.state) <= 3 {
 				continue
 			}
@@ -598,8 +605,39 @@ func (p *Policy) dawnDefend(s state, opts map[string]game.DecisionCard) Decision
 	decline := Decision{action("no_defend", nil), "破晓光保留防守资源，当前没有值得抵消的伤害或状态"}
 	d := newDawnPosition(s, opts)
 	risk := d.incomingThreat()
+	// Even a small leech hit can repeatedly move the opposing hero out
+	// of lethal range. Stop the life gain while a return shot is ready.
+	if p.encounter == "" && s.Adventure.Node == "" && s.Spell != nil && s.Spell.Skill != nil &&
+		s.Spell.Skill.Number == moonSuck && dawnReady(d.dawn) && d.dawn.AttackPower > 8 &&
+		d.Opponent.Hero != nil && d.Opponent.Hero.Life <= d.dawn.Attack {
+		risk = max(risk, 65)
+	}
 	if risk < 35 || s.Spell == nil {
 		return decline
+	}
+	// Keep an active Dawn for the counterattack when the opponent can
+	// otherwise trade a minor hit for our entire turn, every round.
+	if p.encounter == "" && s.Adventure.Node == "" && d.dawn != nil && d.dawn.AttackPower > 8 &&
+		d.nextLight >= 8 && d.You.Hero != nil && d.You.Hero.Life > 2 &&
+		(d.You.DeckCount == 0 || d.dawn.Attack >= 3) {
+		hit := opts[d.You.Hero.ID].Incoming
+		safe := hit == nil || !hit.Destroyed && d.You.Hero.Life-hit.Damage-hit.EffectDamage-hit.Burn-d.You.Hero.Statuses[game.StatusBurn] > 2
+		if safe && risk < 100 {
+			// Only sources still upright after this defense can pay for Dawn.
+			// Elements left in the current pool may expire before our turn.
+			next := s
+			next.You.Elements, next.You.Strict = nil, 0
+			if _, ids, ok := defensivePayment(next, opts, d.dawn.AttackCost, true); ok {
+				choices := maps.Clone(opts)
+				delete(choices, d.dawn.ID)
+				for _, id := range ids {
+					opt := choices[id]
+					opt.CanOverexert = false
+					choices[id] = opt
+				}
+				return p.singleMainDefense(s, choices, risk, decline)
+			}
+		}
 	}
 	return p.singleMainDefense(s, opts, risk, decline)
 }

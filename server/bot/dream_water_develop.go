@@ -15,7 +15,7 @@ func (d dreamPosition) develop(cycled map[string]bool, add dreamMoveAdder) {
 			if pos, ok := d.placement(c); ok {
 				add(dawnSummon(c, pos), c.Cost, d.summonValue(c), "部署："+c.Name)
 			}
-		case c.Equipment:
+		case c.Equipment && o.CanUseItem:
 			if replace, ok := d.equipmentSlot(c); ok {
 				add(action("equip", map[string]any{"instance_id": c.ID, "replace_id": replace}), c.Cost, d.itemValue(c), "装备："+c.Name)
 			}
@@ -34,7 +34,7 @@ func (d dreamPosition) develop(cycled map[string]bool, add dreamMoveAdder) {
 	for _, c := range d.You.spells() {
 		if c != nil && c.Number == dreamDivination && d.opts[c.ID].CanCast && d.You.DeckCount > 0 && len(d.You.Hand) < 5 {
 			score := 380
-			if len(d.You.Hand) <= 2 || d.mind == nil && !d.readyToLearnMind() {
+			if len(d.You.Hand) <= 2 || d.mind == nil && !d.readyToLearnMind() || d.mind != nil && !d.discounted() {
 				score = 550
 			}
 			add(dawnCast(c, game.DecisionTarget{Type: "none"}, nil, nil), d.opts[c.ID].UseCost, score, "水占术补齐下一步需要的牌")
@@ -129,11 +129,11 @@ func (d dreamPosition) summonValue(c *card) int {
 		return 0
 	case dreamMage:
 		if d.discounted() {
-			value += 140
+			value += 290
 		}
 	case dreamWendy:
 		if d.discounted() && d.nextWater >= 7 {
-			value += 155
+			value += 335
 		} else {
 			value -= 120
 		}
@@ -266,7 +266,7 @@ func (d dreamPosition) itemValue(c *card) int {
 		}
 	case dreamWand:
 		if d.discounted() && d.nextWater >= 6 {
-			return 505
+			return 568
 		}
 	case dreamLeaf:
 		if d.You.DeckCount > 1 && len(d.You.Hand) <= 4 {
@@ -358,7 +358,7 @@ func (d dreamPosition) learnValue(c *card) int {
 				return 520
 			}
 			if len(d.You.Hand) <= 3 {
-				return 480
+				return 550
 			}
 		}
 	case dreamWave:
@@ -376,7 +376,7 @@ func (d dreamPosition) learnValue(c *card) int {
 			}
 		}
 		if d.mind != nil && d.nextWater >= 6 || dawnFind(d.You.Skills, dreamWave) != nil && d.nextWater >= 8 {
-			return map[string]int{dreamSnow: 505, dreamIcicle: 470, dreamCold: 470}[c.Number]
+			return map[string]int{dreamSnow: 470, dreamIcicle: 480, dreamCold: 505}[c.Number]
 		}
 	case dreamDispel:
 		if d.nextWater >= 7 && (d.pressure > d.defense && d.defense > 0 || d.discounted() && d.enemyDefense >= 6) {

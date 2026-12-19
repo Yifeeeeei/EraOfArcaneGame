@@ -83,6 +83,9 @@ func newDawnPosition(s state, opts map[string]game.DecisionCard) dawnPosition {
 	}
 	d.enemyBudget = dawnPublicBudget(s.Opponent)
 	d.enemyDefense = dawnPublicDefense(s.Opponent, d.enemyBudget)
+	if s.Adventure.Node == "" && s.EnemyDefensePower != nil {
+		d.enemyDefense = *s.EnemyDefensePower
+	}
 	return d
 }
 

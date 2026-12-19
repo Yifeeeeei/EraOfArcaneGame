@@ -82,7 +82,8 @@ func (p *Policy) corrosionDefend(s state, opts map[string]game.DecisionCard) Dec
 type corrosionPosition struct {
 	dawnPosition
 	sources                                  []income
-	underFire                                bool
+	economy                                  development
+	underFire, emergency, preparing, stalled bool
 	earth, dark, partners, beasts, strongest int
 }
 
@@ -91,11 +92,11 @@ func newCorrosionPosition(s state, opts map[string]game.DecisionCard) corrosionP
 	hero := s.You.Hero
 	if hero != nil && hero.Position != nil {
 		_, spell, direct := dreamPublicPressure(s)
-		fast := s.Opponent.Hero != nil && s.Opponent.Hero.Category == "火" && s.You.Shield == 0
-		d.underFire = hero.Position.Row == s.You.front() && (fast || spell+direct >= 2)
-	}
-	if s.EnemyDefensePower != nil {
-		d.enemyDefense = *s.EnemyDefensePower
+		if hero.Position.Row != s.You.front() || hero.Stealth {
+			direct = 0
+		}
+		d.underFire = spell >= 2 || direct > 0 || corrosionSpells(s.Opponent) >= 3 && s.You.Shield < 3
+		d.emergency = d.underFire && (spell+direct >= hero.Life || hero.Life <= 2)
 	}
 	for _, c := range s.You.field() {
 		if c == nil {
@@ -117,6 +118,8 @@ func newCorrosionPosition(s state, opts map[string]game.DecisionCard) corrosionP
 
 func (p *Policy) corrosionMain(s state, opts map[string]game.DecisionCard) Decision {
 	d := newCorrosionPosition(s, opts)
+	d.economy = p.development(s, opts)
+	d.planWave(p)
 	var moves dawnMoves
 	d.combat(&moves)
 	d.developEarth(&moves, p.cycled)
@@ -199,29 +202,25 @@ func (d corrosionPosition) developEarth(moves *dawnMoves, cycled map[string]bool
 		}
 		o := d.options[c.ID]
 		score := d.handScore(c)
-		if d.You.Shield == 0 && (d.underFire || d.Opponent.Hero != nil && d.Opponent.Hero.Category == "火") {
+		if d.You.Shield == 0 && d.underFire {
 			switch c.Number {
 			case corEvergreen, corGuard, corBear:
-				score = 985
+				score = 1055
 			case corShield:
 				if score > 0 {
-					score = 975
+					score = 1040
 				}
 			case corRoot:
-				if d.underFire {
-					score = 915
-				}
-			case corMerchant, corLizard, corGardener:
-				if d.underFire {
-					score += 315
-				}
+				score = max(score, 880)
+			case corMerchant, corLizard:
+				score += 120
 			}
 		}
 		switch {
 		case o.CanSummon && d.space > 0:
 			pos := d.earthPosition(c)
 			moves.add(dawnSummon(c, pos), c.Cost, score, "部署"+c.Name)
-		case c.Equipment:
+		case c.Equipment && o.CanUseItem:
 			replace := ""
 			if !c.CanPlace {
 				for _, id := range c.ReplacementIDs {
@@ -267,7 +266,11 @@ func (d corrosionPosition) developEarth(moves *dawnMoves, cycled map[string]bool
 				continue
 			}
 		}
-		moves.add(action("learn_skill", map[string]any{"instance_id": c.ID, "replace_id": replace}), c.LearnCost, score, "学习"+c.Name)
+		reason := "学习" + c.Name
+		if !d.economy.Committed && !c.Sorcery && d.underFire && corrosionSpells(d.You) == 0 {
+			reason += "，保留主防应对场上威胁"
+		}
+		moves.add(action("learn_skill", map[string]any{"instance_id": c.ID, "replace_id": replace}), c.LearnCost, score, reason)
 	}
 }
 
@@ -315,7 +318,7 @@ func (d corrosionPosition) handScore(c *card) int {
 	switch c.Number {
 	case corRoot:
 		if d.partners < 2 || dawnFind(d.You.spells(), corSand) != nil {
-			return 660
+			return 752
 		}
 		return 380
 	case corParasite:
@@ -329,21 +332,24 @@ func (d corrosionPosition) handScore(c *card) int {
 		}
 		return 515
 	case corSapling, corTouch:
-		if d.earth < 7 {
-			return 615
+		if !d.preparing {
+			return 768
 		}
 		return 350
 	case corLizard:
-		if dawnFind(d.You.spells(), corEcho) != nil || d.partners < 2 {
-			return 565
+		if dawnFind(d.You.spells(), corInsight) != nil || d.partners < 2 {
+			return 745
 		}
 		return 310
 	case corGardener:
-		if d.partners < 3 {
-			return 550
+		if d.You.DeckCount > 0 && !d.economy.Committed {
+			return 858
 		}
-		return 290
+		return 320
 	case corWalker:
+		if !d.economy.Committed {
+			return 745
+		}
 		return 490
 	case corGuard:
 		if d.You.Shield == 0 {
@@ -356,18 +362,21 @@ func (d corrosionPosition) handScore(c *card) int {
 		}
 		return 412
 	case corMerchant:
-		if d.beasts >= 2 && len(d.You.Hand) <= 4 {
-			return 665
+		if d.beasts >= 2 && d.You.DeckCount > 0 {
+			return 897
 		}
 		if d.beasts > 0 {
-			return 380
+			return 616
 		}
-		return 124
+		if d.partners == 0 && len(d.You.Hand) <= 1 {
+			return 120
+		}
+		return 0
 	case corDeer:
-		if dawnFind(d.You.spells(), corEcho) != nil || dawnFind(d.You.Hand, corCommunion) != nil {
-			return 682
+		if dawnFind(d.You.spells(), corInsight) != nil || dawnFind(d.You.Hand, corCommunion) != nil {
+			return 849
 		}
-		return 530
+		return 655
 	case corEvergreen:
 		if d.You.Shield == 0 {
 			return 673
@@ -379,13 +388,13 @@ func (d corrosionPosition) handScore(c *card) int {
 		}
 		return 358
 	case corPact:
-		if d.strongest >= 3 && corrosionSpells(d.You) > 0 {
-			return 441
+		if d.economy.Committed && d.strongest >= 3 && corrosionSpells(d.You) > 0 {
+			return 780
 		}
 	case corCommunion:
 		host, donor := corrosionPair(d.You.units())
 		if host != nil && (sum(host.Gain)+sum(donor.Gain) >= 3 || donor.Number == corRoot || host.Number == corDeer) {
-			return 1015
+			return 1800
 		}
 	case corShield:
 		if diff := corrosionSpells(d.Opponent) - corrosionSpells(d.You); diff > 0 && d.You.Shield < 2 {
@@ -399,14 +408,17 @@ func (d corrosionPosition) handScore(c *card) int {
 			return 485
 		}
 	case corPickaxe:
-		if d.You.DeckCount > 0 && len(d.You.Hand) <= 3 {
-			return 340
+		if d.You.DeckCount > 0 && len(d.You.Hand) <= 5 {
+			if !d.economy.Committed && d.partners > 0 {
+				return 813
+			}
+			return 410
 		}
 	case corHeart:
-		return 565
+		return 697
 	case corGem:
 		if d.strongest >= 3 {
-			return 576
+			return 794
 		}
 		if d.strongest >= 2 {
 			return 368
@@ -415,71 +427,147 @@ func (d corrosionPosition) handScore(c *card) int {
 	return 0
 }
 
-func (d corrosionPosition) earthLearn(c *card) int {
-	switch c.Number {
-	case corAge:
-		if d.Opponent.Hero != nil && sum(d.Opponent.Hero.Gain) >= 2 && d.Opponent.Hero.Position != nil && d.Opponent.front() == d.Opponent.Hero.Position.Row {
-			return 873
+// The first wave needs several affordable casts. Count only reset effects
+// that can actually be used with the current cards and available earth.
+func (d corrosionPosition) waveBudget() int {
+	budget := d.economy.Liquid
+	best, deer := 0, 0
+	for _, c := range d.You.units() {
+		if !corrosionResettable(c) {
+			continue
 		}
-		return 531
-	case corEcho:
-		if d.partners > 0 && (d.earth >= 5 || d.dark == 0) {
-			return 705
-		}
-		return 452
-	case corSand:
-		if d.partners > 0 {
-			return 720
-		}
-		return 342
-	case corDecay:
-		if d.earth >= 6 && d.dark >= 2 {
-			return 860
-		}
-		return 679
-	case corStrike:
-		if d.Number >= 2 && corrosionSpells(d.You) == 0 && d.Opponent.Hero != nil && d.Opponent.Hero.Category == "火" {
-			return 836
-		}
-		if d.underFire && corrosionSpells(d.You) == 0 {
-			return 756
-		}
-		if corrosionSpells(d.You) == 0 {
-			return 506
-		}
-		return 310
-	case corGrowth:
-		if d.partners > 0 && d.strongest < 4 {
-			return 530
-		}
-		if d.partners > 0 {
-			return 242
-		}
-	case corReset:
-		if d.strongest >= 3 {
-			return 610
-		}
-		if d.strongest >= 2 && d.dark > 0 {
-			return 337
-		}
-	case corInsight:
-		if dawnFind(d.You.units(), corDeer) != nil || dawnFind(d.You.units(), corLizard) != nil {
-			return 468
-		}
-		if d.partners >= 2 && len(d.You.Hand) > 0 {
-			return 255
-		}
-	case corShaker:
-		if d.earth >= 9 {
-			return 485
-		}
-	case corRock:
-		if d.underFire && corrosionSpells(d.You) == 0 {
-			return 812
-		}
-		if d.partners > 0 {
-			return 386
+		best = max(best, sum(c.Gain))
+		if c.Number == corDeer && c.Used == 0 && c.Statuses[game.StatusPetrify] == 0 {
+			deer += sum(c.Gain)
 		}
 	}
-	return 0
+	for _, c := range d.You.spells() {
+		if c == nil || !d.options[c.ID].CanCast {
+			continue
+		}
+		cost := d.options[c.ID].UseCost
+		if !d.payable(cost) {
+			continue
+		}
+		switch c.Number {
+		case corReset:
+			budget += max(0, best-sum(cost))
+		case corInsight:
+			budget += max(0, deer-sum(cost))
+		}
+	}
+	if gem := dawnFind(d.You.Equipment, corGem); gem != nil && d.options[gem.ID].CanPerTurn && gem.Statuses["秋枫宝钻标记物"] > 0 {
+		budget += best
+	}
+	return max(d.economy.Peak, budget)
+}
+
+func (d *corrosionPosition) planWave(p *Policy) {
+	e := d.economy
+	budget := d.waveBudget()
+	// Reaching the target with several reloads is equivalent to having
+	// accumulated the same elements outright. Do not count a newly summoned
+	// horizontal partner as if it had already produced those elements.
+	if !e.Committed && (e.Peak >= 14 || e.Liquid >= 10 && budget >= 15) {
+		p.commitOffense()
+		d.economy.Committed = true
+	}
+	// Combat skills normally enter tapped. Learn them for the next wave,
+	// while keeping Blood Sand out until we can pay its recurring cost.
+	d.preparing = d.economy.Committed || e.Load >= 11 && e.Companions >= 2 || e.Load >= 10 && budget >= 13
+	d.stalled = e.IdleRounds >= 2 && e.Load >= 8 || e.IdleRounds >= 3
+}
+
+func (d corrosionPosition) wantsAttacks() bool {
+	return d.economy.Committed || d.stalled || d.emergency
+}
+
+func (d corrosionPosition) earthLearn(c *card) int {
+	// These sorceries grow the board, find the next resource cards and
+	// exploit a concentrated load. They belong to the opening plan.
+	switch c.Number {
+	case corGrowth:
+		if d.partners == 0 {
+			return 0
+		}
+		if d.strongest < 4 || !d.preparing {
+			return 815
+		}
+		return 175
+	case corReset:
+		if d.strongest >= 3 {
+			return 861
+		}
+		if d.strongest >= 2 && (d.dark > 0 || dawnFind(d.You.Hand, corCommunion) != nil) {
+			return 515
+		}
+		return 0
+	case corInsight:
+		if dawnFind(d.You.units(), corDeer) != nil || dawnFind(d.You.units(), corLizard) != nil {
+			return 824
+		}
+		if d.partners >= 2 && d.You.DeckCount > 0 && len(d.You.Hand) > 0 && !d.economy.Committed {
+			return 725
+		}
+		return 0
+	}
+	if c.Number == corSand {
+		if !d.economy.Committed || d.economy.Load < 12 || d.dark == 0 || corrosionSpells(d.You) == 0 {
+			return 0
+		}
+		return 965
+	}
+	// One defensive slot is enough to protect the opening. Do not spend a
+	// resource turn learning a whole rack of cheap attacks.
+	if !d.economy.Committed && corrosionSpells(d.You) == 0 && d.partners >= 3 && d.earth >= 10 && c.Number == corShaker {
+		// A charged enemy board clear can erase multiple rounds of growth.
+		// Stone Shatter scales its defense with the load already in play.
+		for _, enemy := range d.Opponent.spells() {
+			if enemy != nil && !enemy.Sorcery && enemy.Attack > 0 && enemy.AttackPower >= 8 {
+				return 1090
+			}
+		}
+	}
+	if !d.economy.Committed && d.underFire && corrosionSpells(d.You) == 0 {
+		switch c.Number {
+		case corDecay:
+			if d.emergency || d.economy.Load >= 9 {
+				return 978
+			}
+		case corRock:
+			if d.emergency || d.visibleSpellPressure() > 4 {
+				return 965
+			}
+		case corStrike:
+			if d.emergency || corrosionSpells(d.Opponent) >= 3 {
+				return 950
+			}
+			return 745
+		}
+	}
+	if !d.preparing && !d.stalled {
+		return 0
+	}
+	score := 0
+	switch c.Number {
+	case corAge:
+		score = 660
+		if h := d.Opponent.Hero; h != nil && sum(h.Gain) >= 2 && h.Position != nil && d.Opponent.front() == h.Position.Row {
+			score = 903
+		}
+	case corEcho:
+		score = 821
+	case corDecay:
+		score = 945
+	case corStrike:
+		score = 480
+	case corShaker:
+		score = 710
+	case corRock:
+		score = 572
+	}
+	if !d.economy.Committed && !d.stalled {
+		score -= 285
+	}
+	return score
 }

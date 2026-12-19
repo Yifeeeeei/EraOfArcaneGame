@@ -198,7 +198,8 @@ func run() error {
 			if metrics != nil {
 				metrics.observe(view, int(turn))
 			}
-			d, ok, err := policies[player].Next(obs)
+			var economy bot.EconomySnapshot
+			d, ok, err := policies[player].NextWithTrace(obs, &economy)
 			if err != nil {
 				return err
 			}
@@ -206,7 +207,7 @@ func run() error {
 				continue
 			}
 			_, _, actionErr := engine.HandleActionWithRevision(player, d.Action)
-			record := map[string]any{"step": step, "player": player, "turn": view["turn_number"], "phase": view["phase"], "action": d.Action, "reason": d.Reason}
+			record := map[string]any{"step": step, "player": player, "turn": view["turn_number"], "phase": view["phase"], "action": d.Action, "reason": d.Reason, "economy": economy}
 			if spell, ok := view["pending_spell"].(map[string]any); matchMode == game.ModeTeams && ok {
 				record["spell_target_player"] = spell["target_player"]
 				record["spell_defender"] = spell["defender"]
