@@ -7,7 +7,7 @@ import (
 
 var baseSetBehaviorFactories = map[string]func() CardBehavior{
 	"1011001": func() CardBehavior { return Card1011001DragonAuri{} },
-	"1011002": func() CardBehavior { return Card1011002WizardTowerV20260619{} },
+	"1011002": func() CardBehavior { return Card1011002WizardTower{} },
 	"1011003": func() CardBehavior { return Card1011003ArchleaderFarolank{} },
 	"1021006": func() CardBehavior { return Card1021006Grocer{} },
 	"1021007": func() CardBehavior { return Card1021007RecyclingSprite{} },

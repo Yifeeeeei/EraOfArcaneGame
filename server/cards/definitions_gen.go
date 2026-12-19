@@ -57,7 +57,7 @@ func (CardDef1011002) Card() model.Card {
 		Name:            "巫师之塔 通天阁",
 		Category:        "无",
 		Tag:             "传奇-造物",
-		Description:     "引魔.入场:你的技能槽每有1个技能,就获得1点其属性对应的元素.光环:你的法力范围变为全场",
+		Description:     "引魔.入场:你场上每有1个技能(含绑定技能),就获得1点其属性对应的元素.光环:你的法力范围变为全场",
 		Quote:           "俯瞰着整片大陆,难道你不想将世界收入囊中吗?",
 		ElementsCost:    map[string]int{"无": 8},
 		ElementsGain:    map[string]int{},
