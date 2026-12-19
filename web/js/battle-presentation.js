@@ -117,7 +117,7 @@
         const quoted = card === main
           ? card.effective_attack_power ?? card.next_attack_power
           : card.effective_attack_boost_power_by_main?.[main.instance_id] ?? card.effective_attack_boost_power;
-        power = (quoted ?? card.power ?? 0) + bonus;
+        power = (quoted ?? card.next_use_power ?? card.power ?? 0) + bonus;
       }
       powers[id] = Math.max(0, power);
       total += powers[id];
@@ -138,10 +138,12 @@
     if (Number.isFinite(source?.power)) declaredPower = source.power;
     const attack = main && Number.isFinite(pending.attack) ? pending.attack : card.current_attack ?? card.attack;
     const nextAttack = declaredPower == null && Number.isFinite(card.next_attack_power);
-    const power = declaredPower ?? (nextAttack ? card.next_attack_power : card.power);
+    const nextUse = declaredPower == null && Number.isFinite(card.next_use_power);
+    const power = declaredPower ?? (nextAttack ? card.next_attack_power : nextUse ? card.next_use_power : card.power);
+    const powerLabel = nextAttack ? "下次主攻威力" : nextUse ? "下次使用威力" : "威力";
     return [
       ["attack", "攻击", "攻", attack],
-      ["power", nextAttack ? "下次主攻威力" : "威力", "威", power],
+      ["power", powerLabel, "威", power],
     ].flatMap(([key, label, short, value]) => {
       const base = card[`base_${key}`] ?? card[key];
       if (!Number.isFinite(value) || value < 0 || (!(base >= 0) && value === 0 && key === "attack")) return [];

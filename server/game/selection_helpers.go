@@ -22,10 +22,8 @@ func candidateInfo(card *CardInstance, zone string, side string) map[string]any 
 }
 
 func (e *Engine) fieldSkillCandidateInfo(skill *CardInstance, zone, side string) map[string]any {
-	info := candidateInfo(skill, zone, side)
-	if isCombatSpellCard(skill.Card) {
-		info["power"] = e.currentSpellPower(skill)
-	}
+	info := e.cardToInfo(skill)
+	info["zone"], info["side"] = zone, side
 	return info
 }
 

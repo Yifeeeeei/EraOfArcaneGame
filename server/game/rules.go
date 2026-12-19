@@ -711,9 +711,9 @@ func (e *Engine) intrinsicSpellStats(playerID int, skill *CardInstance) SpellSta
 }
 
 // currentSpellPower reads a spell on the field before any use is declared.
-func (e *Engine) currentSpellPower(skill *CardInstance) int {
+func (e *Engine) currentSpellPower(skill *CardInstance, allocated ...spellPowerBonuses) int {
 	power := max(e.intrinsicSpellStats(skill.OwnerID, skill).PowerBonus, 0)
-	return e.applySpellPowerModifiers(skill.OwnerID, skill, power, skillPurposeCurrent, map[string]any{"stat": "power"})
+	return e.applySpellPowerModifiers(skill.OwnerID, skill, power, skillPurposeCurrent, map[string]any{"stat": "power"}, allocated...)
 }
 
 func (e *Engine) effectiveSkillPowerForPurposeWithData(playerID int, skill *CardInstance, target *CardInstance, purpose skillPurpose, extra map[string]any, allocated ...spellPowerBonuses) int {

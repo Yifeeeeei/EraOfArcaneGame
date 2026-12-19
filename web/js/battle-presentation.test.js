@@ -232,6 +232,20 @@ test("a card's next main attack preview yields to a declared spell contribution"
   assert.equal(P.combatStats(card, 0)[1].title, "威力 0（-2）");
 });
 
+test("reserved next-use power shows on the idle spell and yields to exact action quotes", () => {
+  const card = { instance_id: "andis", number: "3621007", base_power: 4, power: 4, next_use_power: 7 };
+  assert.equal(P.combatStats(card)[0].title, "下次使用威力 7（+3）");
+  assert.equal(P.combatStats(card, 0)[0].title, "威力 0（-4）");
+  assert.equal(P.combatStats({ ...card, next_attack_power: 9 })[0].title, "下次主攻威力 9（+5）");
+  const pending = { power_sources: [{ instance_id: "andis", power: 6 }] };
+  assert.equal(P.combatStats(card, undefined, pending)[0].title, "威力 6（+2）");
+  assert.equal(P.combatStats({ ...card, instance_id: "other" }, undefined, pending)[0].value, 7);
+  assert.equal(P.attackPower(card).total, 7);
+  assert.equal(P.attackPower({ ...card, effective_attack_power: 9 }).total, 9);
+  const fire = { instance_id: "fire", power: 3 };
+  assert.equal(P.attackPower(fire, [{ ...card, effective_attack_boost_power: 5 }]).total, 8);
+});
+
 test("the pending main and boosts show their own contributions, including zero", () => {
   const card = { instance_id: "a", number: "3621101", base_power: 2, power: 2, base_attack: 1, current_attack: 1 };
   const pending = {

@@ -71,17 +71,25 @@ func nextPowerBonusApplies(modifier TemporaryModifier, skill *CardInstance, purp
 	return false
 }
 
-func hasScopedNextAttackPowerBonus(ps *PlayerState, skill *CardInstance) bool {
+// Only show charges reserved for this instance on an idle card. Shared
+// charges are allocated in declaration order once the player picks a spell.
+func scopedNextPower(ps *PlayerState, skill *CardInstance) (attackOnly bool, useBonus int) {
 	if cardImmuneToOtherEffects(skill) {
-		return false
+		return false, 0
 	}
 	for _, modifier := range ps.TempModifiers {
-		if modifier.Type == TempModNextAttackSpellPowerBonus && modifier.TargetInstanceID != "" &&
-			modifier.RemainingUses > 0 && nextPowerBonusApplies(modifier, skill, skillPurposeAttack) {
-			return true
+		if modifier.TargetInstanceID == "" || modifier.RemainingUses <= 0 ||
+			!nextPowerBonusApplies(modifier, skill, skillPurposeAttack) {
+			continue
+		}
+		switch modifier.Type {
+		case TempModNextAttackSpellPowerBonus:
+			attackOnly = true
+		case TempModSkillPowerBonus:
+			useBonus += modifier.Amount
 		}
 	}
-	return false
+	return attackOnly, useBonus
 }
 
 func (e *Engine) commitAttackSpellPower(playerID int, skill *CardInstance, boosts []*CardInstance, targets ...SpellTarget) (int, []SpellPowerSource, spellPowerBonuses) {

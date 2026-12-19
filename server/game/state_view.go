@@ -157,6 +157,7 @@ func (e *Engine) pendingSpellInfo() any {
 				if source.InstanceID == card.InstanceID {
 					view["power"] = source.Power
 					delete(view, "next_attack_power")
+					delete(view, "next_use_power")
 					break
 				}
 			}

@@ -3020,13 +3020,13 @@
             });
 
             function defensePower(card) {
-                return Math.max(Number(card?.effective_defense_power ?? card?.power ?? 0), 0);
+                return Math.max(Number(card?.effective_defense_power ?? card?.next_use_power ?? card?.power ?? 0), 0);
             }
 
             function defenseBoostPower(card) {
                 const mainID = currentDefenseSource.value?.instance_id;
                 const paired = card?.effective_defense_boost_power_by_main?.[mainID];
-                return Math.max(Number(paired ?? card?.effective_defense_boost_power ?? card?.power ?? 0), 0);
+                return Math.max(Number(paired ?? card?.effective_defense_boost_power ?? card?.next_use_power ?? card?.power ?? 0), 0);
             }
 
             function combatStats(card) {

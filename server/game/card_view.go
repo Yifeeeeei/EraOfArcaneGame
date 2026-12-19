@@ -183,7 +183,12 @@ func (e *Engine) cardToInfo(ci *CardInstance) map[string]any {
 		if owner := e.State.Players[ci.OwnerID]; owner != nil && e.findSkill(owner, ci.InstanceID) == ci {
 			info["power"] = e.currentSpellPower(ci)
 			e.addCurrentSpellAttack(info, ci)
-			if hasScopedNextAttackPowerBonus(owner, ci) {
+			attackOnly, useBonus := scopedNextPower(owner, ci)
+			if useBonus != 0 {
+				// Apply the reserved amount before scaling and weakening.
+				info["next_use_power"] = e.currentSpellPower(ci, spellPowerBonuses{ci.InstanceID: useBonus})
+			}
+			if attackOnly {
 				info["next_attack_power"] = e.effectiveSkillPowerForPurpose(ci.OwnerID, ci, skillPurposeAttack)
 			}
 		}

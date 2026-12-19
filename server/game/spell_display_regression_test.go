@@ -181,3 +181,96 @@ func TestBloodPledgeOtherUsesRetainMainAttackBonus(t *testing.T) {
 		})
 	}
 }
+
+func TestAndisNextUseDisplayAndConsumption(t *testing.T) {
+	for _, role := range []skillPurpose{skillPurposeAttack, skillPurposeAttackBoost, skillPurposeDefend, skillPurposeDefenseBoost} {
+		t.Run(string(role), func(t *testing.T) {
+			e, skill := displaySpellDuel(t, "3621007")
+			p := e.State.Players[0]
+			friend := placeUnit(baseCard(t, "1121102"), 0, 0, 0, e)
+			enemy := placeUnit(baseCard(t, "1121102"), 1, 0, 0, e)
+			fire := readySkill(baseCard(t, "3121001"), 0)
+			p.Skills[1] = fire
+			e.dealDamage(enemy, 1, 1)
+			if info := displayedSpell(t, e); info["next_use_power"] != nil {
+				t.Fatal("enemy damage granted a charge")
+			}
+			e.dealDamage(friend, 1, 0)
+			e.dealDamage(friend, 2, 0)
+			for _, viewer := range []map[string]any{e.GetStateForPlayer(0)["you"].(map[string]any), e.GetStateForPlayer(1)["opponent"].(map[string]any), e.GetStateForSpectator()["you"].(map[string]any)} {
+				info := viewer["skills"].([]any)[0].(map[string]any)
+				if info["power"] != 4 || info["next_attack_power"] != nil {
+					t.Fatalf("changed reference or main-only power: %v/%v", info["power"], info["next_attack_power"])
+				}
+				for _, key := range []string{"next_use_power", "effective_attack_power", "effective_attack_boost_power", "effective_defense_power", "effective_defense_boost_power"} {
+					if info[key] != 7 {
+						t.Errorf("expected %s=7, got %v", key, info[key])
+					}
+				}
+			}
+			if len(p.TempModifiers) != 2 {
+				t.Fatal("display spent a charge")
+			}
+			switch role {
+			case skillPurposeAttack, skillPurposeAttackBoost:
+				main, boost := skill, fire
+				if role == skillPurposeAttackBoost {
+					main, boost = fire, skill
+				}
+				if err := e.HandleAction(0, modifierAttack(main, boost)); err != nil {
+					t.Fatal(err)
+				}
+				if role == skillPurposeAttack {
+					assertDisplayedCast(t, e, 7, 2, 10)
+				} else {
+					assertDisplayedCast(t, e, 3, 1, 10)
+					pending := e.GetStateForPlayer(1)["pending_spell"].(map[string]any)
+					source := pending["boost_skills"].([]map[string]any)[0]
+					if source["power"] != 7 || source["next_use_power"] != nil {
+						t.Fatal("incorrect committed boost")
+					}
+				}
+			case skillPurposeDefend, skillPurposeDefenseBoost:
+				e.State.CurrentTurn = 1
+				attacker := readySkill(baseCard(t, "3121001"), 1)
+				e.State.Players[1].Skills[0] = attacker
+				if err := e.HandleAction(1, modifierAttack(attacker)); err != nil {
+					t.Fatal(err)
+				}
+				main, boost := skill, fire
+				if role == skillPurposeDefenseBoost {
+					main, boost = fire, skill
+				}
+				if err := e.HandleAction(0, ActionMessage{Action: "defend", Data: map[string]any{"skill_ids": []any{main.InstanceID}, "boost_ids": []any{boost.InstanceID}}}); err != nil {
+					t.Fatal(err)
+				}
+				if got := displaySpellEvent(t, e, "defense_attempt")["defense_power"]; got != 10 {
+					t.Fatalf("defense got %v", got)
+				}
+			}
+			if info := displayedSpell(t, e); info["next_use_power"] != nil || info["power"] != 4 || len(p.TempModifiers) != 0 {
+				t.Fatalf("next use was not spent exactly once: %v/%v", info["power"], info["next_use_power"])
+			}
+		})
+	}
+}
+
+func TestBoundNextUsePowerExcludesSharedChargesAndOtherCopies(t *testing.T) {
+	e, skill := displaySpellDuel(t, "3621007")
+	p := e.State.Players[0]
+	p.Skills[0] = nil
+	p.Hero.BoundSkills = []*CardInstance{skill}
+	friend := placeUnit(baseCard(t, "1121102"), 0, 0, 0, e)
+	e.dealDamage(friend, 2, 0)
+	other := readySkill(skill.Card, 0)
+	p.Skills[0] = other
+	e.addTemporaryModifier(0, TemporaryModifier{Type: TempModSkillPowerBonus, Amount: 3, RemainingUses: 1})
+	skill.Statuses[StatusWeaken] = 1
+	bound := e.projectCardForPlayer(p, p.Hero, true)["bound_skills"].([]map[string]any)[0]
+	if bound["power"] != 3 || bound["next_use_power"] != 5 || bound["effective_attack_power"] != 8 {
+		t.Fatalf("bound power, reserved, main = %v, %v, %v", bound["power"], bound["next_use_power"], bound["effective_attack_power"])
+	}
+	if e.fieldSkillCandidateInfo(skill, "bound_skill", "own")["next_use_power"] != 5 || displayedSpell(t, e)["next_use_power"] != nil {
+		t.Fatal("reservation did not stay with its bound instance")
+	}
+}
