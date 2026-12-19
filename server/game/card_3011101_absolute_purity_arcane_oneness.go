@@ -10,6 +10,8 @@ func (Card3011101AbsolutePurityArcaneOneness) ID() string { return "3011101" }
 
 func (Card3011101AbsolutePurityArcaneOneness) Name() string { return "绝对纯净 奥能一心" }
 
+func (Card3011101AbsolutePurityArcaneOneness) PendingStatChoice() string { return "待翻牌" }
+
 func (Card3011101AbsolutePurityArcaneOneness) ModifySkillContribution(ctx *EffectContext, stats *SpellStats) {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Source.Card == nil || ctx.Source.Card.Number != "3011101" {
 		return

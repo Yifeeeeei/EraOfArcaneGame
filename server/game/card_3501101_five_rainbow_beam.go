@@ -17,22 +17,44 @@ func (Card3501101FiveRainbowBeam) HasActivePierce(card *CardInstance) bool {
 
 func (Card3501101FiveRainbowBeam) HasPierce() bool { return true }
 
+const (
+	rainbowFireAttack   = 2
+	rainbowEarthPower   = 3
+	rainbowFullSetScale = 2
+)
+
 func (Card3501101FiveRainbowBeam) ModifySkillContribution(ctx *EffectContext, stats *SpellStats) {
 	if ctx == nil || ctx.Source == nil || stats == nil {
 		return
 	}
 	fire := ctx.Source.Statuses[fiveRainbowBeamSelectedStatus(model.ElementFire)]
 	earth := ctx.Source.Statuses[fiveRainbowBeamSelectedStatus(model.ElementEarth)]
-	stats.DamageBonus += fire * 2
-	stats.PowerBonus += earth * 3
+	stats.DamageBonus += fire * rainbowFireAttack
+	stats.PowerBonus += earth * rainbowEarthPower
 	if ctx.Source.Statuses[fiveRainbowBeamAllStatus] > 0 {
-		stats.PowerBonus *= 2
+		stats.PowerBonus *= rainbowFullSetScale
 	}
 }
 
-func (Card3501101FiveRainbowBeam) projectBoundCost(host *CardInstance, info map[string]any) {
-	if n := host.Statuses[fiveRainbowMarkerStatus(model.ElementLight)]; n > 0 {
+func (Card3501101FiveRainbowBeam) projectBoundPreparation(e *Engine, host, skill *CardInstance, info map[string]any) {
+	markers := make(map[string]int)
+	for _, elem := range fiveRainbowElements() {
+		if n := host.Statuses[fiveRainbowMarkerStatus(elem)]; n > 0 {
+			markers[elem] = n
+		}
+	}
+	if n := markers[model.ElementLight]; n > 0 {
 		info["rainbow_light_markers"] = n
+	}
+	if len(markers) == 0 || info["attack_power_plan"] == nil {
+		return
+	}
+	// The full set scales only this spell's contribution, before other
+	// effects and boosts. Use the same pre-declaration state as the plan.
+	main := e.spellDeclarationPreview(skill, skillPurposeAttack)
+	info["rainbow"] = map[string]any{
+		"markers": markers, "base": e.intrinsicSpellStats(skill.OwnerID, main).PowerBonus,
+		"fire_attack": rainbowFireAttack, "earth_power": rainbowEarthPower, "full_scale": rainbowFullSetScale,
 	}
 }
 

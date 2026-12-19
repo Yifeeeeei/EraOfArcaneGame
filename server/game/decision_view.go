@@ -60,6 +60,8 @@ func cardPreparationUI(card *CardInstance) string {
 		return "companion_support"
 	case "3121104":
 		return "optional_fire_consume"
+	case "3501101":
+		return "rainbow"
 	}
 	return ""
 }

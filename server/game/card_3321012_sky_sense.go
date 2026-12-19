@@ -14,6 +14,8 @@ func (Card3321012SkySense) ModifySpellStats(ctx *EffectContext, stats *SpellStat
 	if ctx.ExtraData["purpose"] != string(skillPurposeAttack) {
 		return
 	}
+	const bonus = 2
+	stats.PowerOutsideFront += bonus
 	target, ok := ctx.ExtraData["spell_target"].(SpellTarget)
 	if !ok || target.Type != "unit" {
 		return
@@ -30,7 +32,7 @@ func (Card3321012SkySense) ModifySpellStats(ctx *EffectContext, stats *SpellStat
 	}
 	for _, unit := range ctx.Engine.spellHitUnits(ctx.PlayerID, defenderID, ctx.Target, target, extraTargets) {
 		if unit.Position != nil && unit.Position.Row != frontRow {
-			stats.PowerBonus += 2
+			stats.PowerBonus += bonus
 			return
 		}
 	}

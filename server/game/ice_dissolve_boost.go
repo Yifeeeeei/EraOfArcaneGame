@@ -190,7 +190,7 @@ func (w *iceBoostWindow) candidates(e *Engine) ([]map[string]any, map[string]*Ca
 				candidate["name"] = physical.Card.Name + " · " + card.Card.Name
 			}
 			bonuses := e.allocateSpellPowerBonuses(w.player, nil, []*CardInstance{card}, w.purpose(), w.purpose(), false)
-			candidate["power"] = w.contribution(e, card, bonuses)
+			candidate["power"] = w.contribution(e, e.spellDeclarationPreview(card, w.purpose()), bonuses)
 			candidate["is_main"] = false
 			costs.project(candidate, "payment_cost", cost)
 			candidates = append(candidates, candidate)

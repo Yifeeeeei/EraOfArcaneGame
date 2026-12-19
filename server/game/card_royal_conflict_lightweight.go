@@ -91,15 +91,18 @@ func (Card3421106RottingErosion) ID() string               { return "3421106" }
 func (Card3421106RottingErosion) Name() string             { return "腐朽侵蚀" }
 func (Card3421106RottingErosion) MasteryMax() int          { return 6 }
 func (Card3421106RottingErosion) MasteryThresholds() []int { return []int{3, 6} }
-func (Card3421106RottingErosion) OnMastery(ctx *EffectContext, level int) error {
+func (b Card3421106RottingErosion) OnMastery(ctx *EffectContext, level int) error {
 	if ctx == nil || ctx.Source == nil {
 		return nil
 	}
-	if level == 3 || level == 6 {
-		ctx.Source.PowerBonus++
-		ctx.Source.AttackBonus++
-	}
+	b.ApplyMasteryStats(ctx.Source, level)
 	return nil
+}
+func (Card3421106RottingErosion) ApplyMasteryStats(card *CardInstance, level int) {
+	if level == 3 || level == 6 {
+		card.PowerBonus++
+		card.AttackBonus++
+	}
 }
 func (Card3421106RottingErosion) OnSpellHit(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || !isOwnSpellHit(ctx) {

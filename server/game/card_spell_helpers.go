@@ -123,8 +123,15 @@ func addSoulMarkerToSpell(skill *CardInstance) {
 	skill.PowerBonus += 2
 }
 
+const coralBellyFirstAttackPower = 3
+
+func (e *Engine) coralBellyReady(card *CardInstance) bool {
+	return card != nil && card.Card != nil && card.Card.Number == "4211101" &&
+		!e.hasEffectiveStatus(card, StatusPetrify) && card.Statuses[coralBellyFirstSpellAttackUsedStatus] <= 0
+}
+
 func (e *Engine) applyCoralBellyFirstSpellAttackBonus(playerID int, skill *CardInstance) {
-	if e == nil || skill == nil || skill.Card == nil || !isSpellLikeCard(skill.Card) || isSorcerySkill(skill.Card) {
+	if e == nil || skill == nil || !isCombatSpellCard(skill.Card) {
 		return
 	}
 	ps := e.State.Players[playerID]
@@ -132,22 +139,19 @@ func (e *Engine) applyCoralBellyFirstSpellAttackBonus(playerID int, skill *CardI
 		return
 	}
 	for _, card := range e.getAllFieldCards(ps) {
-		if card == nil || card.Card == nil || card.Card.Number != "4211101" || e.hasEffectiveStatus(card, StatusPetrify) {
-			continue
-		}
-		if card.Statuses[coralBellyFirstSpellAttackUsedStatus] > 0 {
+		if !e.coralBellyReady(card) {
 			continue
 		}
 		card.Statuses[coralBellyFirstSpellAttackUsedStatus] = 1
 		if !e.acceptsCardEffect(card, skill) {
 			continue
 		}
-		skill.PowerBonus += 3
+		skill.PowerBonus += coralBellyFirstAttackPower
 		e.emit(GameEvent{Type: "effect_trigger", Player: playerID, Data: map[string]any{
 			"source": cardToInfo(card),
 			"target": cardToInfo(skill),
 			"effect": "first_spell_attack_power_bonus",
-			"amount": 3,
+			"amount": coralBellyFirstAttackPower,
 		}})
 		return
 	}

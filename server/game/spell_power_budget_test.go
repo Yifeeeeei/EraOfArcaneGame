@@ -15,8 +15,8 @@ func TestOwnerAttackPowerPlanQuotesSharedChargesBeforeScaling(t *testing.T) {
 	e.addNextElementSpellPowerBonus(0, "水", 4)
 	before := e.effectiveSpellPower(0, main, []*CardInstance{boost})
 	owner := e.playerStateToInfo(p, true)
-	scroll := owner["hand"].([]map[string]any)[0]["attack_power_plan"].(*attackPowerPlan)
-	plan := owner["skills"].([]any)[0].(map[string]any)["attack_power_plan"].(*attackPowerPlan)
+	scroll := owner["hand"].([]map[string]any)[0]["attack_power_plan"].(*spellPowerPlan)
+	plan := owner["skills"].([]any)[0].(map[string]any)["attack_power_plan"].(*spellPowerPlan)
 	if len(scroll.Charges) != 1 || len(plan.Charges) != 1 || scroll.Charges[0] != plan.Charges[0] ||
 		len(plan.Scales) != 1 || plan.Scales[0] != [2]int{1, 2} || plan.ByMain[main.InstanceID] != 9 {
 		t.Fatalf("expected shared water charge and paired +2 before rounding: %+v %+v", scroll, plan)

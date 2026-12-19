@@ -211,7 +211,7 @@ func (e *Engine) addCurrentSpellAttack(info map[string]any, spell *CardInstance)
 	if isDefenseOnlySkill(spell.Card) && spell.Card.Attack < 0 {
 		return
 	}
-	attack := e.spellAttackWithModifiers(spell.OwnerID, spell, max(spell.Card.Attack+spell.AttackBonus, 0), nil, skillPurposeCurrent, map[string]any{"stat": "damage"})
+	attack := e.spellAttackWithModifiers(spell.OwnerID, spell, max(spell.Card.Attack+spell.AttackBonus, 0), nil, skillPurposeCurrent, map[string]any{"stat": "damage", "final_power": info["power"]})
 	info["current_attack"] = attack
 	if spell.Card.Attack >= 0 || attack > 0 {
 		info["attack"] = attack
@@ -550,7 +550,8 @@ func (e *Engine) projectCardForPlayer(ps *PlayerState, card *CardInstance, isOwn
 	}
 	if isSpellLikeCard(card.Card) {
 		if isSpellScrollCard(card.Card) {
-			info["power"] = e.currentSpellPower(card)
+			// Hand scrolls can have a live use contribution (e.g. prior water spells).
+			info["power"] = e.effectiveSkillPowerForPurpose(ps.PlayerID, card, skillPurposeCurrent)
 			e.addCurrentSpellAttack(info, card)
 		}
 		info["requires_extra_target"] = spellOffersExtraTarget(card)
@@ -568,17 +569,7 @@ func (e *Engine) projectCardForPlayer(ps *PlayerState, card *CardInstance, isOwn
 		info["has_pierce"] = e.skillHasPierce(ps.PlayerID, card)
 		info["spell_area"] = e.effectiveSpellArea(card)
 		info["spell_area_choices"] = e.spellAreaChoices(card)
-		info["effective_defense_power"] = e.effectiveSkillPowerForPurpose(ps.PlayerID, card, skillPurposeDefend)
-		info["effective_defense_boost_power"] = e.effectiveSkillPowerForPurpose(ps.PlayerID, card, skillPurposeDefenseBoost)
-		info["effective_attack_power"] = e.effectiveSkillPowerForPurpose(ps.PlayerID, card, skillPurposeAttack)
-		info["effective_attack_boost_power"] = e.effectiveSkillPowerForPurpose(ps.PlayerID, card, skillPurposeAttackBoost)
-		if isOwner {
-			plan := e.attackPowerPlan(ps, card)
-			if plan != nil {
-				info["attack_power_plan"] = plan
-			}
-			e.addBoostPowerOverrides(info, ps, card, plan)
-		}
+		e.projectSpellQuotes(info, ps, card, isOwner)
 		base := playerWithoutSequentialCostModifiers(ps)
 		for _, field := range []struct {
 			name    string
@@ -611,9 +602,9 @@ func (e *Engine) projectCardForPlayer(ps *PlayerState, card *CardInstance, isOwn
 		for i, bound := range card.BoundSkills {
 			boundSkills[i] = e.projectCardForPlayer(ps, bound, isOwner)
 			if b, ok := cardBehavior(bound).(interface {
-				projectBoundCost(*CardInstance, map[string]any)
+				projectBoundPreparation(*Engine, *CardInstance, *CardInstance, map[string]any)
 			}); ok {
-				b.projectBoundCost(card, boundSkills[i])
+				b.projectBoundPreparation(e, card, bound, boundSkills[i])
 			}
 		}
 		info["bound_skills"] = boundSkills
@@ -626,107 +617,6 @@ func (e *Engine) projectCardForPlayer(ps *PlayerState, card *CardInstance, isOwn
 		info["under_cards"] = underCards
 	}
 	return info
-}
-
-// Standalone power quotes include every matching charge. When several sources
-// can share a charge, the owner needs its index in temp_modifiers and the
-// pre-rounding values to allocate it once, without sending an action.
-type attackPowerPlan struct {
-	Charges []int          `json:"charges,omitempty"`
-	Main    int            `json:"main"`
-	Boost   int            `json:"boost"`
-	ByMain  map[string]int `json:"by_main,omitempty"`
-	Scales  [][2]int       `json:"scales,omitempty"`
-}
-
-func (e *Engine) attackPowerPlan(ps *PlayerState, card *CardInstance) *attackPowerPlan {
-	if e.State.Phase != PhaseMain || !e.mayPlay(ps.PlayerID) {
-		return nil
-	}
-	var charges []int
-	if !cardImmuneToOtherEffects(card) {
-		for i, m := range ps.TempModifiers {
-			if m.RemainingUses > 0 && m.TargetInstanceID == "" && nextPowerBonusApplies(m, card, skillPurposeAttackBoost) {
-				charges = append(charges, i)
-			}
-		}
-	}
-	// The conditional scabbard bonus is added only to a lone main. Give the
-	// owner the pre-scaling value so it can be added before rounding and weaken.
-	scabbard := ps.PlayerID == 0 && e.relicAvailable("scabbard") &&
-		isCombatSpellCard(card.Card) && canUseSkillForPurpose(card.Card, skillPurposeAttack)
-	if len(charges) == 0 && cardPreparationUI(card) == "" && !scabbard {
-		return nil
-	}
-	plan := &attackPowerPlan{Charges: charges}
-	for _, scale := range e.spellPowerScales(ps.PlayerID, card) {
-		plan.Scales = append(plan.Scales, [2]int{scale.Numerator, scale.Denominator})
-	}
-	plan.Main = e.attackPowerBeforeScaling(card, card, skillPurposeAttack)
-	plan.Boost = e.attackPowerBeforeScaling(card, nil, skillPurposeAttackBoost)
-	return plan
-}
-
-func (e *Engine) attackPowerBeforeScaling(card, main *CardInstance, role skillPurpose) int {
-	extra := map[string]any{"stat": "power"}
-	base := e.skillContributionStatsWithData(card.OwnerID, card, main, role, extra).PowerBonus
-	return e.spellPowerBeforeScaling(card.OwnerID, card, base, role, extra)
-}
-
-// Only the owner may receive these keys: main spells include private hand scrolls.
-func (e *Engine) addBoostPowerOverrides(info map[string]any, ps *PlayerState, boost *CardInstance, plan *attackPowerPlan) {
-	modifier, ok := cardBehavior(boost).(SkillContributionModifier)
-	if !ok || !modifier.HasActiveSkillContributionModifier(boost) {
-		return
-	}
-	var mainUse, boostUse skillPurpose
-	var key string
-	switch {
-	case e.State.Phase == PhaseMain && e.mayPlay(ps.PlayerID) && info["can_attack_boost"] == true:
-		mainUse, boostUse, key = skillPurposeAttack, skillPurposeAttackBoost, "effective_attack_boost_power"
-	case e.State.Phase == PhaseDefenseWindow && e.State.PendingSpell != nil &&
-		e.defenseSeat(e.State.PendingSpell) == ps.PlayerID && info["can_defense_boost"] == true:
-		mainUse, boostUse, key = skillPurposeDefend, skillPurposeDefenseBoost, "effective_defense_boost_power"
-	default:
-		return
-	}
-	var overrides map[string]int
-	consider := func(main *CardInstance) {
-		if main == boost || !canBoostMainSpells(boost.Card, boostUse, []*CardInstance{main}) {
-			return
-		}
-		if plan != nil {
-			if raw := e.attackPowerBeforeScaling(boost, main, boostUse); raw != plan.Boost {
-				if plan.ByMain == nil {
-					plan.ByMain = make(map[string]int)
-				}
-				plan.ByMain[main.InstanceID] = raw
-			}
-		}
-		power := e.effectiveSkillPowerForPurposeWithData(ps.PlayerID, boost, main, boostUse, map[string]any{"stat": "power"})
-		if power != info[key] {
-			if overrides == nil {
-				overrides = make(map[string]int)
-			}
-			overrides[main.InstanceID] = power
-		}
-	}
-	for _, main := range e.ruleSources(ps) {
-		if main.Card.IsSkill() && e.validateSkillForPurpose(main, mainUse) == nil {
-			consider(main)
-		}
-	}
-	for _, main := range ps.Hand {
-		if mainUse == skillPurposeAttack && !spellScrollUsesGenericCast(main.Card) {
-			continue
-		}
-		if e.validateHandSpellScrollForPurpose(main, mainUse) == nil {
-			consider(main)
-		}
-	}
-	if len(overrides) > 0 {
-		info[key+"_by_main"] = overrides
-	}
 }
 
 func (e *Engine) effectiveSkillPowerForPurpose(playerID int, skill *CardInstance, purpose skillPurpose) int {

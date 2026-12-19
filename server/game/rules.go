@@ -607,10 +607,24 @@ func (e *Engine) effectiveSpellPower(playerID int, skill *CardInstance, boostSki
 	return power
 }
 
+// Some spells replace damage entirely on a particular target. This applies
+// after boosts too, unlike a spell with zero printed attack.
+type spellDamageReplacement interface {
+	PreventsSpellDamageToTarget(*EffectContext) bool
+}
+
+func replacesSpellDamage(ctx *EffectContext) bool {
+	b, ok := cardBehavior(ctx.Source).(spellDamageReplacement)
+	return ok && b.PreventsSpellDamageToTarget(ctx)
+}
+
 // spellHitAttack is the attack before target-side damage prevention or hit triggers.
 func (e *Engine) spellHitAttack(attackerID, defenderID int, skill *CardInstance, target SpellTarget, boosts, units []*CardInstance) int {
 	ctx := &EffectContext{Engine: e, Source: skill, PlayerID: attackerID, OpponentID: defenderID,
 		Target: e.spellHitTargetUnit(defenderID, target, units), ExtraData: map[string]any{"target": target}}
+	if replacesSpellDamage(ctx) {
+		return 0
+	}
 	baseAttack := max(skill.Card.Attack+skill.AttackBonus, 0)
 	if override, ok := globalRegistry.SpellDamage(skill.Card.Number, ctx); ok {
 		baseAttack = max(override, 0)
@@ -633,6 +647,10 @@ func (e *Engine) effectiveSpellDamage(playerID int, skill *CardInstance, baseDam
 }
 
 func (e *Engine) spellAttackWithModifiers(playerID int, skill *CardInstance, baseAttack int, boosts []*CardInstance, purpose skillPurpose, extra map[string]any) int {
+	return max(e.spellAttackBeforeClamp(playerID, skill, baseAttack, boosts, purpose, extra), 0)
+}
+
+func (e *Engine) spellAttackBeforeClamp(playerID int, skill *CardInstance, baseAttack int, boosts []*CardInstance, purpose skillPurpose, extra map[string]any) int {
 	damage := baseAttack + e.genericSpellBonus(playerID, skill, "攻")
 	damage += e.skillContributionStatsWithData(playerID, skill, skill, purpose, extra).DamageBonus
 	for _, boostSkill := range boosts {
@@ -640,7 +658,7 @@ func (e *Engine) spellAttackWithModifiers(playerID int, skill *CardInstance, bas
 	}
 	damage += e.spellStatBonusesWithData(playerID, skill, purpose, extra).DamageBonus
 	damage += e.temporarySpellDamageBonus(playerID, skill)
-	return max(damage, 0)
+	return damage
 }
 
 func (e *Engine) attackSpellPower(playerID int, skill *CardInstance, boosts []*CardInstance, bonuses spellPowerBonuses, targets ...SpellTarget) (int, []SpellPowerSource) {

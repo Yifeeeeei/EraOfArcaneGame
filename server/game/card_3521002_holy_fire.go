@@ -10,18 +10,12 @@ func (Card3521002HolyFire) AllowsFriendlySpellTarget() bool {
 	return true
 }
 
-func (Card3521002HolyFire) SpellDamage(ctx *EffectContext) int {
-	if ctx.Target != nil && ctx.Engine.sameTeam(ctx.PlayerID, ctx.Target.OwnerID) {
-		return 0
-	}
-	return ctx.Source.Card.Attack
+func (Card3521002HolyFire) PreventsSpellDamageToTarget(ctx *EffectContext) bool {
+	return ctx.Target != nil && ctx.Engine.sameTeam(ctx.PlayerID, ctx.Target.OwnerID)
 }
 
-func (Card3521002HolyFire) OnSpellHit(ctx *EffectContext) error {
-	if !isOwnSpellHit(ctx) {
-		return nil
-	}
-	if ctx.Target == nil || !ctx.Engine.sameTeam(ctx.PlayerID, ctx.Target.OwnerID) {
+func (b Card3521002HolyFire) OnSpellHit(ctx *EffectContext) error {
+	if !isOwnSpellHit(ctx) || !b.PreventsSpellDamageToTarget(ctx) {
 		return nil
 	}
 	for _, status := range negativeStatuses {

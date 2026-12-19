@@ -517,6 +517,10 @@ type SkillUsePermissionModifier interface {
 type SpellStats struct {
 	PowerBonus  int
 	DamageBonus int
+	// The declaration preview can quote these conditional effects even
+	// before the player chooses targets or moves hand scrolls to the grave.
+	PowerOutsideFront int
+	PowerPerHandCard  int
 	// Only an explicit grant to the boosted spell may increase its attack.
 	BoostDamageBonus int
 	Pierce           bool

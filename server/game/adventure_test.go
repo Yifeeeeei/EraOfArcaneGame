@@ -456,7 +456,7 @@ func TestAdventureScabbardCommitsSingleMainOnly(t *testing.T) {
 	main.IsHorizontal = false
 	p.Skills[0] = main
 	main.Statuses[StatusWeaken] = 4
-	plan, ok := e.projectCardForPlayer(p, main, true)["attack_power_plan"].(*attackPowerPlan)
+	plan, ok := e.projectCardForPlayer(p, main, true)["attack_power_plan"].(*spellPowerPlan)
 	if !ok || plan.Main != 3 || e.effectiveSpellPower(0, main, nil) != 1 || e.projectCardForPlayer(p, main, false)["attack_power_plan"] != nil {
 		t.Fatalf("wrong pre-weaken or private owner projection: %+v", plan)
 	}
@@ -477,7 +477,7 @@ func TestAdventureScabbardCommitsSingleMainOnly(t *testing.T) {
 		t.Fatalf("wrong main cast %+v", spell)
 	}
 	adventureAction(t, e, 1, "no_defend", nil)
-	if e.effectiveSpellPower(0, main, nil) != 3 || e.attackPowerPlan(p, main) != nil {
+	if e.effectiveSpellPower(0, main, nil) != 3 || e.projectCardForPlayer(p, main, true)["attack_power_plan"] != nil {
 		t.Fatal("scabbard altered later spells")
 	}
 }
