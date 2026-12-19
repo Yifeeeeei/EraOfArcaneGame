@@ -63,7 +63,7 @@ func (Card3621010BloodDemonBlast) OnSpellCast(ctx *EffectContext) error {
 			ctx.Engine.SetPendingAction(ctx.PlayerID, "blood_demon_blast_target", "血魔爆:选择法力范围内1个敌人造成伤害", targets, 1, 1, func(targetSelected []string) {
 				target := selectedUnitFromCandidates(ctx.Engine, targetSelected, targets)
 				if target != nil {
-					ctx.Engine.ApplyDamage(DamageRequest{Target: target, Amount: damage, SourcePlayer: ctx.PlayerID, SourceKnown: true, Source: ctx.Source})
+					ctx.DealDamage(target, damage)
 				}
 			})
 			return nil

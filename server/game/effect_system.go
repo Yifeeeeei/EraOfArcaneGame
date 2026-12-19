@@ -46,6 +46,7 @@ const (
 	TriggerBeforeDamage                                // Replacement window before damage is committed
 	TriggerBeforeDraw                                  // Owner turn before the normal draw
 	TriggerOnTurnEndDeclaration                        // 宣言回合结束，早于弃牌与重置
+	TriggerOnDirectLifeLoss                            // 效果直接扣除生命（含支付），伤害另走 TriggerOnDamaged
 )
 
 // EffectContext provides context for effect execution
@@ -483,6 +484,8 @@ func triggerName(t EffectTrigger) string {
 		return "on_load_loss"
 	case TriggerOnLifeGain:
 		return "on_life_gain"
+	case TriggerOnDirectLifeLoss:
+		return "on_direct_life_loss"
 	case TriggerOnStatusGain:
 		return "on_status_gain"
 	case TriggerOnMastery:

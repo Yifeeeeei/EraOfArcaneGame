@@ -198,7 +198,7 @@ func ModifySelfLife(delta int) EffectHandler {
 		if delta > 0 {
 			ctx.Engine.gainLife(ctx.Source, delta, ctx.Source)
 		} else {
-			ctx.Source.CurrentLife += delta
+			ctx.Engine.loseLifeFromEffect(ctx.Source, -delta)
 		}
 		return nil
 	}
@@ -227,7 +227,7 @@ func ModifyTargetLife(delta int) EffectHandler {
 		if delta > 0 {
 			ctx.Engine.gainLife(ctx.Target, delta, ctx.Source)
 		} else {
-			ctx.Target.CurrentLife += delta
+			ctx.Engine.loseLifeFromEffect(ctx.Target, -delta)
 		}
 		return nil
 	}

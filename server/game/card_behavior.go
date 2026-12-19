@@ -74,6 +74,7 @@ func (AlwaysActive) HasActiveDiscard(*CardInstance) bool                   { ret
 func (AlwaysActive) HasActiveLoadGain(*CardInstance) bool                  { return true }
 func (AlwaysActive) HasActiveLoadLoss(*CardInstance) bool                  { return true }
 func (AlwaysActive) HasActiveLifeGain(*CardInstance) bool                  { return true }
+func (AlwaysActive) HasActiveDirectLifeLoss(*CardInstance) bool            { return true }
 func (AlwaysActive) HasActiveStatusGain(*CardInstance) bool                { return true }
 func (AlwaysActive) HasActiveMasteryAchieved(*CardInstance) bool           { return true }
 func (AlwaysActive) HasActiveCardEnter(*CardInstance) bool                 { return true }
@@ -414,6 +415,11 @@ type OnLifeGainBehavior interface {
 	OnLifeGain(*EffectContext) error
 }
 
+type OnDirectLifeLossBehavior interface {
+	HasActiveDirectLifeLoss(*CardInstance) bool
+	OnDirectLifeLoss(*EffectContext, int) error
+}
+
 type OnStatusGainBehavior interface {
 	HasActiveStatusGain(*CardInstance) bool
 	OnStatusGain(*EffectContext) error
@@ -680,6 +686,11 @@ func registerBehavior(r *EffectRegistry, behavior CardBehavior) {
 	}
 	if h, ok := behavior.(OnLifeGainBehavior); ok {
 		r.registerPassive(id, TriggerOnLifeGain, h.HasActiveLifeGain, h.OnLifeGain)
+	}
+	if h, ok := behavior.(OnDirectLifeLossBehavior); ok {
+		r.registerPassive(id, TriggerOnDirectLifeLoss, h.HasActiveDirectLifeLoss, func(ctx *EffectContext) error {
+			return h.OnDirectLifeLoss(ctx, intFromData(ctx.ExtraData, "life_lost", 0))
+		})
 	}
 	if h, ok := behavior.(OnStatusGainBehavior); ok {
 		r.registerPassive(id, TriggerOnStatusGain, h.HasActiveStatusGain, h.OnStatusGain)

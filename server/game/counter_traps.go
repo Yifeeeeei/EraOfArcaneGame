@@ -238,6 +238,8 @@ func triggerLabel(trigger EffectTrigger) string {
 		return "失去负载"
 	case TriggerOnLifeGain:
 		return "获得生命"
+	case TriggerOnDirectLifeLoss:
+		return "失去生命"
 	case TriggerOnStatusGain:
 		return "获得状态"
 	case TriggerOnMastery:

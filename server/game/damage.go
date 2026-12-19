@@ -179,6 +179,9 @@ func (e *Engine) resolveDamage(target *CardInstance, amount int, ownerID int, ex
 }
 
 func (e *Engine) commitDamage(target *CardInstance, amount int, ownerID int, damageData, extraData map[string]any) {
+	// Snapshot before any observer runs. A later trigger can see a healed,
+	// removed or revived target. Overkill is damage but not extra life lost.
+	lifeLost := min(amount, max(0, target.CurrentLife))
 	target.CurrentLife -= amount
 	target.DamageTakenThisTurn += amount
 	if ownerID >= 0 && ownerID < len(e.State.Players) {
@@ -210,12 +213,14 @@ func (e *Engine) commitDamage(target *CardInstance, amount int, ownerID int, dam
 	})
 
 	damageData["damage"] = amount
+	damageData["life_lost"] = lifeLost
 	damageData["damage_taken_this_turn"] = target.DamageTakenThisTurn
 
 	// Trigger 受伤 effects
 	fieldDamageData := map[string]any{
 		"damaged_player": ownerID,
 		"damage":         amount,
+		"life_lost":      lifeLost,
 	}
 	for key, value := range extraData {
 		fieldDamageData[key] = value

@@ -89,8 +89,7 @@ func (Card3411102BloodSandArray) OnTurnStartFor(ctx *EffectContext, playerID int
 				if p.card.CurrentLife <= 0 {
 					return fmt.Errorf("选择的卡牌没有可支付的生命")
 				}
-				p.card.CurrentLife--
-				e.notifyBloodSandLifePayment()
+				e.loseLifeFromEffect(p.card, 1)
 				if p.card.CurrentLife == 0 {
 					e.queueDeathWithData(p.card, playerID, map[string]any{"death_cause": "life_payment"})
 				}
@@ -109,29 +108,24 @@ func (Card3411102BloodSandArray) OnLoadLoss(ctx *EffectContext) error {
 	return nil
 }
 
-func (Card3411102BloodSandArray) MatchesDamage(ctx *EffectContext, event DamageEvent) bool {
-	return event.Kind == "effect"
+func (Card3411102BloodSandArray) OnDirectLifeLoss(ctx *EffectContext, lost int) error {
+	ctx.Source.Statuses[bloodSandArrayMarkerStatus] += lost
+	return nil
+}
+
+func (Card3411102BloodSandArray) MatchesDamage(_ *EffectContext, event DamageEvent) bool {
+	return event.LifeLost > 0 && event.IsEffect()
 }
 
 func (Card3411102BloodSandArray) DamageScope() DamageScope { return DamageAny }
 
-func (Card3411102BloodSandArray) OnDamaged(ctx *EffectContext, event DamageEvent) error {
-	if event.Kind == "effect" && event.Target != nil {
-		ctx.Source.Statuses[bloodSandArrayMarkerStatus] += max(0, event.Amount+min(0, event.Target.CurrentLife))
+func (array Card3411102BloodSandArray) OnDamaged(ctx *EffectContext, event DamageEvent) error {
+	if array.MatchesDamage(ctx, event) {
+		ctx.Source.Statuses[bloodSandArrayMarkerStatus] += event.LifeLost
 	}
 	return nil
 }
 
 func (Card3411102BloodSandArray) ModifyIntrinsicSpellStats(ctx *EffectContext, stats *SpellStats) {
 	stats.PowerBonus += ctx.Source.Statuses[bloodSandArrayMarkerStatus]
-}
-
-func (e *Engine) notifyBloodSandLifePayment() {
-	for _, seat := range e.livingSeats() {
-		for _, card := range e.ruleSources(e.State.Players[seat]) {
-			if _, ok := cardBehavior(card).(Card3411102BloodSandArray); ok && !e.hasEffectiveStatus(card, StatusPetrify) {
-				card.Statuses[bloodSandArrayMarkerStatus]++
-			}
-		}
-	}
 }

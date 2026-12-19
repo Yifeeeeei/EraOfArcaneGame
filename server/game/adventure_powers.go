@@ -60,7 +60,7 @@ func (e *Engine) useAdventurePower() {
 		return
 	}
 	// A life payment is not a hit and cannot spend a shield or kill the caster.
-	p.Hero.CurrentLife -= cost
+	e.loseLifeFromEffect(p.Hero, cost)
 	p.Elements[model.ElementShadow] += 2
 	price := "支付 1 生命"
 	if cost == 0 {
@@ -207,7 +207,7 @@ func (e *Engine) resolveHazard(n content.Node) {
 		if n.Hazard == "eclipse" && e.adventure.Hard && e.adventure.invoked {
 			loss++
 		}
-		p.Hero.CurrentLife = max(0, p.Hero.CurrentLife-loss)
+		loss = e.loseLifeFromEffect(p.Hero, loss)
 		healed := e.healUnit(foe.Hero, 1, nil)
 		report(fmt.Sprintf("我方失去 %d 生命，敌方回复 %d 生命", loss, healed))
 		e.settleTurnDeaths()

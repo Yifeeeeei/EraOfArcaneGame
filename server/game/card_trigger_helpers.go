@@ -68,6 +68,19 @@ func (e *Engine) healUnit(card *CardInstance, amount int, source *CardInstance) 
 	return healed
 }
 
+// Direct loss bypasses shields, prevention and damage triggers. The caller
+// validates payment costs and settles deaths at the effect's usual boundary.
+func (e *Engine) loseLifeFromEffect(card *CardInstance, amount int) int {
+	if card == nil || card.CurrentLife <= 0 || amount <= 0 {
+		return 0
+	}
+	lost := min(amount, card.CurrentLife)
+	card.CurrentLife -= lost
+	data := map[string]any{"life_lost": lost}
+	e.triggerWithFields(TriggerOnDirectLifeLoss, card.OwnerID, card, card, data, data)
+	return lost
+}
+
 func (e *Engine) gainLife(card *CardInstance, amount int, source *CardInstance) int {
 	if e == nil || card == nil || amount <= 0 {
 		return 0

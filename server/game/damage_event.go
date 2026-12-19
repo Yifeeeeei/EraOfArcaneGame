@@ -9,6 +9,7 @@ type DamageEvent struct {
 	Source       *CardInstance
 	SourcePlayer int
 	Amount       int
+	LifeLost     int
 	Kind         string
 	Element      string
 	Status       string
@@ -56,6 +57,15 @@ func (event DamageEvent) IsFire() bool {
 	return event.Element == model.ElementFire || event.Status == StatusBurn
 }
 
+// Some card effects retain a specific Kind to prevent recursion (e.g. the
+// Voodoo Doll). A spell hit, an attack or a status tick has its own cause.
+func (event DamageEvent) IsEffect() bool {
+	if event.Kind == "spell" || event.Kind == "attack" || event.Status != "" {
+		return false
+	}
+	return event.Kind == "effect" || event.Source != nil
+}
+
 // damageEventFromContext is the adapter for legacy trigger producers. Rules
 // consume DamageEvent, never the transport/legacy map. Producers are migrated
 // independently of card predicates.
@@ -65,7 +75,8 @@ func damageEventFromContext(ctx *EffectContext) DamageEvent {
 		target = ctx.Source
 	}
 	event := DamageEvent{Target: target, SourcePlayer: intFromData(ctx.ExtraData, "attacker", -1),
-		Amount: damageFromData(ctx.ExtraData), BoostCount: intFromData(ctx.ExtraData, "boost_count", -1)}
+		Amount: damageFromData(ctx.ExtraData), LifeLost: intFromData(ctx.ExtraData, "life_lost", 0),
+		BoostCount: intFromData(ctx.ExtraData, "boost_count", -1)}
 	if ctx.Engine != nil {
 		event.mode = ctx.Engine.State.Mode
 	}
