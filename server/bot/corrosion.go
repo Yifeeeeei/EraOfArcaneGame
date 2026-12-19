@@ -63,10 +63,14 @@ func corrosionKeepsHand(s state) bool {
 func (p *Policy) corrosionDefend(s state, opts map[string]game.DecisionCard) Decision {
 	decline := Decision{action("no_defend", nil), "保留护盾和重置后的伙伴负载"}
 	risk, _ := incomingSpellThreat(s, opts)
+	// Prevent an on-hit refund that could pay for the rest of the volley.
+	if s.Spell != nil && s.Spell.Skill != nil && s.Spell.Skill.Number == "3121109" {
+		risk = max(risk, 65)
+	}
 	for _, c := range s.You.units() {
 		if hit := opts[c.ID].Incoming; hit != nil {
-			if c.Type == "人物" && hit.Damage > 0 {
-				risk += 15 * hit.Damage
+			if c.Type == "人物" {
+				risk += 15*hit.Damage + 22*min(2, hit.Burn)
 			}
 			if sum(c.Gain) >= 3 && (hit.LoadLoss > 0 || hit.Destroyed || hit.Damage >= c.Life) {
 				risk += 45
@@ -84,6 +88,7 @@ type corrosionPosition struct {
 	sources                                  []income
 	economy                                  development
 	underFire, emergency, preparing, stalled bool
+	nextPower                                int
 	earth, dark, partners, beasts, strongest int
 }
 
@@ -95,7 +100,14 @@ func newCorrosionPosition(s state, opts map[string]game.DecisionCard) corrosionP
 		if hero.Position.Row != s.You.front() || hero.Stealth {
 			direct = 0
 		}
-		d.underFire = spell >= 2 || direct > 0 || corrosionSpells(s.Opponent) >= 3 && s.You.Shield < 3
+		// A skill learned sideways can threaten our board after the next
+		// reset. Counter it with a defense now, without going on offense.
+		for _, enemy := range s.Opponent.spells() {
+			if enemy != nil && !enemy.Sorcery && enemy.Attack > 0 && enemy.Statuses[game.StatusPetrify] == 0 && enemy.Statuses[game.StatusFreeze] == 0 {
+				d.nextPower = max(d.nextPower, enemy.AttackPower)
+			}
+		}
+		d.underFire = spell >= 2 || direct > 0 || (corrosionSpells(s.Opponent) >= 3 || d.nextPower >= 5) && s.You.Shield < 3
 		d.emergency = d.underFire && (spell+direct >= hero.Life || hero.Life <= 2)
 	}
 	for _, c := range s.You.field() {
@@ -519,14 +531,8 @@ func (d corrosionPosition) earthLearn(c *card) int {
 	}
 	// One defensive slot is enough to protect the opening. Do not spend a
 	// resource turn learning a whole rack of cheap attacks.
-	if !d.economy.Committed && corrosionSpells(d.You) == 0 && d.partners >= 3 && d.earth >= 10 && c.Number == corShaker {
-		// A charged enemy board clear can erase multiple rounds of growth.
-		// Stone Shatter scales its defense with the load already in play.
-		for _, enemy := range d.Opponent.spells() {
-			if enemy != nil && !enemy.Sorcery && enemy.Attack > 0 && enemy.AttackPower >= 8 {
-				return 1090
-			}
-		}
+	if !d.economy.Committed && corrosionSpells(d.You) == 0 && d.partners >= 3 && d.earth >= 10 && c.Number == corShaker && d.nextPower >= 8 {
+		return 1090
 	}
 	if !d.economy.Committed && d.underFire && corrosionSpells(d.You) == 0 {
 		switch c.Number {
@@ -535,7 +541,7 @@ func (d corrosionPosition) earthLearn(c *card) int {
 				return 978
 			}
 		case corRock:
-			if d.emergency || d.visibleSpellPressure() > 4 {
+			if d.emergency || d.nextPower > 4 && (d.earth >= 6 || d.partners > 0) {
 				return 965
 			}
 		case corStrike:

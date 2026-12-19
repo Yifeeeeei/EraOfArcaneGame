@@ -323,3 +323,36 @@ func TestCorrosionDefensiveSlotDoesNotStartAWave(t *testing.T) {
 	owner.Skills[0].IsHorizontal = false
 	playDawnDecision(t, e, p, 0, "end_turn")
 }
+
+func TestCorrosionPreparesForNextRoundWithoutRushing(t *testing.T) {
+	e, p := corrosionScenario(t)
+	own := e.State.Players[0]
+	own.Elements["地"] = 5
+	own.SkillPool = []*game.CardInstance{dawnTestCard(corStrike, 0), dawnTestCard(corRock, 0)}
+	put(t, e, corParasite, 0, 0, 0)
+	flash := put(t, e, "3121109", 1, 0, 0)
+	flash.IsHorizontal = true
+	d := playDawnDecision(t, e, p, 0, "learn_skill")
+	if own.Skills[0].Card.Number != corRock || p.growth.committed {
+		t.Fatalf("did not anticipate the incoming refund spell: %+v", d)
+	}
+	own.Skills[0].IsHorizontal = false
+	playDawnDecision(t, e, p, 0, "end_turn")
+}
+
+func TestCorrosionDeniesFlameFlashRefund(t *testing.T) {
+	e, p := corrosionScenario(t)
+	e.State.CurrentTurn = 1
+	own, enemy := e.State.Players[0], e.State.Players[1]
+	own.Elements["地"] = 3
+	put(t, e, corRock, 0, 0, 0)
+	enemy.Elements["火"] = 2
+	flash := put(t, e, "3121109", 1, 0, 0)
+	if err := e.HandleAction(1, dawnCast(&card{ID: flash.InstanceID}, game.DecisionTarget{Type: "unit", Position: *own.Hero.Position}, nil, nil)); err != nil {
+		t.Fatal(err)
+	}
+	playDawnDecision(t, e, p, 0, "defend")
+	if enemy.Elements["火"] > 0 || own.Hero.CurrentLife != 6 {
+		t.Fatal("did not prevent the hit and follow-up funding")
+	}
+}
