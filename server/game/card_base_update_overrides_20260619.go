@@ -6,6 +6,30 @@ import (
 	"eraofarcane/model"
 )
 
+type Card1011002WizardTowerV20260619 struct{ AlwaysActive }
+
+func (Card1011002WizardTowerV20260619) ID() string   { return "1011002" }
+func (Card1011002WizardTowerV20260619) Name() string { return "巫师之塔 通天阁" }
+func (Card1011002WizardTowerV20260619) HasGlobalSpellRange() bool {
+	return true
+}
+func (Card1011002WizardTowerV20260619) OnEnter(ctx *EffectContext) error {
+	ps := ctx.Engine.State.Players[ctx.PlayerID]
+	for _, skill := range ps.Skills {
+		if skill == nil || skill.Card == nil {
+			continue
+		}
+		for _, elem := range model.AllElements {
+			if skill.Card.Category == elem {
+				ps.Elements[elem]++
+				break
+			}
+		}
+	}
+	ctx.Source.Statuses["全场法力范围"] = 1
+	return nil
+}
+
 type Card2111001FireDragonHeartV20260619 struct{ AlwaysActive }
 
 func (Card2111001FireDragonHeartV20260619) ID() string   { return "2111001" }

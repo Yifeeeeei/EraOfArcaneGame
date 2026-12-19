@@ -6,7 +6,7 @@ import (
 	"eraofarcane/model"
 )
 
-func TestWizardTowerCountsSlottedAndBoundSkillsOnce(t *testing.T) {
+func TestWizardTowerCountsOnlyOwnSlottedSkills(t *testing.T) {
 	e := setupEffectTest(t)
 	own, enemy := e.State.Players[0], e.State.Players[1]
 	feast := readySkill(baseCard(t, "3601101"), 0)
@@ -22,14 +22,16 @@ func TestWizardTowerCountsSlottedAndBoundSkillsOnce(t *testing.T) {
 		t.Fatal("Blood Feast did not move from its skill slot to the hero")
 	}
 
-	// The freed slot can hold a second shadow skill. A newly attached
-	// equipment skill also counts while horizontal.
+	// Only the replacement in the freed slot should contribute shadow.
 	own.Skills[0] = readySkill(baseCard(t, "3621007"), 0)
 	own.Skills[1] = readySkill(baseCard(t, "3021004"), 0)
 	ring := NewCardInstance(baseCard(t, "2511102"), 0, 1)
 	ring.SlotIndex = 0
 	own.Equipment[0] = ring
 	e.triggerEffects(TriggerOnEnter, ring, nil, nil)
+	if len(ring.BoundSkills) != 1 {
+		t.Fatal("Five Rainbow Ring did not bind its skill")
+	}
 	enemy.Skills[0] = readySkill(baseCard(t, "3121001"), 1)
 	enemy.Hero.BoundSkills = []*CardInstance{readySkill(baseCard(t, "3321002"), 1)}
 	own.SkillPool = []*CardInstance{readySkill(baseCard(t, "3421011"), 0)}
@@ -42,7 +44,7 @@ func TestWizardTowerCountsSlottedAndBoundSkillsOnce(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]int{model.ElementShadow: 2, model.ElementLight: 1, model.ElementArcane: 1}
+	want := map[string]int{model.ElementShadow: 1, model.ElementArcane: 1}
 	for _, elem := range model.AllElements {
 		if own.Elements[elem] != want[elem] {
 			t.Fatalf("after Tower entered, got %v, want %v", own.Elements, want)
