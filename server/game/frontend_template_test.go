@@ -88,8 +88,9 @@ func TestGameHTMLDefenseWindowIncludesBoundSkills(t *testing.T) {
 		"const availableDefenseBoostCandidates = computed(() =>",
 		"function isDefenseBoostDisabled(skill)",
 		"return allMySkills.value.find(s => s && s.instance_id === id)",
-		"let power = defensePower(currentDefenseSource.value);",
-		"power += defenseBoostPower(sk);",
+		"quoteDefense(defenseBoostSelected.value)",
+		"const {skills, cards} = splitActionCostCards(ids);",
+		"ArcaneBattlePresentation.defensePower(main, [...skills, ...cards]",
 	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("defense window should include bound skills, missing %q", want)

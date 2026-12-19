@@ -52,6 +52,63 @@ test("attack previews use paired boosts, including zero power, and keep damage s
   assert.match(P.attackPower(main, [{...boost, copies_spell:true}]).pending, /复制/);
 });
 
+test("defense applies shared charges once, before scaling, suppression, and weakening", () => {
+  const main = {instance_id:"m", defense_power_plan:{main:6, charges:[0]}, effective_defense_power:6};
+  const boost = {instance_id:"b", effective_defense_boost_power:5,
+    defense_power_plan:{boost:5, charges:[0]}};
+  const mods = [{amount:2, remaining_uses:1}];
+  const preview = P.defensePower(main, [boost], mods);
+  assert.deepEqual(preview.powers, {m:6, b:3});
+  assert.equal(preview.total, 9);
+  const scroll = {instance_id:"s", is_spell_scroll:true, statuses:{虚弱:1},
+    defense_power_plan:{boost:5, by_main:{m:7}, charges:[0], scales:[[1,2]]}};
+  assert.equal(P.defensePower(main, [scroll], mods).powers.s, 2);
+  assert.equal(P.defensePower(main, [scroll], mods, {s:2}).powers.s, 3);
+  assert.equal(P.defensePower(main, [{...scroll, suppressed_statuses:["虚弱"]}], mods).powers.s, 3);
+  assert.equal(mods[0].remaining_uses, 1);
+});
+
+test("selected attack uses the total, explicit boost attack, and final zero floor", () => {
+  const main = {instance_id:"m", effective_attack_power:5, attack_before_boosts:1, attack_power_step:5};
+  const boost = {instance_id:"b", effective_attack_boost_power:4, attack:9, boost_attack_bonus:1};
+  assert.equal(P.attackPower(main).attack, 2);
+  assert.equal(P.attackPower(main, [boost]).attack, 3);
+  assert.equal(P.attackPower(main, [boost, {instance_id:"c", power:1}]).attack, 4);
+  assert.equal(P.attackPower({...main, attack_before_boosts:-2}, [boost]).attack, 0);
+  assert.equal(P.attackPower(main, [{...boost, pending_stats:"待翻牌"}]).attack, undefined);
+  assert.equal(P.combatStats({attack:1, current_attack:2}, 5, null, 0)[0].value, 0);
+});
+
+test("a full set doubles only the beam's own power before aura, weakening and boosts", () => {
+  const main = {instance_id:"beam", attack_before_boosts:1, statuses:{虚弱:1},
+    rainbow:{base:4, earth_power:3, fire_attack:2, full_scale:2},
+    attack_power_plan:{main:5, scales:[[1,2]]}};
+  const boosts = [{instance_id:"b", effective_attack_boost_power:3}];
+  const quote = markers => P.attackPower(main, boosts, [], {}, null, null, markers);
+  const markers = {火:2, 水:1, 气:1, 地:1, 光:1};
+  // (4 + 3) * 2 + 1, then ceil(15/2) - 1, then add the boost.
+  assert.equal(quote(markers).total, 10);
+  assert.equal(quote(markers).attack, 5);
+  assert.equal(quote({...markers, 光:0}).total, 6);
+  assert.equal(quote({}).total, 5);
+});
+
+test("target, area, and scroll changes are evaluated before scaling in both roles", () => {
+  const main = {instance_id:"m", attack_before_boosts:3, non_damaging_targets:["0:1:1"],
+    attack_power_plan:{main:4, by_target:{"1:1:1":6}, outside_front:2, scroll_delta:[-1], scales:[[1,2]]}};
+  const scroll = {instance_id:"b", power:1, is_spell_scroll:true};
+  const target = {owner:1, key:"1:1:1", outsideFront:true};
+  const quote = key => P.attackPower(main, [scroll], [], {}, null, key);
+  assert.match(quote(null).pending, /目标/);
+  assert.equal(quote(target).main, 4);
+  assert.equal(quote({key:"1:1:0"}).main, 2);
+  assert.equal(quote({key:"0:1:1"}).attack, 0);
+  assert.equal(quote({...target, terrainOnly:true}).attack, 0);
+  const defense = {instance_id:"d", defense_power_plan:{main:3, scroll_delta:[3]}};
+  assert.equal(P.defensePower(defense, [scroll]).total, 7);
+  assert.equal(P.defensePower(defense).total, 3);
+});
+
 test("only the first qualifying spell receives a shared charge before scaling and weaken", () => {
   const main = {instance_id:"m", attack_power_plan:{main:7, charges:[0]}};
   const boost = {instance_id:"b", statuses:{虚弱:1}, attack_power_plan:{

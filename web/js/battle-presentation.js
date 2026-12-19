@@ -81,11 +81,13 @@
   function needsTarget(spell) {
     return !!spell?.needs_target;
   }
-  // A cast uses the main first, then learned/bound boosts, then scrolls.
-  // Quotes are independent of attack damage and never mutate the snapshot.
-  function attackPower(main, boosts = [], modifiers = [], preparation = {}, adventure = null) {
+  // Both declarations spend shared bonuses on the main, then skill boosts,
+  // then scroll boosts. Only decrement the local copy of the use counts.
+  function spellPower(side, main, boosts, modifiers, preparation, adventure, target) {
     if (!main || main.is_sorcery) return null;
+    const attacking = side === "attack";
     const sources = [main, ...boosts];
+    const scrollCount = sources.filter(card => card.is_spell_scroll).length;
     const left = (modifiers || []).map(m => m.remaining_uses || 0);
     const powers = {};
     let total = 0, pending = "";
@@ -95,16 +97,20 @@
         pending = "待选择复制法术";
         continue;
       }
-      const solo = card === main && !boosts.length && adventure?.relics?.includes("scabbard") && !adventure.used?.includes("scabbard");
+      const solo = attacking && card === main && !boosts.length && adventure?.relics?.includes("scabbard") && !adventure.used?.includes("scabbard");
       const bonus = (preparation[id] || 0) + (solo ? 2 : 0);
+      if (!pending && card.pending_stats) pending = card.pending_stats;
       if (!preparation[id] && !pending) {
         if (card.preparation === "fire_consume") pending = "待消耗伙伴";
-        if (card === main && card.preparation === "companion_support") pending = "待选择支援";
+        if (attacking && card === main && card.preparation === "companion_support") pending = "待选择支援";
       }
-      const plan = card.attack_power_plan;
+      const plan = card[side + "_power_plan"];
       let power;
       if (plan) {
-        power = (card === main ? plan.main : plan.by_main?.[main.instance_id] ?? plan.boost) + bonus;
+        if (card === main && (plan.by_target || plan.outside_front) && !target && !pending) pending = "待选择目标";
+        power = (card === main ? plan.by_target?.[target?.key] ?? plan.main : plan.by_main?.[main.instance_id] ?? plan.boost) + bonus;
+        if (card === main && target?.outsideFront) power += plan.outside_front || 0;
+        if (scrollCount) power += plan.scroll_delta?.[scrollCount - 1] || 0;
         for (const i of plan.charges || []) {
           // The quote already includes the charge. Remove it if an earlier
           // source used it, before applying rounding and weakening.
@@ -114,9 +120,10 @@
         for (const [num, den] of plan.scales || []) power = Math.ceil(power * num / den);
         if (activeStatus(card, "虚弱")) power -= card.statuses["虚弱"];
       } else {
+        const key = "effective_" + side;
         const quoted = card === main
-          ? card.effective_attack_power ?? card.next_attack_power
-          : card.effective_attack_boost_power_by_main?.[main.instance_id] ?? card.effective_attack_boost_power;
+          ? card[key + "_power"] ?? (attacking ? card.next_attack_power : undefined)
+          : card[key + "_boost_power_by_main"]?.[main.instance_id] ?? card[key + "_boost_power"];
         power = (quoted ?? card.next_use_power ?? card.power ?? 0) + bonus;
       }
       powers[id] = Math.max(0, power);
@@ -125,7 +132,30 @@
     const mainPower = powers[main.instance_id] ?? 0;
     return {total, main: mainPower, boost: total - mainPower, powers, pending};
   }
-  function combatStats(card, declaredPower, pending) {
+  function defensePower(main, boosts = [], modifiers = [], preparation = {}) {
+    return spellPower("defense", main, boosts, modifiers, preparation);
+  }
+  function attackPower(main, boosts = [], modifiers = [], preparation = {}, adventure = null, target = null, markers = {}) {
+    const rainbow = main?.rainbow;
+    if (rainbow) {
+      const full = ["火","水","地","气","光"].every(elem => markers[elem] > 0);
+      const contribution = (rainbow.base + (markers.地 || 0) * rainbow.earth_power) * (full ? rainbow.full_scale : 1);
+      preparation = {...preparation, [main.instance_id]: contribution - rainbow.base};
+    }
+    const quote = spellPower("attack", main, boosts, modifiers, preparation, adventure, target);
+    if (!quote || !Number.isFinite(main.attack_before_boosts)) return quote;
+    const board = target?.owner;
+    if (main.attack_by_board && board == null && !quote.pending) quote.pending = "待选择目标";
+    if (!quote.pending) {
+      let attack = main.attack_by_board?.[board] ?? main.attack_before_boosts;
+      if (rainbow) attack += (markers.火 || 0) * rainbow.fire_attack;
+      if (main.attack_power_step > 0) attack += Math.floor(quote.total / main.attack_power_step);
+      for (const boost of boosts) attack += boost.boost_attack_bonus || 0;
+      quote.attack = target?.terrainOnly || main.non_damaging_targets?.includes(target?.key) ? 0 : Math.max(0, attack);
+    }
+    return quote;
+  }
+  function combatStats(card, declaredPower, pending, declaredAttack) {
     if (!card || card.hidden || card.is_hidden) return [];
     // A committed spell may have spent a one-use bonus already. Match the
     // exact source so a second copy never inherits this cast's contribution.
@@ -136,7 +166,7 @@
     const main = id && pending?.skill?.instance_id === id &&
       (!pending.skill.number || !card.number || pending.skill.number === card.number);
     if (Number.isFinite(source?.power)) declaredPower = source.power;
-    const attack = main && Number.isFinite(pending.attack) ? pending.attack : card.current_attack ?? card.attack;
+    const attack = main && Number.isFinite(pending.attack) ? pending.attack : declaredAttack ?? card.current_attack ?? card.attack;
     const nextAttack = declaredPower == null && Number.isFinite(card.next_attack_power);
     const nextUse = declaredPower == null && Number.isFinite(card.next_use_power);
     const power = declaredPower ?? (nextAttack ? card.next_attack_power : nextUse ? card.next_use_power : card.power);
@@ -350,7 +380,7 @@
     const seat = Number.isInteger(owner) && owner >= 0 ? boardName(owner) : "";
     return {label, text:join(seat, visibleName(card), note), tone};
   }
-  const api = { lifePercent, activeStatus, statuses, slotPages, cardPage, needsTarget, attackPower, combatStats, boundSkillEntries, consumeActionLabel, abilityLabel, publicEvent };
+  const api = { lifePercent, activeStatus, statuses, slotPages, cardPage, needsTarget, attackPower, defensePower, combatStats, boundSkillEntries, consumeActionLabel, abilityLabel, publicEvent };
   if (typeof module !== "undefined") module.exports = api;
   root.ArcaneBattlePresentation = api;
 })(typeof window === "undefined" ? globalThis : window);

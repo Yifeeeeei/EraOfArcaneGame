@@ -1140,6 +1140,18 @@
   color: var(--arcane-gold-bright);
   font-family: var(--font-display);
 }
+.rainbow-choices {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0;
+  font-size: 12px;
+}
+.rainbow-choices .payment-adjust {
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+}
+.rainbow-choices small { color: var(--arcane-gold-bright); }
 .attack-power {
   flex: none;
   display: flex;

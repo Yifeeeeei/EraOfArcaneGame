@@ -53,6 +53,8 @@ async def exercise(browser):
     await select_cast(a, '烈焰闪')
     for x, y, valid in [(0, 0, False), (1, 0, True), (2, 0, False), (1, 1, True), (0, 2, False), (2, 2, True)]:
         await highlight(x, y, valid)
+    await cell(1, 0).hover()
+    await expect(a.locator('[data-attack-summary="attack"]')).to_have_text('攻击 0')
     await cell(1, 0).click()
     spell = await submit()
     assert spell['power'] == 5 and spell['attack'] == 0, spell['attack']
@@ -77,6 +79,10 @@ async def exercise(browser):
 
     await select_cast(a, '暗流涌动')
     await highlight(0, 2)
+    await cell(1, 1).hover()
+    await expect(a.locator('.attack-power strong')).to_have_text('4')
+    await cell(0, 2).hover()
+    await expect(a.locator('.attack-power strong')).to_have_text('6')
     await cell(0, 2).click()
     spell = await submit()
     assert spell['power'] == 6

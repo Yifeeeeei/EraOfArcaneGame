@@ -1,8 +1,9 @@
 """Play a trainer and choose how to spend the two-point discount on Celtic Lion."""
 import asyncio
 import os
+import re
 
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, expect
 
 from frontend_match import add, api, start, state
 
@@ -47,7 +48,7 @@ async def exercise(browser, with_earth):
         await client.close()
 
 
-async def exercise_light_marker(browser):
+async def exercise_light_marker(browser, full=False):
     room, pages, errors = await start(browser)
     owner = (await state(pages[0]))["current_turn"]
     page = pages[owner]
@@ -59,8 +60,12 @@ async def exercise_light_marker(browser):
     ring = (await state(page))["you"]["equipment"][0]
     api("/api/test-room/card-state", dict(room_id=room, player=owner,
                                           instance_id=ring["bound_skills"][0]["instance_id"], horizontal=False))
+    markers = {"火":1, "水":2, "地":1, "气":1, "光":1} if full else {"光":1}
+    if full:
+        for col in (0, 2):
+            await add(room, 1-owner, "1121102", "unit", col=col, row=0)
     api("/api/test-room/card-state", dict(room_id=room, player=owner, instance_id=ring["instance_id"],
-                                          statuses={"五虹标记:光": 1}, mode="replace"))
+                                          statuses={"五虹标记:"+key:n for key,n in markers.items()}, mode="replace"))
     api("/api/test-room/elements", dict(room_id=room, player=owner, mode="set", elements={"无": 0}))
     await page.wait_for_function("window.__arcaneDebug.gameState.value.you.equipment[0].bound_skills[0].rainbow_light_markers === 1")
     skills = page.locator('[data-slot-lane="my-skills"]')
@@ -69,10 +74,27 @@ async def exercise_light_marker(browser):
     await page.get_by_role("menuitem", name="施放", exact=True).click()
     await page.get_by_role("button", name="增加光标记").click()
     await page.get_by_text("当前费用 免费", exact=True).wait_for()
-    await page.locator('.opponent-board .unit-cell[data-col="1"][data-row="1"]').click()
+    hero = page.locator('.opponent-board .unit-cell[data-col="1"][data-row="1"]')
+    if full:
+        await expect(hero).not_to_have_class(re.compile("spell-target"))
+        for elem in "火地气水":
+            await page.get_by_role("button", name=f"增加{elem}标记").click()
+        await expect(page.locator(".attack-power strong")).to_have_text("14")
+        await expect(page.locator('[data-attack-summary="attack"]')).to_have_text("攻击 3")
+        await page.get_by_role("button", name="减少地标记").click()
+        await expect(page.locator(".attack-power strong")).to_have_text("4")
+        await page.get_by_role("button", name="增加地标记").click()
+        await page.get_by_role("button", name="增加水标记").click()
+    await hero.click()
+    if full:
+        for col in (0, 2):
+            await page.locator(f'.opponent-board .unit-cell[data-col="{col}"][data-row="0"]').click()
     await page.wait_for_function('window.__arcaneDebug.gameState.value.phase === "defense_window"')
     sent = await page.evaluate("window.__sent.filter(m => m.action === 'cast_spell').at(-1).data")
-    assert sent["rainbow_markers"] == {"光": 1} and not sent.get("payment"), sent
+    assert sent["rainbow_markers"] == markers and not sent.get("payment"), sent
+    if full:
+        spell = (await state(page))["pending_spell"]
+        assert len(spell["extra_targets"]) == 2 and spell["power"] == 14 and spell["attack"] == 3
     ring = (await state(page))["you"]["equipment"][0]
     assert not ring["bound_skills"][0].get("rainbow_light_markers"), ring
     assert not errors, errors
@@ -87,8 +109,9 @@ async def main():
         for with_earth in (True, False):
             await exercise(browser, with_earth)
         await exercise_light_marker(browser)
+        await exercise_light_marker(browser, full=True)
         await browser.close()
-    print("PASS flexible mixed-element discount, payment selection, unique auto-pay and light marker")
+    print("PASS flexible mixed-element discount, payment selection, light marker and five-color attack")
 
 
 if __name__ == "__main__":
