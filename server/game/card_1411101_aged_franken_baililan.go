@@ -51,6 +51,10 @@ func (Card1411101AgedFrankenBaililan) OnPerTurn(ctx *EffectContext) error {
 	return nil
 }
 
+func (Card1411101AgedFrankenBaililan) MatchesLoadLoss(ctx *EffectContext) bool {
+	return ctx.ExtraData["load_loss_target"] == ctx.Source && ctx.Engine.cardStillOnField(ctx.Source)
+}
+
 func (Card1411101AgedFrankenBaililan) OnLoadLoss(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.ExtraData == nil {
 		return nil
@@ -64,7 +68,7 @@ func (Card1411101AgedFrankenBaililan) OnLoadLoss(ctx *EffectContext) error {
 		return nil
 	}
 	weakenSkill := func(selection string) {
-		target := ctx.Engine.findSkill(ctx.Engine.State.Players[ctx.OpponentID], selection)
+		target := ctx.Engine.findEnemySkill(ctx.PlayerID, selection)
 		if target == nil || target.Card == nil || !target.Card.IsSkill() {
 			return
 		}

@@ -62,8 +62,7 @@ func (e *Engine) handleUseAbility(playerID int, action ActionMessage) error {
 	// Find target if specified
 	var target *CardInstance
 	if targetID != "" {
-		// Search both player fields for target
-		for i := 0; i < 2; i++ {
+		for _, i := range e.livingSeats() {
 			t := e.findCardOnField(e.State.Players[i], targetID)
 			if t == nil {
 				t = e.findUnitOnGrid(e.State.Players[i], targetID)
@@ -86,7 +85,10 @@ func (e *Engine) handleUseAbility(playerID int, action ActionMessage) error {
 		Source:     card,
 		Target:     target,
 		PlayerID:   playerID,
-		OpponentID: e.opponentID(playerID),
+		OpponentID: e.eventOpponent(playerID, target, nil),
+	}
+	if payment := action.Data["payment"]; payment != nil {
+		ctx.ExtraData = map[string]any{"payment": payment}
 	}
 	previousSource := e.effectSource
 	e.effectSource = fieldVisit(card)

@@ -15,15 +15,26 @@ func (Card4111003Brahma) OnUltimate(ctx *EffectContext) error {
 	return nil
 }
 
-func (Card4111003Brahma) OnSpellHit(ctx *EffectContext) error {
+func (Card4111003Brahma) MatchesSpellHit(ctx *EffectContext) bool {
 	if ctx.Source.Statuses["梵天火焰命中"] <= 0 || ctx.Target == nil || ctx.Target.Card == nil {
-		return nil
+		return false
 	}
 	if !isFriendlySpellHit(ctx) || ctx.Target.Card.Category != model.ElementFire {
+		return false
+	}
+	return true
+}
+
+func (b Card4111003Brahma) OnSpellHit(ctx *EffectContext) error {
+	if !b.MatchesSpellHit(ctx) {
 		return nil
 	}
 	ctx.Engine.addElementsGainBonus(ctx.Source, ctx.PlayerID, model.ElementFire, 1, ctx.Source)
 	return nil
+}
+
+func (Card4111003Brahma) MatchesTurnEnd(ctx *EffectContext) bool {
+	return ctx.Source.Statuses["梵天火焰命中"] > 0
 }
 
 func (Card4111003Brahma) OnTurnEnd(ctx *EffectContext) error {

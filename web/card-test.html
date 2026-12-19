@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>卡牌测试台</title>
     <link rel="icon" href="/favicon.ico">
     <script src="vendor/vue.global.prod.js"></script>
@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="css/workbench.css">
     <script src="assets/card-art-index.js"></script>
     <script src="js/arcane-ui.js"></script>
+    <script src="js/match-sessions.js"></script>
 </head>
 <body>
     <div id="app" v-cloak>
@@ -19,7 +20,7 @@
         <main class="lab">
             <aside class="panel">
                 <div class="toolbar">
-                    <input class="search" v-model="query" placeholder="搜索名称 / 编号 / 标签 / 描述">
+                    <input class="search" aria-label="搜索卡牌" v-model="query" placeholder="搜索名称 / 编号 / 标签 / 描述">
                     <div class="filters">
                         <button v-for="type in filters" :key="type" class="filter-btn"
                                 :class="{ active: selectedType === type }"
@@ -28,7 +29,7 @@
                 </div>
                 <div class="card-list" data-testid="card-list">
                     <div v-for="card in filteredCards" :key="card.number"
-                         class="card-row"
+                         class="card-row" tabindex="0" role="button" @keydown.enter.prevent="selectCard(card)"
                          :class="{ active: selected && selected.number === card.number }"
                          @click="selectCard(card)"
                          :data-card-number="card.number">
@@ -124,6 +125,7 @@
 
             function selectCard(card) {
                 selected.value = card;
+                if (matchMedia('(max-width: 760px)').matches) document.querySelector('.detail')?.scrollIntoView();
             }
 
             function typeCount(type) {
@@ -197,16 +199,26 @@
                     return steps;
                 }
                 if (card.type === '道具') {
-                    if (isTerrain(card)) return ['在手牌中点击这张地形牌。', '己方战场空格会高亮，点击空格放置地形。', '地形会显示在该格底层，单位可叠放在上面。'];
+                    if (isTerrain(card)) return ['在手牌中点击这张地形牌。', '点击己方没有地形的高亮格子，也可点击该格的单位。', '地形会显示在该格底层，单位可叠放在上面。'];
                     if (isConsumable(card)) return ['在手牌中点击这张消耗品。', '再次点击或右键选择使用。', '使用后进入弃牌堆，并在日志中显示。'];
                     return ['在手牌中点击这张装备。', '再次点击或右键选择装备。', '装备会进入装备槽，后续按卡面效果操作。'];
                 }
                 return ['查看卡牌详情。'];
             }
 
-            function cardIDsByType(type) {
-                return cards.value.filter(card => card.type === type).map(card => card.number).sort();
-            }
+            const deckCandidates = computed(() => {
+                const heroes = [], mainCandidates = [], skillCandidates = [];
+                for (const card of cards.value) {
+                    const tags = String(card.tag || '').split('-');
+                    if (tags.includes('衍生')) continue;
+                    if (card.type === '人物') heroes.push(card.number);
+                    else if (!tags.includes('传奇')) {
+                        if (card.type === '技能') skillCandidates.push(card.number);
+                        if (card.type === '伙伴' || card.type === '道具') mainCandidates.push(card.number);
+                    }
+                }
+                return {heroes, mainCandidates, skillCandidates};
+            });
 
             function fillToCount(ids, candidates, count, maxCopies = 2) {
                 const currentCounts = {};
@@ -222,10 +234,7 @@
             }
 
             function buildDeckCode(card) {
-                const heroes = cardIDsByType('人物');
-                const ordinary = c => !String(c.tag || '').split('-').some(tag => tag === '衍生' || tag === '传奇');
-                const mainCandidates = cards.value.filter(c => (c.type === '伙伴' || c.type === '道具') && ordinary(c)).map(c => c.number).sort();
-                const skillCandidates = cards.value.filter(c => c.type === '技能' && ordinary(c)).map(c => c.number).sort();
+                const {heroes, mainCandidates, skillCandidates} = deckCandidates.value;
                 const hero = card.type === '人物' ? card.number : (heroes.includes(baseHero) ? baseHero : heroes[0]);
                 const main = [];
                 const skills = [];
@@ -260,24 +269,29 @@
                     const code = deckCodeForSelected.value;
                     await ArcaneUI.request('/api/deck/validate', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({deck_code:code})});
                     const data = await ArcaneUI.request(debug ? '/api/test-room/create' : '/api/room/create', {method:'POST'});
-                    const params = new URLSearchParams({room:data.room_id, player_id:`card_test_${Date.now()}`, player_name:`测试-${selected.value.name}`, deck_code:code});
-                    if (debug) params.set('test_mode','1');
-                    window.location.href = '/game.html?' + params;
+                    window.location.href = ArcaneMatchSessions.url({
+                        room:data.room_id, player_id:ArcaneMatchSessions.newPlayerID(),
+                        player_name:`测试-${selected.value.name}`, deck_code:code, test_mode:debug ? "1" : null
+                    });
                 } catch (e) { requestError.value = e.message; }
                 finally { busy.value = false; }
             }
 
             function runSelfTest() {
                 const problems = [];
-                const expected = { '人物': 34, '伙伴': 267, '技能': 198, '道具': 232 };
-                const total = Object.values(expected).reduce((sum, count) => sum + count, 0);
-                if (cards.value.length !== total) problems.push(`支持卡牌应为 ${total}，实际 ${cards.value.length}`);
-                for (const [type, count] of Object.entries(expected)) {
-                    const actual = typeCount(type);
-                    if (actual !== count) problems.push(`${type} 应为 ${count}，实际 ${actual}`);
+                // The independent art index ships with both supported packs.
+                // Check actual identities as a count alone misses renumbered cards.
+                const ids = new Set(cards.value.map(c => c.number));
+                for (const number of Object.keys(window.ArcaneArtworkIndex)) {
+                    if (!ids.has(number)) problems.push(`卡库缺少原画对应卡牌 ${number}`);
+                }
+                if (ids.size !== cards.value.length) problems.push('卡库中有重复卡号');
+                for (const type of ['人物', '伙伴', '技能', '道具']) {
+                    if (!typeCount(type)) problems.push(`卡库中缺少${type}牌`);
                 }
                 for (const card of cards.value) {
                     if (!['基础包', '王权纷争'].includes(card.version_name)) problems.push(`${card.number} ${card.name} 不在支持卡包`);
+                    if (!window.ArcaneArtworkIndex[card.number]) problems.push(`${card.number} ${card.name} 缺少原画`);
                     if (!card.output_path) problems.push(`${card.number} ${card.name} 缺少图片路径`);
                     if (!operationLabel(card)) problems.push(`${card.number} ${card.name} 缺少操作标签`);
                     if (!operationSteps(card).length) problems.push(`${card.number} ${card.name} 缺少操作步骤`);
@@ -286,7 +300,7 @@
                 }
                 selfTest.value = problems.length
                     ? { ok: false, message: `失败：${problems.length} 个问题\n` + problems.slice(0, 20).join('\n') }
-                    : { ok: true, message: `通过：${cards.value.length} 张卡牌的元数据与操作入口检查。进房前仍由服务器校验卡组；衍生牌通过测试工具添加。` };
+                    : { ok: true, message: `${cards.value.length} 张卡牌的元数据与操作入口均已通过检查。进房前由服务器校验卡组，衍生牌可通过测试工具添加。` };
             }
 
             onMounted(async () => {

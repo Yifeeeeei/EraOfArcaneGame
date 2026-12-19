@@ -10,6 +10,10 @@ func (Card1421016Scavenger) ID() string { return "1421016" }
 
 func (Card1421016Scavenger) Name() string { return "食腐者" }
 
+func (Card1421016Scavenger) MatchesDamage(ctx *EffectContext, event DamageEvent) bool {
+	return event.SourcePlayer >= 0 && event.SourcePlayer != ctx.PlayerID && event.Target.OwnerID == ctx.PlayerID
+}
+
 func (Card1421016Scavenger) DamageScope() DamageScope { return DamageOtherFriendly }
 
 func (Card1421016Scavenger) OnDamaged(ctx *EffectContext, event DamageEvent) error {

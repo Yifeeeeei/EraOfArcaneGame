@@ -4,7 +4,7 @@ func (e *Engine) pendingSpellAffectedPositions(spell *SpellCast) []map[string]in
 	if e == nil || spell == nil || spell.Skill == nil {
 		return []map[string]int{}
 	}
-	defenderID := e.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target)
+	defenderID := e.targetBoard(spell.AttackerID, spell.Target)
 	positions := make([]map[string]int, 0, 9+len(spell.ExtraTargets))
 	seen := make(map[[3]int]bool)
 	addPosition := func(ownerID, col, row int) {
@@ -19,49 +19,8 @@ func (e *Engine) pendingSpellAffectedPositions(spell *SpellCast) []map[string]in
 		positions = append(positions, map[string]int{"owner_id": ownerID, "col": col, "row": row})
 	}
 
-	if spell.Target.Type == "unit" && spell.Target.Position.Valid() {
-		if affected, ok := e.customSpellAffectedUnits(defenderID, spell.Skill, spell.Target); ok {
-			for _, unit := range affected {
-				if unit != nil && unit.Position != nil {
-					addPosition(unit.OwnerID, unit.Position.Col, unit.Position.Row)
-				}
-			}
-		} else {
-			col := spell.Target.Position.Col
-			row := spell.Target.Position.Row
-			switch e.spellAreaForTarget(spell.Skill, spell.Target) {
-			case SpellAreaSquare:
-				origin := squareAreaOrigin(spell.Target)
-				startCol, startRow := origin.Col, origin.Row
-				for areaCol := startCol; areaCol < startCol+2; areaCol++ {
-					for areaRow := startRow; areaRow < startRow+2; areaRow++ {
-						addPosition(defenderID, areaCol, areaRow)
-					}
-				}
-			case SpellAreaAll:
-				for areaCol := 0; areaCol < 3; areaCol++ {
-					for areaRow := 0; areaRow < 3; areaRow++ {
-						addPosition(defenderID, areaCol, areaRow)
-					}
-				}
-			case SpellAreaColumn:
-				for areaRow := 0; areaRow < 3; areaRow++ {
-					addPosition(defenderID, col, areaRow)
-				}
-			case SpellAreaFrontRow:
-				if frontRow := e.State.Players[defenderID].GetFrontRow(); frontRow >= 0 {
-					for areaCol := 0; areaCol < 3; areaCol++ {
-						addPosition(defenderID, areaCol, frontRow)
-					}
-				}
-			case SpellAreaSplashCross:
-				for _, delta := range []struct{ col, row int }{{0, 0}, {-1, 0}, {1, 0}, {0, -1}, {0, 1}} {
-					addPosition(defenderID, col+delta.col, row+delta.row)
-				}
-			default:
-				addPosition(defenderID, col, row)
-			}
-		}
+	for _, pos := range e.spellAffectedPositions(defenderID, spell.Skill, spell.Target) {
+		addPosition(defenderID, pos.Col, pos.Row)
 	}
 
 	for _, extraTarget := range e.spellTargetsOnBoard(spell.AttackerID, spell.Target, spell.ExtraTargets) {
@@ -111,7 +70,7 @@ func (e *Engine) stateForPlayerLocked(playerID int) map[string]any {
 		"pending_spell":        e.pendingSpellInfo(),
 		"pending_action": func() any {
 			if state.PendingAction != nil && state.PendingAction.PlayerID == playerID {
-				return map[string]any{
+				pending := map[string]any{
 					"type":          state.PendingAction.Type,
 					"decision_id":   state.PendingAction.DecisionID,
 					"ui":            pendingActionUI(state.PendingAction),
@@ -124,9 +83,16 @@ func (e *Engine) stateForPlayerLocked(playerID int) map[string]any {
 					"cost":          state.PendingAction.Cost,
 					"can_overexert": state.PendingAction.CanOverexert,
 				}
+				if len(state.PendingAction.CostOptions) > 1 {
+					pending["cost_options"] = state.PendingAction.CostOptions
+				}
+				return pending
 			}
 			return nil
 		}(),
+	}
+	if e.adventure != nil {
+		info["adventure"] = e.adventureInfo(playerID)
 	}
 	e.addTeamStateInfo(info, playerID)
 	return info
@@ -173,25 +139,52 @@ func (e *Engine) GetStateForSpectator() map[string]any {
 
 func (e *Engine) pendingSpellInfo() any {
 	spell := e.State.PendingSpell
-	if spell == nil {
+	if spell == nil || spell.Skill == nil {
 		return nil
 	}
-	defendedPlayer := e.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target)
+	defendedPlayer := e.targetBoard(spell.AttackerID, spell.Target)
 	units := e.spellHitUnits(spell.AttackerID, defendedPlayer, spell.Skill, spell.Target, spell.ExtraTargets)
+	attack := 0
+	if len(units) != 0 || len(e.spellTerrainImpacts(spell.AttackerID, defendedPlayer, spell.Skill, spell.Target, spell.ExtraTargets)) == 0 {
+		attack = e.spellHitAttack(spell.AttackerID, defendedPlayer, spell.Skill, spell.Target, spell.BoostSkills, units)
+	}
+	// One-shot power bonuses have already been spent. The declared
+	// contributions survive on the cast, not on the field card.
+	declared := func(card *CardInstance) map[string]any {
+		view := e.cardToInfo(card)
+		if view != nil {
+			for _, source := range spell.PowerSources {
+				if source.InstanceID == card.InstanceID {
+					view["power"] = source.Power
+					delete(view, "next_attack_power")
+					delete(view, "next_use_power")
+					break
+				}
+			}
+		}
+		return view
+	}
+	main := declared(spell.Skill)
+	main["spell_area"] = e.spellAreaForTarget(spell.Skill, spell.Target)
+	main["attack"], main["current_attack"] = attack, attack
+	boosts := make([]map[string]any, len(spell.BoostSkills))
+	for i, card := range spell.BoostSkills {
+		boosts[i] = declared(card)
+	}
 	info := map[string]any{
 		"attacker":           spell.AttackerID,
-		"skill":              e.cardToInfo(spell.Skill),
+		"skill":              main,
 		"target":             spell.Target,
 		"power":              spell.TotalPower,
-		"attack":             e.spellHitAttack(spell.AttackerID, defendedPlayer, spell.Skill, spell.Target, spell.BoostSkills, units),
+		"attack":             attack,
 		"power_sources":      append([]SpellPowerSource(nil), spell.PowerSources...),
-		"boost_skills":       e.cardsToInfo(spell.BoostSkills),
+		"boost_skills":       boosts,
 		"extra_targets":      append([]SpellTarget(nil), e.spellTargetsOnBoard(spell.AttackerID, spell.Target, spell.ExtraTargets)...),
 		"affected_positions": e.pendingSpellAffectedPositions(spell),
 	}
 	if e.isTeamGame() {
 		defender := e.defenseSeat(spell)
-		info["target_player"] = e.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target)
+		info["target_player"] = e.targetBoard(spell.AttackerID, spell.Target)
 		info["defender"] = defender
 		info["can_delegate"] = e.alternateDefender(spell, defender) >= 0
 		if spell.defense != nil {

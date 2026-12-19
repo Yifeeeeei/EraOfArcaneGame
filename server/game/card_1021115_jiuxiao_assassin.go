@@ -9,7 +9,10 @@ func (Card1021115JiuxiaoAssassin) ID() string { return "1021115" }
 func (Card1021115JiuxiaoAssassin) Name() string { return "九霄刺客" }
 
 func (Card1021115JiuxiaoAssassin) OnEnter(ctx *EffectContext) error {
-	addGeneratedCardToPlayerHand(ctx, ctx.OpponentID, jiuxiaoMarkNumber)
+	opponent := ctx.Engine.State.Players[ctx.OpponentID]
+	if len(opponent.Hand) < ctx.Engine.handLimitForPlayer(opponent) {
+		addGeneratedCardToPlayerHand(ctx, ctx.OpponentID, jiuxiaoMarkNumber)
+	}
 	return nil
 }
 

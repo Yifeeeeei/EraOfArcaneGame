@@ -153,6 +153,19 @@ func (e *Engine) counterTrapPendingContext(trigger EffectTrigger, eventSource *C
 		"trigger":       triggerKey(trigger),
 		"trigger_label": triggerLabel(trigger),
 	}
+	// The event source is the card entering the other player's hand. The
+	// counter owner may see the draw count, not the identity of that card.
+	if trigger == TriggerOnDraw {
+		if player, ok := extraData["drawn_player"].(int); ok {
+			context["source_player"] = player
+		} else if eventSource != nil {
+			context["source_player"] = eventSource.OwnerID
+		}
+		if count := drawCountFromData(extraData); count > 0 {
+			context["draw_count"] = count
+		}
+		return context
+	}
 	if eventSource != nil {
 		context["source"] = cardToInfo(eventSource)
 		context["source_player"] = eventSource.OwnerID
@@ -199,6 +212,40 @@ func (e *Engine) counterTrapPendingContext(trigger EffectTrigger, eventSource *C
 
 func triggerLabel(trigger EffectTrigger) string {
 	switch trigger {
+	case TriggerOnEnter:
+		return "入场"
+	case TriggerOnDeath:
+		return "遗言"
+	case TriggerOnTurnStart:
+		return "回合开始"
+	case TriggerBeforeDraw:
+		return "抽牌前"
+	case TriggerOnAttacked:
+		return "受到攻击"
+	case TriggerOnAttack:
+		return "攻击"
+	case TriggerOnSpellHit:
+		return "法术命中后"
+	case TriggerOnSpellHitCancellation:
+		return "法术即将命中"
+	case TriggerOnDefend:
+		return "法术防御"
+	case TriggerOnDiscard:
+		return "弃牌"
+	case TriggerOnLoadGain:
+		return "获得负载"
+	case TriggerOnLoadLoss:
+		return "失去负载"
+	case TriggerOnLifeGain:
+		return "获得生命"
+	case TriggerOnStatusGain:
+		return "获得状态"
+	case TriggerOnMastery:
+		return "精通"
+	case TriggerOnEquip:
+		return "装备"
+	case TriggerOnTurnEndDeclaration:
+		return "宣言回合结束"
 	case TriggerOnConsume:
 		return "消耗"
 	case TriggerOnSpellCast:

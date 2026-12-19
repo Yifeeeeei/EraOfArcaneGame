@@ -18,16 +18,32 @@ func (e *Engine) allocateSpellPowerBonuses(playerID int, mains, boosts []*CardIn
 				continue
 			}
 			for i, modifier := range ps.TempModifiers {
-				if modifier.RemainingUses <= uses[i] || !nextPowerBonusApplies(modifier, card, purpose) {
+				if modifier.RemainingUses <= uses[i] {
 					continue
 				}
-				allocated[card.InstanceID] += modifier.Amount
+				switch {
+				case nextPowerBonusApplies(modifier, card, purpose):
+					allocated[card.InstanceID] += modifier.Amount
+				case modifier.Type == TempModNextSkillUseAttackBonus && !modifier.mainAttackOnly &&
+					purpose != skillPurposeAttack && modifier.matchesSpellInstance(card):
+					// Only a main attack carries its attack bonus to damage
+					// resolution. A boost or defense still consumes this use.
+				default:
+					continue
+				}
 				uses[i]++
 			}
 		}
 	}
 	assign(mains, mainPurpose)
 	assign(boosts, boostPurpose)
+	if playerID == 0 && mainPurpose == skillPurposeAttack && len(mains) == 1 && len(boosts) == 0 &&
+		e.relicAvailable("scabbard") && mains[0] != nil && isCombatSpellCard(mains[0].Card) {
+		allocated[mains[0].InstanceID] += 2
+		if commit {
+			e.useRelic("scabbard", "单张主攻法术增加 2 威")
+		}
+	}
 	if commit {
 		kept := ps.TempModifiers[:0]
 		for i, modifier := range ps.TempModifiers {
@@ -44,16 +60,36 @@ func (e *Engine) allocateSpellPowerBonuses(playerID int, mains, boosts []*CardIn
 func nextPowerBonusApplies(modifier TemporaryModifier, skill *CardInstance, purpose skillPurpose) bool {
 	switch modifier.Type {
 	case TempModSkillPowerBonus:
-		return (modifier.Element == "" || modifier.Element == skill.Card.Category) &&
-			(modifier.TargetInstanceID == "" || modifier.TargetInstanceID == skill.InstanceID)
+		return (modifier.Element == "" || modifier.Element == skill.Card.Category) && modifier.matchesSpellInstance(skill)
 	case TempModNextAttackSpellPowerBonus:
-		return purpose == skillPurposeAttack && (modifier.TargetInstanceID == "" || modifier.TargetInstanceID == skill.InstanceID)
+		return purpose == skillPurposeAttack && modifier.matchesSpellInstance(skill)
 	case TempModNextElementSpellPowerBonus:
 		return modifier.Status == skill.Card.Category
 	case TempModNextTaggedSpellPowerBonus:
 		return hasCardTag(skill.Card, modifier.Status)
 	}
 	return false
+}
+
+// Only show charges reserved for this instance on an idle card. Shared
+// charges are allocated in declaration order once the player picks a spell.
+func scopedNextPower(ps *PlayerState, skill *CardInstance) (attackOnly bool, useBonus int) {
+	if cardImmuneToOtherEffects(skill) {
+		return false, 0
+	}
+	for _, modifier := range ps.TempModifiers {
+		if modifier.TargetInstanceID == "" || modifier.RemainingUses <= 0 ||
+			!nextPowerBonusApplies(modifier, skill, skillPurposeAttack) {
+			continue
+		}
+		switch modifier.Type {
+		case TempModNextAttackSpellPowerBonus:
+			attackOnly = true
+		case TempModSkillPowerBonus:
+			useBonus += modifier.Amount
+		}
+	}
+	return attackOnly, useBonus
 }
 
 func (e *Engine) commitAttackSpellPower(playerID int, skill *CardInstance, boosts []*CardInstance, targets ...SpellTarget) (int, []SpellPowerSource, spellPowerBonuses) {

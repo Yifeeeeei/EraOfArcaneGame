@@ -96,21 +96,11 @@ func (e *Engine) placeExistingCompanionAtPosition(playerID int, card *CardInstan
 	if card == nil || card.Card == nil || !card.Card.IsCompanion() || !pos.Valid() || playerID < 0 || playerID >= len(e.State.Players) {
 		return false
 	}
-	ps := e.State.Players[playerID]
-	if ps.Units[pos.Col][pos.Row] != nil {
-		return false
-	}
-	card.OwnerID = playerID
-	card.Position = &Position{Col: pos.Col, Row: pos.Row}
-	card.EnterTurn = e.State.TurnNumber
-	ps.Units[pos.Col][pos.Row] = card
-	e.ApplySummonModifiersOnEnter(card)
-	if triggerEnter {
-		e.triggerEffects(TriggerOnEnter, card, nil, nil)
-		e.notifyCardEntered(playerID, card, map[string]any{"entered_player": playerID})
-		e.triggerAllFields(TriggerOnUnitEnter, playerID, card, map[string]any{"entered_player": playerID})
-	}
-	return true
+	return e.chooseDevourForPosition(playerID, card, pos, func(materials []*CardInstance) error {
+		deaths := e.spendEntryDevour(playerID, materials)
+		e.commitCompanionEntry(playerID, card, pos, triggerEnter, nil, deaths...)
+		return nil
+	})
 }
 
 func (e *Engine) summonFreshCardAtPosition(playerID int, cardNumber string, pos Position, triggerEnter bool) *CardInstance {

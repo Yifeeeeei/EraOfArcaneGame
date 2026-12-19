@@ -13,21 +13,40 @@ func (Card1521101MoonlitSpirit) HasActiveSpellStatModifier(card *CardInstance) b
 }
 
 func (Card1521101MoonlitSpirit) ModifySpellStats(ctx *EffectContext, stats *SpellStats) {
-	if ctx == nil || ctx.Target == nil || ctx.Target.Card == nil || !hasCardTag(ctx.Target.Card, "法术") {
+	if ctx == nil || ctx.Target == nil || !isCombatSpellCard(ctx.Target.Card) {
 		return
 	}
 	stats.PowerBonus += 2
 }
 
-func (Card1521101MoonlitSpirit) OnSpellCast(ctx *EffectContext) error {
-	if ctx == nil || ctx.Source == nil || !isFriendlySpellCast(ctx) {
+func (Card1521101MoonlitSpirit) MatchesSpellCast(ctx *EffectContext) bool {
+	if ctx == nil || ctx.Source == nil || ctx.Source.Statuses[moonlitSpiritAuraSpentStatus] > 0 {
+		return false
+	}
+	event := ctx.SpellEvent()
+	if !event.CasterKnown || event.Caster != ctx.PlayerID || event.Purpose != skillPurposeAttack ||
+		event.Spell == nil || !isCombatSpellCard(event.Spell.Card) {
+		return false
+	}
+	return true
+}
+
+func (b Card1521101MoonlitSpirit) OnSpellCast(ctx *EffectContext) error {
+	if !b.MatchesSpellCast(ctx) {
 		return nil
 	}
-	attacker, _ := ctx.ExtraData["attacker"].(int)
-	if attacker != ctx.PlayerID {
+	spell := ctx.Engine.State.PendingSpell
+	if spell == nil || spell.Skill != ctx.SpellEvent().Spell {
 		return nil
 	}
-	ctx.Source.Statuses[moonlitSpiritAuraSpentStatus] = 1
+	// Keep the aura for this whole attack, including a late boost. Only the
+	// instance that witnessed the attack loses its aura when it resolves.
+	spirit := ctx.Source
+	spell.afterResolution = append(spell.afterResolution, func() {
+		if ctx.Engine.cardStillOnField(spirit) {
+			spirit.Statuses[moonlitSpiritAuraSpentStatus] = 1
+		}
+	})
 	return nil
 }
 

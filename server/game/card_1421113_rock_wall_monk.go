@@ -6,17 +6,24 @@ func (Card1421113RockWallMonk) ID() string { return "1421113" }
 
 func (Card1421113RockWallMonk) Name() string { return "岩壁修道士" }
 
-func (Card1421113RockWallMonk) OnSpellHitBeforeDamage(ctx *EffectContext) error {
+func (Card1421113RockWallMonk) MatchesIncomingHit(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.ExtraData == nil {
-		return nil
+		return false
 	}
 	if ctx.Source.UsedThisTurn >= perTurnLimit(ctx.Source) {
-		return nil
+		return false
 	}
 	if !isEnemySpellCast(ctx) {
-		return nil
+		return false
 	}
 	if playerHasLearnedSpell(ctx.Engine.State.Players[ctx.PlayerID]) {
+		return false
+	}
+	return true
+}
+
+func (b Card1421113RockWallMonk) OnSpellHitBeforeDamage(ctx *EffectContext) error {
+	if !b.MatchesIncomingHit(ctx) {
 		return nil
 	}
 	damagePtr, ok := ctx.ExtraData["damage_ptr"].(*int)

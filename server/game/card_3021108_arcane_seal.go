@@ -31,7 +31,7 @@ func (Card3021108ArcaneSeal) OnSpellCast(ctx *EffectContext) error {
 			if len(selected) == 0 {
 				return
 			}
-			target := findSkillSlotCard(ctx.Engine.State.Players[ctx.OpponentID], selected[0])
+			target := ctx.Engine.findEnemySkill(ctx.PlayerID, selected[0])
 			if target == nil {
 				return
 			}

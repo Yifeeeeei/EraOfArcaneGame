@@ -110,7 +110,7 @@ func TestControlledBoundSkillDestination167(t *testing.T) {
 	markTransferredBoundSkill(bound)
 	unit.BoundSkills = []*CardInstance{bound}
 	e.State.Players[1].Units[0][0] = nil
-	transferCardControl(unit, 0)
+	e.transferCardControl(unit, 0)
 	unit.Position = &Position{Col: 0, Row: 0}
 	e.State.Players[0].Units[0][0] = unit
 	e.destroyUnit(unit, 0)

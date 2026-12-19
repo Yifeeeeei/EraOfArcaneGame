@@ -1,0 +1,81 @@
+const {test} = require("node:test");
+const assert = require("node:assert/strict");
+const replay = require("./replays.js");
+const rooms = require("./room-ui.js");
+
+const beginning = {
+  game_id:"5681", revision:1, turn_number:0, phase:"mulligan",
+  you:{hero:{number:"4511003"}, hand:[{number:"123",statuses:{fog:1}},null], player_name:"晨星"},
+  opponent:{player_name:"钟楼", hand_count:4}, pending_spell:null,
+};
+const end = {...beginning, revision:3, phase:"game_over", turn_number:1, winner:0};
+
+test("replay reproduces the delivered perspective across nested changes and duplicate syncs",()=>{
+  const r = replay.recorder();
+  r.event({type:"room_update",player:-1,data:{player_id:"secret"}});
+  r.snapshot(beginning,0);
+  const main = structuredClone(beginning);
+  main.phase = "main";
+  main.revision++;
+  delete main.you.hand[0].statuses.fog;
+  main.you.hand[0].statuses.immune = 0;
+  main.you.hand[1] = {instance_id:"instance"};
+  main.pending_spell = {target:{position:[0,1]}};
+  r.event({type:"draw_card",player:1,data:{card:"secret"}});
+  r.event({type:"turn_start",player:-1,data:{turn_number:1}});
+  r.snapshot(main,0);
+  r.snapshot({...main,turn_clock:{server_ms:123455}},0);
+  assert.throws(()=>r.finish({}));
+  r.snapshot(end,0);
+  const {tape,meta} = r.finish({slot:0});
+  assert.equal(meta.steps,3);
+  assert.equal(meta.partial,false);
+  assert.deepEqual(meta.players,["晨星","钟楼"]);
+  const raw = JSON.stringify(tape);
+  assert.doesNotMatch(raw,/secret|server_ms/);
+  const frames = replay.framesOf(JSON.parse(raw));
+  assert.deepEqual(frames.map(f=>f.state),[beginning,main,end]);
+  assert.deepEqual(frames[1].events.map(e=>e.type),["turn_start"]);
+  assert.equal(frames[1].state.opponent,frames[0].state.opponent);
+  assert.throws(()=>replay.framesOf({format:100}));
+});
+
+test("a refresh restores only the previous visit to the same room in this tab", t=>{
+  const cache = new Map();
+  global.sessionStorage = {getItem:k=>cache.get(k),setItem:(k,v)=>cache.set(k,v),removeItem:k=>cache.delete(k)};
+  t.after(()=>{delete global.sessionStorage;});
+  for (const entry of ["original","new"]) {
+    const first = replay.recorder("original");
+    first.snapshot(beginning,0);
+    first.suspend(0);
+    const second = replay.recorder(entry);
+    second.snapshot({...beginning,revision:2,phase:"main"},0);
+    second.snapshot(end,0);
+    const {meta} = second.finish({});
+    assert.equal(meta.steps,entry==="original"?3:2);
+    assert.equal(meta.partial,entry!=="original");
+    second.suspend(0);
+    assert.equal(cache.size,0);
+  }
+});
+
+test("the public view stays public and missing turns are flagged",()=>{
+  const r = replay.recorder();
+  const pub = {...beginning,you:{player_name:"晨星",hand_count:4}};
+  r.snapshot(pub,-1);
+  r.interrupted();
+  r.snapshot({...pub,phase:"game_over",revision:40},-1);
+  const {meta,tape} = r.finish({slot:-1});
+  assert.equal(meta.partial,true);
+  assert.ok(replay.framesOf(tape).every(f=>!f.state.you.hand));
+});
+
+test("server deadlines use a zero floor and identify active and disconnected seats",()=>{
+  const c = {seats:[0],end:12250,kind:"defense"};
+  const items = rooms.countdown(2000,c,[0,3100],0,false);
+  assert.deepEqual(items.map(i=>i.text),["你防御 11秒","席位2断线 2秒"]);
+  assert.equal(items[0].urgent,false);
+  assert.equal(items[1].urgent,true);
+  assert.equal(rooms.countdown(32000,c,[],0,true)[0].text,"席位1防御 0秒");
+  assert.match(rooms.rules({version:"基础包",turn_seconds:60,disconnect_seconds:0}),/基础包.*60.*断线不限/);
+});

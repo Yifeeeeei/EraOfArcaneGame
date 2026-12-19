@@ -17,15 +17,7 @@ func (Card3621009WeakeningCurse) OnSpellCast(ctx *EffectContext) error {
 	ctx.Engine.SetPendingAction(ctx.PlayerID, "weakening_curse",
 		"选择1个敌方法术虚弱2", candidates, 1, 1,
 		func(selected []string) {
-			if len(selected) == 0 {
-				return
-			}
-			for _, skill := range ctx.Engine.State.Players[ctx.OpponentID].Skills {
-				if skill != nil && skill.InstanceID == selected[0] {
-					ctx.Engine.addStatus(skill, StatusWeaken, 2)
-					return
-				}
-			}
+			ctx.Engine.addStatus(ctx.Engine.findEnemySkill(ctx.PlayerID, firstSelected(selected)), StatusWeaken, 2)
 		})
 	return nil
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"eraofarcane/game"
 	"maps"
+	"slices"
 	"sort"
 )
 
@@ -11,6 +12,22 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 	pa := s.Pending
 	if pa == nil {
 		return Decision{}
+	}
+	switch p.profile {
+	case CorrosionProfileID:
+		if decision, ok := p.corrosionChoice(s, opts); ok {
+			return decision
+		}
+	case RedMoonProfileID:
+		if decision, ok := p.redMoonChoice(s, opts); ok {
+			return decision
+		}
+	}
+	if pa.Type == "entry_devour" {
+		return p.chooseEntryDevour(pa)
+	}
+	if pa.Type == "ice_dissolve_boost" {
+		return p.chooseIceBoost(s, opts)
 	}
 	if p.profile == DreamWaterProfileID {
 		if decision, ok := p.dreamChoice(newDreamPosition(s, opts)); ok {
@@ -34,12 +51,18 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 		var ci card
 		raw, _ := json.Marshal(c)
 		_ = json.Unmarshal(raw, &ci)
+		if pa.Type == "blood_sand_array_payment" || pa.Type == "rotten_ancient_tree_heart_remove_load" {
+			return fieldPaymentValue(&ci, text(c["load_element"]))
+		}
 		score := p.keepValue(&ci, s)
 		if text(c["side"]) == "enemy" || number(c["owner"]) == s.Opponent.ID && c["owner"] != nil {
 			score = targetScore(&ci, s, 1, false, false)
 		}
 		if ci.Type == "人物" {
 			score += 100
+		}
+		if pa.Type == "nur_eye_fire_damage" && text(c["side"]) != "enemy" {
+			return -10000
 		}
 		if pa.Type == "swordsmanship_teacher_buff" && ci.Position != nil {
 			score += 100 - ci.Position.Row*40 + ci.Life*3
@@ -61,10 +84,16 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 		if p.profile == DreamWaterProfileID && (pa.Type == "discard" || pa.Type == "discard_hand") {
 			score = -dreamHandValue(s, &ci)
 		}
+		if p.encounter != "" {
+			score = p.riverChoice(s, &ci, score)
+		}
 		return score
 	}
 	sort.SliceStable(candidates, func(i, j int) bool { return value(candidates[i]) > value(candidates[j]) })
 	count := pa.Min
+	if p.encounter != "" {
+		count = p.adventureChoiceCount(s, candidates)
+	}
 	if p.isThunderlight() && pa.Type == "thunderlight_warrior_rewards" {
 		return p.thunderWarriorChoice(s)
 	}
@@ -136,12 +165,11 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 			}
 		case "load_distribution":
 			distribution := map[string]any{}
-			for _, id := range selected {
-				element := "火"
-				if p.isThunderlight() {
-					element = "气"
+			for _, candidate := range candidates {
+				id := text(candidate["instance_id"])
+				if slices.Contains(selected, id) {
+					distribution[id] = elements(candidate["elements_gain"])
 				}
-				distribution[id] = map[string]int{element: 1}
 			}
 			data["load_distribution"] = distribution
 		case "resource_distribution":
@@ -215,6 +243,80 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 	return Decision{action("surrender", nil), "AI 异常退出：强制选择的默认方案均被规则拒绝，请保留房间日志"}
 }
 
+// Losing spare life on a companion usually costs less than permanently
+// reducing income. Never sacrifice the hero when another payment exists.
+func fieldPaymentValue(c *card, element string) int {
+	if element == "" {
+		if c.Type == "人物" {
+			if c.Life <= 1 {
+				return -1000
+			}
+			return c.Life*5 - 22
+		}
+		if c.Life > 1 {
+			return 40 + c.Life - sum(c.Gain)
+		}
+		return -30 - sum(c.Gain)
+	}
+	if c.Type == "人物" {
+		return -15
+	}
+	if c.Number == "1421105" { // 失活的根须 regains its load at prayer.
+		return 80
+	}
+	if c.Statuses["冻结"] > 0 || c.Statuses["眩晕"] > 0 {
+		return 25
+	}
+	return 12 - sum(c.Gain)
+}
+
+// Restore the attack's declared power or reach the defense threshold.
+// Do not spend another card once the goal is met.
+func (p *Policy) chooseIceBoost(s state, opts map[string]game.DecisionCard) Decision {
+	pa := s.Pending
+	goal := number(pa.Context["initial_power"])
+	if pa.Context["defending"] == true {
+		goal = number(pa.Context["required_power"])
+	}
+	gap := goal - number(pa.Context["power"])
+	best := Decision{action("resolve_action", map[string]any{"decision_id": pa.ID, "selected": []string{}}), "结束强化，保留剩余法术"}
+	if gap <= 0 {
+		return best
+	}
+	if pa.Context["defending"] == true {
+		possible := 0
+		for _, candidate := range pa.Candidates {
+			possible += number(candidate["power"])
+		}
+		if possible < gap {
+			return best
+		}
+	}
+	bestScore := 0
+	for _, card := range pa.Candidates {
+		power := number(card["power"])
+		cost := elements(card["payment_cost"])
+		if card["can_select"] == false || power <= 0 {
+			continue
+		}
+		pay, units, ok := defensivePayment(s, opts, cost, pa.Overexert)
+		if !ok || (!pa.Overexert && len(units) > 0) {
+			continue
+		}
+		data := map[string]any{"decision_id": pa.ID, "selected": []string{text(card["instance_id"])}, "payment": pay}
+		if pa.Overexert {
+			data["overexert_ids"] = units
+		}
+		move := action("resolve_action", data)
+		score := 20*min(power, gap) - 2*sum(cost) - len(units)
+		if score > bestScore && !p.blocked[Fingerprint(move)] {
+			bestScore = score
+			best = Decision{move, "冰封消解后追加法术强化"}
+		}
+	}
+	return best
+}
+
 func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 	decline := Decision{action("no_defend", nil), "快攻保留进攻技能：此次不防御"}
 	if p.isThunderlight() {
@@ -273,15 +375,6 @@ func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 	if s.Mode == game.ModeTeams {
 		return p.singleMainDefense(s, opts, max(70, risk), decline)
 	}
-	var spells []*card
-	for _, c := range append(s.You.spells(), s.You.Hand...) {
-		if c != nil && opts[c.ID].CanDefend && !c.Sorcery {
-			spells = append(spells, c)
-		}
-	}
-	if len(spells) > 12 {
-		spells = spells[:12]
-	}
 	best := 100000
 	var result Decision
 	preferredPayment := opts
@@ -296,31 +389,23 @@ func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 			}
 		}
 	}
-	for mask := 1; mask < (1 << len(spells)); mask++ {
-		power := 0
-		cost := map[string]int{}
-		ids := []string{}
-		scrolls := []string{}
-		penalty := 0
-		for i, c := range spells {
-			if mask&(1<<i) == 0 {
-				continue
-			}
-			power += c.DefensePower
-			cost = plus(cost, opts[c.ID].DefenseCost)
-			penalty += 5
-			if c.Number == "3121109" {
-				penalty += 8
-			}
-			if c.Scroll {
-				scrolls = append(scrolls, c.ID)
-				penalty += 8
-			} else {
-				ids = append(ids, c.ID)
-			}
+	penalties := map[string]int{}
+	sources := availableDefenseSources(s, opts)
+	for _, source := range sources {
+		if source.c.Number == "3121109" || source.c.Scroll {
+			penalties[source.c.ID] = 8
 		}
+	}
+	eachDefense(sources, func(main *card, boosts []string, cost map[string]int, power int) {
 		if power < s.defensePower() {
-			continue
+			return
+		}
+		penalty := 5*(1+len(boosts)) + penalties[main.ID] + sum(cost)*2
+		for _, id := range boosts {
+			penalty += penalties[id]
+		}
+		if penalty >= best {
+			return
 		}
 		allowHero := remaining <= 0 || critical || posture
 		pay, overexert, ok := defensivePayment(s, preferredPayment, cost, allowHero)
@@ -328,9 +413,9 @@ func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 			pay, overexert, ok = defensivePayment(s, opts, cost, allowHero)
 		}
 		if !ok {
-			continue
+			return
 		}
-		penalty += sum(cost)*2 + len(overexert)*8
+		penalty += len(overexert) * 8
 		for _, id := range overexert {
 			if id == s.You.Hero.ID {
 				penalty += 30
@@ -344,14 +429,14 @@ func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 			budget = 55
 		}
 		if remaining > 0 && penalty > budget {
-			continue
+			return
 		}
-		move := action("defend", map[string]any{"skill_ids": ids, "scroll_ids": scrolls, "boost_ids": []string{}, "overexert_ids": overexert, "payment": pay})
+		move := defenseAction(main, boosts, overexert, pay)
 		if penalty < best && !p.blocked[Fingerprint(move)] {
 			best = penalty
 			result = Decision{move, "比较伤害、负面状态和可用负载后，选择低成本防御"}
 		}
-	}
+	})
 	if result.Action.Action != "" {
 		return result
 	}

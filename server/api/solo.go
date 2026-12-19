@@ -17,7 +17,7 @@ func handleCreateSoloRoom(rm *match.RoomManager) http.HandlerFunc {
 		var req struct {
 			Profile string `json:"profile"`
 		}
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		if err := decodeRequestLimit(w, r, &req, 4096); err != nil {
 			jsonError(w, "invalid request body", http.StatusBadRequest)
 			return
 		}
@@ -28,7 +28,7 @@ func handleCreateSoloRoom(rm *match.RoomManager) http.HandlerFunc {
 		}
 		room, err := rm.CreateSoloRoomWithProfile(profile.ID)
 		if err != nil {
-			jsonError(w, err.Error(), http.StatusInternalServerError)
+			roomCreationError(w, err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")

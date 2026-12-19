@@ -6,6 +6,11 @@ func (Card3621015Siphon) ID() string { return "3621015" }
 
 func (Card3621015Siphon) Name() string { return "虹吸" }
 
+func (Card3621015Siphon) MatchesIncomingHit(ctx *EffectContext) bool {
+	damage, _ := ctx.ExtraData["damage_ptr"].(*int)
+	return isEnemySpellCast(ctx) && damage != nil && *damage > 0 && len(ctx.SpellEvent().AffectedUnits) > 0 && ctx.Engine.validateReadySkill(ctx.Source) == nil
+}
+
 func (Card3621015Siphon) OnSpellHitBeforeDamage(ctx *EffectContext) error {
 	damage, _ := ctx.ExtraData["damage_ptr"].(*int)
 	hit := ctx.SpellEvent()

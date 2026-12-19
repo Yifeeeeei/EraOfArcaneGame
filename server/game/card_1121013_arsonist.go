@@ -10,8 +10,15 @@ func (Card1121013Arsonist) ID() string { return "1121013" }
 
 func (Card1121013Arsonist) Name() string { return "纵火者" }
 
-func (Card1121013Arsonist) OnSpellCast(ctx *EffectContext) error {
+func (Card1121013Arsonist) MatchesSpellCast(ctx *EffectContext) bool {
 	if !triggeredTurnAvailable(ctx.Source) || !isFriendlySpellCast(ctx) || spellCastSourceElement(ctx) != model.ElementFire || ctx.Target == nil || isSorcerySkill(ctx.Target.Card) {
+		return false
+	}
+	return true
+}
+
+func (b Card1121013Arsonist) OnSpellCast(ctx *EffectContext) error {
+	if !b.MatchesSpellCast(ctx) {
 		return nil
 	}
 	candidates := append(ctx.Engine.friendlyUnits(ctx.PlayerID, true, nil), ctx.Engine.enemyUnits(ctx.PlayerID, true, func(card *CardInstance) bool {

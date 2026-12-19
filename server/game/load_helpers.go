@@ -102,20 +102,20 @@ func (e *Engine) addElementsGainBonus(card *CardInstance, ownerID int, elem stri
 		"element": elem,
 		"amount":  amount,
 	}})
-	e.triggerEffects(TriggerOnLoadGain, card, card, map[string]any{
+	data := map[string]any{
 		"load_gain_player": ownerID,
 		"load_gain_source": source,
 		"load_gain_target": card,
 		"element":          elem,
 		"amount":           amount,
-	})
-	e.triggerFieldEffectsWithData(TriggerOnLoadGain, ownerID, card, map[string]any{
-		"load_gain_player": ownerID,
-		"load_gain_source": source,
-		"load_gain_target": card,
-		"element":          elem,
-		"amount":           amount,
-	})
+	}
+	if e.manualTriggerOrder() {
+		entries := e.cardTriggers(TriggerOnLoadGain, card, card, data)
+		e.runTriggerGroup(triggerLabel(TriggerOnLoadGain), append(entries, e.fieldTriggers(TriggerOnLoadGain, ownerID, card, data)...))
+		return
+	}
+	e.triggerEffects(TriggerOnLoadGain, card, card, cloneExtraData(data))
+	e.triggerFieldEffectsWithData(TriggerOnLoadGain, ownerID, card, data)
 }
 
 func (e *Engine) totalLoad(card *CardInstance) int {

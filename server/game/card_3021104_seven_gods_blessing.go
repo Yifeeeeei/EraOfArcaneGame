@@ -6,12 +6,12 @@ func (Card3021104SevenGodsBlessing) ID() string { return "3021104" }
 
 func (Card3021104SevenGodsBlessing) Name() string { return "七神加护" }
 
-func (Card3021104SevenGodsBlessing) ModifySkillUseCost(ctx *EffectContext, cost map[string]int) {
+func (Card3021104SevenGodsBlessing) ModifySkillUseCost(ctx *EffectContext, _ map[string]int) {
 	if !allLearnedSkillCategoriesDifferent(ctx) {
 		return
 	}
 	if ctx.Source != nil && ctx.Source.Card != nil {
-		reduceGenericCost(cost, ctx.Source.Card.Category, 1)
+		ctx.genericDiscount++
 	}
 }
 

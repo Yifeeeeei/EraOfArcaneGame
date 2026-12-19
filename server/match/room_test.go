@@ -35,13 +35,14 @@ func TestDisconnectPlayerAndSpectatorWithSameIDAreRoleSpecific(t *testing.T) {
 		t.Fatalf("spectator should remain connected after player disconnect, got %+v", spectator)
 	}
 
+	spectator := room.Spectators["shared"]
 	room.DisconnectSpectator("shared")
 
 	if room.Players[0] == nil || room.Players[0].SendFn != nil || room.Players[0].IsConnected {
 		t.Fatalf("spectator disconnect should not reconnect or remove player, got %+v", room.Players[0])
 	}
-	if spectator := room.Spectators["shared"]; spectator == nil || spectator.IsConnected || spectator.SendFn != nil {
-		t.Fatalf("spectator should be marked disconnected, got %+v", spectator)
+	if spectator.IsConnected || spectator.SendFn != nil || room.Spectators["shared"] != nil {
+		t.Fatalf("disconnected spectator should release its callback and map entry, got %+v", spectator)
 	}
 }
 
@@ -191,9 +192,11 @@ func TestSendGameEventProjectsPublicSpectatorFeedback(t *testing.T) {
 	}
 	card := map[string]any{"instance_id": "card", "name": "Public card", "category": "气", "owner": 0}
 	placement := map[string]any{"player": 0, "slot": 2, "card": card}
-	for _, kind := range []string{"learn_skill", "equip"} {
-		room.sendGameEvent(game.GameEvent{Type: kind, Player: -1, Data: placement}, -1)
-	}
+	legendary := map[string]any{"instance_id": "item", "name": "Public item", "category": "火", "owner": 0,
+		"number": "2111001", "type": "道具", "tag": "传奇-装备-神器", "output_path": "output/2111001.jpg"}
+	publicEquip := map[string]any{"player": 0, "slot": 3, "card": legendary}
+	room.sendGameEvent(game.GameEvent{Type: "learn_skill", Player: -1, Data: placement}, -1)
+	room.sendGameEvent(game.GameEvent{Type: "equip", Player: -1, Data: publicEquip}, -1)
 	position := &game.Position{Col: 1, Row: 0}
 	room.sendGameEvent(game.GameEvent{Type: "damage_prevented", Player: -1, Data: map[string]any{
 		"source": map[string]any{"name": "Unrevealed prevention source"},
@@ -205,14 +208,14 @@ func TestSendGameEventProjectsPublicSpectatorFeedback(t *testing.T) {
 		"reason": "field_prevention",
 	}}, -1)
 	room.sendGameEvent(game.GameEvent{Type: "equip", Player: -1, Data: map[string]any{
-		"card": map[string]any{"name": "Face-down counter", "is_set_counter": true},
+		"card": map[string]any{"name": "Face-down counter", "number": "2111001", "tag": "传奇-反制", "is_set_counter": true},
 	}}, -1)
 	room.sendGameEvent(game.GameEvent{Type: "learn_skill", Player: 0, Data: placement}, 0)
 	room.sendGameEvent(game.GameEvent{Type: "pending_action", Player: 0}, 0)
 
 	expected := []game.GameEvent{
 		{Type: "learn_skill", Player: -1, Data: placement},
-		{Type: "equip", Player: -1, Data: placement},
+		{Type: "equip", Player: -1, Data: publicEquip},
 		{Type: "damage_prevented", Player: -1, Data: map[string]any{
 			"amount": 2,
 			"target": map[string]any{

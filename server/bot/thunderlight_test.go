@@ -13,19 +13,23 @@ import (
 func profileFixture(t *testing.T, a, b string, seed int64) (*game.Engine, [2]*Policy) {
 	t.Helper()
 	fixture(t, seed)
-	var decks [2]*model.Deck
+	var seats [2]game.MatchSeat
 	var policies [2]*Policy
 	for i, id := range []string{a, b} {
 		profile, err := LookupProfile(id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		decks[i], err = model.ParseDeckCode(profile.DeckCode)
+		deck, err := model.ParseDeckCode(profile.DeckCode)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err = decks[i].Validate(cards.PlayableCardDB); err != nil {
+		if err = deck.Validate(cards.PlayableCardDB); err != nil {
 			t.Fatal(err)
+		}
+		seats[i] = game.MatchSeat{
+			Name: profile.Name, Deck: deck, IsBot: true,
+			DreamWaterChallenge: id == DreamWaterProfileID, Enhancement: EnhancementForProfile(id),
 		}
 		policies[i], err = NewForProfile(id)
 		if err != nil {
@@ -33,14 +37,17 @@ func profileFixture(t *testing.T, a, b string, seed int64) (*game.Engine, [2]*Po
 		}
 	}
 	e := game.NewEngineWithSeed(fmt.Sprintf("profiles-%d", seed), nil, seed)
-	if err := e.SetupGameWithFirstPlayer("A", decks[0], "B", decks[1], 0); err != nil {
+	if err := e.SetupDuelGame(seats, 0); err != nil {
 		t.Fatal(err)
 	}
 	return e, policies
 }
 
 func TestMixedProfilesFinishWithoutRejectedActions(t *testing.T) {
-	for _, pair := range [][2]string{{ThunderlightProfileID, ProfileID}, {ProfileID, ThunderlightProfileID}, {ThunderlightProfileID, ThunderlightProfileID}} {
+	for _, pair := range [][2]string{
+		{ThunderlightProfileID, ProfileID}, {ProfileID, ThunderlightProfileID}, {ThunderlightProfileID, ThunderlightProfileID},
+		{CorrosionProfileID, RedMoonProfileID}, {RedMoonProfileID, CorrosionProfileID},
+	} {
 		for _, seed := range []int64{20261117, 1, 7, 42} {
 			t.Run(fmt.Sprintf("%s-vs-%s/%d", pair[0], pair[1], seed), func(t *testing.T) {
 				e, policies := profileFixture(t, pair[0], pair[1], seed)

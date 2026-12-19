@@ -1,6 +1,6 @@
 /* Room arrival, connection recovery and the closing scene share the hall. */
 .match-scene {
-  inset: 64px 0 0;
+  inset: var(--match-header-height) 0 0;
   padding: 0;
   overflow: auto;
   backdrop-filter: none;

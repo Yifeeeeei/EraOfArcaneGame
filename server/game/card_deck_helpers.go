@@ -1,9 +1,6 @@
 package game
 
-import (
-	"eraofarcane/model"
-	"strings"
-)
+import "strings"
 
 func addCardToDeck(ctx *EffectContext, cardNumber string, count int) {
 	card := getCardDB()[cardNumber]
@@ -152,6 +149,8 @@ func applyIceDissolveToSource(ctx *EffectContext, spell *SpellCast, instanceID s
 		return
 	}
 	removed := 0
+	// The original spell_cast event retains its declared breakdown.
+	spell.PowerSources = append([]SpellPowerSource(nil), spell.PowerSources...)
 	for i := range spell.PowerSources {
 		if spell.PowerSources[i].InstanceID != instanceID {
 			continue
@@ -163,6 +162,10 @@ func applyIceDissolveToSource(ctx *EffectContext, spell *SpellCast, instanceID s
 	if removed == 0 && ((spell.Skill != nil && spell.Skill.InstanceID == instanceID) || instanceID == "__total_power__") {
 		removed = spell.TotalPower
 	}
+	if removed <= 0 {
+		return
+	}
+	spell.dissolvePower(instanceID)
 	spell.TotalPower = max(spell.TotalPower-removed, 0)
 	ctx.Engine.emit(GameEvent{
 		Type:   "spell_reaction",
@@ -176,75 +179,10 @@ func applyIceDissolveToSource(ctx *EffectContext, spell *SpellCast, instanceID s
 			"power_source_power": removed,
 		},
 	})
-}
-
-func (e *Engine) summonWaterPhantomCopy(playerID int, targetID string, pos Position) *CardInstance {
-	if e == nil || !pos.Valid() || playerID < 0 || playerID >= len(e.State.Players) {
-		return nil
+	if ctx.Engine.State.PendingSpell == spell {
+		window := &iceBoostWindow{spell: spell, player: spell.AttackerID, main: spell.Skill, initialPower: spell.TotalPower + removed}
+		window.prompt(ctx.Engine)
 	}
-	ps := e.State.Players[playerID]
-	if ps.Units[pos.Col][pos.Row] != nil {
-		return nil
-	}
-	source := e.findUnitByInstanceID(targetID)
-	if source == nil || source.OwnerID != playerID || source.Card == nil || !source.Card.IsCompanion() || source.Card.Category != model.ElementWater || source.EnterTurn != e.State.TurnNumber {
-		return nil
-	}
-	cardCopy := *source.Card
-	cardCopy.Life = 1
-	copyUnit := e.newCardInstance(&cardCopy, playerID, e.State.TurnNumber)
-	copyUnit.Position = &Position{Col: pos.Col, Row: pos.Row}
-	copyUnit.IsHorizontal = true
-	copyUnit.CurrentLife = 1
-	copyUnit.Statuses["水幻影复制"] = 1
-	ps.Units[pos.Col][pos.Row] = copyUnit
-	e.ApplySummonModifiersOnEnter(copyUnit)
-	e.emit(GameEvent{
-		Type:   "summon",
-		Player: -1,
-		Data: map[string]any{
-			"player":   playerID,
-			"card":     cardToInfo(copyUnit),
-			"position": pos,
-			"via":      "water_phantom",
-		},
-	})
-	e.triggerEffects(TriggerOnEnter, copyUnit, nil, nil)
-	enterData := map[string]any{"entered_player": playerID}
-	e.notifyCardEntered(playerID, copyUnit, enterData)
-	e.triggerAllFields(TriggerOnUnitEnter, playerID, copyUnit, enterData)
-	return copyUnit
-}
-
-func (e *Engine) spellAffectedUnitsWithExtraTargets(defenderID int, skill *CardInstance, target SpellTarget, extraTargets []SpellTarget) []*CardInstance {
-	affected := e.spellAffectedUnits(defenderID, skill, target)
-	for _, extraTarget := range extraTargets {
-		if extraTarget.Type != "unit" || !extraTarget.Position.Valid() {
-			continue
-		}
-		targetOwnerID := defenderID
-		if extraTarget.OwnerID != nil {
-			targetOwnerID = *extraTarget.OwnerID
-		}
-		if targetOwnerID < 0 || targetOwnerID >= len(e.State.Players) {
-			continue
-		}
-		unit := e.State.Players[targetOwnerID].Units[extraTarget.Position.Col][extraTarget.Position.Row]
-		if unit == nil {
-			continue
-		}
-		alreadyIncluded := false
-		for _, existing := range affected {
-			if existing == unit {
-				alreadyIncluded = true
-				break
-			}
-		}
-		if !alreadyIncluded {
-			affected = append(affected, unit)
-		}
-	}
-	return affected
 }
 
 func ailimerShuffleShacklesOnce(ctx *EffectContext) {

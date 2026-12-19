@@ -13,7 +13,7 @@ func (Card3321014CallLightning) OnSpellCast(ctx *EffectContext) error {
 	hand := ctx.Engine.friendlyHandCards(ctx.PlayerID, nil)
 	targets := ctx.Engine.enemyUnits(ctx.PlayerID, true, func(card *CardInstance) bool {
 		return card != nil && card.Card != nil && card.Card.IsCompanion() &&
-			card.Position.Valid() &&
+			card.Position != nil && card.Position.Valid() &&
 			ctx.Engine.isInSpellRangeOn(ctx.PlayerID, card.OwnerID, card.Position.Col, card.Position.Row, false)
 	})
 	if len(hand) == 0 || len(targets) == 0 {
@@ -28,12 +28,9 @@ func (Card3321014CallLightning) OnSpellCast(ctx *EffectContext) error {
 			ctx.Engine.SetPendingAction(ctx.PlayerID, "call_lightning_stun",
 				"选择1个敌方伙伴晕眩1", targets, 1, 1,
 				func(selected []string) {
-					for _, id := range selected {
-						card := ctx.Engine.findFieldCardByInstance(ctx.Engine.State.Players[ctx.OpponentID], id)
-						if card != nil && card.Card != nil && card.Card.IsCompanion() {
-							ctx.Engine.addStatus(card, StatusStun, 1)
-						}
-						return
+					card := findEnemyCardCandidate(ctx.Engine, ctx.PlayerID, firstSelected(selected), targets)
+					if card != nil && card.Card.IsCompanion() {
+						ctx.Engine.addStatus(card, StatusStun, 1)
 					}
 				})
 		})

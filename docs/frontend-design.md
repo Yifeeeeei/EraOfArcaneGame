@@ -64,6 +64,8 @@ Python 检查需要 Playwright、Pillow 和 `/usr/bin/chromium`，只运行 head
 
 执行报错后的同步、锁顺序和具体保证见 [执行报错同步](frontend-failed-action-sync.md)。
 
+多人房间设置、战斗回放和日志保留方式见 [多人房间、战斗记录与日志](multiplayer-and-replays.md)。
+
 ## 卡面完整性回归
 
 PR #165 的初始版将单位图固定为 86px 高并使用 `object-fit:cover`，同时以绝对定位叠放名称、状态和操作；手牌、技能池与手机布局还有独立的高度约束。2026-10-16 的修复统一使用原图比例及正常文档流，将所有文字/按钮放到卡图外。技能池提供触控可用的查看入口；详情弹窗的关闭按钮独占一行。

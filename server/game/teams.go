@@ -47,17 +47,52 @@ func (e *Engine) mayPlay(id int) bool {
 	return e.liveSeat(id) && e.isOwnTurn(id) && !e.State.Players[id].TurnReady
 }
 
-// An independent action on one's own seat can follow a teammate's just-
-// completed main-phase action. Target and payment drafts still need a fresh
-// revision. The ordinary handlers revalidate the own-seat action at commit.
-func (e *Engine) canRebaseTeamAction(seat int, action ActionMessage, expected uint64) bool {
-	if !e.isTeamGame() || e.State.Phase != PhaseMain || !e.isOwnTurn(seat) || expected+1 != e.revision ||
-		e.lastTeamMainRevision != e.revision || e.lastTeamMainSeat == seat || !e.sameTeam(seat, e.lastTeamMainSeat) {
+// Only independent own-seat choices may follow another seat's action.
+func (e *Engine) canRebaseIndependentAction(seat int, action ActionMessage, expected uint64) bool {
+	if expected >= e.revision {
+		return false
+	}
+	if action.Action == "mulligan" {
+		return e.State.Phase == PhaseMulligan && !e.State.MulliganDone[seat] &&
+			e.lastMulliganRevision == e.revision && expected >= e.mulliganBaseRevision
+	}
+	if !e.isTeamGame() {
+		return false
+	}
+	last := e.lastTeamMain
+	if e.State.Phase != PhaseMain || e.State.PendingAction != nil || e.State.PendingSpell != nil ||
+		!e.isOwnTurn(seat) || last.revision != e.revision || last.seat == seat || !e.sameTeam(seat, last.seat) {
 		return false
 	}
 	switch action.Action {
-	case "consume", "end_turn", "resume_turn":
-		return true
+	case "end_turn", "resume_turn":
+		return expected+1 == e.revision
+	case "consume":
+		if !e.mayPlay(seat) {
+			return false
+		}
+		switch last.action {
+		case "end_turn", "resume_turn":
+			return expected+1 == e.revision
+		case "consume":
+			// Only a plain tap can span several consecutive revisions.
+			if expected < last.unchangedSince || (expected+1 != e.revision && len(action.Data) != 1) {
+				return false
+			}
+			id, _ := action.Data["instance_id"].(string)
+			card := e.findCardOnField(e.State.Players[seat], id)
+			return id != "" && card != nil && !card.IsSetCounter && e.canConsumeCard(card)
+		default:
+			return false
+		}
+	case "summon":
+		// Never infer payment, sacrifices or targets for an older draft.
+		if last.action != "consume" || expected+1 != e.revision || expected < last.unchangedSince ||
+			len(action.Data) != 4 || action.Data["payment"] == nil {
+			return false
+		}
+		plan, err := e.prepareSummon(seat, action)
+		return err == nil && len(plan.devour) == 0 && exactTeamPayment(action.Data["payment"], plan.payment)
 	default:
 		return false
 	}
@@ -190,12 +225,21 @@ func (e *Engine) spellTargetsOnBoard(player int, main SpellTarget, extra []Spell
 // Field observers receive an event at most once. Put the acting or affected
 // seat first when the resolution already uses it as the ordering anchor.
 func (e *Engine) triggerAllFields(trigger EffectTrigger, first int, source *CardInstance, data map[string]any) {
+	if e.manualTriggerOrder() {
+		e.runTriggerGroup(triggerLabel(trigger), e.allFieldTriggers(trigger, first, source, data))
+		return
+	}
 	if e.liveSeat(first) {
 		e.triggerFieldEffectsWithData(trigger, first, source, data)
 	}
 	for _, id := range e.livingSeats() {
 		if id != first {
 			e.triggerFieldEffectsWithData(trigger, id, source, data)
+		}
+	}
+	if e.adventure != nil {
+		for _, entry := range e.adventureTriggers(trigger, source, data) {
+			entry.run()
 		}
 	}
 }

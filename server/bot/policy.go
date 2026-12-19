@@ -15,6 +15,11 @@ type intent struct {
 }
 
 func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, error) {
+	return p.NextWithTrace(observation, nil)
+}
+
+// NextWithTrace optionally records the same detached state used to decide.
+func (p *Policy) NextWithTrace(observation game.DecisionObservation, trace *EconomySnapshot) (Decision, bool, error) {
 	var s state
 	if err := json.Unmarshal(observation.State, &s); err != nil {
 		return Decision{}, false, err
@@ -77,46 +82,48 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 		if s.You.ID < len(s.Mulligan) && s.Mulligan[s.You.ID] {
 			return Decision{}, false, nil
 		}
-		good := 0
-		cost := 0
-		artifact := false
-		for _, c := range s.You.Hand {
-			if c == nil {
-				continue
-			}
-			if c.Number == "1121001" {
-				good += 2
-				continue
-			}
-			if c.Number == "2121001" {
-				if artifact {
+		var keep bool
+		var reason string
+		switch {
+		case p.encounter != "":
+			keep, reason = p.riverKeep(s), "检查早期负载与本关关键伙伴"
+		case p.profile == CorrosionProfileID:
+			keep, reason = corrosionKeepsHand(s), "腐蚀地起手：检查低费地脉伙伴和负载转移"
+		case p.profile == RedMoonProfileID:
+			keep, reason = redMoonKeepsHand(s), "红月暗起手：检查低费伙伴、自伤收益和暗影负载"
+		case p.profile == DreamWaterProfileID:
+			keep, reason = dreamKeepsHand(s), "幻梦水起手：检查可负担的水源和续航"
+		case p.profile == DawnProfileID:
+			keep, reason = dawnKeepsHand(s), "破晓光起手：检查前两回合的伙伴与续航"
+		case p.isThunderlight():
+			keep, reason = p.thunderMulligan(s), "雷光起手：按稳定来源、检索和抽滤评估"
+		default:
+			good := 0
+			cost := 0
+			artifact := false
+			for _, c := range s.You.Hand {
+				if c == nil {
 					continue
 				}
-				artifact = true
+				if c.Number == "1121001" {
+					good += 2
+					continue
+				}
+				if c.Number == "2121001" {
+					if artifact {
+						continue
+					}
+					artifact = true
+				}
+				if (sum(c.Gain) > 0 || c.Number == "2121001" || c.Number == "2121014") && sum(c.Cost) <= 2 {
+					good++
+					cost += sum(c.Cost)
+				}
 			}
-			if (sum(c.Gain) > 0 || c.Number == "2121001" || c.Number == "2121014") && sum(c.Cost) <= 2 {
-				good++
-				cost += sum(c.Cost)
-			}
+			keep = good >= 2 && cost <= 5
+			reason = fmt.Sprintf("起手资源评估：%d 个早期资源权重", good)
 		}
-		keep := good >= 2 && cost <= 5
-		if p.profile == DreamWaterProfileID {
-			keep = dreamKeepsHand(s)
-		} else if p.profile == DawnProfileID {
-			keep = dawnKeepsHand(s)
-		} else if p.isThunderlight() {
-			keep = p.thunderMulligan(s)
-		}
-		d = Decision{action("mulligan", map[string]any{"keep": keep}), fmt.Sprintf("起手资源评估：%d 个早期资源权重，保留=%t", good, keep)}
-		if p.isThunderlight() {
-			d.Reason = fmt.Sprintf("雷光起手：按稳定来源、检索和抽滤评估，保留=%t", keep)
-		}
-		if p.profile == DawnProfileID {
-			d.Reason = fmt.Sprintf("破晓光起手：检查前两回合的伙伴与续航，保留=%t", keep)
-		}
-		if p.profile == DreamWaterProfileID {
-			d.Reason = fmt.Sprintf("幻梦水起手：检查可负担的水源和续航，保留=%t", keep)
-		}
+		d = Decision{action("mulligan", map[string]any{"keep": keep}), fmt.Sprintf("%s，保留=%t", reason, keep)}
 	} else {
 		if s.Decision != s.You.ID && !(s.Mode == game.ModeTeams && s.Phase == "main" && s.CanAct) {
 			return Decision{}, false, nil
@@ -127,6 +134,12 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 		case "defense_window":
 			if s.Mode == game.ModeTeams && s.Spell != nil && s.Spell.TargetPlayer != s.You.ID {
 				d = Decision{action("no_defend", nil), "AI 只处理自己战场的防御"}
+			} else if p.encounter != "" {
+				d = p.riverDefend(s, observation.Cards)
+			} else if p.profile == CorrosionProfileID {
+				d = p.corrosionDefend(s, observation.Cards)
+			} else if p.profile == RedMoonProfileID {
+				d = p.redMoonDefend(s, observation.Cards)
 			} else if p.profile == DreamWaterProfileID {
 				d = p.dreamDefend(s, observation.Cards)
 			} else if p.profile == DawnProfileID {
@@ -135,7 +148,13 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 				d = p.defend(s, observation.Cards)
 			}
 		case "main":
-			if p.profile == DreamWaterProfileID {
+			if p.encounter != "" {
+				d = p.riverMain(s, observation.Cards)
+			} else if p.profile == CorrosionProfileID {
+				d = p.corrosionMain(s, observation.Cards)
+			} else if p.profile == RedMoonProfileID {
+				d = p.redMoonMain(s, observation.Cards)
+			} else if p.profile == DreamWaterProfileID {
 				d = p.dreamMain(s, observation.Cards)
 			} else if p.profile == DawnProfileID {
 				d = p.dawnMain(s, observation.Cards)
@@ -157,12 +176,15 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 		}
 	}
 	p.steps++
-	if (p.isThunderlight() || p.profile == DawnProfileID || p.profile == DreamWaterProfileID) && d.Action.Action == "learn_skill" {
+	if d.Action.Action == "learn_skill" && p.cycled != nil {
 		p.cycled[text(d.Action.Data["instance_id"])] = true
 		p.cycled[text(d.Action.Data["replace_id"])] = true
 	}
 	revision := s.Revision
 	d.Action.ExpectedRevision = &revision
+	if trace != nil {
+		*trace = economyBefore(s, observation.Cards, d.Action)
+	}
 	return d, true, nil
 }
 
@@ -187,6 +209,10 @@ func (p *Policy) main(s state, opts map[string]game.DecisionCard) Decision {
 		if c != nil && opts[c.ID].CanCast && !c.Sorcery {
 			readySpells++
 		}
+	}
+	var firePlan dawnPosition
+	if p.encounter == "" && s.Adventure.Node == "" {
+		firePlan = newDawnPosition(s, opts)
 	}
 	// Attack policy has one explicit opposing-card exception requested by the
 	// author: remove Pegasus before wasting spells on its protected allies.
@@ -214,6 +240,9 @@ func (p *Policy) main(s state, opts map[string]game.DecisionCard) Decision {
 			continue
 		}
 		o := opts[c.ID]
+		if c.Scroll && !o.CanUseItem {
+			continue
+		}
 		if c.Sorcery {
 			if s.Suppressed && (c.Number == "3121007" || c.Number == "3121008") {
 				continue
@@ -245,16 +274,24 @@ func (p *Policy) main(s state, opts map[string]game.DecisionCard) Decision {
 			if unit == nil {
 				continue
 			}
-			productive := false
+			productive, lethal, kills := false, false, 0
+			damage := 0
 			for _, hit := range target.Impacts {
+				if hit.InstanceID == unit.ID {
+					damage += hit.Damage
+				}
 				if hit.Damage > 0 || hit.Burn > 0 {
 					productive = true
 				}
+				if u := s.Opponent.find(hit.InstanceID); u != nil && hit.Damage >= u.Life {
+					kills++
+					lethal = lethal || u.Type == "人物"
+				}
 			}
-			if !productive {
+			if !productive && (readySpells < 2 || shieldPressure(s, target) == 0) {
 				continue
 			}
-			score := targetScore(unit, s, target.Damage, pegasus, c.Number == "3121015")
+			score := targetScore(unit, s, damage, pegasus, c.Number == "3121015")
 			switch c.Number {
 			case "3121109":
 				score += 48
@@ -279,18 +316,8 @@ func (p *Policy) main(s state, opts map[string]game.DecisionCard) Decision {
 				}
 			}
 			if c.Area == "front_row" {
-				n := 0
-				kills := 0
-				for _, u := range s.Opponent.units() {
-					if u.Position.Row == s.Opponent.front() {
-						n++
-						if u.Life <= target.Damage {
-							kills++
-						}
-					}
-				}
 				score += kills * 35
-				if n > 1 && kills == 0 {
+				if len(target.Impacts) > 1 && kills == 0 {
 					score -= 80
 				}
 			}
@@ -300,14 +327,29 @@ func (p *Policy) main(s state, opts map[string]game.DecisionCard) Decision {
 			if s.Suppressed {
 				score -= 170
 			}
-			add(action(map[bool]string{true: "use_item", false: "cast_spell"}[c.Scroll], map[string]any{"instance_id": c.ID, "target_type": target.Type, "target_col": target.Position.Col, "target_row": target.Position.Row, "boost_ids": []string{}}), target.Cost, score, "进攻：人物优先，受保护时清理阻挡／珀伽索斯")
+			if lethal {
+				score = max(score, 1100)
+			}
+			// Force through a finish or a hit that pays for the rest of
+			// the turn. Ordinary chip damage should not exhaust the hand.
+			if !c.Scroll && !s.Suppressed && target.Power <= firePlan.enemyDefense &&
+				(lethal || c.Number == "3121109" || kills >= 2) && firePlan.options != nil {
+				if cost, boosts, ok := firePlan.attackBudget(c, target, 0, nil); ok {
+					add(dawnCast(c, target, nil, boosts), cost, score+60, "集中强化，确保关键一击超过公开防御威力")
+				}
+			}
+			move := dawnCast(c, target, nil, []string{})
+			if c.Scroll {
+				move.Action = "use_item"
+			}
+			add(move, target.Cost, score, "进攻：人物优先，受保护时清理阻挡／珀伽索斯")
 		}
 	}
 	for _, c := range s.You.Hand {
 		if c == nil {
 			continue
 		}
-		if c.Type == "伙伴" {
+		if c.Type == "伙伴" && opts[c.ID].CanSummon {
 			score := 210
 			if grow {
 				score = 390
@@ -381,7 +423,7 @@ func (p *Policy) main(s state, opts map[string]game.DecisionCard) Decision {
 				}
 			}
 			add(action("summon", map[string]any{"instance_id": c.ID, "col": pos.Col, "row": pos.Row, "devour_ids": devour}), c.Cost, score, "部署伙伴：建立独立负载／准备特殊效果")
-		} else if c.Equipment {
+		} else if c.Equipment && opts[c.ID].CanUseItem {
 			score := 180
 			switch c.Number {
 			case "2121006":
@@ -422,9 +464,9 @@ func (p *Policy) main(s state, opts map[string]game.DecisionCard) Decision {
 				}
 			}
 			add(action("equip", map[string]any{"instance_id": c.ID, "replace_id": replace}), c.Cost, score, "部署装备资源，遵守神器与其他装备互斥")
-		} else if c.Number == "2021107" && len(s.You.Hand) <= 2 {
+		} else if c.Number == "2021107" && opts[c.ID].CanUseItem && len(s.You.Hand) <= 2 {
 			add(action("use_item", map[string]any{"instance_id": c.ID}), c.Cost, 170, "重塑：消化有用手牌后补充两张牌")
-		} else if c.Counter && hasEquipmentSpace(s.You) {
+		} else if c.Counter && opts[c.ID].CanUseItem && hasEquipmentSpace(s.You) {
 			add(action("use_item", map[string]any{"instance_id": c.ID}), nil, 100, "免费盖放火焰符文，触发时另作决定")
 		}
 	}
@@ -435,7 +477,7 @@ func (p *Policy) main(s state, opts map[string]game.DecisionCard) Decision {
 	}
 	if !first {
 		for _, c := range s.You.Pool {
-			if c == nil {
+			if c == nil || !opts[c.ID].CanLearn {
 				continue
 			}
 			score := 0
@@ -521,7 +563,7 @@ func targetScore(c *card, s state, damage int, pegasus, wind bool) int {
 	score := 300
 	if c.Type == "人物" {
 		score = 420
-		if damage >= c.Life+s.Opponent.Shield {
+		if damage >= c.Life {
 			score = 1100
 		}
 	}

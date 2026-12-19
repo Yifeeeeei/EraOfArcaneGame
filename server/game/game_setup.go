@@ -5,11 +5,21 @@ import (
 	"fmt"
 )
 
+// BotEnhancement is assigned by the server from the chosen practice profile.
+// A deck alone never enables a benefit.
+type BotEnhancement string
+
+const (
+	BotCorrosion BotEnhancement = "corrosion"
+	BotRedMoon   BotEnhancement = "red_moon"
+)
+
 type MatchSeat struct {
 	Name                string
 	Deck                *model.Deck
 	IsBot               bool
 	DreamWaterChallenge bool
+	Enhancement         BotEnhancement
 }
 
 // SetupTeamGame uses seats 0–1 against seats 2–3. A negative first team is
@@ -72,7 +82,10 @@ func (e *Engine) setupMatch(mode MatchMode, seats []MatchSeat, firstPlayer int, 
 	for i, seat := range seats {
 		player := NewPlayerState(i, seat.Name, seat.Deck)
 		player.IsBot = seat.IsBot
-		player.dreamWaterChallenge = seat.IsBot && seat.DreamWaterChallenge
+		if seat.IsBot && e.adventure == nil {
+			player.dreamWaterChallenge = seat.DreamWaterChallenge
+			player.botEnhancement = seat.Enhancement
+		}
 		e.State.Players[i] = player
 		e.initPlayerCards(player, 0)
 	}
@@ -144,6 +157,17 @@ func (e *Engine) initialHandSizeForPlayer(ps *PlayerState) int {
 		return 4
 	}
 	size := 4
+	if ps.PlayerID == 0 && e.adventure != nil {
+		for _, id := range []string{"rations", "m_ink"} {
+			if e.adventure.has(id) {
+				size += 2
+				e.useRelic(id, "起始手牌增加 2 张")
+			}
+		}
+		if e.useRelic("c_flag", "获得 2 军令") {
+			e.adventure.command += 2
+		}
+	}
 	if b, ok := cardBehavior(ps.Hero).(OpeningHandBehavior); ok && b.HasActiveOpeningHand(ps.Hero) {
 		size += b.OpeningHandBonus(ps.Hero)
 	}

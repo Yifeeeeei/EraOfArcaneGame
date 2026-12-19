@@ -8,7 +8,7 @@ func TestLoadCardsBuildsSupportedPlayablePool(t *testing.T) {
 	}
 
 	const expectedBaseCards = 393
-	const expectedRoyalConflictCards = 338
+	const expectedRoyalConflictCards = 345
 	expectedSupportedCards := expectedBaseCards + expectedRoyalConflictCards
 
 	if len(CardDB) != expectedSupportedCards {

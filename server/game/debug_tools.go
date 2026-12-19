@@ -246,6 +246,15 @@ func (e *Engine) DebugMutateCard(playerID int, mutation DebugCardMutation) (acti
 	}
 
 	card := e.findCardInstance(e.State.Players[playerID], mutation.InstanceID)
+	// Binding removes a skill from its normal slot while keeping it in play.
+	if card == nil {
+		for _, source := range e.ruleSources(e.State.Players[playerID]) {
+			if source.InstanceID == mutation.InstanceID {
+				card = source
+				break
+			}
+		}
+	}
 	if card == nil {
 		return fmt.Errorf("card instance not found")
 	}

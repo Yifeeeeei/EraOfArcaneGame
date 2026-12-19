@@ -104,13 +104,45 @@ func spellCastCounterCandidates(e *Engine, casterID int, source *CardInstance, e
 	return counters
 }
 
-func (e *Engine) triggerSpellObservers(trigger EffectTrigger, caster int, skill *CardInstance, data map[string]any) {
-	e.triggerFieldEffectsWithData(trigger, caster, skill, data)
-	suppress := spellSuppressesOpponentResponses(skill)
-	for _, seat := range e.livingSeats() {
-		if seat != caster && (!suppress || e.sameTeam(caster, seat)) {
+func (e *Engine) triggerSpellHitEffects(t EffectTrigger, caster int, skill, target *CardInstance, data map[string]any, combat bool) {
+	if combat && e.manualTriggerOrder() {
+		e.triggerSpellObservers(t, caster, skill, data, e.cardTriggers(t, skill, target, data)...)
+		return
+	}
+	e.triggerEffects(t, skill, target, data)
+	if combat {
+		e.triggerSpellObservers(t, caster, skill, data)
+	}
+}
+
+func (e *Engine) triggerSpellObservers(trigger EffectTrigger, caster int, skill *CardInstance, data map[string]any, group ...orderedTrigger) {
+	// Only the main attack can suppress responses. Its restriction follows
+	// the entire battle, including boosts and the defender's own casts.
+	attacker, attack := caster, skill
+	if spell := e.State.PendingSpell; spell != nil {
+		attacker, attack = spell.AttackerID, spell.Skill
+	} else if boolFromData(data, "boost_use") || boolFromData(data, "defense_use") {
+		attack = nil
+	}
+	suppress := spellSuppressesOpponentResponses(attack)
+	manual := e.manualTriggerOrder()
+	observe := func(seat int) {
+		if manual {
+			group = append(group, e.fieldTriggers(trigger, seat, skill, data)...)
+		} else {
 			e.triggerFieldEffectsWithData(trigger, seat, skill, data)
 		}
+	}
+	if !suppress || e.sameTeam(attacker, caster) {
+		observe(caster)
+	}
+	for _, seat := range e.livingSeats() {
+		if seat != caster && (!suppress || e.sameTeam(attacker, seat)) {
+			observe(seat)
+		}
+	}
+	if manual {
+		e.runTriggerGroup(triggerLabel(trigger), group)
 	}
 }
 

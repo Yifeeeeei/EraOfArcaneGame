@@ -143,3 +143,56 @@ func TestTutorialWaitingViewDoesNotExposeOpponentPrivateSkillIDs(t *testing.T) {
 	}
 	t.Fatal("did not reach opponent learning window")
 }
+
+func TestLessonPlaythrough(t *testing.T) {
+	if err := cards.LoadCards(); err != nil {
+		t.Fatal(err)
+	}
+	SetCardDB(cards.PlayableCardDB)
+	RegisterAllCardEffects()
+	for _, id := range []string{TutorialLessonID, "power-v1", "lines-v1", "timing-v1"} {
+		t.Run(id, func(t *testing.T) {
+			e := NewEngine("lesson-"+id, nil)
+			if err := e.SetupTutorialLesson("学员", id); err != nil {
+				t.Fatal(err)
+			}
+			questions := 0
+			for i, step := range e.tutorial.steps {
+				if q := step.question; q != nil {
+					questions++
+					if q.Correct < 0 || q.Correct >= len(q.Options) || len(q.Options) < 2 || q.Explanation == "" || step.action != "" || step.player != 0 {
+						t.Fatalf("invalid question at %d", i)
+					}
+				}
+				view := e.tutorialInfo(0).(map[string]any)
+				if view["lesson_id"] != id || view["index"] != i || view["failure"] != "" {
+					t.Fatalf("unexpected step %d: %v", i, view)
+				}
+				a := e.tutorialStepAction(step)
+				if step.player == 1 {
+					if view["allowed"] != nil || !reflect.DeepEqual(e.NextTutorialOpponentAction(), &a) {
+						t.Fatalf("opponent action mismatch at %d", i)
+					}
+				} else if e.NextTutorialOpponentAction() != nil {
+					t.Fatalf("unexpected auto action at %d", i)
+				}
+				t.Logf("%02d P%d %s %s %d:%d", i, step.player, step.title, a.Action, e.State.Players[0].Hero.CurrentLife, e.State.Players[1].Hero.CurrentLife)
+				if step.player == 0 && a.Action == "defend" {
+					ids := a.Data["overexert_ids"].([]any)
+					if len(ids) > 1 {
+						ids[0], ids[1] = ids[1], ids[0]
+					}
+				}
+				if err := e.HandleAction(step.player, a); err != nil {
+					t.Fatalf("step %d %s (%s %v): %v, phase %v, pending %+v, elements %v", i, step.title, a.Action, a.Data, err, e.State.Phase, e.State.PendingAction, e.State.Players[step.player].Elements)
+				}
+			}
+			if questions == 0 {
+				t.Fatal("missing in-game prediction")
+			}
+			if e.tutorialInfo(0).(map[string]any)["completed"] != true || e.tutorial.failure != "" || e.State.Players[1].Hero.CurrentLife > 0 {
+				t.Fatalf("incomplete lesson %s phase %v, life %d:%d", id, e.State.Phase, e.State.Players[0].Hero.CurrentLife, e.State.Players[1].Hero.CurrentLife)
+			}
+		})
+	}
+}

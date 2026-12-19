@@ -6,14 +6,21 @@ func (Card1121113LavaFortHellhound) ID() string { return "1121113" }
 
 func (Card1121113LavaFortHellhound) Name() string { return "熔岩堡地狱犬" }
 
-func (Card1121113LavaFortHellhound) OnConsume(ctx *EffectContext) error {
+func (Card1121113LavaFortHellhound) MatchesConsumption(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Source == nil || ctx.Engine == nil || !triggeredTurnAvailable(ctx.Source) || ctx.ExtraData == nil {
-		return nil
+		return false
 	}
 	if ctx.Target != nil && ctx.Target != ctx.Source {
-		return nil
+		return false
 	}
 	if source, _ := ctx.ExtraData["consume_source"].(string); source == "" || source == ctx.Source.Card.Number {
+		return false
+	}
+	return true
+}
+
+func (b Card1121113LavaFortHellhound) OnConsume(ctx *EffectContext) error {
+	if !b.MatchesConsumption(ctx) {
 		return nil
 	}
 	candidates := append(ctx.Engine.friendlyUnits(ctx.PlayerID, true, nil), ctx.Engine.enemyUnits(ctx.PlayerID, true, func(card *CardInstance) bool {

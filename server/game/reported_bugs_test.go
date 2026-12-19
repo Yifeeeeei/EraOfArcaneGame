@@ -2022,14 +2022,28 @@ func TestHighRiskRemainingCompanionActivesAndAuras(t *testing.T) {
 func TestHighRiskItemSemanticsBatch(t *testing.T) {
 	t.Run("2011002 统御者之冠 clears load of newly summoned friendly companions", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
+		p := engine.State.Players[0]
+		p.Elements[model.ElementArcane] = 10
+		existing := placeUnit(baseCard(t, "1021001"), 0, 2, 0, engine)
 		crown := NewCardInstance(baseCard(t, "2011002"), 0, 1)
-		engine.State.Players[0].Equipment[0] = crown
-		companion := placeUnit(baseCard(t, "1021001"), 0, 1, 0, engine)
-
-		engine.triggerFieldEffectsWithData(TriggerOnUnitEnter, 0, companion, map[string]any{"entered_player": 0})
-
-		if totalLoad(companion) != 0 {
-			t.Fatalf("overlord crown should clear companion load, load=%v", effectiveElementsGain(companion))
+		p.Hand = []*CardInstance{crown}
+		if err := engine.HandleAction(0, ActionMessage{Action: "equip", Data: map[string]any{"instance_id": crown.InstanceID}}); err != nil {
+			t.Fatal(err)
+		}
+		for col := range 2 {
+			if col == 1 {
+				engine.moveEquipmentToGraveyard(0, 0, crown)
+			}
+			companion := NewCardInstance(baseCard(t, "1021001"), 0, 1)
+			p.Hand = []*CardInstance{companion}
+			if err := engine.HandleAction(0, ActionMessage{Action: "summon", Data: map[string]any{
+				"instance_id": companion.InstanceID, "col": col, "row": 0,
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			if totalLoad(companion) != 0 || totalLoad(existing) != 1 {
+				t.Fatalf("crown should affect only future summons, even after removal, col=%d", col)
+			}
 		}
 	})
 
@@ -2450,8 +2464,10 @@ func TestHighRiskItemSemanticsBatch(t *testing.T) {
 		eye := NewCardInstance(baseCard(t, "2111002"), 0, 1)
 		p0.Equipment[0] = eye
 
-		engine.triggerEffects(TriggerOnDamaged, eye, nil, map[string]any{"damage_element": model.ElementAir})
-		engine.triggerEffects(TriggerOnDamaged, eye, nil, map[string]any{"damage_element": model.ElementFire})
+		target := placeUnit(baseCard(t, "1021001"), 1, 1, 0, engine)
+		target.CurrentLife = 4
+		engine.ApplyDamage(DamageRequest{Target: target, Amount: 1, Element: model.ElementAir})
+		engine.ApplyDamage(DamageRequest{Target: target, Amount: 1, Element: model.ElementFire})
 		if eye.Statuses["火焰标记"] != 1 {
 			t.Fatalf("nur eye should count only fire damage, statuses=%v", eye.Statuses)
 		}
@@ -2461,7 +2477,7 @@ func TestHighRiskItemSemanticsBatch(t *testing.T) {
 		}
 	})
 
-	t.Run("2211002 嗜魔弓 binds winter skill and pays water for bow load on spell cast", func(t *testing.T) {
+	t.Run("2211002 嗜魔弓 binds winter skill and gains a mark for either player's spell", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
 		p0 := engine.State.Players[0]
 		bow := NewCardInstance(baseCard(t, "2211002"), 0, 1)
@@ -2469,7 +2485,7 @@ func TestHighRiskItemSemanticsBatch(t *testing.T) {
 		p0.Elements[model.ElementWater] = 1
 
 		engine.triggerEffects(TriggerOnEnter, bow, nil, nil)
-		engine.triggerFieldEffectsWithData(TriggerOnSpellCast, 0, readySkill(baseCard(t, "3021005"), 0), map[string]any{"cast_player": 0})
+		engine.triggerFieldEffectsWithData(TriggerOnSpellCast, 0, readySkill(baseCard(t, "3221001"), 0), map[string]any{"cast_player": 0})
 
 		if len(p0.SkillPool) != 0 {
 			t.Fatalf("winter bow bound skill should not enter skill pool, skill_pool=%+v", cardsToInfo(p0.SkillPool))
@@ -2481,7 +2497,7 @@ func TestHighRiskItemSemanticsBatch(t *testing.T) {
 			t.Fatalf("winter bow should place a mark without payment, pending=%+v elements=%v statuses=%v load=%v", engine.State.PendingAction, p0.Elements, bow.Statuses, effectiveElementsGain(bow))
 		}
 
-		engine.triggerFieldEffectsWithData(TriggerOnSpellCast, 0, readySkill(baseCard(t, "3021005"), 1), map[string]any{"cast_player": 1})
+		engine.triggerFieldEffectsWithData(TriggerOnSpellCast, 0, readySkill(baseCard(t, "3221001"), 1), map[string]any{"cast_player": 1})
 		if engine.State.PendingAction != nil || bow.Statuses[winterBowWaterMark] != 2 {
 			t.Fatalf("enemy spell should also place a winter bow mark, pending=%+v statuses=%v", engine.State.PendingAction, bow.Statuses)
 		}
@@ -7213,7 +7229,7 @@ func TestSkillPendingChoiceEffects(t *testing.T) {
 	t.Run("healing spell can target and heal the hero", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
 		p0 := engine.State.Players[0]
-		p0.Hero = NewCardInstance(baseCard(t, "4311002"), 0, 1)
+		p0.Hero = placeUnit(baseCard(t, "4311002"), 0, 1, 1, engine)
 		p0.Hero.CurrentLife = 3
 		skill := readySkill(baseCard(t, "3521001"), 0)
 		p0.Skills[0] = skill
@@ -8421,8 +8437,8 @@ func TestUtilityScrollAndForesightEffects(t *testing.T) {
 		}}); err != nil {
 			t.Fatalf("resolve soul devour: %v", err)
 		}
-		if p1.Skills[0].Statuses[StatusWeaken] != 1 || p1.Skills[1].Statuses[StatusWeaken] != 1 {
-			t.Fatalf("soul devour should weaken selected skills, s0=%v s1=%v", p1.Skills[0].Statuses, p1.Skills[1].Statuses)
+		if p1.Skills[0].Statuses[StatusWeaken] != 2 || p1.Skills[1].Statuses[StatusWeaken] != 1 {
+			t.Fatalf("soul devour must distribute all three layers, s0=%v s1=%v", p1.Skills[0].Statuses, p1.Skills[1].Statuses)
 		}
 	})
 }
@@ -11032,7 +11048,7 @@ func TestHighRiskCompanionAndHeroSemantics(t *testing.T) {
 		}
 	})
 
-	t.Run("hero passive cards participate in field triggers", func(t *testing.T) {
+	t.Run("No Face checks the field once at prayer, never on entry", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
 		p0 := engine.State.Players[0]
 		noFace := NewCardInstance(baseCard(t, "4011002"), 0, 1)
@@ -11043,8 +11059,12 @@ func TestHighRiskCompanionAndHeroSemantics(t *testing.T) {
 
 		engine.triggerFieldEffectsWithData(TriggerOnUnitEnter, 0, entering, map[string]any{"entered_player": 0})
 
+		if noFace.CurrentLife != noFace.Card.Life {
+			t.Fatal("matching friendly entry should no longer hurt No Face")
+		}
+		engine.triggerPrayerAbilities(0)
 		if noFace.CurrentLife != noFace.Card.Life-1 {
-			t.Fatalf("No Face should damage its hero on same-element friendly entry, life=%d", noFace.CurrentLife)
+			t.Fatalf("matching categories should cause one point at prayer, life=%d", noFace.CurrentLife)
 		}
 	})
 

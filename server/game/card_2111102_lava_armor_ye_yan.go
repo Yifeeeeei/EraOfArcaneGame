@@ -8,12 +8,19 @@ func (Card2111102LavaArmorYeYan) ID() string { return "2111102" }
 
 func (Card2111102LavaArmorYeYan) Name() string { return "熔岩魔甲 业炎" }
 
-func (Card2111102LavaArmorYeYan) OnSpellHitBeforeDamage(ctx *EffectContext) error {
+func (Card2111102LavaArmorYeYan) MatchesIncomingHit(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.ExtraData == nil {
-		return nil
+		return false
 	}
 	attacker, ok := ctx.ExtraData["attacker"].(int)
 	if !ok || !ctx.Engine.isEnemy(ctx.PlayerID, attacker) || !ctx.Engine.cardStillOnField(ctx.Source) {
+		return false
+	}
+	return true
+}
+
+func (b Card2111102LavaArmorYeYan) OnSpellHitBeforeDamage(ctx *EffectContext) error {
+	if !b.MatchesIncomingHit(ctx) {
 		return nil
 	}
 	armor := ctx.Source
@@ -134,9 +141,7 @@ func (e *Engine) equipCardFromHandOrDeckFree(playerID int, number string) *CardI
 			e.shuffleDeck(playerID)
 		}
 		e.emit(GameEvent{Type: "equip", Player: -1, Data: map[string]any{"player": playerID, "card": cardToInfo(card), "slot": slot, "free": true}})
-		e.triggerEffects(TriggerOnEquip, card, nil, nil)
-		e.triggerEffects(TriggerOnEnter, card, nil, nil)
-		e.notifyCardEntered(playerID, card, map[string]any{"entered_player": playerID, "equipped": true, "free": true})
+		e.notifyCardEntered(playerID, card, map[string]any{"entered_player": playerID, "equipped": true, "free": true}, TriggerOnEquip, TriggerOnEnter)
 		return nil
 	}
 	if _, _, err := prepareEquipmentPlacement(ps, card, ""); err == nil {

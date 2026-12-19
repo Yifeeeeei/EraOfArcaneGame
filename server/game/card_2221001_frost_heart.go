@@ -6,6 +6,11 @@ func (Card2221001FrostHeart) ID() string { return "2221001" }
 
 func (Card2221001FrostHeart) Name() string { return "冰霜之心" }
 
+func (Card2221001FrostHeart) MatchesIncomingHit(ctx *EffectContext) bool {
+	damage, _ := ctx.ExtraData["damage_ptr"].(*int)
+	return isEnemySpellCast(ctx) && damage != nil
+}
+
 func (Card2221001FrostHeart) OnSpellHitBeforeDamage(ctx *EffectContext) error {
 	damage, _ := ctx.ExtraData["damage_ptr"].(*int)
 	if !isEnemySpellCast(ctx) || damage == nil {

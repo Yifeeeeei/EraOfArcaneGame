@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>奥术纪元 · 大厅</title>
     <link rel="icon" href="/favicon.ico" />
     <link rel="stylesheet" href="css/main.css" />
@@ -10,8 +10,11 @@
     <script src="vendor/vue.global.prod.js"></script>
     <script src="assets/card-art-index.js"></script>
     <script src="js/arcane-ui.js"></script>
+    <script src="js/arcane-audio.js" data-music="throne"></script>
+    <script src="js/tutorial.js"></script>
     <script src="js/deck-store.js"></script>
     <script src="js/match-sessions.js"></script>
+    <script src="js/room-ui.js"></script>
     <script src="js/preconstructed-picker.js"></script>
   </head>
   <body class="lobby-page">
@@ -23,7 +26,7 @@
         >
         <nav class="site-nav">
           <a href="/" class="active">大厅</a><a href="/decks.html">卡组与图鉴</a
-          ><a href="https://yifeeeeei.github.io/EraOfArcane/world/" target="_blank" rel="noopener">设定集 ↗</a><a href="/card-test.html">测试台</a
+          ><a href="/replays.html">战斗记录</a><a href="https://yifeeeeei.github.io/EraOfArcane/world/" target="_blank" rel="noopener">设定集 ↗</a><a href="/card-test.html">测试台</a
           ><button
             class="btn icon-btn"
             data-open-settings
@@ -34,29 +37,41 @@
         </nav>
       </header>
       <main v-if="!mode" class="mode-home">
-        <div class="eyebrow">ERA OF ARCANE</div>
-        <h1>奥术纪元</h1>
-        <div class="welcome-rule"></div>
-        <p class="release-label">基础包 · 王权纷争</p>
+        <header class="hall-title">
+          <div class="eyebrow">ERA OF ARCANE</div>
+          <h1>奥术纪元</h1>
+          <div v-if="savedMatches.length" class="hall-resume">
+            <span>房间 {{ savedMatches[0].room }} · {{ savedMatches[0].player_name }}</span>
+            <button class="btn btn-primary" @click="resumeMatch(savedMatches[0])">返回对局</button>
+            <button class="mini-btn" @click="forgetMatch(savedMatches[0])" aria-label="移除对局记录">×</button>
+          </div>
+          <p v-else class="release-label">基础包 · 王权纷争</p>
+          <div v-if="error" class="notice-error" role="alert">{{ error }}</div>
+        </header>
         <nav class="mode-choices" aria-label="选择游戏模式">
           <button class="mode-choice" data-mode="multiplayer" @click="openMode('multiplayer')">
+            <img class="mode-art" src="assets/hall/4111103.webp" alt="" fetchpriority="high">
             <span class="mode-number" aria-hidden="true">I</span>
-            <span class="mode-copy"><small>DUEL</small><strong>多人对战</strong><span>创建对局 · 加入房间 · 观战</span></span>
-            <span class="mode-arrow" aria-hidden="true">→</span>
+            <span class="mode-copy"><small>DUEL</small><strong>多人对战</strong><span>单挑 · 组队 · 观战</span></span>
           </button>
           <button class="mode-choice" data-mode="solo" data-solo-open @click="openMode('solo')">
+            <img class="mode-art" src="assets/hall/4211003.webp" alt="" fetchpriority="high">
             <span class="mode-number" aria-hidden="true">II</span>
-            <span class="mode-copy"><small>PRACTICE</small><strong>单人模式</strong><span>选择预组对手，磨炼你的卡组</span></span>
-            <span class="mode-arrow" aria-hidden="true">→</span>
+            <span class="mode-copy"><small>PRACTICE</small><strong>单人模式</strong><span>挑选对手，磨炼卡组</span></span>
           </button>
-          <button class="mode-choice" data-mode="tutorial" @click="openMode('tutorial')">
+          <a class="mode-choice" data-mode="adventure" href="/adventure.html">
+            <img class="mode-art" src="assets/adventure/bridge.webp" alt="">
             <span class="mode-number" aria-hidden="true">III</span>
-            <span class="mode-copy"><small>FIRST STEPS</small><strong>新手教程</strong><span>从第一张牌开始，完成一场真正的对局</span></span>
-            <span class="mode-arrow" aria-hidden="true">→</span>
+            <span class="mode-copy"><small>ADVENTURE</small><strong>冒险模式</strong><span>三卷旅程 · 单人战役</span></span>
+          </a>
+          <button class="mode-choice" data-mode="tutorial" @click="openMode('tutorial')">
+            <img class="mode-art" src="assets/hall/4511103.webp" alt="" fetchpriority="high">
+            <span class="mode-number" aria-hidden="true">IV</span>
+            <span class="mode-copy"><small>FIRST STEPS</small><strong>新手教程</strong><span>四堂实战课 · 从入门到进阶</span></span>
           </button>
         </nav>
       </main>
-      <main v-else class="lobby-layout" :class="{'lobby-layout--tutorial':mode==='tutorial'}">
+      <main v-else class="lobby-layout" :class="{'lobby-layout--tutorial':mode==='tutorial','lobby-layout--rooms':mode==='multiplayer'}">
         <section class="lobby-welcome">
           <button class="mode-back" @click="openMode('')">← 返回大厅</button>
           <div class="eyebrow">ERA OF ARCANE</div>
@@ -148,51 +163,63 @@
             <div v-if="error" class="notice-error" role="alert">
               {{ error }}
             </div>
-            <label v-if="mode==='multiplayer'" class="room-format">
-              对局规模
-              <select class="input-field" v-model="roomMode" aria-label="对局规模">
+            <div v-if="mode==='multiplayer' && options" class="room-config">
+              <label>对局规模<select v-model="roomMode" aria-label="对局规模">
                 <option value="1v1">1v1 · 单挑</option>
                 <option value="2v2">2v2 · 组队</option>
-              </select>
-            </label>
+              </select></label>
+              <label>自定房间号<input class="input-field" aria-label="自定房间号" v-model.trim="customRoom"
+                inputmode="numeric" maxlength="4" placeholder="留空随机 · 4 位" /></label>
+              <label>游戏版本<select v-model="version" aria-label="游戏版本">
+                <option v-for="v in options.versions" :key="v">{{v}}</option>
+              </select></label>
+              <span class="version-coverage">允许卡包<br><b>{{versionsIncluded}}</b></span>
+              <label>回合时间<select v-model="turnSeconds" aria-label="回合时间">
+                <option v-for="s in options.turn_seconds" :key="s" :value="s">{{s ? s+' 秒' : '不限'}}</option>
+              </select></label>
+              <label>断线超时<select v-model="disconnectSeconds" aria-label="断线超时">
+                <option v-for="s in options.disconnect_seconds" :key="s" :value="s">{{s ? s+' 秒' : '不限'}}</option>
+              </select></label>
+              <small v-if="turnSeconds || disconnectSeconds" class="room-guidance">
+                <template v-if="turnSeconds">起手超时保留，出牌超时结束回合。防御限 30 秒，其他待选独立计时 {{ turnSeconds }} 秒，超时判负。</template>
+                <template v-if="disconnectSeconds">断线 {{disconnectSeconds}} 秒未返回判负。</template>
+                <template v-if="roomMode==='2v2'">组队判负仅淘汰超时席位。</template>
+              </small>
+            </div>
+            <div v-else-if="mode==='multiplayer' && optionsError" class="notice-error">{{optionsError}}
+              <button class="mini-btn" @click="loadOptions">重试</button>
+            </div>
             <button
               v-if="mode==='multiplayer'"
               class="btn btn-primary enter-match"
               @click="createRoom(false)"
-              :disabled="busy || !selectedDeck"
+              :disabled="busy || !selectedDeck || !options"
             >
               {{ busy?'正在准备…':'创建对局' }}
             </button>
-            <div v-if="mode==='multiplayer'" class="join-inline">
-              <input
-                class="input-field"
-                v-model.trim="joinRoomID"
-                aria-label="房间号"
-                placeholder="输入房间号"
-                @keydown.enter="joinRoom()"
-              /><button
-                class="btn"
-                @click="joinRoom()"
-                :disabled="busy || !selectedDeck"
-              >
-                加入</button
-              ><button
-                class="btn"
-                @click="joinRoom({spectator:true})"
-                :disabled="busy"
-              >
-                观战
-              </button>
-            </div>
           </div>
           <section v-else class="tutorial-entry surface" data-tutorial-menu>
-            <div class="eyebrow">YOUR FIRST DUEL</div>
-            <h2>认识你的第一场对局</h2>
-            <p>从牌面、元素和负载开始，亲手召唤伙伴、学习技能、进行法术攻防，直到击败敌方人物。</p>
-            <ol class="tutorial-outline"><li>认识战场与卡牌</li><li>取得元素，建立自己的场面</li><li>学习法术，完成进攻与防御</li><li>掌握回合流程，赢得对局</li></ol>
-            <p class="muted">按提示逐步操作，无需准备卡组。</p>
-            <div v-if="error" class="notice-error" role="alert">{{ error }}</div>
-            <button class="btn btn-primary enter-match" data-tutorial-start @click="startTutorial" :disabled="busy">{{ busy ? '正在准备…' : '开始教程' }}</button>
+            <div class="lesson-list">
+              <div class="lesson-heading">实战课程 <span>已完成 {{ completedLessons.length }} / {{ lessons.length }}</span></div>
+              <button v-for="(item,index) in lessons" :key="item.id" class="lesson-row" :disabled="busy"
+                :data-tutorial-lesson="item.id" :aria-pressed="lesson.id===item.id" @click="chooseLesson(index)">
+                <span class="lesson-number">{{ item.numeral }}</span>
+                <span><strong>{{ item.title }}</strong><small>{{ item.topics }}</small></span>
+                <span class="lesson-mark" v-if="completedLessons.includes(item.id)" aria-label="已完成">✓</span>
+              </button>
+            </div>
+            <article class="lesson-preview" :key="lesson.id">
+              <div class="lesson-scene">
+                <img v-if="cards[lesson.art]" v-bind="artAttrs(cards[lesson.art])" alt="" @error="imageError">
+                <div><small>第{{ ['一','二','三','四'][lessonIndex] }}课　·　{{ lesson.hero }}</small>
+                  <h2>{{ lesson.title }}</h2></div>
+              </div>
+              <p>{{ lesson.intro }}</p>
+              <div v-if="error" class="notice-error" role="alert">{{ error }}</div>
+              <footer><span>使用教学牌组</span>
+                <button class="btn btn-primary" data-tutorial-start @click="startTutorial" :disabled="busy">{{ busy ? '正在准备…' : completedLessons.includes(lesson.id) ? '再练一次' : '开始练习' }}</button>
+              </footer>
+            </article>
           </section>
         </section>
         <section v-if="mode==='multiplayer'" class="room-browser surface">
@@ -209,6 +236,30 @@
               刷新
             </button>
           </div>
+            <div class="join-inline">
+              <input
+                class="input-field"
+                v-model.trim="joinRoomID" :disabled="busy" @input="joinError=''"
+                aria-label="房间号"
+                inputmode="numeric"
+                placeholder="输入房间号"
+                @keydown.enter="joinRoom()"
+              /><button
+                class="btn"
+                @click="joinRoom()"
+                :disabled="busy || !selectedDeck"
+              >
+                加入</button
+              ><button
+                class="btn"
+                @click="joinRoom({spectator:true})"
+                :disabled="busy"
+              >
+                观战
+              </button>
+            </div>
+            <small class="room-guidance" v-if="selectedRoom">{{selectedRoom.mode}} · {{roomRules(selectedRoom)}}</small>
+          <div v-if="joinError" class="notice-error" role="alert">{{joinError}}</div>
           <div v-if="roomError" class="notice-error" role="alert">
             {{ roomError }}
           </div>
@@ -227,8 +278,8 @@
                   v-if="room.spectator_count"
                 >
                   · {{ room.spectator_count }} 观战</span
-                ></small
-              >
+                ></small>
+              <small v-if="room.version" class="room-rules">{{roomRules(room)}}</small>
             </div>
             <span
               class="tag"
@@ -246,7 +297,7 @@
                 加入</button
               ><button
                 class="mini-btn"
-                @click="joinRoomID=room.id;joinRoom({spectator:true})"
+                @click="joinRoomID=room.id;joinRoom({spectator:true})" :disabled="busy"
               >
                 观战
               </button>
@@ -265,8 +316,11 @@
           <div v-if="selectedSoloHero" :key="selectedSoloId" class="solo-opponent-cover">
             <img v-bind="artAttrs(selectedSoloHero)" @error="imageError" :alt="selectedSoloHero.name">
           </div>
-          <p class="solo-description">{{ selectedSoloOpponent?.description }}</p>
-          <p v-if="!selectedDeck" class="muted solo-caption">请先在左侧选择出战卡组。</p>
+          <p class="solo-description" aria-live="polite">
+            {{ selectedSoloOpponent?.description }}
+            <span v-if="selectedSoloOpponent?.enhancement" class="solo-enhancement">{{ selectedSoloOpponent.enhancement }}</span>
+          </p>
+          <p v-if="!selectedDeck" class="muted solo-caption">请先选择出战卡组。</p>
           <button class="btn btn-primary enter-match" @click="createRoom(true)" :disabled="busy || !selectedDeck || !selectedSoloOpponent" data-solo-start>{{ busy ? '正在准备…' : '开始单人对局' }}</button>
         </section>
       </main>
@@ -301,7 +355,7 @@
         </section>
       </div>
       <footer class="lobby-footer">
-        <span>ERA OF ARCANE</span><span>{{ decks.length }} 套本地卡组</span>
+        <span>ERA OF ARCANE</span><a href="/decks.html">{{ decks.length }} 套本地卡组 ↗</a>
       </footer>
     </div>
     <script src="js/bot-profiles.js"></script>

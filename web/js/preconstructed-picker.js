@@ -58,6 +58,7 @@
           catalog.value = await ArcaneUI.request(
             "/assets/preconstructed-decks.json",
             {
+              cache: "no-cache",
               signal: controller.signal,
             },
           );

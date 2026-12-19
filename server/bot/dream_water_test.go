@@ -76,6 +76,15 @@ func TestDreamLearnsMindWhenDiscountAndRefreshAreBudgeted(t *testing.T) {
 	if d.learnValue(mind) <= 0 {
 		t.Fatal("the spring, mage and two paid casts fit the schedule")
 	}
+	d.You.Pool = []*card{mind}
+	d.nextWater, d.available["水"] = 7, 6
+	if d.learnValue(mind) > 0 {
+		t.Fatal("at full learning cost the spring would consume next turn's second cast")
+	}
+	mind.LearnCost["水"] = 5
+	if d.learnValue(mind) <= 0 {
+		t.Fatal("the enhanced learning discount leaves one water for the spring now")
+	}
 }
 
 func TestDreamUsesCheapSpellToCompleteAnExposedHeroFinish(t *testing.T) {
@@ -100,6 +109,41 @@ func TestDreamUsesCheapSpellToCompleteAnExposedHeroFinish(t *testing.T) {
 	d = next(t, e, p, 0)
 	if d.Action.Action != "cast_spell" || d.Action.Data["instance_id"] != mind.InstanceID {
 		t.Fatalf("the remaining water should pay for mind sea: %+v", d)
+	}
+}
+
+func TestDreamHoldsBlockedMindUntilWendyCanFundASecondCast(t *testing.T) {
+	e := scenario(t)
+	mind := put(t, e, dreamMind, 0, 0, 0)
+	mind.Statuses["使用费用水-1"] = 1
+	e.State.Players[0].Hero.IsHorizontal = true
+	e.State.Players[0].Elements["水"] = 4
+	guard := put(t, e, dreamRivers, 1, 0, 0)
+	guard.PowerBonus = 8
+	e.State.Players[1].Elements["水"] = 1
+	p, _ := NewForProfile(DreamWaterProfileID)
+	if d := next(t, e, p, 0); d.Action.Action != "end_turn" {
+		t.Fatalf("do not waste the opening cast into a known defense: %+v", d)
+	}
+	wendy := put(t, e, dreamWendy, 0, 0, 2)
+	wendy.IsHorizontal = true
+	if d := next(t, e, p, 0); d.Action.Action != "end_turn" {
+		t.Fatalf("the reset alone is not enough to afford another cast: %+v", d)
+	}
+	e.State.Players[0].Elements["水"] = 6
+	cast := next(t, e, p, 0)
+	if cast.Action.Action != "cast_spell" || cast.Action.Data["instance_id"] != mind.InstanceID {
+		t.Fatalf("the second cast is funded, start the chain: %+v", cast)
+	}
+	if err := e.HandleAction(0, cast.Action); err != nil {
+		t.Fatal(err)
+	}
+	reset := next(t, e, p, 0)
+	if err := e.HandleAction(0, reset.Action); err != nil {
+		t.Fatal(err)
+	}
+	if mind.IsHorizontal || wendy.UsedThisTurn != 1 || e.State.Players[0].Elements["水"] != 2 {
+		t.Fatalf("the spell must be ready before the defense window: %+v", reset)
 	}
 }
 
@@ -131,7 +175,7 @@ func TestDreamSeeksWallKeeperOnlyUnderSpellPressure(t *testing.T) {
 	}
 }
 
-func TestDreamCanCombineTwoDedicatedDefensesInDuel(t *testing.T) {
+func TestDreamUsesOneDedicatedDefenseToBoostAnotherInDuel(t *testing.T) {
 	e := scenario(t)
 	e.State.CurrentTurn = 1
 	defender := e.State.Players[0]
@@ -149,8 +193,10 @@ func TestDreamCanCombineTwoDedicatedDefensesInDuel(t *testing.T) {
 	}
 	p, _ := NewForProfile(DreamWaterProfileID)
 	d := next(t, e, p, 0)
-	if mains, ok := d.Action.Data["skill_ids"].([]any); d.Action.Action != "defend" || !ok || len(mains) != 2 {
-		t.Fatalf("the only adequate defense uses both main spells: %+v", d)
+	mains, _ := d.Action.Data["skill_ids"].([]any)
+	boosts, _ := d.Action.Data["boost_ids"].([]any)
+	if d.Action.Action != "defend" || len(mains) != 1 || len(boosts) != 1 || mains[0] == boosts[0] {
+		t.Fatalf("the only adequate defense uses one main and one boost: %+v", d)
 	}
 	if err := e.HandleAction(0, d.Action); err != nil {
 		t.Fatal(err)
@@ -191,7 +237,7 @@ func TestDreamRetainsPaymentForDefenseAfterIceDissolve(t *testing.T) {
 		}
 	}
 	if defender.Hero.CurrentLife != 1 || defender.Hero.Statuses[game.StatusStun] != 0 {
-		t.Fatal("the reaction and both main defenses should prevent the hit")
+		t.Fatal("the reaction, one main defense and its boost should prevent the hit")
 	}
 }
 
@@ -271,7 +317,7 @@ func TestDreamChangesRangeTowardRemainingLoads(t *testing.T) {
 }
 
 func TestSharedDefenseValuesFreezeAndSpellsWithEffectDamage(t *testing.T) {
-	for _, profile := range []string{ProfileID, ThunderlightProfileID, DawnProfileID, DreamWaterProfileID} {
+	for _, profile := range []string{ProfileID, ThunderlightProfileID, DawnProfileID, DreamWaterProfileID, CorrosionProfileID, RedMoonProfileID} {
 		for _, number := range []string{"3221108", "3121111"} {
 			t.Run(profile+"/"+number, func(t *testing.T) {
 				e := scenario(t)

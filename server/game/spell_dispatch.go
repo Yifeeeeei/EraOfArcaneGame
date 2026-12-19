@@ -6,6 +6,11 @@ package game
 func (e *Engine) dispatchPreparedSpell(spell *SpellCast, data map[string]any, virtual bool) {
 	playerID, skill, target := spell.AttackerID, spell.Skill, spell.Target
 	e.capturePriorSpellCasts(spell)
+	// Count each paid use once, even if a later counter cancels the attack.
+	// Snapshot the main attack first so a same-number boost cannot buff it.
+	for _, boost := range spell.BoostSkills {
+		e.recordSpellUse(playerID, boost, false)
+	}
 	if isSorcerySkill(skill.Card) {
 		resolve := func() {
 			e.runResolution("sorcery", func() {
@@ -30,14 +35,14 @@ func (e *Engine) dispatchPreparedSpell(spell *SpellCast, data map[string]any, vi
 		if e.State.PendingSpell == nil {
 			return
 		}
-		if !e.spellAllowsDefense(playerID, skill, target) {
+		if !e.spellAllowsDefense(playerID, target) {
 			e.resolvePendingSpellHit()
 			return
 		}
 		e.openDefenseWindow()
 	}
 	resumeDefense := func() {
-		if e.spellAllowsDefense(playerID, skill, target) {
+		if e.spellAllowsDefense(playerID, target) {
 			e.State.ResumePhase = PhaseDefenseWindow
 		}
 	}

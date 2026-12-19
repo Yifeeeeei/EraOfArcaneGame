@@ -6,6 +6,10 @@ func (Card1511102LoneStarSoul) ID() string { return "1511102" }
 
 func (Card1511102LoneStarSoul) Name() string { return "孤星之魂 凯拉莫将军" }
 
+func (Card1511102LoneStarSoul) MatchesDamage(ctx *EffectContext, event DamageEvent) bool {
+	return event.SourcePlayer >= 0 && ctx.Engine.isEnemy(ctx.PlayerID, event.SourcePlayer) && len(adjacentFriendlyCompanions(ctx)) == 0
+}
+
 func (Card1511102LoneStarSoul) DamageScope() DamageScope { return DamageSelf }
 
 func (Card1511102LoneStarSoul) OnDamaged(ctx *EffectContext, event DamageEvent) error {

@@ -1,5 +1,25 @@
 package game
 
+import (
+	"fmt"
+	"slices"
+)
+
+// Death handlers retain the departed field object. The graveyard holds a
+// separate clean card with the same instance ID.
+func (ps *PlayerState) graveyardCard(instanceID string) *CardInstance {
+	for _, card := range ps.Graveyard {
+		if card != nil && card.InstanceID == instanceID {
+			return card
+		}
+	}
+	return nil
+}
+
+func revivableCompanion(card *CardInstance) bool {
+	return maxLife(card) > 0 && card.Card.IsCompanion()
+}
+
 func (e *Engine) reviveCompanionFromGraveyard(playerID int, instanceID string) bool {
 	return e.reviveCompanionFromGraveyardWithLife(playerID, instanceID, 0, true)
 }
@@ -10,51 +30,84 @@ func (e *Engine) reviveCompanionFromGraveyardAtOneLife(playerID int, instanceID 
 
 func (e *Engine) reviveCompanionFromGraveyardWithLife(playerID int, instanceID string, life int, payCost bool) bool {
 	ps := e.State.Players[playerID]
-	pos := ps.FindEmptyPosition()
-	if pos == nil {
+	if pos := ps.FindEmptyPosition(); pos != nil {
+		return e.reviveCompanionFromGraveyardWithLifeAtPosition(playerID, instanceID, life, payCost, *pos)
+	}
+	// On a full board only a devoured unit can supply a destination.
+	card := ps.graveyardCard(instanceID)
+	if !revivableCompanion(card) || payCost && !e.canPayCost(ps, card.Card.ElementsCost) {
 		return false
 	}
-	return e.reviveCompanionFromGraveyardWithLifeAtPosition(playerID, instanceID, life, payCost, *pos)
+	revive := revival{card: card, life: life}
+	if payCost {
+		revive.cost = card.Card.ElementsCost
+	}
+	return e.choosePaidEffectEntry(playerID, card, nil, nil, "revive_position", "选择复活位置",
+		revive.cost, map[string]any{"reviving_instance_id": instanceID},
+		func(pos Position, materials []*CardInstance, data map[string]any) error {
+			return e.commitRevival(playerID, revive, pos, materials, data)
+		})
 }
 
 func (e *Engine) reviveCompanionFromGraveyardWithLifeAtPosition(playerID int, instanceID string, life int, payCost bool, pos Position) bool {
+	var cost map[string]int
+	if payCost {
+		card := e.State.Players[playerID].graveyardCard(instanceID)
+		if !revivableCompanion(card) {
+			return false
+		}
+		cost = card.Card.ElementsCost
+	}
+	return e.reviveCompanionAtPosition(playerID, instanceID, life, pos, cost, nil)
+}
+
+// A fixed destination still requires devour, including when the elemental
+// cost is waived. No-devour revivals continue to resolve synchronously.
+func (e *Engine) reviveCompanionAtPosition(playerID int, instanceID string, life int, pos Position, cost map[string]int, data map[string]any) bool {
 	ps := e.State.Players[playerID]
-	if !pos.Valid() || ps.Units[pos.Col][pos.Row] != nil {
+	card := ps.graveyardCard(instanceID)
+	if !pos.Valid() || !revivableCompanion(card) || cost != nil && !e.canPayCostForAction(ps, cost, ActionMessage{Data: data}) {
 		return false
 	}
-	for i, card := range ps.Graveyard {
-		if card == nil || card.InstanceID != instanceID || !card.Card.IsCompanion() {
-			continue
-		}
-		if payCost {
-			if !e.canPayCost(ps, card.Card.ElementsCost) {
-				return false
-			}
-			e.payCostForAction(ps, card.Card.ElementsCost, ActionMessage{})
-		}
-		ps.Graveyard = append(ps.Graveyard[:i], ps.Graveyard[i+1:]...)
-		if life > 0 {
-			card.CurrentLife = life
-		} else {
-			card.CurrentLife = max(card.CurrentLife, card.Card.Life)
-		}
-		card.IsHorizontal = true
-		card.Position = &pos
-		ps.Units[pos.Col][pos.Row] = card
-		e.ApplySummonModifiersOnEnter(card)
-		e.emit(GameEvent{Type: "summon", Player: -1, Data: map[string]any{
-			"player":   playerID,
-			"card":     cardToInfo(card),
-			"position": &pos,
-			"elements": ps.Elements,
-		}})
-		e.triggerEffects(TriggerOnEnter, card, nil, nil)
-		enterData := map[string]any{"entered_player": playerID}
-		e.notifyCardEntered(playerID, card, enterData)
-		e.triggerAllFields(TriggerOnUnitEnter, playerID, card, enterData)
-		return true
+	revive := revival{card: card, life: life, cost: cost}
+	return e.chooseDevourForPosition(playerID, card, pos, func(materials []*CardInstance) error {
+		return e.commitRevival(playerID, revive, pos, materials, data)
+	})
+}
+
+type revival struct {
+	card           *CardInstance
+	life           int // zero restores full life
+	cost           map[string]int
+	exileEquipment *CardInstance
+}
+
+// The choice helpers validate the destination and materials. Recheck the
+// original graveyard visit and any reserved equipment before spending either.
+func (e *Engine) commitRevival(playerID int, revive revival, pos Position, materials []*CardInstance, data map[string]any) error {
+	ps, card := e.State.Players[playerID], revive.card
+	index := slices.Index(ps.Graveyard, card)
+	if index < 0 || !revivableCompanion(card) {
+		return fmt.Errorf("复活目标已经失效")
 	}
-	return false
+	source := revive.exileEquipment
+	if source != nil && (!slices.Contains(ps.Equipment[:], source) || slices.Contains(materials, source)) {
+		return fmt.Errorf("复活所需的装备已经失效")
+	}
+	if revive.cost != nil && !e.payCostForAction(ps, revive.cost, ActionMessage{Data: data}) {
+		return fmt.Errorf("复活的支付费用无效")
+	}
+	if source != nil {
+		e.removeEquipmentFromGame(playerID, source.InstanceID)
+	}
+	ps.Graveyard = slices.Delete(ps.Graveyard, index, index+1)
+	deaths := e.spendEntryDevour(playerID, materials)
+	card.CurrentLife = maxLife(card)
+	if revive.life > 0 {
+		card.CurrentLife = min(revive.life, card.CurrentLife)
+	}
+	e.commitCompanionEntry(playerID, card, pos, true, map[string]any{"elements": ps.Elements}, deaths...)
+	return nil
 }
 
 func (e *Engine) removeEquipmentFromGame(playerID int, instanceID string) bool {

@@ -23,7 +23,7 @@ func (e *Engine) decisionSpellTargetsInArea(ps *PlayerState, skill *CardInstance
 		for col := 0; col < 3; col++ {
 			unit := e.State.Players[owner].Units[col][row]
 			target := SpellTarget{Type: "unit", Position: Position{Col: col, Row: row}, Area: area}
-			if unit == nil && e.spellAreaForTarget(skill, target) != SpellAreaSplashCross {
+			if unit == nil && e.spellAreaForTarget(skill, target) == SpellAreaSingle && e.destructibleTerrainAt(owner, target.Position) == nil {
 				continue
 			}
 			if own || e.isTeamGame() {
@@ -53,27 +53,28 @@ func (e *Engine) decisionSpellTargetsInArea(ps *PlayerState, skill *CardInstance
 					damage := e.effectiveSpellDamage(player, skill, max(0, attack+1), nil, affected)
 					base.StrongerImpacts = e.decisionSpellImpacts(player, skill, damage, affected)
 				}
-				targets = append(targets, base)
-				if own || !e.hasNextDriveSpellExtraTarget(ps, skill) {
+				targets = append(targets, e.withDecisionTerrainHits(player, owner, skill, variant, base, considerBuff))
+				if own || !(spellOffersExtraTarget(skill) || e.hasNextDriveSpellExtraTarget(ps, skill)) {
 					continue
 				}
 				for _, extra := range e.getAllFieldCards(e.State.Players[owner]) {
 					if extra.Position == nil {
 						continue
 					}
-					t := SpellTarget{Type: "unit", Position: *extra.Position}
+					t := SpellTarget{Type: "unit", Position: *extra.Position, OwnerID: variant.OwnerID}
 					if e.validateSpellExtraTargetForSkill(player, skill, variant, t, e.skillHasPierce(player, skill)) != nil {
 						continue
 					}
 					expanded := base
 					expanded.ExtraTarget = extra.Position
-					group := append(append([]*CardInstance{}, affected...), extra)
-					expanded.Impacts = e.decisionSpellImpacts(player, skill, base.Damage, group)
+					group := e.spellHitUnits(player, owner, skill, variant, []SpellTarget{t})
+					expanded.Damage = e.effectiveSpellDamage(player, skill, max(0, attack), nil, group)
+					expanded.Impacts = e.decisionSpellImpacts(player, skill, expanded.Damage, group)
 					if considerBuff {
 						damage := e.effectiveSpellDamage(player, skill, max(0, attack+1), nil, group)
 						expanded.StrongerImpacts = e.decisionSpellImpacts(player, skill, damage, group)
 					}
-					targets = append(targets, expanded)
+					targets = append(targets, e.withDecisionTerrainHits(player, owner, skill, variant, expanded, considerBuff))
 				}
 			}
 		}
@@ -81,19 +82,35 @@ func (e *Engine) decisionSpellTargetsInArea(ps *PlayerState, skill *CardInstance
 	return targets
 }
 
+func (e *Engine) withDecisionTerrainHits(player, owner int, skill *CardInstance, target SpellTarget, choice DecisionTarget, considerBuff bool) DecisionTarget {
+	if e.State.Players[owner].Terrain == ([3][3]*CardInstance{}) {
+		return choice
+	}
+	var extras []SpellTarget
+	if choice.ExtraTarget != nil {
+		extras = []SpellTarget{{Type: "unit", Position: *choice.ExtraTarget, OwnerID: &owner}}
+	}
+	for _, hit := range e.spellTerrainImpacts(player, owner, skill, target, extras) {
+		if len(choice.Impacts) == 0 {
+			choice.Damage = 0
+		}
+		impact := DecisionImpact{InstanceID: hit.card.InstanceID, Destroyed: true}
+		choice.Impacts = append(choice.Impacts, impact)
+		if considerBuff {
+			choice.StrongerImpacts = append(choice.StrongerImpacts, impact)
+		}
+	}
+	return choice
+}
+
 func (e *Engine) decisionTargetVariants(player int, skill *CardInstance, target SpellTarget) []SpellTarget {
 	if e.spellAreaForTarget(skill, target) != SpellAreaSquare {
 		return []SpellTarget{target}
 	}
 	var targets []SpellTarget
-	for col := 0; col < 2; col++ {
-		for row := 0; row < 2; row++ {
-			pos := Position{Col: col, Row: row}
-			copy := target
-			copy.AreaOrigin = &pos
-			if e.validateSpellTarget(player, skill, copy) == nil {
-				targets = append(targets, copy)
-			}
+	for _, square := range e.occupiedSquares(e.targetBoard(player, target), skill, target) {
+		if e.validateSpellTarget(player, skill, square) == nil {
+			targets = append(targets, square)
 		}
 	}
 	return targets

@@ -10,6 +10,12 @@ func (Card2421102RoseWhip) ID() string { return "2421102" }
 
 func (Card2421102RoseWhip) Name() string { return "蔷薇之鞭" }
 
+func (Card2421102RoseWhip) MatchesLoadLoss(ctx *EffectContext) bool {
+	target, _ := ctx.ExtraData["load_loss_target"].(*CardInstance)
+	return target != nil && ctx.ExtraData["load_loss_player"] == ctx.PlayerID && target.OwnerID == ctx.PlayerID &&
+		triggeredTurnAvailable(ctx.Source) && ctx.Source.ElementsGainBonus[model.ElementShadow] < 2 && ctx.Engine.cardStillOnField(ctx.Source)
+}
+
 func (Card2421102RoseWhip) OnLoadLoss(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.ExtraData == nil || !triggeredTurnAvailable(ctx.Source) {
 		return nil

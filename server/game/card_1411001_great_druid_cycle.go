@@ -13,6 +13,10 @@ func (Card1411001GreatDruidCycle) OnUltimate(ctx *EffectContext) error {
 	return nil
 }
 
+func (Card1411001GreatDruidCycle) MatchesFriendlyDeath(ctx *EffectContext) bool {
+	return !ctx.Source.UltimateUsed && ctx.Target != nil && ctx.Target.Card.IsCompanion()
+}
+
 func (Card1411001GreatDruidCycle) OnFriendlyDeath(ctx *EffectContext) error {
 	if ctx.Source.UltimateUsed {
 		return nil

@@ -1,7 +1,6 @@
 package game
 
 import (
-	"eraofarcane/model"
 	"fmt"
 )
 
@@ -10,6 +9,12 @@ type Card3621104BloodRoseSeal struct{ AlwaysActive }
 func (Card3621104BloodRoseSeal) ID() string { return "3621104" }
 
 func (Card3621104BloodRoseSeal) Name() string { return "血蔷薇咒印" }
+
+// Keep the original status key in replay state. It identifies the bound
+// discount, which also works when other colors are added to the use cost.
+const bloodRoseBoundDiscount = "使用费用暗-1"
+
+func (Card3621104BloodRoseSeal) genericUseDiscountStatus() string { return bloodRoseBoundDiscount }
 
 func (Card3621104BloodRoseSeal) OnEnter(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil {
@@ -23,12 +28,12 @@ func (Card3621104BloodRoseSeal) OnEnter(ctx *EffectContext) error {
 		"血蔷薇咒印:选择1个敌方单位标记", candidates, 1, 1,
 		nil, false, func(selected []string, _ map[string]any) error {
 			target := selectedUnitFromCandidates(ctx.Engine, selected, candidates)
-			if target == nil || target.OwnerID != ctx.OpponentID {
+			if target == nil || !ctx.Engine.isEnemy(ctx.PlayerID, target.OwnerID) {
 				return fmt.Errorf("invalid blood rose seal target")
 			}
 			target.Statuses[bloodRoseSealMarkerStatus(ctx.Source)] = 1
 			until := ctx.Engine.turnOrdinal() + 1
-			if ctx.Engine.State.CurrentTurn == ctx.PlayerID {
+			if ctx.Engine.isOwnTurn(ctx.PlayerID) {
 				until++
 			}
 			ctx.Source.Statuses[bloodRoseSealExpireTurnStatus] = until
@@ -46,14 +51,18 @@ func (Card3621104BloodRoseSeal) OnEnter(ctx *EffectContext) error {
 	return nil
 }
 
-func (Card3621104BloodRoseSeal) OnEnemyDeath(ctx *EffectContext) error {
+func (Card3621104BloodRoseSeal) MatchesEnemyDeath(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Target == nil || ctx.Source.Card == nil {
-		return nil
+		return false
 	}
 	if ctx.Source.Statuses[bloodRoseSealExpireTurnStatus] > 0 && ctx.Engine.turnOrdinal() > ctx.Source.Statuses[bloodRoseSealExpireTurnStatus] {
-		return nil
+		return false
 	}
-	if ctx.Target.Statuses[bloodRoseSealMarkerStatus(ctx.Source)] <= 0 {
+	return ctx.Target.Statuses[bloodRoseSealMarkerStatus(ctx.Source)] > 0
+}
+
+func (b Card3621104BloodRoseSeal) OnEnemyDeath(ctx *EffectContext) error {
+	if !b.MatchesEnemyDeath(ctx) {
 		return nil
 	}
 	if ctx.Engine.findSkill(ctx.Engine.State.Players[ctx.PlayerID], ctx.Source.InstanceID) != ctx.Source {
@@ -62,7 +71,7 @@ func (Card3621104BloodRoseSeal) OnEnemyDeath(ctx *EffectContext) error {
 	if !ctx.Engine.bindSkillToHero(ctx.PlayerID, ctx.Source) {
 		return nil
 	}
-	ctx.Source.Statuses["使用费用"+model.ElementShadow+"-1"]++
+	ctx.Source.Statuses[bloodRoseBoundDiscount]++
 	delete(ctx.Source.Statuses, bloodRoseSealExpireTurnStatus)
 	ctx.Engine.clearBloodRoseSealMarkers(ctx.Source)
 	ctx.Engine.emit(GameEvent{
@@ -75,6 +84,11 @@ func (Card3621104BloodRoseSeal) OnEnemyDeath(ctx *EffectContext) error {
 		},
 	})
 	return nil
+}
+
+func (Card3621104BloodRoseSeal) MatchesTurnEnd(ctx *EffectContext) bool {
+	expires := ctx.Source.Statuses[bloodRoseSealExpireTurnStatus]
+	return intFromData(ctx.ExtraData, "ended_player", ctx.PlayerID) == ctx.PlayerID && expires > 0 && ctx.Engine.turnOrdinal() >= expires
 }
 
 func (Card3621104BloodRoseSeal) OnTurnEnd(ctx *EffectContext) error {

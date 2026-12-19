@@ -2,6 +2,13 @@ package game
 
 import "fmt"
 
+// Some auras protect the unit while still letting the player's shield absorb
+// eligible attacks. Other prevention effects retain their normal priority.
+type ShieldFirstDamagePrevention interface {
+	FieldDamagePreventionBehavior
+	AbsorbsWithPlayerShield() bool
+}
+
 // dealDamage deals damage to a card instance
 func (e *Engine) dealDamage(target *CardInstance, amount int, ownerID int) {
 	e.ApplyDamage(DamageRequest{Target: target, Amount: amount})
@@ -80,6 +87,14 @@ func (e *Engine) resolveDamage(target *CardInstance, amount int, ownerID int, ex
 		}
 	}
 	if source := e.fieldDamagePreventionSource(target, ownerID, damageData); source != nil {
+		// The aura was active at impact. Breaking the shield does not expose
+		// this hit's overflow. Only the remainder is prevented by the aura.
+		if aura, ok := cardBehavior(source).(ShieldFirstDamagePrevention); ok && aura.AbsorbsWithPlayerShield() {
+			amount = e.applyPlayerShieldDamage(target, amount, damageData)
+			if amount <= 0 {
+				return
+			}
+		}
 		e.emit(GameEvent{
 			Type:   "damage_prevented",
 			Player: -1,
@@ -198,7 +213,6 @@ func (e *Engine) commitDamage(target *CardInstance, amount int, ownerID int, dam
 	damageData["damage_taken_this_turn"] = target.DamageTakenThisTurn
 
 	// Trigger 受伤 effects
-	e.triggerEffects(TriggerOnDamaged, target, nil, damageData)
 	fieldDamageData := map[string]any{
 		"damaged_player": ownerID,
 		"damage":         amount,
@@ -206,7 +220,7 @@ func (e *Engine) commitDamage(target *CardInstance, amount int, ownerID int, dam
 	for key, value := range extraData {
 		fieldDamageData[key] = value
 	}
-	e.triggerAllFields(TriggerOnDamaged, ownerID, target, fieldDamageData)
+	e.triggerWithFields(TriggerOnDamaged, ownerID, target, nil, damageData, fieldDamageData)
 	for _, ally := range e.teamSeats(ownerID) {
 		e.triggerHiddenFriendlyDamaged(ally, target, fieldDamageData)
 	}

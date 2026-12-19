@@ -91,7 +91,7 @@ func TestRoyalAuditClawRequiresThreeDistinctSpellsIncludingBound(t *testing.T) {
 	}
 }
 
-func TestRoyalAuditSoulChainsDoNotShareMarkedGroups(t *testing.T) {
+func TestRoyalAuditSoulChainsTrackTheirMarkedUnitsIndependently(t *testing.T) {
 	e := setupEffectTest(t)
 	p := e.State.Players[0]
 	chainA := NewCardInstance(baseCard(t, "2611101"), 0, 1)
@@ -102,12 +102,10 @@ func TestRoyalAuditSoulChainsDoNotShareMarkedGroups(t *testing.T) {
 	a, b := readySkill(baseCard(t, "3121001"), 1), readySkill(baseCard(t, "3221001"), 1)
 	e.State.Players[1].Skills[0], e.State.Players[1].Skills[1] = a, b
 	u.Statuses[soulChainUnitKey(chainA)] = 1
-	a.Statuses[soulChainSpellKey(chainA)] = 1
 	v.Statuses[soulChainUnitKey(chainB)] = 1
-	b.Statuses[soulChainSpellKey(chainB)] = 1
-	e.triggerErebosSoulChainMarkedOverexert(1, []*CardInstance{u})
-	if a.Statuses[StatusWeaken] != 1 || b.Statuses[StatusWeaken] != 0 {
-		t.Fatal("only the chain linked to the paid unit may weaken its own spell group")
+	e.notifyOverexertPayment(e.State.Players[1], []*CardInstance{u}, nil, nil)
+	if a.Statuses[StatusWeaken] != 1 || b.Statuses[StatusWeaken] != 1 {
+		t.Fatal("only the chain linked to the paid unit may weaken the enemy spells")
 	}
 }
 

@@ -45,12 +45,41 @@ The large elemental illustrations from the homepage are not used as UI glyphs.
 `card-art-index.js` contains only original-art URLs for the currently supported
 cards. Generate it with `python scripts/sync-card-art-index.py` after running
 ArcaneImages' `upload.py`. The image repository's `drawings/` files
-are unchanged copies of `arcane_go/drawings/`; no new ownership or licence is
-assigned to these project images. Artwork pixels are not duplicated here.
+are unchanged copies of `arcane_go/drawings/`. The three local lobby covers
+in `hall/` use the full paintings for 4111103, 4211003 and 4511103, re-encoded
+as WebP. The four silhouettes in `types/` come from the corresponding
+`*_logo.png` files in `arcane_go/card_maker/resources/general/`.
+No new ownership or licence is assigned to these project images.
 
 Players load artwork from the raw files on the public ArcaneImages `main`
 branch. The game server does not read or serve an adjacent image checkout,
 and players need no local image repository.
+
+## Adventure
+
+The river paintings in `adventure/` were generated with ImageGen for the first
+campaign. The epilogue uses the game's original illustration of 蕾曦娅
+(`4511003` in ArcaneImages) as a character reference. The portraits, sword,
+locations and relics are local WebP assets.
+
+The maps for 无冕长夜 and 杯中红月 were created with ImageGen for these
+campaigns. The covers use the original ArcaneImages paintings of 克兰
+(`4111102`) and 梅 (`4611103`) from 王权纷争.
+
+## Battle effects
+
+`vfx/element-atlas.webp` was created for Era of Arcane with the built-in
+ImageGen tool. Its nine transparent cells depict the seven elements, a ward
+and a summoning circle. The client composites them with particles, lighting
+and the live target positions. The image contains no third-party game assets.
+
+The legendary spell overlays in `vfx/` were generated with ImageGen for
+Era of Arcane using the project's original card art as visual references.
+
+## Music and sound effects
+
+The [audio credits](audio/NOTICE.md) list the seven original pieces and the
+source recordings used to produce the score and 49 sound effects.
 
 ## Fonts
 
@@ -67,7 +96,7 @@ its corresponding OFL notice. Font software must not be sold by itself.
 
 The bundled variable WOFF2 subsets are generated with
 `python scripts/subset-ui-fonts.py`. The script reads all HTML, JavaScript and
-CSS under `web/`, `data/supported_card_infos.json`, and the existing stories
+CSS under `web/`, the adventure catalogue and encounter rules, card data and the existing stories
 `EmptyThrone.md`, `Moon.md`, and `Knight.md` bundled in `web/assets/stories/`,
 then adds ASCII and common Chinese punctuation. The original
 TTF files are not included in the web assets.
@@ -75,7 +104,7 @@ TTF files are not included in the web assets.
 <!-- font-subset-table:start -->
 | Font | WOFF2 bytes | Retained Unicode codepoints | Preserved weight axis |
 | --- | ---: | ---: | --- |
-| `fonts/noto-serif-sc.woff2` | 783,900 | 2,132 | 200–900 |
+| `fonts/noto-serif-sc.woff2` | 827,280 | 2,259 | 200–900 |
 | `fonts/cinzel.woff2` | 26,448 | 108 | 400–900 |
 <!-- font-subset-table:end -->
 

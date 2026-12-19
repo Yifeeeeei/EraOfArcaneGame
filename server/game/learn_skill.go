@@ -35,7 +35,8 @@ func (e *Engine) handleLearnSkill(playerID int, action ActionMessage) error {
 	}
 
 	// Check cost
-	cost := e.effectiveSkillLearnCost(ps, skill)
+	costs, consumedModifiers := e.prepareSkillLearnCost(ps, skill)
+	cost := costs.choose(e, ps, skill, paymentPurposeLearn, action)
 	if !e.canPayCost(ps, cost) {
 		return fmt.Errorf("not enough elements")
 	}
@@ -82,7 +83,7 @@ func (e *Engine) handleLearnSkill(playerID int, action ActionMessage) error {
 		return fmt.Errorf("invalid payment")
 	}
 	e.notifyCardPlayCostPaid(ps, skill)
-	e.consumeEarthSkillLearnCostModifier(ps, skill)
+	e.consumeSkillLearnCostModifiers(ps, consumedModifiers)
 	ps.SkillPool = append(ps.SkillPool[:poolIdx], ps.SkillPool[poolIdx+1:]...)
 	if replacedSkill != nil {
 		ps.Skills[slotIdx] = nil
@@ -107,10 +108,11 @@ func (e *Engine) handleLearnSkill(playerID int, action ActionMessage) error {
 			"elements": ps.Elements,
 		},
 	})
-	e.triggerEffects(TriggerOnEnter, skill, nil, nil)
 	learnData := map[string]any{"entered_player": playerID, "learned_skill": true}
-	e.notifyCardEntered(playerID, skill, learnData)
-	e.promptOpponentCounterTrap(playerID, TriggerOnCardEnter, skill, learnData, nil)
+	e.notifyCardEntered(playerID, skill, learnData, TriggerOnEnter)
+	if !e.manualTriggerOrder() {
+		e.promptOpponentCounterTrap(playerID, TriggerOnCardEnter, skill, learnData, nil)
+	}
 
 	return nil
 }
@@ -185,10 +187,11 @@ func (e *Engine) learnSkillFromPoolWithoutCost(playerID int, instanceID string, 
 			"elements": ps.Elements,
 		},
 	})
-	e.triggerEffects(TriggerOnEnter, skill, nil, nil)
 	learnData := map[string]any{"entered_player": playerID, "learned_skill": true}
-	e.notifyCardEntered(playerID, skill, learnData)
-	e.promptOpponentCounterTrap(playerID, TriggerOnCardEnter, skill, learnData, nil)
+	e.notifyCardEntered(playerID, skill, learnData, TriggerOnEnter)
+	if !e.manualTriggerOrder() {
+		e.promptOpponentCounterTrap(playerID, TriggerOnCardEnter, skill, learnData, nil)
+	}
 	return true
 }
 

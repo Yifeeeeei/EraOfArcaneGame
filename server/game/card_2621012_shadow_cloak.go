@@ -10,11 +10,18 @@ func (Card2621012ShadowCloak) HasActiveSpellHitBeforeDamage(card *CardInstance) 
 	return card != nil && card.Statuses[shadowCloakUsedStatus] == 0
 }
 
-func (Card2621012ShadowCloak) OnSpellHitBeforeDamage(ctx *EffectContext) error {
+func (Card2621012ShadowCloak) MatchesIncomingHit(ctx *EffectContext) bool {
 	if ctx == nil || ctx.ExtraData == nil || ctx.Source == nil {
-		return nil
+		return false
 	}
 	if !isEnemySpellCast(ctx) {
+		return false
+	}
+	return true
+}
+
+func (b Card2621012ShadowCloak) OnSpellHitBeforeDamage(ctx *EffectContext) error {
+	if !b.MatchesIncomingHit(ctx) {
 		return nil
 	}
 	damagePtr, ok := ctx.ExtraData["damage_ptr"].(*int)

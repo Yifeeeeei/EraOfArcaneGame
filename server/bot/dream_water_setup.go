@@ -54,7 +54,11 @@ func (d dreamPosition) readyToLearnMind() bool {
 	}
 	// Discounts that can be played immediately do not compete with next
 	// turn's activation and casting budget.
-	setup = max(0, setup-max(0, d.available["水"]-6))
+	learn := 6
+	if mind := dawnFind(d.You.Pool, dreamMind); mind != nil {
+		learn = mind.LearnCost["水"]
+	}
+	setup = max(0, setup-max(0, d.available["水"]-learn))
 	use := max(0, 3-discounts)
 	for _, c := range d.You.field() {
 		if c != nil && d.usableRefresh(c) && d.nextWater >= setup+2*use+dreamRefreshExpense(c) {

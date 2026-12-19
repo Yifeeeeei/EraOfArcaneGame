@@ -2,7 +2,7 @@
 from frontend_match import *
 async def run():
  async with async_playwright() as pw:
-  browser=await pw.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--no-sandbox'])
+  browser=await pw.chromium.launch(executable_path=os.getenv('ARCANE_CHROMIUM','/usr/bin/chromium'),headless=True,args=['--no-sandbox'])
   room,pages,errors=await start(browser); actor=(await state(pages[0]))['current_turn']; a=pages[actor]
   revision=(await state(a))['revision']
   await a.evaluate("""r => { window.__staleAck=null; window.__testSocket.addEventListener('message', e=>{const m=JSON.parse(e.data);if(m.request_id==='quality-stale') window.__staleAck=m;}); window.__testSocket.send(JSON.stringify({action:'end_turn',data:{},request_id:'quality-stale',expected_revision:r-1})); }""", revision)

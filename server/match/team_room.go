@@ -6,8 +6,6 @@ import (
 	"time"
 )
 
-const teamReconnectGrace = 90 * time.Second
-
 func (r *Room) setReady(player *RoomPlayer, ready bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -72,6 +70,8 @@ func (r *Room) setTeamBot(player *RoomPlayer, slot int, replacement *RoomPlayer)
 			event = "room_bot_removed"
 		} else if current != nil {
 			return fmt.Errorf("请在空席添加 AI")
+		} else if err := ValidateDeckVersion(replacement.Deck, r.Options.Version); err != nil {
+			return fmt.Errorf("该 AI 的卡组不适用。%w", err)
 		}
 		r.Players[slot] = replacement
 		ai := replacement
@@ -85,78 +85,47 @@ func (r *Room) setTeamBot(player *RoomPlayer, slot int, replacement *RoomPlayer)
 }
 
 func (r *Room) BroadcastLobby() {
-	r.lobbyMu.Lock()
-	defer r.lobbyMu.Unlock()
-	info := r.RoomInfo()
-	if info["is_started"] == false && info["requires_ready"] == true {
-		r.sendGameEvent(game.GameEvent{Type: "room_update", Player: -1, Data: info}, -1)
-	}
+	r.SyncLobby(nil)
 }
 
-// Called while the room lock owns the disconnect and the timer token.
-func (r *Room) scheduleTeamDisconnect(seat int, connection *RoomPlayer) {
-	if old := r.reconnectTimers[seat]; old != nil {
-		old.Stop()
+// SyncLobby serializes roster changes with the initial presence sent to a
+// joining socket. A replacement keeps its slot online even if the old socket
+// finishes disconnecting later. Spectator churn needs no table-wide refresh.
+func (r *Room) SyncLobby(joining func(game.GameEvent)) {
+	r.lobbyMu.Lock()
+	defer r.lobbyMu.Unlock()
+	r.mu.Lock()
+	if r.closed || r.isFinished {
+		r.mu.Unlock()
+		return
 	}
-	r.reconnectTimers[seat] = time.AfterFunc(teamReconnectGrace, func() {
-		r.mu.Lock()
-		if r.Players[seat] != connection || connection.IsConnected || r.isFinished {
+	if r.IsStarted {
+		if r.Mode != game.ModeTeams && r.Options.DisconnectSeconds == 0 {
 			r.mu.Unlock()
 			return
 		}
-		r.reconnectTimers[seat] = nil
-		engine := r.Engine
+		var connected [4]bool
+		for i, player := range r.Players {
+			connected[i] = player != nil && player.IsConnected
+		}
+		ends := r.reconnectEnds
 		r.mu.Unlock()
-		if engine != nil {
-			_ = engine.HandleAction(seat, game.ActionMessage{Action: "surrender"})
-			r.BroadcastState()
-			r.BroadcastLobby()
+		event := game.GameEvent{Type: "seat_presence", Player: -1, Data: map[string]any{"connected": connected}}
+		if ends != [4]int64{} {
+			event.Data["disconnect_deadlines_ms"] = ends
+			event.Data["server_ms"] = time.Now().UnixMilli()
 		}
-	})
-}
-
-func (r *Room) syncTeamDefenseTimer(engine *game.Engine) {
-	if r.Mode != game.ModeTeams {
-		return
-	}
-	revision, id, responder, duration := engine.DefenseWindowDeadline()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.isFinished || revision < r.defenseRevision {
-		return
-	}
-	r.defenseRevision = revision
-	if id == r.defenseWindowID {
-		return
-	}
-	if r.defenseTimer != nil {
-		r.defenseTimer.Stop()
-		r.defenseTimer = nil
-	}
-	r.defenseWindowID = id
-	if id == 0 {
-		return
-	}
-	r.defenseTimer = time.AfterFunc(duration, func() {
-		if engine.HandleAction(responder, game.ActionMessage{
-			Action: "no_defend", Data: map[string]any{"window_id": int(id)},
-		}) == nil {
-			r.BroadcastState()
+		if connected != r.lastPresence || ends != r.lastEnds {
+			r.lastPresence, r.lastEnds = connected, ends
+			r.sendGameEvent(event, -1)
+		} else if joining != nil {
+			joining(event)
 		}
-	})
-}
-
-func (r *Room) stopTeamTimers() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.defenseTimer != nil {
-		r.defenseTimer.Stop()
-		r.defenseTimer = nil
+		return
 	}
-	for seat, timer := range r.reconnectTimers {
-		if timer != nil {
-			timer.Stop()
-			r.reconnectTimers[seat] = nil
-		}
+	r.mu.Unlock()
+	info := r.RoomInfo()
+	if info["is_started"] == false && info["requires_ready"] == true {
+		r.sendGameEvent(game.GameEvent{Type: "room_update", Player: -1, Data: info}, -1)
 	}
 }

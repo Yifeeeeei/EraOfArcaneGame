@@ -8,6 +8,13 @@ func (Card3321008WindHole) Name() string { return "风洞" }
 
 func (Card3321008WindHole) HasActiveSpellHitCancellation(card *CardInstance) bool { return card != nil }
 
+func (Card3321008WindHole) MatchesIncomingHit(ctx *EffectContext) bool {
+	hit := ctx.SpellEvent()
+	target, _ := ctx.ExtraData["target"].(SpellTarget)
+	cancelled, _ := ctx.ExtraData["cancel_spell_hit"].(*bool)
+	return isEnemySpellCast(ctx) && hit.Spell != nil && cancelled != nil && !*cancelled && ctx.Engine.spellAreaForTarget(hit.Spell, target) == SpellAreaSingle && ctx.Engine.validateReadySkill(ctx.Source) == nil
+}
+
 func (Card3321008WindHole) OnSpellHitCancellation(ctx *EffectContext) error {
 	e := ctx.Engine
 	hit := ctx.SpellEvent()

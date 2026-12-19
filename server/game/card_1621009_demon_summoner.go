@@ -6,6 +6,10 @@ func (Card1621009DemonSummoner) ID() string { return "1621009" }
 
 func (Card1621009DemonSummoner) Name() string { return "唤魔邪术士" }
 
+func (Card1621009DemonSummoner) MatchesFriendlyDeath(ctx *EffectContext) bool {
+	return ctx.Target != nil && ctx.Target.Card.IsCompanion() && triggeredTurnAvailable(ctx.Source)
+}
+
 func (Card1621009DemonSummoner) OnFriendlyDeath(ctx *EffectContext) error {
 	if ctx.Source == nil || ctx.Target == nil || ctx.Target.Card == nil || !ctx.Target.Card.IsCompanion() {
 		return nil

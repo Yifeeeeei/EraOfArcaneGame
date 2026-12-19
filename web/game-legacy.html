@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>奥术纪元 — 对战</title>
     <link rel="icon" href="/favicon.ico">
-    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="vendor/vue.global.prod.js"></script>
+    <script src="js/match-sessions.js"></script>
     <script src="js/battle-presentation.js"></script>
     <link rel="stylesheet" href="css/game.css?v=20260703-interaction-card-meta">
 </head>
@@ -147,7 +148,7 @@
                 </div>
 
                 <div class="defense-skills-section" v-if="availableDefenseScrolls.length > 0">
-                    <h3>选择防御卷轴</h3>
+                    <h3>卷轴主防 · 与技能共选 1 张</h3>
                     <div class="defense-skill-list">
                         <button v-for="scroll in availableDefenseScrolls" :key="scroll.instance_id"
                              type="button"
@@ -159,7 +160,7 @@
                             <img :src="getCardImage(scroll)" class="defense-skill-img">
                             <div class="defense-skill-info">
                                 <div class="defense-skill-name">{{ scroll.name }}</div>
-                                <div class="defense-skill-power">威力 {{ scroll.power >= 0 ? scroll.power : 0 }} · {{ costLabel(playCost(scroll)) }}</div>
+                                <div class="defense-skill-power">威力 {{ defensePower(scroll) }} · {{ costLabel(playCost(scroll)) }}</div>
                             </div>
                             <span class="interaction-detail-link" :data-instance-id="scroll.instance_id" data-defense-action="detail">查看</span>
                         </button>
@@ -167,7 +168,7 @@
                 </div>
                 <!-- Available defense skills -->
                 <div class="defense-skills-section" v-if="availableDefenseSkills.length > 0">
-                    <h3>选择防御技能</h3>
+                    <h3>技能主防 · 与卷轴共选 1 张</h3>
                     <div class="defense-skill-list">
                         <button v-for="skill in availableDefenseSkills" :key="skill.instance_id"
                              type="button"
@@ -179,7 +180,7 @@
                             <img :src="getCardImage(skill)" class="defense-skill-img">
                             <div class="defense-skill-info">
                                 <div class="defense-skill-name">{{ skill.name }}</div>
-                                <div class="defense-skill-power">威力 {{ skill.power >= 0 ? skill.power : 0 }}</div>
+                                <div class="defense-skill-power">威力 {{ defensePower(skill) }}</div>
                             </div>
                             <span class="interaction-detail-link" :data-instance-id="skill.instance_id" data-defense-action="detail">查看</span>
                         </button>
@@ -208,7 +209,8 @@
 
                 <!-- Boost skills -->
                 <div class="defense-skills-section" v-if="availableDefenseBoostCandidates.length > 0">
-                    <h3>强化技能（可选）</h3>
+                    <h3>强化 · 可选任意张</h3>
+                    <div class="defense-note">强化牌默认不触发自身的“防御时”效果。</div>
                     <div class="defense-skill-list">
                         <button v-for="skill in availableDefenseBoostCandidates" :key="skill.instance_id"
                              type="button"
@@ -245,6 +247,7 @@
         <div v-if="showPendingAction" class="overlay interaction-overlay pending-action-overlay">
             <div class="overlay-content interaction-panel pending-action-panel">
                 <h2>{{ pendingAction.prompt }}</h2>
+                <p v-if="pendingAction.type === 'trigger_order'">按结算顺序依次点击全部效果，选完后确认。再次点击可取消选择。</p>
                 <div v-if="pendingContextText()" class="pending-context">{{ pendingContextText() }}</div>
                 <div class="pending-candidates">
                     <div v-for="candidate in pendingOrderedCandidates()" :key="candidate.instance_id"
@@ -253,6 +256,7 @@
                          @mouseenter="candidate.number && previewCard(candidate)"
                          @contextmenu.prevent.stop="candidate.number && showCardContextMenu($event, candidate, 'interaction')"
                          @click="togglePendingSelect(candidate)">
+                        <span v-if="pendingAction.type === 'trigger_order'">{{ pendingSelected.includes(candidate.instance_id) ? pendingSelected.indexOf(candidate.instance_id)+1 : '未选' }} · {{ candidate.slot_label }} {{ candidate.effect_label }}</span>
                         <img v-if="candidate.number" :src="getCardImage(candidate)" class="pending-card-img">
                         <div v-else class="pending-position-tile">
                             <div v-if="isPendingPositionCandidate(candidate)" class="pending-position-board" :aria-label="pendingPositionLabel(candidate)">
@@ -1152,7 +1156,7 @@
             }
         }
 
-        function planActionCost(entries, sourceModifiers) {
+        function planActionCost(entries, sourceModifiers, quoteID) {
             const modifiers = copyModifiers(sourceModifiers);
             const total = {};
             for (const entry of entries || []) {
@@ -1160,9 +1164,10 @@
                 const cost = entry.kind === 'card'
                     ? planCardPlayCost(entry.card, modifiers)
                     : planSkillCost(entry.card, entry.purpose, modifiers);
+                if (quoteID && entry.card.instance_id === quoteID) return cost;
                 mergeCost(total, cost);
             }
-            return total;
+            return quoteID ? {} : total;
         }
 
         return { planActionCost };
@@ -1284,7 +1289,7 @@
                 return entries.map(([k, v]) => `${elemFull(k)}${v}`).join(' ');
             }
 
-            const params = new URLSearchParams(window.location.search);
+            const params = ArcaneMatchSessions.readEntry(window.location);
             const roomID = params.get('room');
             const playerID = params.get('player_id');
             const playerName = params.get('player_name');
@@ -2078,7 +2083,7 @@
                         level,
                         message,
                         client_build: CLIENT_BUILD,
-                        url: location.href,
+                        url: location.pathname,
                         user_agent: navigator.userAgent,
                         ...data
                     }
@@ -2654,7 +2659,11 @@
                 if (!selectedSkill.value || !skill) return false;
                 if (selectedSkill.value.can_be_boosted === false) return false;
                 if (skill.instance_id === selectedSkill.value.instance_id) return false;
-                if (skill.type === '道具') {
+                const required = selectedSkill.value.defense_only_boost_element;
+                if (required) {
+                    if (!skill.is_defense_only || skill.category !== required) return false;
+                    if (skill.type === '道具' ? !canUseScrollAsDefenseBoost(skill) : !canUseSkillAsDefenseBoost(skill)) return false;
+                } else if (skill.type === '道具') {
                     if (!isSpellScrollItem(skill) || skill.statuses?.['石化'] > 0 || !skill.can_attack_boost) return false;
                 } else if (!canUseSkillAsAttackBoost(skill)) {
                     return false;
@@ -2932,7 +2941,7 @@
             });
 
             function hasDefenseSource() {
-                return defenseSelected.value.length + defenseScrollSelected.value.length > 0;
+                return defenseSelected.value.length + defenseScrollSelected.value.length === 1;
             }
 
             function currentDefenseSources() {
@@ -2946,7 +2955,10 @@
                 if (!skill || !showDefenseWindow.value || !hasDefenseSource()) return true;
                 if (defenseSelected.value.includes(skill.instance_id)) return true;
                 if (defenseScrollSelected.value.includes(skill.instance_id)) return true;
-                return currentDefenseSources().some(source => source?.can_be_boosted === false);
+                const [source] = currentDefenseSources();
+                if (!source || source.can_be_boosted === false) return true;
+                const required = source.defense_only_boost_element;
+                return !!required && (!skill.is_defense_only || skill.category !== required);
             }
 
             function canOverexertForDefense(unit) {
@@ -2959,9 +2971,12 @@
                 return allMySkills.value.find(s => s && s.instance_id === id) || myHand.value.find(c => c && c.instance_id === id) || null;
             }
 
-            function defensePaymentCost(card, applyNextSkillFree = true) {
+            function defensePaymentCost(card) {
                 if (!card) return {};
-                return card.type === '道具' ? playCost(card) : skillUseCost(card, applyNextSkillFree);
+                const ids = defenseBoostSelected.value;
+                const id = card.instance_id;
+                return ArcaneActionCostPlan.planActionCost(
+                    defenseCostEntries(ids.includes(id) ? ids : [...ids, id]), myState.value.temp_modifiers, id);
             }
 
             function splitActionCostCards(ids) {
@@ -2993,16 +3008,20 @@
                 ]);
             }
 
-            function defenseActionCost() {
+            function defenseCostEntries(boostIDs) {
                 const defenseSkills = splitActionCostCards(defenseSelected.value).skills;
                 const defenseScrolls = splitActionCostCards(defenseScrollSelected.value).cards;
-                const boosts = splitActionCostCards(defenseBoostSelected.value);
-                return plannedActionCost([
+                const boosts = splitActionCostCards(boostIDs);
+                return [
                     ...defenseSkills.map(card => ({ kind: 'skill', purpose: 'defend', card })),
                     ...defenseScrolls.map(card => ({ kind: 'card', card })),
                     ...boosts.skills.map(card => ({ kind: 'skill', purpose: 'defense_boost', card })),
                     ...boosts.cards.map(card => ({ kind: 'card', card })),
-                ]);
+                ];
+            }
+
+            function defenseActionCost() {
+                return plannedActionCost(defenseCostEntries(defenseBoostSelected.value));
             }
 
             function reactionActionCost(skill) {
@@ -3112,12 +3131,14 @@
             }
 
             function defenseBoostPower(card) {
-                return Math.max(Number(card?.effective_defense_boost_power ?? card?.power ?? 0), 0);
+                const [source] = currentDefenseSources();
+                const paired = card?.effective_defense_boost_power_by_main?.[source?.instance_id];
+                return Math.max(Number(paired ?? card?.effective_defense_boost_power ?? card?.power ?? 0), 0);
             }
 
             const canSubmitDefense = computed(() => {
-                if (pendingAttackPower() <= 0) return true;
-                if (!hasDefenseSource()) return false;
+                if (!hasDefenseSource() || currentDefenseSources().length !== 1) return false;
+                if (!defenseBoostSelected.value.every(id => availableBoostSkills.value.some(c => c.instance_id === id))) return false;
                 return calculatePaymentWithAvailable(defenseAvailableElements.value, totalDefenseCost.value) !== null;
             });
 
@@ -3467,6 +3488,7 @@
             }
 
             function pendingConfirmLabel() {
+                if (pendingAction.value?.max_select === 0 && !isDeckReorderPending()) return '确认';
                 if (!pendingSelected.value.length && pendingAction.value?.min_select === 0 && !isDeckReorderPending()) return '不选择 / 放弃发动';
                 return '确认选择';
             }
@@ -3821,7 +3843,7 @@
                 if (!gameState.value) return '等待游戏状态同步。';
                 if (isSpectator) return '观战模式会隐藏双方手牌、技能池和卡组顺序，只显示公开信息。';
                 if (gameState.value.phase === 'mulligan') return '查看起手牌，选择保留或全部重抽。';
-                if (showDefenseWindow.value) return '选择防御技能，或直接不防御。强化技能会叠加防御威力。';
+                if (showDefenseWindow.value) return '选择一张主防，可追加任意张合法强化。也可以不防御。';
                 if (showPendingAction.value) return pendingAction.value?.prompt || '请选择要处理的卡牌。';
                 if (gameState.value.phase === 'waiting_action') return '等待对手完成选择。';
                 if (gameState.value.phase === 'game_over') return '对局结束，可以返回大厅重新开局。';
@@ -3903,30 +3925,12 @@
 
             // WebSocket
             function connect() {
-                const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-                const wsParams = new URLSearchParams({
-                    room: roomID,
-                    player_id: playerID,
-                    player_name: playerName || '观战者',
-                });
-                if (isSpectator) {
-                    wsParams.set('role', 'spectator');
-                } else {
-                    wsParams.set('deck_code', deckCode);
-                }
-                const wsUrl = `${wsProto}//${location.host}/ws?${wsParams.toString()}`;
-                ws = new WebSocket(wsUrl);
-                ws.onopen = () => {
-                    connected.value = true;
-                    connectionStatus.value = '已连接';
-                    addLog(isSpectator ? '已进入观战' : '已连接');
-                    sendClientLog('info', 'websocket_open');
-                };
+                ws = ArcaneMatchSessions.openSocket(params);
                 ws.onmessage = (e) => {
                     try {
                         handleMessage(JSON.parse(e.data));
                     } catch (err) {
-                        sendClientLog('error', 'message_parse_or_handle_failed', { error: String(err), raw: e.data });
+                        sendClientLog('error', 'message_parse_or_handle_failed', { error: err.name });
                         throw err;
                     }
                 };
@@ -3942,9 +3946,22 @@
             }
 
             function handleMessage(msg) {
+                if (!connected.value && msg.type === 'error') {
+                    if (msg.code === 'seat_expired' && !isSpectator) {
+                        ArcaneMatchSessions.remove(roomID, playerID);
+                        location.replace('/?notice=seat_expired');
+                        return;
+                    }
+                    error.value = msg.message;
+                    return;
+                }
                 if (msg.type === 'joined') {
+                    connected.value = true;
+                    connectionStatus.value = '已连接';
+                    sendClientLog('info', 'websocket_open');
                     mySlot.value = msg.data.slot;
                     roomInfo.value = msg.data.room;
+                    if (msg.data.reconnected || msg.data.room?.is_started) ArcaneMatchSessions.markStarted(params);
                     isTestRoom.value = !!msg.data.room?.test_mode;
                     if (isSpectator || msg.data.role === 'spectator') {
                         mySlot.value = -1;
@@ -3975,8 +3992,10 @@
                 switch (evt.type) {
                     case 'room_update':
                         roomInfo.value = d;
+                        if (d.is_started) ArcaneMatchSessions.markStarted(params);
                         break;
                     case 'state_sync':
+                        ArcaneMatchSessions.markStarted(params);
                         gameState.value = mergePendingActionState(d);
                         closeTransientOverlaysForDefenseWindow(gameState.value);
                         logPendingStateSync(gameState.value);

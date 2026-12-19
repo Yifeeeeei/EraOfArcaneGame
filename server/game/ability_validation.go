@@ -8,6 +8,12 @@ type AbilityValidationBehavior interface {
 	ValidateAbility(*EffectContext, EffectTrigger) error
 }
 
+// AbilityElementCostBehavior exposes costs known before activating an ability.
+// Costs that depend on a later target choice stay on the pending action.
+type AbilityElementCostBehavior interface {
+	AbilityElementCost(EffectTrigger) map[string]int
+}
+
 func (e *Engine) validateAbility(card *CardInstance, trigger EffectTrigger) error {
 	if abilityRequiresTap(card, trigger) && !e.canConsumeCard(card) {
 		return fmt.Errorf("card cannot pay this ability's tap cost")
@@ -19,6 +25,12 @@ func (e *Engine) validateAbility(card *CardInstance, trigger EffectTrigger) erro
 	return behavior.ValidateAbility(&EffectContext{Engine: e, Source: card, PlayerID: card.OwnerID, OpponentID: e.opponentID(card.OwnerID)}, trigger)
 }
 
-// ItemUseValidationBehavior validates targets and additional costs before an
-// item leaves the hand or its entry cost is paid.
+// ItemUseValidationBehavior validates prerequisites while planning and playing.
 type ItemUseValidationBehavior interface{ ValidateItemUse(*EffectContext) error }
+
+// ItemPaymentValidationBehavior validates mandatory follow-up costs against a
+// read-only preview after paying the item. Planning may still consume cards to
+// generate elements, so this check belongs to the actual play action.
+type ItemPaymentValidationBehavior interface {
+	ValidateItemPayment(*Engine, *PlayerState) error
+}

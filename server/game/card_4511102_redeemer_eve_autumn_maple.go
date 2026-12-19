@@ -15,9 +15,10 @@ func (Card4511102RedeemerEveAutumnMaple) OnUltimate(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Source.UltimateUsed {
 		return nil
 	}
-	ownUnits := ctx.Engine.friendlyUnits(ctx.PlayerID, true, nil)
-	enemyUnits := ctx.Engine.enemyUnits(ctx.PlayerID, true, nil)
-	if len(enemyUnits) <= len(ownUnits) {
+	outnumbered := func() bool {
+		return len(ctx.Engine.enemyUnits(ctx.PlayerID, true, nil)) > len(ctx.Engine.alliedUnits(ctx.PlayerID, true, nil))
+	}
+	if !outnumbered() {
 		return fmt.Errorf("敌方场上单位数量必须比我方多")
 	}
 	woundedCount := 0
@@ -33,26 +34,27 @@ func (Card4511102RedeemerEveAutumnMaple) OnUltimate(ctx *EffectContext) error {
 	if !ctx.Engine.canPayCost(ps, map[string]int{model.ElementLight: woundedCount}) {
 		return fmt.Errorf("救赎者 伊芙 秋枫需要%d点光元素", woundedCount)
 	}
-	candidates := ctx.Engine.friendlyUnits(ctx.PlayerID, false, func(card *CardInstance) bool {
+	woundedCompanion := func(card *CardInstance) bool {
 		return card != nil && card.Card != nil && card.Card.IsCompanion() && !card.Card.IsHero() && card.CurrentLife < maxLife(card)
-	})
+	}
+	candidates := ctx.Engine.alliedUnits(ctx.PlayerID, false, woundedCompanion)
 	if len(candidates) == 0 {
 		return fmt.Errorf("救赎者 伊芙 秋枫需要受伤的友方伙伴")
 	}
-	ctx.Engine.SetPendingActionWithError(ctx.PlayerID, "redeemer_eve_autumn_maple_target",
-		fmt.Sprintf("救赎者 伊芙 秋枫:支付%d光,选择1个受伤友方伙伴获得+%d血和负载+%d光", woundedCount, woundedCount, woundedCount),
-		candidates, 1, 1, map[string]int{model.ElementLight: woundedCount}, false,
-		func(selected []string, data map[string]any) error {
+	ctx.Engine.queuePendingAction(&PendingAction{
+		PlayerID: ctx.PlayerID, Type: "redeemer_eve_autumn_maple_target",
+		Prompt:     fmt.Sprintf("救赎者 伊芙 秋枫:支付%d光,选择1个受伤友方伙伴获得+%d血和负载+%d光", woundedCount, woundedCount, woundedCount),
+		Candidates: candidates, MinSelect: 1, MaxSelect: 1, Cost: map[string]int{model.ElementLight: woundedCount},
+		Available: outnumbered,
+		Refresh: func(pa *PendingAction) {
+			pa.Candidates = ctx.Engine.alliedUnits(ctx.PlayerID, false, woundedCompanion)
+		},
+		CallbackErr: func(selected []string, data map[string]any) error {
 			if ctx.Source == nil || !ctx.Engine.cardStillOnField(ctx.Source) {
 				return fmt.Errorf("invalid Eve target or condition")
 			}
-			target, zone := ctx.Engine.findFriendlyCandidate(ctx.PlayerID, firstSelected(selected))
-			if target == nil || zone != "unit" || target.Card == nil || !target.Card.IsCompanion() || target.Card.IsHero() || target.CurrentLife >= maxLife(target) {
-				return fmt.Errorf("invalid Eve target or condition")
-			}
-			ownNow := ctx.Engine.friendlyUnits(ctx.PlayerID, true, nil)
-			enemyNow := ctx.Engine.enemyUnits(ctx.PlayerID, true, nil)
-			if len(enemyNow) <= len(ownNow) {
+			target := ctx.Engine.findUnitByInstanceID(firstSelected(selected))
+			if !woundedCompanion(target) || !ctx.Engine.sameTeam(ctx.PlayerID, target.OwnerID) || !outnumbered() {
 				return fmt.Errorf("invalid Eve target or condition")
 			}
 			x := 0
@@ -68,7 +70,7 @@ func (Card4511102RedeemerEveAutumnMaple) OnUltimate(ctx *EffectContext) error {
 				return fmt.Errorf("invalid payment")
 			}
 			ctx.Engine.gainLife(target, x, ctx.Source)
-			ctx.Engine.addElementsGainBonus(target, ctx.PlayerID, model.ElementLight, x, ctx.Source)
+			ctx.Engine.addElementsGainBonus(target, target.OwnerID, model.ElementLight, x, ctx.Source)
 			ctx.Source.UltimateUsed = true
 			ctx.Engine.emit(GameEvent{
 				Type:   "redeemer_eve_autumn_maple_blessing",
@@ -81,7 +83,8 @@ func (Card4511102RedeemerEveAutumnMaple) OnUltimate(ctx *EffectContext) error {
 				},
 			})
 			return nil
-		})
+		},
+	})
 	return nil
 }
 

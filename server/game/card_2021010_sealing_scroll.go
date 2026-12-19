@@ -19,7 +19,7 @@ func (Card2021010SealingScroll) OnUseItem(ctx *EffectContext) error {
 			if len(selected) == 0 {
 				return
 			}
-			target := ctx.Engine.findFieldCardByInstance(ctx.Engine.State.Players[ctx.OpponentID], selected[0])
+			target := ctx.Engine.findEnemySkill(ctx.PlayerID, selected[0])
 			if target != nil {
 				target.Statuses[StatusSeal] = 1
 			}

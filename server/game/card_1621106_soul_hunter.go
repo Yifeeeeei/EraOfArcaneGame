@@ -6,8 +6,15 @@ func (Card1621106SoulHunter) ID() string { return "1621106" }
 
 func (Card1621106SoulHunter) Name() string { return "猎魂者" }
 
-func (Card1621106SoulHunter) OnSpellHit(ctx *EffectContext) error {
+func (Card1621106SoulHunter) MatchesSpellHit(ctx *EffectContext) bool {
 	if !isFriendlySpellHit(ctx) || !triggeredTurnAvailable(ctx.Source) {
+		return false
+	}
+	return true
+}
+
+func (b Card1621106SoulHunter) OnSpellHit(ctx *EffectContext) error {
+	if !b.MatchesSpellHit(ctx) {
 		return nil
 	}
 	skill := ctx.Target

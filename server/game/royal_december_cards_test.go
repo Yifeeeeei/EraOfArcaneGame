@@ -267,23 +267,26 @@ func TestDecemberJiuxiaoEdictCountsOnlyRevealedMarks(t *testing.T) {
 	self.Elements = map[string]int{model.ElementLight: 10}
 	self.Hand = nil
 	self.Deck = []*CardInstance{NewCardInstance(baseCard(t, "1021001"), 0, 1)}
+	opponent.Hand = nil
+	opponent.DrawCountThisTurn = 0
 	for _, number := range []string{jiuxiaoMarkNumber, "1021001", "1021001", "1021002", "1021002", jiuxiaoMarkNumber} {
 		opponent.Deck = append(opponent.Deck, NewCardInstance(baseCard(t, number), 1, 1))
 	}
 	opponent.Deck = opponent.Deck[len(opponent.Deck)-6:]
 	edict := readySkill(baseCard(t, "3521111"), 0)
 	self.Skills[0] = edict
-	e.State.Phase = PhaseDefenseWindow
-	e.State.PendingSpell = &SpellCast{AttackerID: 1, Skill: readySkill(baseCard(t, "3121001"), 1)}
-	if err := e.handleReactSpell(0, ActionMessage{Data: map[string]any{"instance_id": edict.InstanceID}}); err != nil {
+	if err := e.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{"instance_id": edict.InstanceID}}); err != nil {
 		t.Fatal(err)
 	}
 	if p := e.State.PendingAction; p == nil || p.Type != "jiuxiao_edict_reveal" || len(p.Candidates) != 5 {
 		t.Fatalf("edict must reveal five cards, pending=%+v", p)
 	}
 	resolvePendingSelection(t, e, 0)
-	if self.Elements[model.ElementArcane] != 1 || len(self.Hand) != 0 || self.Shield != 1 || len(opponent.Deck) != 6 || edict.Statuses[StatusCooldown] != 1 {
-		t.Fatal("edict must gain one arcane and shield per revealed mark and put itself on cooldown")
+	if self.Elements[model.ElementArcane] != 0 || len(self.Hand) != 1 || len(opponent.Hand) != 1 || self.Shield != 0 ||
+		len(opponent.Deck) != 5 || opponent.DrawCountThisTurn != 1 ||
+		opponent.Hand[len(opponent.Hand)-1].Card.Number != jiuxiaoMarkNumber || edict.Statuses[StatusCooldown] != 1 || !cardHasRush(edict) {
+		t.Fatalf("edict result: hand=%d opponent hand=%d opponent deck=%d opponent draws=%d cooldown=%d rush=%v",
+			len(self.Hand), len(opponent.Hand), len(opponent.Deck), opponent.DrawCountThisTurn, edict.Statuses[StatusCooldown], cardHasRush(edict))
 	}
 }
 

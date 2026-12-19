@@ -64,8 +64,25 @@ func (e *Engine) cancelPendingSpell(playerID int, source *CardInstance, reason s
 	}
 }
 
+// A miss belongs to the main attack. A hit whose damage was prevented can
+// open a counter window but still counts as a hit for the spell itself.
+type MainSpellMissBehavior interface {
+	OnMainSpellMiss(*CardInstance)
+}
+
 func (e *Engine) promptSpellMissOrCancelledCounters(attackerID int, skill *CardInstance, boostSkills []*CardInstance, extraTargets []SpellTarget, reason string) bool {
-	if e == nil || e.State == nil || skill == nil || attackerID < 0 || attackerID >= len(e.State.Players) || spellSuppressesOpponentResponses(skill) {
+	if e == nil || e.State == nil || skill == nil || attackerID < 0 || attackerID >= len(e.State.Players) {
+		return false
+	}
+	if reason != "no_damage" && isCombatSpellCard(skill.Card) {
+		// Misses never reach the normal hit's attack-bonus payment.
+		// A hit for zero damage has already spent that use.
+		e.consumeNextSpellAttackBonuses(e.State.Players[attackerID], skill)
+		if b, ok := cardBehavior(skill).(MainSpellMissBehavior); ok && !e.hasEffectiveStatus(skill, StatusPetrify) {
+			b.OnMainSpellMiss(skill)
+		}
+	}
+	if spellSuppressesOpponentResponses(skill) {
 		return false
 	}
 	data := map[string]any{
@@ -92,8 +109,8 @@ func (e *Engine) promptSpellMissOrCancelledCounters(attackerID int, skill *CardI
 	})
 }
 
-func (e *Engine) spellAllowsDefense(attackerID int, skill *CardInstance, target SpellTarget) bool {
-	return e.isEnemy(attackerID, e.spellDefenderID(attackerID, skill, target))
+func (e *Engine) spellAllowsDefense(attackerID int, target SpellTarget) bool {
+	return e.isEnemy(attackerID, e.targetBoard(attackerID, target))
 }
 
 func spellTargetsContain(targets []SpellTarget, target SpellTarget) bool {
@@ -111,24 +128,6 @@ func spellTargetsContain(targets []SpellTarget, target SpellTarget) bool {
 	return false
 }
 
-func (e *Engine) spellDefenderID(attackerID int, skill *CardInstance, target SpellTarget) int {
-	defenderID := e.targetBoard(attackerID, target)
-	if target.Type == "hero" && target.OwnerID == nil {
-		return attackerID
-	}
-	if target.OwnerID != nil {
-		return defenderID
-	}
-	if !e.isTeamGame() && skill != nil && skill.Card != nil && target.Type == "unit" && target.Position.Valid() {
-		if friendly, ok := behaviorForNumber(skill.Card.Number).(FriendlySpellTargetBehavior); ok && friendly.HasActiveFriendlySpellTarget(skill) && friendly.AllowsFriendlySpellTarget() {
-			if e.State.Players[attackerID].Units[target.Position.Col][target.Position.Row] != nil {
-				defenderID = attackerID
-			}
-		}
-	}
-	return defenderID
-}
-
 // resolveSpellHit applies spell damage to the target. It returns true when a
 // pre-hit counter prompt delayed resolution.
 func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target SpellTarget, boostSkills []*CardInstance, extraTargets []SpellTarget) bool {
@@ -136,9 +135,11 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 	e.beginResolution()
 	defer e.endResolution()
 
-	defenderID := e.spellDefenderID(attackerID, skill, target)
+	defenderID := e.targetBoard(attackerID, target)
 	affectedUnits := e.spellHitUnits(attackerID, defenderID, skill, target, extraTargets)
-	if target.Type == "unit" && len(affectedUnits) == 0 {
+	terrainHits := e.spellTerrainImpacts(attackerID, defenderID, skill, target, extraTargets)
+	terrainOnly := len(terrainHits) > 0 && len(affectedUnits) == 0
+	if target.Type == "unit" && len(affectedUnits) == 0 && !terrainOnly {
 		if !combatHit {
 			return false
 		}
@@ -158,7 +159,10 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 		return false
 	}
 	targetUnit := e.spellHitTargetUnit(defenderID, target, affectedUnits)
-	dmg := e.spellHitAttack(attackerID, defenderID, skill, target, boostSkills, affectedUnits)
+	dmg := 0
+	if !terrainOnly {
+		dmg = e.spellHitAttack(attackerID, defenderID, skill, target, boostSkills, affectedUnits)
+	}
 	e.consumeNextElementSpellDamageBonus(e.State.Players[attackerID], skill)
 
 	{
@@ -202,18 +206,32 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 					})
 				}
 			}
+			// Unit and terrain layers on the same cell share one impact.
+			for _, hit := range terrainHits {
+				occupied := false
+				for _, p := range positions {
+					if p["owner_id"] == hit.board && p["col"] == hit.pos.Col && p["row"] == hit.pos.Row {
+						occupied = true
+						break
+					}
+				}
+				if !occupied {
+					positions = append(positions, map[string]int{"owner_id": hit.board, "col": hit.pos.Col, "row": hit.pos.Row})
+				}
+			}
 			hitData["skip_counter_traps"] = true
 			hitData["timing"] = "before_damage"
-			e.triggerEffects(TriggerOnSpellHitBeforeDamage, skill, targetUnit, hitData)
-			if combatHit {
-				e.triggerSpellObservers(TriggerOnSpellHitBeforeDamage, attackerID, skill, hitData)
-			}
+			e.triggerSpellHitEffects(TriggerOnSpellHitBeforeDamage, attackerID, skill, targetUnit, hitData, combatHit)
 			actualSpellDamageByInstance := map[string]int{}
 			actualFriendlySpellDamageByInstance := map[string]int{}
 			e.runResolution("spell hit",
 				func() {
 					if hitCancelled {
 						return
+					}
+					if terrainOnly {
+						dmg = 0
+						hitData["damage"] = 0
 					}
 					if combatHit {
 						e.emit(GameEvent{
@@ -224,11 +242,15 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 								"skill":              cardToInfo(skill),
 								"target":             target,
 								"damage":             dmg,
+								"power":              totalPower,
 								"affected_positions": positions,
 							},
 						})
 					}
 					e.consumeNextSpellAttackBonuses(e.State.Players[attackerID], skill)
+					for _, hit := range terrainHits {
+						e.destroyHitTerrain(hit)
+					}
 					if dmg > 0 {
 						request := DamageRequest{Source: skill, Kind: "spell", Element: skill.Card.Category, Spell: skill.Card,
 							BoostCount: len(boostSkills), ActualDamage: actualSpellDamageByInstance, ActualFriendlyDamage: actualFriendlySpellDamageByInstance}
@@ -241,6 +263,9 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 								}
 							}
 							request.SkipPlayerShield = true
+							// All targets share this block, including protection that
+							// was active before the hit consumed the last shield.
+							request.shieldBlockedThisHit = spellDamage < dmg
 						}
 						for _, unit := range affectedUnits {
 							request.Target, request.Amount = unit, spellDamage
@@ -271,11 +296,10 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 					e.applyTemporarySpellHitStatus(attackerID, skill, resolvedUnits)
 
 					hitData["timing"] = "after_damage"
-					e.triggerEffects(TriggerOnSpellHit, skill, resolvedTargetUnit, hitData)
+					e.triggerSpellHitEffects(TriggerOnSpellHit, attackerID, skill, resolvedTargetUnit, hitData, combatHit)
 					// A targeted sorcery may use its own hit handler to resolve
 					// its effect. Field observers see only combat spells hit.
 					if combatHit {
-						e.triggerSpellObservers(TriggerOnSpellHit, attackerID, skill, hitData)
 						e.triggerSparkMothAfterSpellHit(skill)
 					}
 					if skill.Statuses[StatusNextFrontRowRange] > 0 {

@@ -19,7 +19,7 @@ func (c Card3121111FireWall) OnSpellHit(ctx *EffectContext) error {
 }
 
 func (c Card3121111FireWall) OnDefend(ctx *EffectContext) error {
-	if !boolFromData(ctx.ExtraData, "defense_success") || !cardInstanceInSlice(spellInstancesFromData(ctx.ExtraData, "defense_skills"), ctx.Source) {
+	if !sourceDefendedSuccessfully(ctx) {
 		return nil
 	}
 	attacker, _ := ctx.ExtraData["attacker"].(int)

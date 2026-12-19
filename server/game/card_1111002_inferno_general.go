@@ -6,8 +6,12 @@ func (Card1111002InfernoGeneral) ID() string { return "1111002" }
 
 func (Card1111002InfernoGeneral) Name() string { return "炎狱大将军 狄斯托德" }
 
-func (Card1111002InfernoGeneral) OnUnitEnter(ctx *EffectContext) error {
-	if ctx.Target == nil || ctx.Target.OwnerID == ctx.PlayerID {
+func (Card1111002InfernoGeneral) MatchesUnitEntry(ctx *EffectContext) bool {
+	return ctx.Target != nil && ctx.Engine.isEnemy(ctx.PlayerID, ctx.Target.OwnerID)
+}
+
+func (b Card1111002InfernoGeneral) OnUnitEnter(ctx *EffectContext) error {
+	if !b.MatchesUnitEntry(ctx) {
 		return nil
 	}
 	statuses := map[string]int{}

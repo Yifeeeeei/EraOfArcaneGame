@@ -6,8 +6,7 @@ func (Card3121013FireBacklash) ID() string   { return "3121013" }
 func (Card3121013FireBacklash) Name() string { return "烈焰反噬" }
 
 func (Card3121013FireBacklash) OnDefend(ctx *EffectContext) error {
-	success, _ := ctx.ExtraData["defense_success"].(bool)
-	if !success {
+	if !sourceDefendedSuccessfully(ctx) {
 		return nil
 	}
 	hero := ctx.Engine.State.Players[ctx.OpponentID].Hero
@@ -84,11 +83,7 @@ func promptDefenseSuccessDamage(ctx *EffectContext, actionType, prompt string, a
 }
 
 func sourceDefendedSuccessfully(ctx *EffectContext) bool {
-	if ctx == nil || ctx.Engine == nil || ctx.Source == nil {
-		return false
-	}
-	return boolFromData(ctx.ExtraData, "defense_success") &&
-		cardInstanceInSlice(spellInstancesFromData(ctx.ExtraData, "defense_skills"), ctx.Source)
+	return isMainDefense(ctx) && ctx.Engine != nil && boolFromData(ctx.ExtraData, "defense_success")
 }
 
 func defenseSuccessDamageCandidates(ctx *EffectContext) []map[string]any {
@@ -115,11 +110,7 @@ func (Card3121102LionGuardian) ID() string   { return "3121102" }
 func (Card3121102LionGuardian) Name() string { return "雄狮之守护" }
 
 func (Card3121102LionGuardian) OnDefend(ctx *EffectContext) error {
-	if ctx.ExtraData == nil {
-		return nil
-	}
-	success, _ := ctx.ExtraData["defense_success"].(bool)
-	if !success {
+	if !sourceDefendedSuccessfully(ctx) {
 		return nil
 	}
 	for _, skill := range ctx.Engine.State.Players[ctx.PlayerID].Skills {
@@ -137,8 +128,7 @@ func (Card3221014IceField) ID() string   { return "3221014" }
 func (Card3221014IceField) Name() string { return "坚冰领域" }
 
 func (Card3221014IceField) OnDefend(ctx *EffectContext) error {
-	success, _ := ctx.ExtraData["defense_success"].(bool)
-	if !success {
+	if !sourceDefendedSuccessfully(ctx) {
 		return nil
 	}
 	opponent := ctx.Engine.State.Players[ctx.OpponentID]
@@ -171,11 +161,7 @@ func (Card3321104GatherMomentum) ID() string   { return "3321104" }
 func (Card3321104GatherMomentum) Name() string { return "收势" }
 
 func (Card3321104GatherMomentum) OnDefend(ctx *EffectContext) error {
-	if ctx.ExtraData == nil {
-		return nil
-	}
-	success, _ := ctx.ExtraData["defense_success"].(bool)
-	if !success {
+	if !sourceDefendedSuccessfully(ctx) {
 		return nil
 	}
 	ctx.Engine.addTemporaryModifier(ctx.PlayerID, TemporaryModifier{
@@ -194,8 +180,7 @@ func (Card3621014Karma) ID() string   { return "3621014" }
 func (Card3621014Karma) Name() string { return "业障" }
 
 func (Card3621014Karma) OnDefend(ctx *EffectContext) error {
-	success, _ := ctx.ExtraData["defense_success"].(bool)
-	if !success {
+	if !sourceDefendedSuccessfully(ctx) {
 		return nil
 	}
 	attackSkill, _ := ctx.ExtraData["attack_skill"].(*CardInstance)

@@ -64,9 +64,7 @@ func (e *Engine) handleEquip(playerID int, action ActionMessage) error {
 		},
 	})
 
-	e.triggerEffects(TriggerOnEquip, card, nil, nil)
-	e.triggerEffects(TriggerOnEnter, card, nil, nil)
-	e.notifyCardEntered(playerID, card, map[string]any{"entered_player": playerID, "equipped": true})
+	e.notifyCardEntered(playerID, card, map[string]any{"entered_player": playerID, "equipped": true}, TriggerOnEquip, TriggerOnEnter)
 
 	return nil
 }

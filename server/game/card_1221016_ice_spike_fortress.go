@@ -6,6 +6,10 @@ func (Card1221016IceSpikeFortress) ID() string { return "1221016" }
 
 func (Card1221016IceSpikeFortress) Name() string { return "冰刺堡垒" }
 
+func (Card1221016IceSpikeFortress) MatchesDamage(ctx *EffectContext, event DamageEvent) bool {
+	return event.SourcePlayer >= 0 && event.SourcePlayer != ctx.PlayerID
+}
+
 func (Card1221016IceSpikeFortress) DamageScope() DamageScope { return DamageSelf }
 
 func (Card1221016IceSpikeFortress) OnDamaged(ctx *EffectContext, event DamageEvent) error {

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>音效放映室 · 奥术纪元</title>
+  <link rel="icon" href="../../web/assets/brand/arcane-emblem.png">
+  <link rel="stylesheet" href="review.css">
+  <script defer src="clips.js"></script>
+  <script defer src="credits.js"></script>
+  <script defer src="review.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="../index.html" aria-label="返回放映室首页" title="放映室首页">
+      <img src="../../web/assets/brand/arcane-emblem.png" alt="" width="42" height="42">
+      <span><strong>奥术纪元</strong><small>ERA OF ARCANE</small></span>
+    </a>
+    <h1>音效放映室</h1>
+    <nav aria-label="放映室">
+      <a href="#sources" id="source-link">素材授权 <span aria-hidden="true">↘</span></a>
+      <a href="../vfx-preview/index.html">特效放映室 ↗</a>
+    </nav>
+  </header>
+
+  <main class="review">
+    <section class="studio" aria-labelledby="clip-title">
+      <div class="stage" id="stage">
+        <div class="stage-art" aria-hidden="true"></div>
+        <header class="clip-heading">
+          <span class="cue-group" id="clip-group">连续演出</span>
+          <h2 id="clip-title">火系进攻与防御</h2>
+          <p id="clip-description"></p>
+        </header>
+        <div class="waveform" id="waveform" aria-hidden="true"></div>
+        <div class="stage-position">
+          <output id="time" aria-hidden="true">0:00 / 0:00</output>
+          <output id="status" role="status">待播放</output>
+        </div>
+      </div>
+      <div class="transport">
+        <label class="position-label">
+          <span class="sr-only">播放进度</span>
+          <input type="range" id="seek" min="0" max="0" step=".01" value="0">
+        </label>
+        <div class="transport-row">
+          <div class="transport-buttons">
+            <button type="button" class="primary" id="play">播放</button>
+            <button type="button" id="stop" disabled>停止</button>
+            <button type="button" id="loop" aria-pressed="false">循环</button>
+          </div>
+          <label class="volume">
+            音量 <input type="range" id="volume" min="0" max="100" step="1" value="65">
+            <output id="volume-value" for="volume">65%</output>
+          </label>
+        </div>
+      </div>
+      <section id="sequence" class="sequence" aria-labelledby="sequence-title" hidden>
+        <h3 id="sequence-title">演出顺序</h3>
+        <ol id="steps"></ol>
+      </section>
+      <audio id="player" preload="metadata"></audio>
+    </section>
+
+    <aside class="catalog" aria-labelledby="catalog-title">
+      <h2 id="catalog-title">试听目录</h2>
+      <nav id="groups" class="groups" aria-label="音效分类"></nav>
+      <ul id="clips" class="clips"></ul>
+    </aside>
+
+    <details class="sources" id="sources">
+      <summary>素材授权与出处</summary>
+      <p>本地清单中第三方录音均标为 <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0 1.0</a>，点击曲名可查看原始发布页。混音使用裁切、变速、滤波及叠层，额外的钟片和结果提示为本地合成。</p>
+      <p>Freesound 来源采用公开的 HQ 试听文件。正式制作时可用作者提供的原始文件重新混音。</p>
+      <ul id="source-list"></ul>
+    </details>
+  </main>
+</body>
+</html>

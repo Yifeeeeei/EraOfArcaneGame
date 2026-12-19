@@ -28,11 +28,18 @@ func (Card3221015Blizzard) ModifySpellStats(ctx *EffectContext, stats *SpellStat
 	stats.PowerBonus++
 }
 
-func (Card3221015Blizzard) OnSpellHit(ctx *EffectContext) error {
+func (Card3221015Blizzard) MatchesSpellHit(ctx *EffectContext) bool {
 	if !isFriendlySpellHit(ctx) || ctx.Target == nil || ctx.Target.Card == nil {
-		return nil
+		return false
 	}
 	if ctx.Target.Card.Category != model.ElementWater && ctx.Target.Card.Category != model.ElementAir {
+		return false
+	}
+	return true
+}
+
+func (b Card3221015Blizzard) OnSpellHit(ctx *EffectContext) error {
+	if !b.MatchesSpellHit(ctx) {
 		return nil
 	}
 	for _, unit := range affectedUnitsFromHit(ctx) {

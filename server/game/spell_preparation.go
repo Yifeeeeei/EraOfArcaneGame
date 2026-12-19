@@ -4,12 +4,11 @@ package game
 // hooks customize common casting operations without adding card-number branches
 // to the cast handler. Commit and ResolveInstead must not fail validation.
 type SpellCastOptions struct {
-	Pierce           bool
-	AllowExtraTarget bool
-	ExtraTargets     func(hasPierce bool) ([]SpellTarget, error)
-	ModifyCost       func(map[string]int)
-	Commit           func()
-	ResolveInstead   func()
+	Pierce         bool
+	ExtraTargets   func(hasPierce bool) ([]SpellTarget, error)
+	Discount       int
+	Commit         func()
+	ResolveInstead func()
 }
 
 type SpellPreparationBehavior interface {
@@ -64,6 +63,12 @@ func (e *Engine) validateOwnCost(playerID int, skill *CardInstance, cost map[str
 }
 
 func (e *Engine) notifySkillUseCommitted(playerID int, skill *CardInstance) {
+	if skill != nil && skill.publicCopyDonorID != "" {
+		e.emitLegendaryVFX("learned_spell_copy", map[string]any{
+			"source_id": skill.InstanceID,
+			"donor_id":  skill.publicCopyDonorID,
+		})
+	}
 	if b, ok := cardBehavior(skill).(SkillUseCommittedBehavior); ok && b.HasActiveSkillUseCommitted(skill) {
 		b.OnSkillUseCommitted(e.skillContext(playerID, skill))
 	}

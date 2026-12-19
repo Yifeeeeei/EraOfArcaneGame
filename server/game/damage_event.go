@@ -6,6 +6,7 @@ import "eraofarcane/model"
 // the event. An unknown source is -1; it must never silently become player 0.
 type DamageEvent struct {
 	Target       *CardInstance
+	Source       *CardInstance
 	SourcePlayer int
 	Amount       int
 	Kind         string
@@ -69,6 +70,7 @@ func damageEventFromContext(ctx *EffectContext) DamageEvent {
 		event.mode = ctx.Engine.State.Mode
 	}
 	event.Kind, _ = ctx.ExtraData["damage_source"].(string)
+	event.Source, _ = ctx.ExtraData["source_card"].(*CardInstance)
 	event.Element, _ = ctx.ExtraData["damage_element"].(string)
 	event.Status, _ = ctx.ExtraData["status_damage"].(string)
 	event.Prevent, _ = ctx.ExtraData["prevent_damage"].(*bool)

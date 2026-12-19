@@ -1,9 +1,5 @@
 package game
 
-import (
-	"eraofarcane/model"
-)
-
 type Card1121112SparkMoth struct{ AlwaysActive }
 
 func (Card1121112SparkMoth) ID() string { return "1121112" }
@@ -40,7 +36,7 @@ func (e *Engine) promptSparkMothReveal(playerID int) {
 					ps.RevealedHand = make(map[string]bool)
 				}
 				ps.RevealedHand[card.InstanceID] = true
-				card.Statuses["入场费用"+model.ElementFire+"-1"]++
+				addEntryDiscount(card, 1)
 			}
 		})
 }

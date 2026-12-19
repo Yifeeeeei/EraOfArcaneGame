@@ -13,20 +13,6 @@ func (Card2621008SoulDevourScroll) OnSpellHit(ctx *EffectContext) error {
 	if ctx.Target != nil && ctx.Target.Card != nil && ctx.Target.Card.IsSkill() {
 		return nil
 	}
-	candidates := ctx.Engine.enemySkills(ctx.PlayerID, canInstanceBeWeakened)
-	if len(candidates) == 0 {
-		return nil
-	}
-	ctx.Engine.SetPendingAction(ctx.PlayerID, "soul_devour_weaken",
-		"选择最多3个敌方法术分配虚弱", candidates, 1, 3,
-		func(selected []string) {
-			for _, id := range selected {
-				for _, skill := range ctx.Engine.State.Players[ctx.OpponentID].Skills {
-					if skill != nil && skill.InstanceID == id {
-						ctx.Engine.addStatus(skill, StatusWeaken, 1)
-					}
-				}
-			}
-		})
+	ctx.Engine.promptWeakenDistribution(ctx, "soul_devour_weaken", 3)
 	return nil
 }

@@ -6,6 +6,11 @@ func (Card1521105RadiantCityPriest) ID() string { return "1521105" }
 
 func (Card1521105RadiantCityPriest) Name() string { return "辉之都祭司" }
 
+func (Card1521105RadiantCityPriest) MatchesIncomingHit(ctx *EffectContext) bool {
+	damage, _ := ctx.ExtraData["damage_ptr"].(*int)
+	return !ctx.Source.UltimateUsed && isEnemySpellCast(ctx) && damage != nil && *damage > 0
+}
+
 func (Card1521105RadiantCityPriest) OnSpellHitBeforeDamage(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.ExtraData == nil || ctx.Source.UltimateUsed {
 		return nil

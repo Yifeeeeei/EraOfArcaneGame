@@ -87,9 +87,7 @@ func (e *Engine) equipGeneratedCard(playerID int, number string) *CardInstance {
 			"slot":   slot,
 		},
 	})
-	e.triggerEffects(TriggerOnEquip, card, nil, nil)
-	e.triggerEffects(TriggerOnEnter, card, nil, nil)
-	e.notifyCardEntered(playerID, card, map[string]any{"entered_player": playerID, "equipped": true})
+	e.notifyCardEntered(playerID, card, map[string]any{"entered_player": playerID, "equipped": true}, TriggerOnEquip, TriggerOnEnter)
 	return card
 }
 

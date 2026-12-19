@@ -192,7 +192,7 @@ func TestFlameArrayTapCostAppliesToDefenseAndCannotDoublePay(t *testing.T) {
 				second = placeUnit(baseCard(t, "1121102"), 0, 2, 0, e)
 				other := NewCardInstance(baseCard(t, "2121105"), 0, 1)
 				p.Hand = append(p.Hand, other)
-				data["scroll_ids"] = []any{scroll.InstanceID, other.InstanceID}
+				data["boost_ids"] = []any{other.InstanceID}
 				want *= 2
 			}
 			if kind == "duplicate_payment" {
@@ -257,7 +257,8 @@ func TestReview177TapPaymentsBeforeTriggers(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := e.HandleAction(1, ActionMessage{Action: "defend", Data: map[string]any{
-		"scroll_ids": []any{scrolls[0].InstanceID, scrolls[1].InstanceID},
+		"scroll_ids": []any{scrolls[0].InstanceID},
+		"boost_ids":  []any{scrolls[1].InstanceID},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +370,8 @@ func TestReview177FailedElementPaymentDoesNotCommitTapCosts(t *testing.T) {
 			if defense {
 				e.State.CurrentTurn, e.State.Phase = 1, PhaseDefenseWindow
 				e.State.PendingSpell = &SpellCast{AttackerID: 1, Skill: readySkill(baseCard(t, "3121001"), 1), Target: SpellTarget{Type: "unit", Position: Position{Col: 0, Row: 0}}, TotalPower: 3}
-				move.Action, move.Data["scroll_ids"] = "defend", []any{scrolls[0].InstanceID, scrolls[1].InstanceID}
+				move.Action, move.Data["scroll_ids"] = "defend", []any{scrolls[0].InstanceID}
+				move.Data["boost_ids"] = []any{scrolls[1].InstanceID}
 			} else {
 				p.Skills[0] = spell
 				move.Data["instance_id"], move.Data["target_type"], move.Data["target_col"], move.Data["target_row"] = spell.InstanceID, "unit", float64(1), float64(1)

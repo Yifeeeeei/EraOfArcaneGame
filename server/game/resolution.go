@@ -99,6 +99,17 @@ func (e *Engine) completeActionResolutions(action *PendingAction) {
 	}
 }
 
+// Apply changes deferred by this attack before the caller can start another
+// spell. Replaced attacks follow the same completion path as hits and misses.
+func (e *Engine) finishAttackUses(spell *SpellCast) {
+	for _, finish := range spell.afterResolution {
+		finish()
+	}
+	spell.afterResolution = nil
+	uses := append([]*CardInstance{spell.Skill}, spell.BoostSkills...)
+	e.finishSkillUses(append(uses, spell.usedDefenseSpells...)...)
+}
+
 func (e *Engine) completePendingSpell(spell *SpellCast) bool {
 	if spell == nil || e.State.PendingSpell != spell {
 		return false
@@ -110,8 +121,21 @@ func (e *Engine) completePendingSpell(spell *SpellCast) bool {
 		e.State.Phase = PhaseMain
 	}
 	e.runResolution("finish spell use", func() {
-		e.finishSkillUses(append(append([]*CardInstance{spell.Skill}, spell.BoostSkills...), spell.usedDefenseSpells...)...)
-	}, func() { e.resumeSpellWaiters(waiters) })
+		e.finishAttackUses(spell)
+	}, func() {
+		if e.adventure != nil && e.adventure.defended == spell {
+			e.adventure.defended = nil
+			if e.useRelic("shield", "防御成功，获得 1 护盾并抽 1 张牌") {
+				e.gainPlayerShield(0, 1)
+				e.drawCards(0, 1)
+			}
+			if e.useRelic("c_horn", "防御成功，获得 2 军令并抽 1 张牌") {
+				e.adventure.command += 2
+				e.drawCards(0, 1)
+			}
+		}
+		e.resumeSpellWaiters(waiters)
+	})
 	return e.State.PendingAction != nil || e.State.PendingSpell != nil || e.State.Phase != PhaseMain || len(waiters) > 0
 }
 
@@ -139,8 +163,7 @@ func (e *Engine) replacePendingSpell(start func() error) error {
 	clearFiveRainbowBeamSelection(original.Skill)
 	waiters := original.resolutions
 	original.resolutions = nil
-	uses := append(append([]*CardInstance{original.Skill}, original.BoostSkills...), original.usedDefenseSpells...)
-	frame := e.newResolutionFrame("finish replaced spell use", []func(){func() { e.finishSkillUses(uses...) }})
+	frame := e.newResolutionFrame("finish replaced spell use", []func(){func() { e.finishAttackUses(original) }})
 	frame.baselineSpell = original
 	e.resumeResolution(frame)
 	e.resumeSpellWaiters(waiters)

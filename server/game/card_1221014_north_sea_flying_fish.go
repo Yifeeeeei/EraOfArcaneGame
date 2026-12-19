@@ -15,6 +15,10 @@ func (Card1221014NorthSeaFlyingFish) OnPerTurn(ctx *EffectContext) error {
 	return nil
 }
 
+func (Card1221014NorthSeaFlyingFish) MatchesTurnEnd(ctx *EffectContext) bool {
+	return ctx.Source.ElementsGainSet != nil
+}
+
 func (Card1221014NorthSeaFlyingFish) OnTurnEnd(ctx *EffectContext) error {
 	clearElementsGainSet(ctx.Source)
 	return nil
