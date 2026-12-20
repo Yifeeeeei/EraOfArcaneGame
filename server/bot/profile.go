@@ -10,7 +10,7 @@ import (
 
 const ProfileID = "royal-fire-aggro-v1"
 const Name = "快攻火 · 维兰德"
-const DeckRevision = "18cec6c6484a3a7e68457259c741574a0b6cfca1"
+const DeckRevision = "a55230c8b87f24066575abe2fa2be870680b03d2"
 
 // Pinned ArcaneDecks/decks/王权纷争/快攻火.json. Changing this deck requires
 // reviewing the matching policy, not fetching a remote list at runtime.
