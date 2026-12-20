@@ -176,7 +176,9 @@ func (e *Engine) advanceTurn() {
 	for _, player := range e.State.Players {
 		if player != nil {
 			for _, unit := range e.getAllFieldCards(player) {
-				unit.TurnAttackBonus = 0
+				// Roll forward only bonuses granted through the next turn.
+				// TurnNumber counts rounds, so use the actual change of sides.
+				unit.TurnAttackBonus, unit.nextTurnAttackBonus = unit.nextTurnAttackBonus, 0
 			}
 			kept := player.TempModifiers[:0]
 			for _, modifier := range player.TempModifiers {

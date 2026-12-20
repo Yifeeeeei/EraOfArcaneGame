@@ -455,6 +455,7 @@ func resetCardForPublicSpecialZone(card *CardInstance) {
 	card.PowerBonus = 0
 	card.AttackBonus = 0
 	card.TurnAttackBonus = 0
+	card.nextTurnAttackBonus = 0
 	card.IsSetCounter = false
 	card.Position = nil
 	card.SlotIndex = -1

@@ -5907,7 +5907,7 @@ func (CardDef1511102) Card() model.Card {
 		Name:            "孤星之魂 凯拉莫将军",
 		Category:        "光",
 		Tag:             "传奇-人类",
-		Description:     "诱发:每当此卡受到1次敌方伤害,如果此卡没有任何相邻伙伴,获得护盾1和临时+1\\攻",
+		Description:     "诱发:每当此卡受到1次敌方伤害,如果此卡没有任何相邻伙伴,获得护盾1且直到下个回合结束获得+1\\攻",
 		Quote:           "\"我从不介意与鼠辈为敌\"",
 		ElementsCost:    map[string]int{"光": 6, "无": 1},
 		ElementsGain:    map[string]int{"光": 2},

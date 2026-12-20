@@ -36,6 +36,7 @@ type CardInstance struct {
 	spellTapPowerBonus     int
 	spellSacrificeAttack   int
 	spellSacrificePower    int
+	nextTurnAttackBonus    int         // Portion of TurnAttackBonus that survives the next change of sides.
 	InstanceID             string      `json:"instance_id"`
 	Card                   *model.Card `json:"card"`
 	OwnerID                int         `json:"owner_id"` // 0 or 1

@@ -112,7 +112,7 @@ func replayCard(c *CardInstance) any {
 	for i := range attached {
 		attached[i].Name = ""
 	}
-	return []any{
+	state := []any{
 		c.InstanceID, c.OwnerID, replayDefinition(c.Card), replayDefinition(c.printedCard),
 		replayCardID(c.copySource), c.learnPayment, c.usePayment, c.printedCooldownApplied,
 		c.arcaneOnenessReveal, c.mindSeaRange, c.mindSeaRangeTurn, c.graveyardFromDeath,
@@ -122,6 +122,11 @@ func replayCard(c *CardInstance) any {
 		c.IsSetCounter, c.Position, c.SlotIndex, c.EnterTurn, replayCards(c.BoundSkills),
 		replayCards(c.UnderCards), attached, c.UsedThisTurn, c.UltimateUsed, c.UsesRemaining,
 	}
+	// Keep existing replay fingerprints for cards without a carried bonus.
+	if c.nextTurnAttackBonus != 0 {
+		state = append(state, c.nextTurnAttackBonus)
+	}
+	return state
 }
 
 func replaySpell(s *SpellCast) any {
