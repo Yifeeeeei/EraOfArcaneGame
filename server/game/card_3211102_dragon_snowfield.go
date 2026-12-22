@@ -10,23 +10,24 @@ func (Card3211102DragonSnowfield) ID() string { return "3211102" }
 
 func (Card3211102DragonSnowfield) Name() string { return "龙吟雪域" }
 
+// Casting the sorcery activates its aura. Its hit handler only observes
+// subsequent combat spells, never the activation itself.
+func (Card3211102DragonSnowfield) ResolvesSorceryHit(*CardInstance) bool { return false }
+
 func (Card3211102DragonSnowfield) MatchesSpellHit(ctx *EffectContext) bool {
-	player, ok := spellCasterFromData(ctx)
-	return ok && ctx.Engine.validSeat(player) && len(ctx.Engine.dragonSnowfieldFreezeCandidates(player)) > 0
+	return ctx != nil && len(ctx.Engine.dragonSnowfieldFreezeCandidates(ctx.SpellEvent())) > 0
 }
 
 func (Card3211102DragonSnowfield) OnSpellHit(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil {
 		return nil
 	}
-	casterID, ok := spellCasterFromData(ctx)
-	if !ok || casterID < 0 || casterID >= len(ctx.Engine.State.Players) {
-		return nil
-	}
-	candidates := ctx.Engine.dragonSnowfieldFreezeCandidates(casterID)
+	event := ctx.SpellEvent()
+	candidates := ctx.Engine.dragonSnowfieldFreezeCandidates(event)
 	if len(candidates) == 0 {
 		return nil
 	}
+	casterID := event.Caster
 	sourceID := ctx.Source.InstanceID
 	ownerID := ctx.PlayerID
 	ctx.Engine.SetPendingActionWithError(casterID, "dragon_snowfield_freeze",
@@ -52,10 +53,11 @@ func (Card3211102DragonSnowfield) OnSpellHit(ctx *EffectContext) error {
 
 const dragonSnowfieldTriggerStatus = "dragon_snowfield_trigger_count"
 
-func (e *Engine) dragonSnowfieldFreezeCandidates(casterID int) []map[string]any {
-	if e == nil || casterID < 0 || casterID >= len(e.State.Players) {
+func (e *Engine) dragonSnowfieldFreezeCandidates(event SpellEvent) []map[string]any {
+	if e == nil || !event.CasterKnown || !e.validSeat(event.Caster) || event.Spell == nil || !isCombatSpellCard(event.Spell.Card) {
 		return nil
 	}
+	casterID := event.Caster
 	var candidates []map[string]any
 	for _, unit := range e.enemyUnitsInSpellRange(casterID) {
 		if unit.CurrentLife > 0 {
