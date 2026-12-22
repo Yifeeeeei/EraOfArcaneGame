@@ -68,6 +68,17 @@ func (e *Engine) withIncomingDamageWindow(targets []*CardInstance, amount int, d
 		if !ok || !h.HasActiveIncomingDamage(hero) || e.hasEffectiveStatus(hero, StatusPetrify) {
 			continue
 		}
+		// A previous hit's prevention choice may remove this recipient while
+		// damage waits. Track the field visit, not its cell, reusable ID or HP:
+		// a unit pending simultaneous death still occupies its grid.
+		if len(targets) == 1 {
+			visit, commit := fieldVisit(target), apply
+			apply = func() {
+				if target.fieldLife == visit && e.unitInOwnerGrid(target, owner) {
+					commit()
+				}
+			}
+		}
 		// Allocated effects submit one request per recipient in the same
 		// callback. Join the open choice so declining covers the whole batch.
 		if p := e.State.PendingAction; len(targets) == 1 && p != nil && p.PlayerID == owner && p.incomingDamage != nil {
