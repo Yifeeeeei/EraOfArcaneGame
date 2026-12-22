@@ -27,7 +27,9 @@ func (e *Engine) drawCardsThen(playerID int, n int, complete func([]*CardInstanc
 		}
 		drawn = append(drawn, extra...)
 		if e.shouldImmediatelyEnforceHandLimit(playerID) {
-			e.promptDiscardToHandLimit(playerID, nil)
+			// Reveal and mandatory discard effects may change the hand before
+			// an overflow choice is due. Build the candidates only afterwards.
+			e.runResolution("draw hand limit", func() { e.enforceImmediateHandLimitAfterHandGain(playerID) })
 		}
 		if complete != nil {
 			complete(drawn)

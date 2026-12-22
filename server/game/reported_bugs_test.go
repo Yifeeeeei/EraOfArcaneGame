@@ -3299,17 +3299,31 @@ func TestHighRiskItemSemanticsBatchTwo(t *testing.T) {
 		}
 	})
 
-	t.Run("2501001 桎梏 use adapter draws one replacement card", func(t *testing.T) {
+	t.Run("2501001 桎梏 in the opening hand has no active use", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
 		p0 := engine.State.Players[0]
 		shackle := NewCardInstance(baseCard(t, "2501001"), 0, 1)
 		draw := NewCardInstance(baseCard(t, "1021001"), 0, 1)
-		p0.Deck = []*CardInstance{draw}
-
-		engine.triggerEffects(TriggerOnUseItem, shackle, nil, nil)
-
-		if len(p0.Hand) != 1 || p0.Hand[0].InstanceID != draw.InstanceID {
-			t.Fatalf("shackle should draw one replacement card in current adapter, hand=%+v", cardsToInfo(p0.Hand))
+		p0.Deck = []*CardInstance{shackle, draw}
+		engine.State.Phase = PhaseMulligan
+		engine.drawCards(0, 1)
+		engine.State.Phase = PhaseMain
+		info := engine.cardToInfoForPlayer(p0, shackle)
+		if reason, _ := info["unavailable_reason"].(string); reason == "" {
+			t.Error("the hand should explain why Shackle cannot be played")
+		}
+		view, err := engine.ObserveDecision(0)
+		if err != nil || view.Cards[shackle.InstanceID].CanUseItem {
+			t.Errorf("an AI must not consider playing Shackle, err=%v", err)
+		}
+		for _, action := range []string{"use_item", "equip"} {
+			if err := engine.HandleAction(0, ActionMessage{Action: action, Data: map[string]any{"instance_id": shackle.InstanceID}}); err == nil {
+				t.Errorf("%s should reject Shackle", action)
+			}
+		}
+		if len(p0.Hand) != 1 || p0.Hand[0] != shackle || len(p0.Deck) != 1 || p0.Deck[0] != draw ||
+			len(p0.Graveyard) != 0 || p0.RevealedHand[shackle.InstanceID] || engine.State.PendingAction != nil {
+			t.Fatal("the opening Shackle must remain hidden in hand without a redraw")
 		}
 	})
 

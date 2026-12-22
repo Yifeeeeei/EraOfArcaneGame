@@ -225,6 +225,42 @@ async def exercise_free_boost(browser):
     print("PASS free main and boost with empty pool, both pay cooldown", room, flush=True)
 
 
+async def exercise_oracle_support(browser):
+    room, pages, errors = await start(browser)
+    actor = (await state(pages[0]))["current_turn"]
+    attacker, defender = pages[actor], pages[1 - actor]
+    await add(room, actor, "3321002", "skill_slot")
+    await add(room, 1 - actor, "1121102", "unit", col=0, row=0)
+    await add(room, 1 - actor, "2521111", "hand")
+    for owner in range(2):
+        api("/api/test-room/elements", dict(room_id=room, player=owner, mode="set",
+                                             elements={element: 30 for element in "火水气地光暗无"}))
+    await attacker.wait_for_function('window.__arcaneDebug.gameState.value.you.elements["气"] === 30')
+    await select_cast(attacker, "雷击")
+    await attacker.locator('.opponent-board .unit-cell[data-col="0"][data-row="0"]').click()
+    await payment(attacker)
+    await commit(attacker)
+    await defender.wait_for_function("window.__arcaneDebug.showDefenseWindow.value")
+    scroll = next(c for c in (await state(defender))["you"]["hand"] if c["number"] == "2521111")
+    await defender.locator(f'[data-defense-card="{scroll["instance_id"]}"]:visible').first.click()
+    await defender.get_by_text("待选择支援", exact=True).first.wait_for()
+    await defender.get_by_role("button", name="4 · 付款", exact=True).click()
+    await defender.locator('[data-defense-action="submit"]').click()
+    support = defender.locator(".pending-card").filter(has_text="火山谷底巨兽")
+    await support.wait_for()
+    assert "+8 威" in await support.inner_text()
+    assert (await state(defender))["you"]["elements"]["光"] == 30
+    await support.click()
+    await defender.get_by_role("button", name="确认选择", exact=True).click()
+    await commit(defender)
+    await defender.wait_for_function('window.__arcaneDebug.gameState.value.phase === "main"')
+    you = (await state(defender))["you"]
+    assert you["elements"]["光"] == 26
+    assert you["units"][0][0]["current_life"] == 5
+    assert not errors, errors
+    print("PASS Oracle Glory chose support before payment and blocked the attack", room, flush=True)
+
+
 async def run():
     async with async_playwright() as pw:
         exe = os.getenv("ARCANE_CHROMIUM")
@@ -235,6 +271,7 @@ async def run():
             await exercise(browser)
             await exercise_multiple_boosts(browser)
             await exercise_free_boost(browser)
+            await exercise_oracle_support(browser)
         finally:
             await browser.close()
 
