@@ -128,7 +128,7 @@ async def run():
      const rack=box('.skill-pool-grid'), arena=box('#arena'), log=box('#battle-log');
      return Math.abs(rack.left+rack.right-arena.left-arena.right)<1 &&
        log.left>arena.right && log.top<arena.bottom &&
-       document.querySelectorAll('.sp-card:first-child img[data-card-src]').length===1;
+       document.querySelectorAll('.sp-card:first-child img[data-artwork="true"]').length===1;
    }""")
    next_page=a.get_by_role('button', name='下一页技能')
    if await next_page.count() and await next_page.is_enabled():

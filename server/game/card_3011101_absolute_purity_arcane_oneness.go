@@ -21,18 +21,12 @@ func (Card3011101AbsolutePurityArcaneOneness) ModifySkillContribution(ctx *Effec
 	}
 }
 
-func (Card3011101AbsolutePurityArcaneOneness) OnSpellCast(ctx *EffectContext) error {
-	if !isSpellBeingCast(ctx) {
-		return nil
-	}
-	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Source.Card == nil || ctx.Source.Card.Number != "3011101" || !isFriendlySpellCast(ctx) {
-		return nil
-	}
-	count := 0
-	if ctx.Source.arcaneOnenessReveal != nil {
-		count = *ctx.Source.arcaneOnenessReveal
-	}
-	if count > 0 || len(ctx.Engine.State.Players[ctx.PlayerID].Deck) > 0 {
+// Capture the count and shuffle once per paid use, including copies and boosts.
+func (Card3011101AbsolutePurityArcaneOneness) OnSkillUseCommitted(ctx *EffectContext) {
+	player := ctx.Engine.State.Players[ctx.PlayerID]
+	count := countTopConsecutiveArcaneCards(player)
+	ctx.Source.arcaneOnenessReveal = &count
+	if len(player.Deck) > 0 {
 		ctx.Engine.shuffleDeck(ctx.PlayerID)
 	}
 	ctx.Engine.emit(GameEvent{Type: "effect_trigger", Player: ctx.PlayerID, Data: map[string]any{
@@ -44,12 +38,6 @@ func (Card3011101AbsolutePurityArcaneOneness) OnSpellCast(ctx *EffectContext) er
 		"source_id": ctx.Source.InstanceID,
 		"count":     count,
 	})
-	return nil
-}
-
-func (Card3011101AbsolutePurityArcaneOneness) OnSkillUseCommitted(ctx *EffectContext) {
-	count := countTopConsecutiveArcaneCards(ctx.Engine.State.Players[ctx.PlayerID])
-	ctx.Source.arcaneOnenessReveal = &count
 }
 
 func (Card3011101AbsolutePurityArcaneOneness) ClearSkillUseState(card *CardInstance) {

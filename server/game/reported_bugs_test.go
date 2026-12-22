@@ -2332,7 +2332,7 @@ func TestHighRiskItemSemanticsBatch(t *testing.T) {
 	t.Run("2021018 奥术符文 gives one friendly skill +3 power", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
 		engine.State.CurrentTurn = 1
-		skill := readySkill(baseCard(t, "3021005"), 0)
+		skill := readySkill(baseCard(t, "3121001"), 0)
 		engine.State.Players[0].Skills[0] = skill
 		rune := NewCardInstance(baseCard(t, "2021018"), 0, 1)
 		basePower := engine.effectiveSkillPowerForPurpose(0, skill, skillPurposeAttack)
@@ -3062,7 +3062,7 @@ func TestHighRiskItemSemanticsBatchTwo(t *testing.T) {
 		engine := setupReportedBugEngine(t)
 		p0 := engine.State.Players[0]
 		staff := NewCardInstance(baseCard(t, "2011001"), 0, 1)
-		p0.SkillPool = []*CardInstance{readySkill(baseCard(t, "3021005"), 0)}
+		p0.SkillPool = []*CardInstance{readySkill(baseCard(t, "3121001"), 0)}
 
 		engine.triggerEffects(TriggerOnEnter, staff, nil, nil)
 
@@ -3299,17 +3299,31 @@ func TestHighRiskItemSemanticsBatchTwo(t *testing.T) {
 		}
 	})
 
-	t.Run("2501001 桎梏 use adapter draws one replacement card", func(t *testing.T) {
+	t.Run("2501001 桎梏 in the opening hand has no active use", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
 		p0 := engine.State.Players[0]
 		shackle := NewCardInstance(baseCard(t, "2501001"), 0, 1)
 		draw := NewCardInstance(baseCard(t, "1021001"), 0, 1)
-		p0.Deck = []*CardInstance{draw}
-
-		engine.triggerEffects(TriggerOnUseItem, shackle, nil, nil)
-
-		if len(p0.Hand) != 1 || p0.Hand[0].InstanceID != draw.InstanceID {
-			t.Fatalf("shackle should draw one replacement card in current adapter, hand=%+v", cardsToInfo(p0.Hand))
+		p0.Deck = []*CardInstance{shackle, draw}
+		engine.State.Phase = PhaseMulligan
+		engine.drawCards(0, 1)
+		engine.State.Phase = PhaseMain
+		info := engine.cardToInfoForPlayer(p0, shackle)
+		if reason, _ := info["unavailable_reason"].(string); reason == "" {
+			t.Error("the hand should explain why Shackle cannot be played")
+		}
+		view, err := engine.ObserveDecision(0)
+		if err != nil || view.Cards[shackle.InstanceID].CanUseItem {
+			t.Errorf("an AI must not consider playing Shackle, err=%v", err)
+		}
+		for _, action := range []string{"use_item", "equip"} {
+			if err := engine.HandleAction(0, ActionMessage{Action: action, Data: map[string]any{"instance_id": shackle.InstanceID}}); err == nil {
+				t.Errorf("%s should reject Shackle", action)
+			}
+		}
+		if len(p0.Hand) != 1 || p0.Hand[0] != shackle || len(p0.Deck) != 1 || p0.Deck[0] != draw ||
+			len(p0.Graveyard) != 0 || p0.RevealedHand[shackle.InstanceID] || engine.State.PendingAction != nil {
+			t.Fatal("the opening Shackle must remain hidden in hand without a redraw")
 		}
 	})
 
@@ -3325,6 +3339,10 @@ func TestHighRiskItemSemanticsBatchTwo(t *testing.T) {
 		if len(drawn) != 1 || drawn[0] != shackle {
 			t.Fatalf("expected to draw shackle first, drawn=%+v", cardsToInfo(drawn))
 		}
+		if len(p0.Hand) != 0 || len(p0.Graveyard) != 1 || engine.State.PendingAction == nil || engine.State.PendingAction.Type != "shackle_draw" {
+			t.Fatal("the forced discard must finish before the optional draw")
+		}
+		resolvePendingSelection(t, engine, 0, "draw")
 		if len(p0.Hand) != 1 || p0.Hand[0] != replacement {
 			t.Fatalf("shackle should discard itself and draw replacement, hand=%+v", cardsToInfo(p0.Hand))
 		}
@@ -4396,7 +4414,7 @@ func TestSpellCastCounterPromptDeclineContinuesSorceryResolution(t *testing.T) {
 	p1.Skills[0] = readySkill(baseCard(t, "3221003"), 1)
 	target := placeUnit(baseCard(t, "1221001"), 1, 0, 0, engine)
 	target.CurrentLife = 3
-	counter := NewCardInstance(baseCard(t, "2021018"), 1, 1)
+	counter := NewCardInstance(baseCard(t, "2521004"), 1, 1)
 	counter.IsSetCounter = true
 	p1.Equipment[0] = counter
 
@@ -5764,7 +5782,7 @@ func TestEndTurnDiscardUsesCurrentHandLimit(t *testing.T) {
 		}
 	})
 
-	t.Run("Raven hero increases hand limit to six", func(t *testing.T) {
+	t.Run("Raven's opening bonus does not increase the discard limit", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
 		p0 := engine.State.Players[0]
 		p0.Hero = NewCardInstance(baseCard(t, "4311002"), 0, 1)
@@ -5778,15 +5796,15 @@ func TestEndTurnDiscardUsesCurrentHandLimit(t *testing.T) {
 		if engine.State.Phase != PhaseWaitingAction || engine.State.PendingAction == nil || engine.State.PendingAction.Type != "discard" {
 			t.Fatalf("ending with seven cards should ask for discard, phase=%v pending=%+v", engine.State.Phase, engine.State.PendingAction)
 		}
-		if engine.State.PendingAction.MinSelect != 1 || engine.State.PendingAction.MaxSelect != 1 {
-			t.Fatalf("Raven hand limit should discard exactly one from seven, pending=%+v", engine.State.PendingAction)
+		if engine.State.PendingAction.MinSelect != 2 || engine.State.PendingAction.MaxSelect != 2 {
+			t.Fatalf("Raven should discard two from seven, pending=%+v", engine.State.PendingAction)
 		}
-		selected := []any{p0.Hand[0].InstanceID}
+		selected := []any{p0.Hand[0].InstanceID, p0.Hand[1].InstanceID}
 		if err := engine.HandleAction(0, ActionMessage{Action: "resolve_action", Data: map[string]any{"selected": selected}}); err != nil {
 			t.Fatalf("resolve discard: %v", err)
 		}
-		if len(p0.Hand) != 6 || len(p0.Graveyard) != 1 {
-			t.Fatalf("Raven discard should leave six cards in hand, hand=%d graveyard=%d", len(p0.Hand), len(p0.Graveyard))
+		if len(p0.Hand) != 5 || len(p0.Graveyard) != 2 {
+			t.Fatalf("Raven discard should leave five cards in hand, hand=%d graveyard=%d", len(p0.Hand), len(p0.Graveyard))
 		}
 	})
 }
@@ -8065,6 +8083,12 @@ func TestDefenseSpellScrollsCanDefendFromHand(t *testing.T) {
 				companion := placeUnit(baseCard(t, "1121102"), 1, 0, 0, engine)
 				defenseData["consume_id"] = companion.InstanceID
 			}
+			if card.Number == "2521111" {
+				companion := placeUnit(baseCard(t, "1521001"), 1, 0, 0, engine)
+				companion.CurrentLife = 4
+				setElementsGain(companion, map[string]int{model.ElementLight: 2})
+				defenseData["support_ids"] = map[string]any{scroll.InstanceID: companion.InstanceID}
+			}
 			if err := engine.HandleAction(1, ActionMessage{Action: "defend", Data: defenseData}); err != nil {
 				t.Fatalf("defend with spell scroll: %v", err)
 			}
@@ -8262,8 +8286,8 @@ func TestDelayedAndTurnCountEffects(t *testing.T) {
 		}}); err != nil {
 			t.Fatalf("cast flame rekindle: %v", err)
 		}
-		if p0.Elements[model.ElementFire] != 3 {
-			t.Fatalf("flame rekindle should pay 1 and gain 2 fire for two fire casts, elements=%v", p0.Elements)
+		if p0.Elements[model.ElementFire] != 2 {
+			t.Fatalf("only fireball counts, flame rekindle is a sorcery and cannot refund itself, elements=%v", p0.Elements)
 		}
 	})
 }
@@ -9376,8 +9400,8 @@ func TestRemainingPassiveSkillEffects(t *testing.T) {
 		p1.Elements[model.ElementShadow] = 10
 
 		engine.destroyUnit(dead, 1)
-		if p1.Skills[0].Statuses[recentFriendlyDeathStatus] <= 0 {
-			t.Fatalf("undead wall should remember recent friendly death, statuses=%v", p1.Skills[0].Statuses)
+		if got := engine.effectiveSkillPowerForPurpose(1, p1.Skills[0], skillPurposeDefend); got != 6 {
+			t.Fatalf("undead wall should have 6 defense power after a friendly death, got %d", got)
 		}
 		if err := engine.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
 			"instance_id": p0.Skills[0].InstanceID,
@@ -10091,7 +10115,7 @@ func TestReviewCardsDamagePreventionAndEarthLightActives(t *testing.T) {
 		p0 := engine.State.Players[0]
 		target := placeUnit(baseCard(t, "1421003"), 0, 1, 0, engine)
 		target.IsHorizontal = true
-		target.Statuses[StatusCooldown] = 1
+		target.UsedThisTurn = 1
 		potion := NewCardInstance(baseCard(t, "2421002"), 0, 1)
 		p0.Hand = append(p0.Hand, potion)
 		p0.Elements[model.ElementEarth] = 2
@@ -10109,7 +10133,7 @@ func TestReviewCardsDamagePreventionAndEarthLightActives(t *testing.T) {
 		}}); err != nil {
 			t.Fatalf("resolve growth potion target: %v", err)
 		}
-		if target.IsHorizontal || target.Statuses[StatusCooldown] != 0 {
+		if target.IsHorizontal || target.UsedThisTurn != 1 {
 			t.Fatalf("growth potion should reset earth companion, horizontal=%v statuses=%v", target.IsHorizontal, target.Statuses)
 		}
 	})
@@ -10294,7 +10318,7 @@ func TestReviewCardsLoadReviveAndFriendlyTargetSpells(t *testing.T) {
 		}
 	})
 
-	t.Run("regeneration resets a selected earth companion", func(t *testing.T) {
+	t.Run("regeneration cannot reset a cooling earth companion", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
 		p0 := engine.State.Players[0]
 		target := placeUnit(baseCard(t, "1421003"), 0, 1, 0, engine)
@@ -10314,8 +10338,8 @@ func TestReviewCardsLoadReviveAndFriendlyTargetSpells(t *testing.T) {
 		}}); err != nil {
 			t.Fatalf("resolve regeneration: %v", err)
 		}
-		if target.IsHorizontal || target.Statuses[StatusCooldown] != 0 {
-			t.Fatalf("regeneration should reset earth companion, horizontal=%v statuses=%v", target.IsHorizontal, target.Statuses)
+		if !target.IsHorizontal || target.Statuses[StatusCooldown] != 1 {
+			t.Fatalf("regeneration must respect cooldown, horizontal=%v statuses=%v", target.IsHorizontal, target.Statuses)
 		}
 	})
 
@@ -10518,12 +10542,13 @@ func TestWizardVolleyLineResetsSkillAndMakesNextCastFrontRow(t *testing.T) {
 	frontA := placeUnit(baseCard(t, "1021013"), 1, 0, 0, engine)
 	frontB := placeUnit(baseCard(t, "1021013"), 1, 1, 0, engine)
 	back := placeUnit(baseCard(t, "1021013"), 1, 1, 1, engine)
-	skill := readySkill(baseCard(t, "3021005"), 0)
+	skill := readySkill(baseCard(t, "3121001"), 0)
 	skill.IsHorizontal = true
 	p0.Skills[0] = skill
 	item := NewCardInstance(baseCard(t, "2021007"), 0, 1)
 	p0.Hand = append(p0.Hand, item)
 	p0.Elements[model.ElementArcane] = 10
+	p0.Elements[model.ElementFire] = 1
 	for _, pos := range []Position{
 		{Col: 0, Row: 0}, {Col: 1, Row: 0}, {Col: 2, Row: 0},
 		{Col: 0, Row: 1}, {Col: 1, Row: 1}, {Col: 2, Row: 1},
@@ -10552,6 +10577,9 @@ func TestWizardVolleyLineResetsSkillAndMakesNextCastFrontRow(t *testing.T) {
 		"target_row":  float64(0),
 	}}); err != nil {
 		t.Fatalf("cast marked spell: %v", err)
+	}
+	if err := engine.HandleAction(1, ActionMessage{Action: "no_defend"}); err != nil {
+		t.Fatalf("resolve marked spell: %v", err)
 	}
 	if frontA.CurrentLife != frontA.Card.Life-1 || frontB.CurrentLife != frontB.Card.Life-1 || back.CurrentLife != back.Card.Life {
 		t.Fatalf("marked spell should hit enemy front row only, frontA=%d frontB=%d back=%d", frontA.CurrentLife, frontB.CurrentLife, back.CurrentLife)
@@ -11208,7 +11236,8 @@ func TestHighRiskCompanionAndHeroSemantics(t *testing.T) {
 		if target.Statuses[StatusFreeze] != 0 {
 			t.Fatalf("field trigger without target should not freeze arbitrary units, target=%v", target.Statuses)
 		}
-		engine.triggerEffects(TriggerOnSpellHit, crystal, target, map[string]any{"attacker": 0})
+		p0.Skills[0] = fireSkill
+		engine.triggerEffects(TriggerOnSpellHit, crystal, target, map[string]any{"attacker": 0, "spell_source": fireSkill})
 		if target.Statuses[StatusFreeze] != 1 {
 			t.Fatalf("Crystal Heart armed spells should freeze hit target, target=%v", target.Statuses)
 		}
@@ -11369,16 +11398,17 @@ func TestHighRiskCompanionAndHeroSemantics(t *testing.T) {
 		}
 	})
 
-	t.Run("4511001 玛丽斯 offers triggered choice when friendly units take enemy damage", func(t *testing.T) {
+	t.Run("4511001 玛丽斯 offers triggered choice before enemy damage", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
 		p0 := engine.State.Players[0]
 		maris := NewCardInstance(baseCard(t, "4511001"), 0, 1)
 		p0.Hero = maris
 		friend := placeUnit(baseCard(t, "1011002"), 0, 1, 0, engine)
 
+		life := friend.CurrentLife
 		engine.dealDamageWithExtra(friend, 1, 0, map[string]any{"attacker": 1})
-		if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "maris_gain_light" {
-			t.Fatalf("Maris should open a triggered choice after enemy damage, pending=%v", engine.State.PendingAction)
+		if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "maris_gain_light" || friend.CurrentLife != life {
+			t.Fatalf("Maris should open a triggered choice before enemy damage, pending=%v", engine.State.PendingAction)
 		}
 		if err := engine.HandleAction(0, ActionMessage{Action: "resolve_action", Data: map[string]any{
 			"selected": []any{maris.InstanceID},
@@ -11392,8 +11422,8 @@ func TestHighRiskCompanionAndHeroSemantics(t *testing.T) {
 			t.Fatalf("Maris should mark her ultimate as used after choosing the triggered effect")
 		}
 		engine.dealDamageWithExtra(friend, 1, 0, map[string]any{"attacker": 1})
-		if engine.State.PendingAction != nil {
-			t.Fatalf("Maris should not offer the triggered ultimate more than once, pending=%v", engine.State.PendingAction)
+		if engine.State.PendingAction != nil || p0.Elements[model.ElementLight] != 4 {
+			t.Fatalf("Maris should reward further hits without asking again, pending=%v light=%d", engine.State.PendingAction, p0.Elements[model.ElementLight])
 		}
 	})
 
@@ -11407,7 +11437,10 @@ func TestHighRiskCompanionAndHeroSemantics(t *testing.T) {
 		maris.CurrentLife = 1
 
 		engine.dealDamageWithExtra(maris, 1, 0, map[string]any{"attacker": 1})
-
+		if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "maris_gain_light" || maris.CurrentLife != 1 {
+			t.Fatal("lethal damage must also wait for the before-damage choice")
+		}
+		resolvePendingSelection(t, engine, 0, maris.InstanceID)
 		if engine.State.Phase != PhaseGameOver || engine.State.Winner != 1 {
 			t.Fatalf("Maris lethal damage should end the game, phase=%v winner=%d", engine.State.Phase, engine.State.Winner)
 		}

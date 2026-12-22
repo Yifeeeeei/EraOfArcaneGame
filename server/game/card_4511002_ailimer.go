@@ -22,10 +22,18 @@ func (Card4511002Ailimer) MatchesItemUse(ctx *EffectContext) bool {
 	return ctx.Target != nil && ctx.Target.Card != nil && ctx.Target.Card.Number == "2501001"
 }
 
-func (Card4511002Ailimer) OnUseItem(ctx *EffectContext) error {
-	if ctx.Target != nil && ctx.Target.Card != nil && ctx.Target.Card.Number == "2501001" {
+func (b Card4511002Ailimer) HasActiveEnemyGraveyardEntry(hero *CardInstance) bool {
+	return !b.HasActiveUltimate(hero)
+}
+
+func (b Card4511002Ailimer) OnEnemyGraveyardEntry(ctx *EffectContext) {
+	if b.MatchesItemUse(ctx) {
 		ailimerUnlockIfShacklesCleared(ctx)
 	}
+}
+
+func (b Card4511002Ailimer) OnUseItem(ctx *EffectContext) error {
+	b.OnEnemyGraveyardEntry(ctx)
 	return nil
 }
 

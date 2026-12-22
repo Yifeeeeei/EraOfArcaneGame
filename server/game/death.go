@@ -230,6 +230,10 @@ func (e *Engine) destroyUnitWithData(unit *CardInstance, ownerID int, deathData 
 	}
 	e.removeQueuedDeath(unit)
 	ps.Units[unit.Position.Col][unit.Position.Row] = nil
+	// An aura learned later this turn can still refer to this death.
+	for _, seat := range e.teamSeats(ownerID) {
+		e.State.Players[seat].lastFriendlyDeathTurn = e.turnOrdinal()
+	}
 
 	// Printed/generated bound skills live only while their host is on the
 	// battlefield. Learned skills turned into bound skills have their own exile

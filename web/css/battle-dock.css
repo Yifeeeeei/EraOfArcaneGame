@@ -14,6 +14,16 @@
   row-gap: clamp(6px, var(--table-vh), 10px);
 }
 .compact-dock .battlefield-center { grid-row: 1 / 4; }
+/* On taller desktops share the extra height with the hand and give each
+   of the five slots more width. Use the same logical pixels as the arena. */
+@media (min-width: 1251px) {
+  .game-layout.compact-dock:not(.is-team-match) {
+    --tray: clamp(94px, min(13 * var(--table-vh), 8vw / var(--table-scale)), 152px);
+  }
+  .compact-dock:not(.is-team-match) .player-board {
+    grid-template-columns: minmax(0, 1fr) clamp(300px, max(31.25%, 38 * var(--table-vh)), 36%);
+  }
+}
 .compact-dock .sidebar-left { grid-row: 1 / 3; padding-bottom: 0; }
 .compact-dock .turn-actions {
   grid-column: 1;
@@ -125,7 +135,8 @@
    sweeps through the overlapping artwork, even during a lift animation. */
 .compact-dock .card-rack {
   --card-height: calc(var(--face) * 1.34);
-  --raise: calc(var(--card-height) - var(--tray) + 15px);
+  /* Allow for the 8px rise and rotated corners of the two outer cards. */
+  --raise: calc(var(--card-height) - var(--tray) + 25px);
   position: relative;
   display: flex;
   align-items: stretch;
@@ -173,7 +184,7 @@
 .compact-dock .card-rack :is(.fan-card-status, .sp-name) {
   position: absolute;
   inset: 0 0 auto;
-  height: calc(var(--tray) - var(--fan-rise) - 9px);
+  height: calc(var(--tray) - var(--fan-rise) - 13px);
   display: flex;
   align-items: flex-end;
   background: linear-gradient(transparent 40%, #110e0cb8 74%, #130f0dfc 98%);

@@ -74,7 +74,7 @@
             <button v-if="resultDismissed && gameState?.phase==='game_over'" class="mini-btn match-reveal-result" @click="resultDismissed=false">查看结果</button>
             <button v-if="resultRevealTimer !== null" class="mini-btn match-reveal-result" type="button" @click="revealResult">查看结果</button>
             <button class="mini-btn" data-open-settings aria-label="界面设置">⚙</button>
-            <button v-if="gameState && !isTeamMatch && myState.hero && opponent.hero"
+            <button v-if="gameState && !restoreWaiting && !isTeamMatch && myState.hero && opponent.hero"
                     type="button" class="mobile-vitals" aria-label="查看双方生命与元素"
                     @click="openMobileSection('players')">
                 <span>{{ isSpectator ? '甲' : '己' }} <b>{{ myState.hero.current_life }}</b></span>
@@ -97,6 +97,16 @@
                 <div v-if="replayMode" class="scene-actions"><a href="/replays.html" class="btn">返回战斗记录</a></div>
                 <div v-else class="scene-actions"><button v-if="gameState" data-reconnect class="btn btn-primary" @click="reloadMatch">重连并同步</button><a :href="homeURL" class="btn">{{ riverSeat ? '返回旅程' : '返回大厅' }}</a></div>
                 <p v-if="gameState" class="connection-footnote">刚才的行动不会自动重发。<br>连接恢复后，请先核对战场与当前决策。</p>
+            </div>
+        </div>
+
+        <div v-else-if="restoreWaiting" class="overlay connection-overlay" data-duel-waiting role="status">
+            <div class="connection-box">
+                <div class="scene-sigil" v-html="crest"></div>
+                <div class="eyebrow">房间 {{ roomID }} · 第 {{ gameState.turn_number }} 回合</div>
+                <h2>{{ isSpectator ? '等待双方入席' : '等待对手入席' }}</h2>
+                <p>双方到齐后继续对局，等待期间不计时。</p>
+                <div class="scene-actions"><a :href="homeURL" class="btn">返回大厅</a></div>
             </div>
         </div>
 
@@ -332,7 +342,7 @@
         <!-- ═══════════════════════════════════════ -->
         <!-- ═══       MAIN GAME LAYOUT         ═══ -->
         <!-- ═══════════════════════════════════════ -->
-        <nav v-if="gameState" class="mobile-jump" aria-label="手机对局导航">
+        <nav v-if="gameState && !restoreWaiting" class="mobile-jump" aria-label="手机对局导航">
             <a v-if="tutorial" href="#tutorial-guide" :aria-current="mobileSection === 'tutorial-guide' ? 'location' : null" @click.prevent="openMobileSection('tutorial-guide')">教学</a>
             <a href="#arena" :aria-current="mobileSection === 'arena' ? 'location' : null" @click.prevent="openMobileSection('arena')">战场</a>
             <a v-if="!publicOnly" href="#hand" :aria-current="mobileSection === 'hand' ? 'location' : null" @click.prevent="openMobileSection('hand', 'hand')">手牌</a>
@@ -346,7 +356,7 @@
             </button>
             <a v-if="!isTeamMatch || !publicOnly" href="#players" :aria-current="mobileSection === 'players' ? 'location' : null" @click.prevent="openMobileSection('players')">状态</a>
         </nav>
-        <div v-if="gameState" class="game-layout" :class="{'is-team-match':isTeamMatch,'is-team-spectator':isTeamMatch && publicOnly, 'compact-dock':compactDock}" :data-mode="workspaceMode" :inert="!connected || (gameState.phase === 'game_over' && !resultDismissed)" @click.capture="guardInteraction" @keydown.capture="defenseKeydown">
+        <div v-if="gameState && !restoreWaiting" class="game-layout" :class="{'is-team-match':isTeamMatch,'is-team-spectator':isTeamMatch && publicOnly, 'compact-dock':compactDock}" :data-mode="workspaceMode" :inert="!connected || (gameState.phase === 'game_over' && !resultDismissed)" @click.capture="guardInteraction" @keydown.capture="defenseKeydown">
 
             <!-- ── LEFT SIDEBAR ── -->
             <div class="sidebar-left" id="players">
@@ -1042,7 +1052,7 @@
         <div v-if="workspaceMode === 'mulligan'" class="workspace-mechanism">
             <div class="overlay-content interaction-panel mulligan-panel">
                 <div class="decision-scroll">
-                <h2>选择初始手牌</h2>
+                <h2>选择初始手牌<span v-if="!tutorial && gameState.redraws_remaining"> · 可重抽 {{ gameState.redraws_remaining }} 次</span></h2>
                 <div class="mulligan-order" :class="(isTeamMatch ? gameState.your_team === gameState.first_team : mySlot === gameState.first_player) ? 'is-first' : 'is-second'">
                     你是{{ gameState.turn_order?.you || (mySlot === 0 ? '先手' : '后手') }}
                 </div>

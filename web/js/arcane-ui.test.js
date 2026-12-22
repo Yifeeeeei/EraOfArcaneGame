@@ -52,6 +52,15 @@ test("legacy preferences keep existing settings and gain a valid mix", () => {
   assert.equal(ui.preferences().sfxVolume, 8);
 });
 
+test("low-resolution backups default on and toggling them leaves gameplay alone", () => {
+  const { ui, events } = openTab({ manualTriggerOrder: true });
+  assert.equal(ui.preferences().cardPreviews, true);
+  assert.equal(ui.save({ ...ui.preferences(), cardPreviews: false }), true);
+  assert.equal(ui.preferences().cardPreviews, false);
+  assert.equal(ui.preferences().manualTriggerOrder, true);
+  assert.equal(events.length, 0);
+});
+
 test("audio-only saves keep zero volume and are distinguishable from gameplay changes", () => {
   const { ui, events } = openTab();
   assert.equal(ui.save({ ...ui.preferences(), musicVolume: 0, sfxVolume: 0 }), true);

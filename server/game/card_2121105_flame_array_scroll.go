@@ -19,9 +19,9 @@ func (Card2121105FlameArrayScroll) SpellTapCostBonus(ctx *EffectContext, target 
 }
 
 func (Card2121105FlameArrayScroll) ModifySkillContribution(ctx *EffectContext, stats *SpellStats) {
-	stats.PowerBonus += ctx.Source.spellTapPowerBonus
+	stats.PowerBonus += ctx.Source.spellChoicePowerBonus
 }
 
 func (Card2121105FlameArrayScroll) ClearSkillUseState(card *CardInstance) {
-	card.spellTapPowerBonus = 0
+	card.spellChoicePowerBonus = 0
 }

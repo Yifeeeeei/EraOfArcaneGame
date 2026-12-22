@@ -86,7 +86,12 @@ func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
 	}
 	tapSources := append(append([]*CardInstance{}, mainSpells...), boostSkills...)
 	tapSources = append(tapSources, boostScrolls...)
-	tapCosts, handled, err := e.prepareSpellTapCosts(playerID, tapSources, action, func(a ActionMessage) error { return e.handleDefend(playerID, a) })
+	retry := func(a ActionMessage) error { return e.handleDefend(playerID, a) }
+	supports, handled, err := e.prepareSpellSupports(playerID, tapSources, action, retry)
+	if handled || err != nil {
+		return err
+	}
+	tapCosts, handled, err := e.prepareSpellTapCosts(playerID, tapSources, action, retry)
 	if handled || err != nil {
 		return err
 	}
@@ -135,6 +140,7 @@ func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
 		mains := append(append([]*CardInstance{}, defenseSkills...), defenseScrolls...)
 		boosts := append(append([]*CardInstance{}, boostSkills...), boostScrolls...)
 		e.State.PendingSpell.defensePowerBonuses = e.allocateSpellPowerBonuses(playerID, mains, boosts, skillPurposeDefend, skillPurposeDefenseBoost, true)
+		supports.commit()
 		e.commitSpellTapCosts(tapCosts)
 		e.recordSpellUsePayments(ps, paymentParts, actualPayment, assignedPayments)
 		e.destroyFuyeDoomedAfterExert(overexertUnits)
@@ -349,6 +355,9 @@ func (e *Engine) validateHandSpellScrollForPurpose(card *CardInstance, purpose s
 	}
 	if !canBoostMainSpells(card.Card, purpose, mainSpells) {
 		return fmt.Errorf("spell scroll cannot be used for %s", purpose)
+	}
+	if err := e.validateSpellSupport(card.OwnerID, card); err != nil {
+		return err
 	}
 	return e.validateSkillUsePermissionModifiers(card, purpose)
 }
@@ -616,11 +625,18 @@ func (e *Engine) promptDispelDefenseSpellIfEligible(attackerID, defenderID int, 
 			}})
 			if nullify {
 				spell.dissolvePower(source.InstanceID)
-				window := &iceBoostWindow{spell: spell, player: defenderID, main: defenseSkills[0], defending: true, defenseBoosts: boostSkills, overexerted: overexerted}
-				window.prompt(e)
-			} else {
-				e.finishDefenseResolution(defenderID, withoutCardInstance(defenseSkills, source), boostSkills, overexerted)
 			}
+			e.finishSkillReaction(dispel, func() {
+				if e.State.PendingSpell != spell {
+					return
+				}
+				if nullify {
+					window := &iceBoostWindow{spell: spell, player: defenderID, main: defenseSkills[0], defending: true, defenseBoosts: boostSkills, overexerted: overexerted}
+					window.prompt(e)
+				} else {
+					e.finishDefenseResolution(defenderID, withoutCardInstance(defenseSkills, source), boostSkills, overexerted)
+				}
+			})
 			return nil
 		})
 	return e.State.PendingAction != nil && e.State.PendingAction.Type == "dispel_defense_spell"

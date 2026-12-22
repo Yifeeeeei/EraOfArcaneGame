@@ -113,8 +113,8 @@ func (Card3121102LionGuardian) OnDefend(ctx *EffectContext) error {
 	if !sourceDefendedSuccessfully(ctx) {
 		return nil
 	}
-	for _, skill := range ctx.Engine.State.Players[ctx.PlayerID].Skills {
-		if skill == nil || skill == ctx.Source || skill.Card == nil || skill.Card.Category != "火" || !isCombatSpellCard(skill.Card) || !ctx.Engine.acceptsCardEffect(ctx.Source, skill) {
+	for _, skill := range ctx.Engine.ruleSources(ctx.Engine.State.Players[ctx.PlayerID]) {
+		if skill == nil || skill == ctx.Source || skill.Card == nil || !skill.Card.IsSkill() || skill.Card.Category != "火" || !isCombatSpellCard(skill.Card) || !ctx.Engine.acceptsCardEffect(ctx.Source, skill) {
 			continue
 		}
 		skill.PowerBonus++

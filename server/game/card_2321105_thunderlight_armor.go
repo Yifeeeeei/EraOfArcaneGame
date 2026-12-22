@@ -8,7 +8,7 @@ func (Card2321105ThunderlightArmor) Name() string { return "雷光战铠" }
 
 func (Card2321105ThunderlightArmor) ModifySpellStats(ctx *EffectContext, stats *SpellStats) {
 	skill := ctx.Target
-	if skill == nil || skill.Card == nil || !isSpellLikeCard(skill.Card) {
+	if skill == nil || !isCombatSpellCard(skill.Card) {
 		return
 	}
 	if !hasCardTag(skill.Card, "驱动") && !hasCardTag(skill.Card, "聚能") {

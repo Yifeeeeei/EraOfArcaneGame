@@ -69,6 +69,18 @@ func spellCastByNumberThisTurn(ps *PlayerState, number string) int {
 	return ps.SpellsCastByNumberThisTurn[number]
 }
 
+// The replay counters include sorceries cast through the same pipeline. Only
+// combat spells (including defense and boosts) power effects that say 法术.
+func combatSpellUsesThisTurn(ps *PlayerState, element string) int {
+	count := ps.SpellsCastThisTurn[element]
+	for number, uses := range ps.SpellsCastByNumberThisTurn {
+		if card := getCardDB()[number]; card != nil && card.Category == element && isSorcerySkill(card) {
+			count -= uses
+		}
+	}
+	return max(count, 0)
+}
+
 func totalSpellsCastThisTurn(ps *PlayerState) int {
 	if ps == nil || ps.SpellsCastThisTurn == nil {
 		return 0

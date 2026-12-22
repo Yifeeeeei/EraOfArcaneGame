@@ -22,7 +22,7 @@ func (Card2421002GrowthPotion) OnUseItem(ctx *EffectContext) error {
 		func(selected []string) {
 			target := selectedUnitFromCandidates(ctx.Engine, selected, targets)
 			if target != nil {
-				resetInstance(target)
+				ctx.Engine.resetCard(target)
 			}
 		})
 	return nil

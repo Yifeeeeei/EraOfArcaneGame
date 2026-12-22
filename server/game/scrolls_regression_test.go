@@ -161,7 +161,7 @@ func TestFlameArrayTapCostAppliesToAttackBoost(t *testing.T) {
 	if err := e.HandleAction(1, ActionMessage{Action: "no_defend"}); err != nil {
 		t.Fatal(err)
 	}
-	if scroll.spellTapPowerBonus != 0 {
+	if scroll.spellChoicePowerBonus != 0 {
 		t.Fatal("boost power survived spell cleanup")
 	}
 }
@@ -225,7 +225,7 @@ func TestFlameArrayTapCostAppliesToDefenseAndCannotDoublePay(t *testing.T) {
 					power, _ = event.Data["defense_power"].(int)
 				}
 			}
-			if power != want || p.Hero.CurrentLife != life || !unit.IsHorizontal || p.Units[0][0] != unit || scroll.spellTapPowerBonus != 0 {
+			if power != want || p.Hero.CurrentLife != life || !unit.IsHorizontal || p.Units[0][0] != unit || scroll.spellChoicePowerBonus != 0 {
 				t.Fatalf("defense tap/bonus/cleanup wrong: power=%d want=%d", power, want)
 			}
 		})
@@ -301,7 +301,7 @@ func TestReview177TapPaymentsBeforeTriggers(t *testing.T) {
 		t.Fatal("scroll/counter payment did not finish exactly once")
 	}
 	for _, scroll := range scrolls {
-		if !containsCardInstance(defender.Graveyard, scroll) || scroll.spellTapPowerBonus != 0 {
+		if !containsCardInstance(defender.Graveyard, scroll) || scroll.spellChoicePowerBonus != 0 {
 			t.Fatal("used scroll or its bonus was not cleaned up")
 		}
 	}
@@ -347,7 +347,7 @@ func TestReview177AttackBoostTapPaymentsBeforeTriggers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, scroll := range scrolls {
-		if !containsCardInstance(attacker.Graveyard, scroll) || scroll.spellTapPowerBonus != 0 {
+		if !containsCardInstance(attacker.Graveyard, scroll) || scroll.spellChoicePowerBonus != 0 {
 			t.Fatal("boost scroll cleanup failed")
 		}
 	}
@@ -382,7 +382,7 @@ func TestReview177FailedElementPaymentDoesNotCommitTapCosts(t *testing.T) {
 				t.Fatal("invalid element payment accepted")
 			}
 			after, _ := json.Marshal(e.State.Players)
-			if string(before) != string(after) || scrolls[0].spellTapPowerBonus != 0 || scrolls[1].spellTapPowerBonus != 0 {
+			if string(before) != string(after) || scrolls[0].spellChoicePowerBonus != 0 || scrolls[1].spellChoicePowerBonus != 0 {
 				t.Fatal("failed element payment spent tap costs or granted bonuses")
 			}
 		})

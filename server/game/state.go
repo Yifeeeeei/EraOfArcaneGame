@@ -33,7 +33,7 @@ type CardInstance struct {
 	mindSeaRange           SpellArea
 	mindSeaRangeTurn       int
 	graveyardFromDeath     bool
-	spellTapPowerBonus     int
+	spellChoicePowerBonus  int
 	spellSacrificeAttack   int
 	spellSacrificePower    int
 	nextTurnAttackBonus    int         // Portion of TurnAttackBonus that survives the next change of sides.
@@ -189,10 +189,13 @@ type PlayerState struct {
 
 	// Includes damage to friendly units that have since left the battlefield.
 	friendlyUnitDamageThisTurn int
+	lastFriendlyDeathTurn      int
 
 	dreamWaterChallenge    bool
 	botEnhancement         BotEnhancement
 	mindSeaOpeningCastUsed bool
+	redrawsRemaining       int
+	lastRedrawRevision     uint64
 
 	// Legacy charge pool. Do not use this for 精通; mastery is a per-card
 	// instance mark stored in CardInstance.Statuses[StatusMastery].
@@ -422,6 +425,7 @@ func (p GamePhase) String() string {
 // PendingAction represents a player choice that must be resolved
 type PendingAction struct {
 	effectSource    *fieldLifetime
+	incomingDamage  *DamageEvent
 	AllocationTotal int                                                `json:"allocation_total,omitempty"`
 	DecisionID      uint64                                             `json:"decision_id"`
 	Type            string                                             `json:"type"`       // "select_target", "select_card", "discard", "select_position"
@@ -478,7 +482,7 @@ type SpellCast struct {
 	Target              SpellTarget        `json:"target"`
 	TotalPower          int                `json:"total_power"`
 	PowerSources        []SpellPowerSource `json:"power_sources,omitempty"`
-	BoostSkills         []*CardInstance    `json:"boost_skills"` // skills used to boost
+	BoostSkills         []*CardInstance    `json:"boost_skills"` // active attack boosts
 	ExtraTargets        []SpellTarget      `json:"extra_targets,omitempty"`
 	defense             *defenseWindow
 	defensePower        int
@@ -487,9 +491,19 @@ type SpellCast struct {
 	dissolvedPower      map[string]bool // Sources zeroed for this spell battle only.
 	// Number of earlier casts of this card number, excluding this committed cast.
 	priorSameNumberCasts *int
-	usedDefenseSpells    []*CardInstance
-	afterResolution      []func()
-	resolutions          []*resolutionFrame
+	// Until the first cancellation, BoostSkills also records all committed uses.
+	// Keep the full sequence separately once the two lists diverge.
+	usedAttackBoosts  []*CardInstance
+	usedDefenseSpells []*CardInstance
+	afterResolution   []func()
+	resolutions       []*resolutionFrame
+}
+
+func (s *SpellCast) attackBoostUses() []*CardInstance {
+	if s.usedAttackBoosts != nil {
+		return s.usedAttackBoosts
+	}
+	return s.BoostSkills
 }
 
 type SpellPowerSource struct {

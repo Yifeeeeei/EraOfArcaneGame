@@ -17,7 +17,7 @@ func (e *Engine) AdventureReplayDigest() ([sha256.Size]byte, error) {
 	s := e.State
 	players := make([]any, len(s.Players))
 	for i, p := range s.Players {
-		players[i] = replayPlayer(p)
+		players[i] = replayPlayer(p, e.turnOrdinal())
 	}
 	queue := make([]any, len(s.PendingActionQueue))
 	for i, p := range s.PendingActionQueue {
@@ -50,7 +50,7 @@ func replayEncounter(a *adventureBattle) any {
 	}
 }
 
-func replayPlayer(p *PlayerState) any {
+func replayPlayer(p *PlayerState, turn int) any {
 	if p == nil {
 		return nil
 	}
@@ -63,7 +63,7 @@ func replayPlayer(p *PlayerState) any {
 	for i := range modifiers {
 		modifiers[i].SourceName = ""
 	}
-	return []any{
+	state := []any{
 		p.PlayerID, p.IsBot, p.Defeated, p.TurnReady, replayCard(p.Hero), units, terrain,
 		replayCards(p.Skills[:]), replayCards(p.Equipment[:]), replayCards(p.Hand),
 		replayCards(p.Deck), replayCards(p.SkillPool), replayCards(p.Graveyard),
@@ -79,6 +79,11 @@ func replayPlayer(p *PlayerState) any {
 		p.FriendlyUnitDamagedLastTurn, p.HeroDamageTakenThisTurn, p.HeroDamageTakenLastTurn,
 		p.friendlyUnitDamageThisTurn, p.dreamWaterChallenge, p.mindSeaOpeningCastUsed, p.Charge,
 	}
+	// Preserve old battle logs unless a learned 亡灵护壁 has an active bonus.
+	if p.hasRecentFriendlyDeath(turn) && countCardInstancesByNumber(p.Skills[:], Card3621013UndeadWall{}.ID()) > 0 {
+		state = append(state, p.lastFriendlyDeathTurn)
+	}
+	return state
 }
 
 func replayCards(cards []*CardInstance) []any {
@@ -116,7 +121,7 @@ func replayCard(c *CardInstance) any {
 		c.InstanceID, c.OwnerID, replayDefinition(c.Card), replayDefinition(c.printedCard),
 		replayCardID(c.copySource), c.learnPayment, c.usePayment, c.printedCooldownApplied,
 		c.arcaneOnenessReveal, c.mindSeaRange, c.mindSeaRangeTurn, c.graveyardFromDeath,
-		c.spellTapPowerBonus, c.spellSacrificeAttack, c.spellSacrificePower,
+		c.spellChoicePowerBonus, c.spellSacrificeAttack, c.spellSacrificePower,
 		c.CurrentLife, c.CurrentAttack, c.DamageTakenThisTurn, c.IsHorizontal, c.Statuses,
 		c.ElementsGainBonus, c.ElementsGainSet, c.PowerBonus, c.AttackBonus, c.TurnAttackBonus,
 		c.IsSetCounter, c.Position, c.SlotIndex, c.EnterTurn, replayCards(c.BoundSkills),
@@ -142,9 +147,13 @@ func replaySpell(s *SpellCast) any {
 		targets = append(targets, []any{t.Area, t.ignoreRange, replayCardID(t.lockedUnit),
 			t.AreaOrigin, t.Type, t.Position, t.OwnerID})
 	}
-	return []any{s.AttackerID, replayCard(s.Skill), targets, s.TotalPower, replayCards(s.BoostSkills),
+	state := []any{s.AttackerID, replayCard(s.Skill), targets, s.TotalPower, replayCards(s.BoostSkills),
 		defense, s.defensePower, s.attackPowerBonuses, s.defensePowerBonuses,
 		s.priorSameNumberCasts, replayCards(s.usedDefenseSpells)}
+	if s.usedAttackBoosts != nil {
+		state = append(state, replayCards(s.usedAttackBoosts))
+	}
+	return state
 }
 
 // Candidates often contain an entire card tooltip. Only their selectable

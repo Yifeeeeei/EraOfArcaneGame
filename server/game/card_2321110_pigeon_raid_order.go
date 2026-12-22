@@ -39,7 +39,7 @@ func (Card2321110PigeonRaidOrder) OnUseItem(ctx *EffectContext) error {
 func isLearnedRushSkillThisTurn(e *Engine, skill *CardInstance) bool {
 	return e != nil &&
 		skill != nil &&
-		skill.Card != nil &&
+		isCombatSpellCard(skill.Card) &&
 		skill.Card.IsSkill() &&
 		skill.EnterTurn == e.State.TurnNumber &&
 		cardHasRush(skill)

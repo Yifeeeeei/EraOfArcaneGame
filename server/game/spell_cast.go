@@ -117,13 +117,6 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 	if err != nil {
 		return err
 	}
-	oracleGloryBonus := 0
-	if isScroll {
-		oracleGloryBonus, err = e.validateOracleGlorySupport(playerID, skill, action)
-		if err != nil {
-			return err
-		}
-	}
 	if len(boostIDsRaw) > 0 && !canSkillBeBoosted(skill) {
 		return fmt.Errorf("skill cannot be boosted")
 	}
@@ -208,6 +201,10 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 		return fmt.Errorf("not enough elements for boost skills")
 	}
 	spellSources := append([]*CardInstance{skill}, boostSources...)
+	supports, handled, err := e.prepareSpellSupports(playerID, spellSources, action, retry)
+	if handled || err != nil {
+		return err
+	}
 	tapCosts, handled, err := e.prepareSpellTapCosts(playerID, spellSources, action, retry)
 	if handled || err != nil {
 		return err
@@ -251,6 +248,7 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 	if !e.payCostForCardAction(ps, skill, cost, totalCost, paymentPurposeUse, action) {
 		return fmt.Errorf("invalid payment")
 	}
+	supports.commit()
 	e.commitSpellTapCosts(tapCosts)
 	e.recordSpellUsePayments(ps, paymentParts, actualPayment, assignedPayments)
 	if options.Commit != nil {
@@ -311,16 +309,6 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 		e.commitSpellSacrifices(playerID, sacrifices)
 		e.runResolution("cast after sacrifice", func() {
 			e.applyCoralBellyFirstSpellAttackBonus(playerID, skill)
-			if oracleGloryBonus > 0 {
-				e.addTemporaryModifier(playerID, TemporaryModifier{
-					Type:             TempModNextAttackSpellPowerBonus,
-					SourceCardNumber: skill.Card.Number,
-					SourceName:       skill.Card.Name,
-					TargetInstanceID: skill.InstanceID,
-					Amount:           oracleGloryBonus,
-					RemainingUses:    1,
-				})
-			}
 			powerTargets := append([]SpellTarget{target}, extraTargets...)
 			totalPower, powerSources, powerBonuses := e.commitAttackSpellPower(playerID, skill, boostSources, powerTargets...)
 			if len(extraTargets) > 0 {

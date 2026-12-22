@@ -42,6 +42,9 @@ func TestBattleMageYanPaysForOneOfTheFireSpellHitTargets(t *testing.T) {
 	if err := (Card4111103BattleMageYan{}).OnEnter(e.skillContext(0, hero)); err != nil {
 		t.Fatal(err)
 	}
+	if got := hero.Statuses[battleMageYanCounter]; got != 2 {
+		t.Fatalf("Yan must enter with two markers, got %d", got)
+	}
 	if err := e.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
 		"instance_id": fire.InstanceID, "target_type": "unit", "target_col": 1, "target_row": 0,
 	}}); err != nil {
@@ -58,8 +61,58 @@ func TestBattleMageYanPaysForOneOfTheFireSpellHitTargets(t *testing.T) {
 	before, fireBefore := target.CurrentLife, ps.Elements[model.ElementFire]
 	resolvePendingSelection(t, e, 0, target.InstanceID)
 	if target.CurrentLife != before-1 || ps.Elements[model.ElementFire] != fireBefore-1 ||
-		hero.Statuses[battleMageYanCounter] != 2 || hero.UsedThisTurn != 1 {
+		hero.Statuses[battleMageYanCounter] != 1 || hero.UsedThisTurn != 1 {
 		t.Fatal("Yan must pay one fire and one marker for one damage")
+	}
+}
+
+func TestBattleMageYanOptionalHitsSpendAtMostTwoMarkers(t *testing.T) {
+	e := setupEffectTest(t)
+	ps := e.State.Players[0]
+	hero := placeUnit(baseCard(t, "4111103"), 0, 1, 2, e)
+	ps.Hero = hero
+	first := placeUnit(baseCard(t, "1021001"), 1, 0, 0, e)
+	second := placeUnit(baseCard(t, "1021002"), 1, 1, 0, e)
+	first.CurrentLife, second.CurrentLife = 4, 4
+	yan := Card4111103BattleMageYan{}
+	ctx := e.skillContext(0, hero)
+	if err := yan.OnEnter(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ctx.ExtraData = map[string]any{
+		"attacker": 0, "spell_source": readySkill(baseCard(t, "3121004"), 0),
+		"affected_units": []*CardInstance{first, second},
+	}
+	hit := func(wantChoice bool) {
+		t.Helper()
+		if err := yan.OnSpellHit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		p := e.State.PendingAction
+		if (p != nil) != wantChoice || p != nil && (p.Type != "battle_mage_yan_damage" ||
+			!candidateContains(p.Candidates, first.InstanceID) || !candidateContains(p.Candidates, second.InstanceID)) {
+			t.Fatalf("expected Yan choice=%t, got %+v", wantChoice, p)
+		}
+	}
+	ps.Elements = map[string]int{}
+	hit(false)
+	ps.Elements[model.ElementFire] = 3
+	hit(true)
+	resolvePendingSelection(t, e, 0)
+	if hero.Statuses[battleMageYanCounter] != 2 || hero.UsedThisTurn != 0 || ps.Elements[model.ElementFire] != 3 {
+		t.Fatal("declining must preserve both markers, the turn use and fire")
+	}
+	hit(true)
+	resolvePendingSelection(t, e, 0, second.InstanceID)
+	hit(false)
+	e.refreshTurnAbilityUses(ps)
+	hit(true)
+	resolvePendingSelection(t, e, 0, second.InstanceID)
+	e.refreshTurnAbilityUses(ps)
+	hit(false)
+	if hero.Statuses[battleMageYanCounter] != 0 || ps.Elements[model.ElementFire] != 1 ||
+		first.CurrentLife != 4 || second.CurrentLife != 2 {
+		t.Fatal("only the two paid hits should damage the selected target, with no marker refill")
 	}
 }
 
@@ -114,7 +167,7 @@ func TestTrakiCollectsBothDiscardChoicesBeforeDiscarding(t *testing.T) {
 	}
 }
 
-func TestOrinRecordsFirstSkillOfEachSubtypeForTheGame(t *testing.T) {
+func TestOrinRecordsAllThreeFirstUsesEvenInOneTurn(t *testing.T) {
 	e := setupEffectTest(t)
 	ps := e.State.Players[0]
 	orin := placeUnit(baseCard(t, "4211103"), 0, 1, 2, e)
@@ -123,25 +176,53 @@ func TestOrinRecordsFirstSkillOfEachSubtypeForTheGame(t *testing.T) {
 	second := NewCardInstance(baseCard(t, "1221001"), 0, 1)
 	ps.Deck = []*CardInstance{water, second}
 	ps.Hand = nil
-	firstType := readySkill(baseCard(t, "3421111"), 0)
-	e.finishSkillUses(firstType)
+	e.finishSkillUses(readySkill(baseCard(t, "3221002"), 0)) // 冰锥术 · 创造
 	if len(ps.Hand) != 1 || ps.Hand[0] != water || water.Statuses["入场费用水-1"] != 1 || orin.UsedThisTurn != 1 {
 		t.Fatal("the first skill of a subtype must draw one card and discount the drawn card")
 	}
 
-	newType := readySkill(baseCard(t, "3621105"), 0)
-	e.finishSkillUses(newType)
+	e.finishSkillUses(readySkill(baseCard(t, "3421111"), 0)) // 藤须地宫 · 幻变
+	e.finishSkillUses(readySkill(baseCard(t, "3621105"), 0)) // 恐吓 · 灵媒
 	if len(ps.Hand) != 1 {
 		t.Fatal("another first-use subtype cannot trigger a second draw in the same turn")
 	}
-	orin.UsedThisTurn = 0
-	e.finishSkillUses(firstType, newType)
-	if len(ps.Hand) != 1 {
-		t.Fatal("the already-used subtypes must remain recorded across rounds")
+	// Different cards of those kinds cannot claim a missed draw in later turns.
+	for _, number := range []string{"3211102", "3021003", "3221004"} {
+		e.refreshTurnAbilityUses(ps)
+		e.finishSkillUses(readySkill(baseCard(t, number), 0))
+		if len(ps.Hand) != 1 || len(ps.Deck) != 1 || ps.Deck[0] != second || orin.UsedThisTurn != 0 {
+			t.Fatalf("skill %s claimed an already spent first use", number)
+		}
 	}
-	e.finishSkillUses(readySkill(baseCard(t, "3621101"), 0))
-	if len(ps.Hand) != 2 || ps.Hand[1] != second {
-		t.Fatal("a fresh subtype must trigger again after the turn ability refreshes")
+}
+
+func TestOrinOnlyDrawsForThreeSkillKindsAndDiscountsWater(t *testing.T) {
+	e := setupEffectTest(t)
+	ps := e.State.Players[0]
+	ps.Hero = placeUnit(baseCard(t, "4211103"), 0, 1, 2, e)
+	ps.Hand, ps.Deck = nil, nil
+	for range 4 {
+		ps.Deck = append(ps.Deck, NewCardInstance(baseCard(t, "1021101"), 0, 1)) // 私家教师 · 3无1水
+	}
+	// 代赎、驱动、聚能、神秘、卷轴及对手的创造技能
+	for _, number := range []string{"3621101", "3221006", "3221003", "3021012", "2221104"} {
+		e.finishSkillUses(readySkill(baseCard(t, number), 0))
+	}
+	e.finishSkillUses(readySkill(baseCard(t, "3221002"), 1))
+	if len(ps.Hand) != 0 || ps.Hero.UsedThisTurn != 0 {
+		t.Fatal("an ineligible use consumed Orin's trigger")
+	}
+	for i, number := range []string{"3021003", "3211102", "3221002"} {
+		top := ps.Deck[0]
+		e.finishSkillUses(readySkill(baseCard(t, number), 0))
+		if len(ps.Hand) != i+1 || ps.Hand[i] != top || ps.Hero.UsedThisTurn != 1 {
+			t.Fatalf("missing draw for skill %s", number)
+		}
+		cost := e.effectiveCardPlayCost(ps, top)
+		if totalElementCost(cost) != 3 || cost[model.ElementWater] != 0 || totalElementCost(e.effectiveCardPlayCost(ps, ps.Deck[0])) != 4 {
+			t.Fatalf("only the drawn card's water cost should drop, got %v", cost)
+		}
+		e.refreshTurnAbilityUses(ps)
 	}
 }
 

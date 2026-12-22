@@ -22,6 +22,23 @@ type OwnSkillUseFinishedBehavior interface {
 	OnOwnSkillUseFinished(*EffectContext, *CardInstance)
 }
 
+func (e *Engine) notifyOwnSkillUseFinished(skill *CardInstance) {
+	if physical := physicalSpellSource(skill); physical == nil || physical.Card == nil || !physical.Card.IsSkill() {
+		return
+	}
+	for _, source := range e.ruleSources(e.State.Players[skill.OwnerID]) {
+		if b, ok := cardBehavior(source).(OwnSkillUseFinishedBehavior); ok && b.HasActiveSkillUseFinished(source) {
+			b.OnOwnSkillUseFinished(e.skillContext(skill.OwnerID, source), skill)
+		}
+	}
+}
+
+// Reactions resolve outside the attack's main and boost lists. Their owner's
+// draw (including a replacement choice) must finish before combat continues.
+func (e *Engine) finishSkillReaction(skill *CardInstance, resume func()) {
+	e.runResolution("finish skill reaction", func() { e.notifyOwnSkillUseFinished(skill) }, resume)
+}
+
 func (e *Engine) finishSkillUses(skills ...*CardInstance) {
 	seen := map[*CardInstance]bool{}
 	for _, skill := range skills {
@@ -36,13 +53,7 @@ func (e *Engine) finishSkillUses(skills ...*CardInstance) {
 		if b, ok := cardBehavior(skill).(SkillUseFinishedBehavior); ok && b.HasActiveSkillUseFinished(skill) && !e.hasEffectiveStatus(skill, StatusPetrify) {
 			b.OnSkillUseFinished(e.skillContext(skill.OwnerID, skill))
 		}
-		if physical := physicalSpellSource(skill); physical.Card != nil && physical.Card.IsSkill() {
-			for _, source := range e.ruleSources(e.State.Players[skill.OwnerID]) {
-				if b, ok := cardBehavior(source).(OwnSkillUseFinishedBehavior); ok && b.HasActiveSkillUseFinished(source) {
-					b.OnOwnSkillUseFinished(e.skillContext(skill.OwnerID, source), skill)
-				}
-			}
-		}
+		e.notifyOwnSkillUseFinished(skill)
 		if isCombatSpellCard(skill.Card) || isSpellScrollCard(skill.Card) && !isSorcerySkill(skill.Card) {
 			for _, seat := range e.enemySeats(skill.OwnerID) {
 				for _, source := range e.ruleSources(e.State.Players[seat]) {

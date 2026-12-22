@@ -29,7 +29,7 @@ Frontend:
 - Static HTML/CSS/JS.
 - Vue 3 loaded from CDN in each page.
 - No npm frontend build step.
-- Card images are loaded from `https://raw.githubusercontent.com/Yifeeeeei/ArcaneImages/main/`.
+- Card images prefer `https://raw.githubusercontent.com/Yifeeeeei/ArcaneImages/main/`. Keep WebP fallbacks in the Git-ignored `web/assets/card-previews/` on the host. See `docs/frontend-design.md` for initial generation.
 
 Serving:
 - The Go server serves API routes, WebSocket, and static frontend files from one process.
@@ -294,12 +294,11 @@ Minimum frontend sanity check:
 
 ## Supported Card Snapshot Workflow
 
-After changing card data or balance values from the spreadsheet export, regenerate the supported snapshot and compiled definitions:
+After syncing the reviewed spreadsheet export to `data/all_card_infos.json` and the corresponding art to ArcaneImages, regenerate the snapshot, definitions, keyword index, art index and local previews together:
 
 ```bash
+python scripts/update-cards.py
 cd server
-go run ./cmd/extract-supported-cards
-go run ./cmd/generate-card-definitions
 go test ./...
 ```
 

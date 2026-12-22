@@ -2,6 +2,16 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const P = require("./battle-presentation.js");
 
+test("神谕卷轴荣耀作为主防或强化时，选定支援前提示威力待定", () => {
+  const scroll = { instance_id:"s", power:0, preparation:"companion_support", is_spell_scroll:true };
+  const fire = { instance_id:"f", power:3 };
+  for (const quote of [P.attackPower, P.defensePower]) {
+    assert.equal(quote(scroll, [], [], {}).pending, "待选择支援");
+    assert.equal(quote(fire, [scroll], [], {}).pending, "待选择支援");
+    assert.equal(quote(fire, [scroll], [], {s:6}).total, 9);
+  }
+});
+
 test("缺口剑鞘提高每个己方回合首次无强化的主攻，先加威再结算倍率与虚弱", () => {
   const main = { instance_id:"m", power:5, statuses:{"虚弱":1},
     attack_power_plan:{main:5,scales:[[3,2]]} };
@@ -261,6 +271,21 @@ test("battle badges keep important states; full inspection preserves the other p
   assert.ok(!P.statuses(card, true).some((s) => s.label.includes("internal")));
   assert.deepEqual(P.statuses({ ...card, is_hidden: true }, true), []);
   assert.equal(P.statuses(card, false, 2).length, 2);
+});
+
+test("人物详情显示炎者剩余标记和奥林已用种类，不占用战场状态栏", () => {
+  for (const count of [2, 1, 0]) {
+    const yan = { statuses: { "战狂 炎者标记物": count } };
+    assert.deepEqual(P.statuses(yan, true).map(s => s.label), ["剩余标记物 " + count]);
+    assert.deepEqual(P.statuses(yan), []);
+  }
+  const orin = { statuses: {
+    "orin_seen_skill_kind:创造": 1, "orin_seen_skill_kind:幻变": 1,
+    "orin_seen_skill_kind:灵媒": 1, "orin_seen_skill_kind:代赎": 1,
+  }};
+  assert.deepEqual(P.statuses(orin, true).map(s => s.label), ["创造已用", "幻变已用", "灵媒已用"]);
+  assert.deepEqual(P.statuses(orin), []);
+  assert.deepEqual(P.statuses({ ...orin, hidden: true }, true), []);
 });
 
 test("targeting follows structured needs_target for all skill categories", () => {

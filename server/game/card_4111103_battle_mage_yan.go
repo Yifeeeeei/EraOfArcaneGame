@@ -13,7 +13,7 @@ func (Card4111103BattleMageYan) Name() string { return "战狂 炎者" }
 const battleMageYanCounter = "战狂 炎者标记物"
 
 func (Card4111103BattleMageYan) OnEnter(ctx *EffectContext) error {
-	ctx.Source.Statuses[battleMageYanCounter] = 3
+	ctx.Source.Statuses[battleMageYanCounter] = 2
 	return nil
 }
 

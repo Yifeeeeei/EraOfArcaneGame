@@ -7,7 +7,7 @@ func (Card3021104SevenGodsBlessing) ID() string { return "3021104" }
 func (Card3021104SevenGodsBlessing) Name() string { return "七神加护" }
 
 func (Card3021104SevenGodsBlessing) ModifySkillUseCost(ctx *EffectContext, _ map[string]int) {
-	if !allLearnedSkillCategoriesDifferent(ctx) {
+	if !allFieldSkillCategoriesDifferent(ctx) {
 		return
 	}
 	if ctx.Source != nil && ctx.Source.Card != nil {
@@ -16,19 +16,19 @@ func (Card3021104SevenGodsBlessing) ModifySkillUseCost(ctx *EffectContext, _ map
 }
 
 func (Card3021104SevenGodsBlessing) ModifySpellStats(ctx *EffectContext, stats *SpellStats) {
-	if !allLearnedSkillCategoriesDifferent(ctx) || ctx.Target == nil || ctx.Target.Card == nil || !hasCardTag(ctx.Target.Card, "法术") {
+	if !allFieldSkillCategoriesDifferent(ctx) || ctx.Target == nil || ctx.Target.Card == nil || !hasCardTag(ctx.Target.Card, "法术") {
 		return
 	}
 	stats.PowerBonus += 2
 }
 
-func allLearnedSkillCategoriesDifferent(ctx *EffectContext) bool {
+func allFieldSkillCategoriesDifferent(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Engine == nil {
 		return false
 	}
 	seen := map[string]bool{}
-	for _, skill := range ctx.Engine.State.Players[ctx.PlayerID].Skills {
-		if skill == nil || skill.Card == nil {
+	for _, skill := range ctx.Engine.ruleSources(ctx.Engine.State.Players[ctx.PlayerID]) {
+		if skill == nil || skill.Card == nil || !skill.Card.IsSkill() {
 			continue
 		}
 		category := skill.Card.Category

@@ -23,7 +23,7 @@ func (b Card3421015RapidSandstorm) ModifyAllySpellStats(ctx *EffectContext, stat
 }
 
 func (Card3421015RapidSandstorm) ModifySpellStats(ctx *EffectContext, stats *SpellStats) {
-	if ctx.Target == nil || ctx.Target.Card == nil || !ctx.Target.Card.IsSkill() {
+	if ctx.Target == nil || !isCombatSpellCard(ctx.Target.Card) {
 		return
 	}
 	if ctx.Target.Card.Power >= 5 {

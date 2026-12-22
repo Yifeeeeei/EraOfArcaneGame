@@ -906,7 +906,7 @@ func TestRoyalConflictShieldCardBehaviors(t *testing.T) {
 	barrier := NewCardInstance(baseCard(t, "2021113"), 0, 1)
 	barrier.IsSetCounter = true
 	barrierP0.Equipment[0] = barrier
-	enemySpell := readySkill(baseCard(t, "3021005"), 1)
+	enemySpell := readySkill(baseCard(t, "3121001"), 1)
 	if candidates := barrierEngine.eligibleCounterTraps(0, TriggerOnSpellHitBeforeDamage, enemySpell, map[string]any{"attacker": 1}); len(candidates) != 1 || candidates[0] != barrier {
 		t.Fatalf("2021113 should be eligible when an enemy spell hits, candidates=%v", candidates)
 	}
@@ -919,7 +919,7 @@ func TestRoyalConflictShieldCardBehaviors(t *testing.T) {
 	friendlyBarrier := NewCardInstance(baseCard(t, "2021113"), 0, 1)
 	friendlyBarrier.IsSetCounter = true
 	friendlyBarrierEngine.State.Players[0].Equipment[0] = friendlyBarrier
-	friendlySpell := readySkill(baseCard(t, "3021005"), 0)
+	friendlySpell := readySkill(baseCard(t, "3121001"), 0)
 	if candidates := friendlyBarrierEngine.eligibleCounterTraps(0, TriggerOnSpellHitBeforeDamage, friendlySpell, map[string]any{"attacker": 0}); len(candidates) != 0 {
 		t.Fatalf("2021113 should not be eligible for friendly spell hits, candidates=%v", candidates)
 	}
@@ -3023,9 +3023,6 @@ func TestRoyalConflictDeckAndTargetKindUtilityCards(t *testing.T) {
 		stats := engine.skillContributionStats(0, arcaneOneness, nil, skillPurposeAttack)
 		if stats.PowerBonus != arcaneOneness.Card.Power+2 {
 			t.Fatalf("3011101 should gain power for consecutive top arcane cards, got=%d base=%d", stats.PowerBonus, arcaneOneness.Card.Power)
-		}
-		if err := (Card3011101AbsolutePurityArcaneOneness{}).OnSpellCast(&EffectContext{Engine: engine, Source: arcaneOneness, Target: arcaneOneness, PlayerID: 0, OpponentID: 1, ExtraData: map[string]any{"cast_player": 0}}); err != nil {
-			t.Fatalf("3011101 spell cast: %v", err)
 		}
 		if len(p0.Deck) != 3 || !containsCardInstance(p0.Deck, arcaneA) || !containsCardInstance(p0.Deck, arcaneB) || !containsCardInstance(p0.Deck, fireStop) {
 			t.Fatalf("3011101 should keep all revealed cards in deck after shuffle, deck=%v", cardsToInfo(p0.Deck))
@@ -9347,7 +9344,7 @@ func TestRoyalConflictAgedFrankenPrayerAndLoadLossWeakensEnemySpell(t *testing.T
 	}
 }
 
-func TestRoyalConflictBlackPineWandReducesFriendlyTargetSpellCost(t *testing.T) {
+func TestRoyalConflictBlackPineWandDoesNotDiscountGrace(t *testing.T) {
 	engine := setupEffectTest(t)
 	p0 := engine.State.Players[0]
 	wand := NewCardInstance(baseCard(t, "2621101"), 0, engine.State.TurnNumber)
@@ -9364,8 +9361,8 @@ func TestRoyalConflictBlackPineWandReducesFriendlyTargetSpellCost(t *testing.T) 
 		"spell_target":      target,
 		"spell_target_unit": friendly,
 	})
-	if got := cost[model.ElementLight]; got != grace.Card.ElementsExpense[model.ElementLight]-1 {
-		t.Fatalf("2621101 should reduce friendly-target spell by 1 light, cost=%v", cost)
+	if got := cost[model.ElementLight]; got != grace.Card.ElementsExpense[model.ElementLight] {
+		t.Fatalf("2621101 must not reduce a sorcery targeting a friendly unit, cost=%v", cost)
 	}
 	enemy := placeUnit(baseCard(t, "1021001"), 1, 0, 0, engine)
 	enemyTarget := SpellTarget{Type: "unit", Position: *enemy.Position}
@@ -9387,11 +9384,11 @@ func TestRoyalConflictBlackPineWandReducesFriendlyTargetSpellCost(t *testing.T) 
 			"target_row":   float64(friendly.Position.Row),
 			"target_owner": float64(0),
 		},
-	}); err != nil {
-		t.Fatalf("cast 3521108 with 2621101 reduced cost: %v", err)
+	}); err == nil {
+		t.Fatal("one light is insufficient to cast Grace, even with Black Pine Wand")
 	}
-	if p0.Elements[model.ElementLight] != 0 {
-		t.Fatalf("2621101 reduced cast should spend exactly 1 light, elements=%v", p0.Elements)
+	if p0.Elements[model.ElementLight] != 1 || grace.IsHorizontal {
+		t.Fatal("an invalid cast must not spend elements or tap Grace")
 	}
 }
 
@@ -11343,7 +11340,7 @@ func TestRoyalConflictHellRoarOptionallyConsumesFireCompanionForPower(t *testing
 					t.Fatal(err)
 				}
 			}
-			if roar.spellTapPowerBonus != 0 {
+			if roar.spellChoicePowerBonus != 0 {
 				t.Fatal("the bonus must expire after this use")
 			}
 		})

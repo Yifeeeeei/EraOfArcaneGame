@@ -31,7 +31,7 @@ func (e *Engine) isOnlyFriendlyEquipment(playerID int, equipment *CardInstance) 
 	count := 0
 	found := false
 	for _, card := range ps.Equipment {
-		if card == nil {
+		if card == nil || card.IsSetCounter {
 			continue
 		}
 		count++

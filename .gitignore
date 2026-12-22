@@ -6,9 +6,12 @@ server/server
 tmp/
 server/logs/
 server/saves/
+/saves/duels/
 server/api/saves/
 docs/project/
 agent-data/
+/web/assets/card-previews/
+/node_modules/
 
 # Local preview tools. Keep raw recordings, intermediate renders and captures private.
 !/tools/vfx-preview/

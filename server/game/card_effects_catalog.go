@@ -159,6 +159,7 @@ var baseSetBehaviorFactories = map[string]func() CardBehavior{
 	"2211102": func() CardBehavior { return Card2211102ManesArbitration{} },
 	"2221001": func() CardBehavior { return Card2221001FrostHeart{} },
 	"2221002": func() CardBehavior { return Card2221002FrostRune{} },
+	"2221003": func() CardBehavior { return Card2221003FrostScroll{} },
 	"2221004": func() CardBehavior { return Card2221004ManesStaff{} },
 	"2221005": func() CardBehavior { return Card2221005EnergyPotion{} },
 	"2221008": func() CardBehavior { return Card2221008WaterformBindScroll{} },
@@ -187,6 +188,7 @@ var baseSetBehaviorFactories = map[string]func() CardBehavior{
 	"2421003": func() CardBehavior { return Card2421003SturdyScroll{} },
 	"2421006": func() CardBehavior { return Card2421006RattanCuirass{} },
 	"2421004": func() CardBehavior { return Card2421004DruidTest{} },
+	"2421005": func() CardBehavior { return Card2421005PetrifyScroll{} },
 	"2421007": func() CardBehavior { return Card2421007ParasiticTouch{} },
 	"2421010": func() CardBehavior { return Card2421010NatureSealScroll{} },
 	"2421011": func() CardBehavior { return Card2421011ElfArmor{} },
@@ -230,6 +232,7 @@ var baseSetBehaviorFactories = map[string]func() CardBehavior{
 	"3021006": func() CardBehavior { return Card3021006InsightEye{} },
 	"3021007": func() CardBehavior { return Card3021007ElementalEnchant{} },
 	"3021008": func() CardBehavior { return Card3021008Disarm{} },
+	"3021009": func() CardBehavior { return Card3021009Sleep{} },
 	"3021010": func() CardBehavior { return Card3021010Dispel{} },
 	"3021011": func() CardBehavior { return Card3021011OverlordSanction{} },
 	"3021012": func() CardBehavior { return Card3021012MindTempering{} },
@@ -548,7 +551,7 @@ var baseSetBehaviorFactories = map[string]func() CardBehavior{
 	"2521105": func() CardBehavior {
 		return royalShieldOnEnter{id: "2521105", name: "孤星守护者", amount: 2}
 	},
-	"2521111": func() CardBehavior { return vanillaCardBehavior{id: "2521111", name: "神谕卷轴 荣耀"} },
+	"2521111": func() CardBehavior { return Card2521111OracleGlory{} },
 	"2521104": func() CardBehavior { return Card2521104GoldenDragonbone{} },
 	"2521106": func() CardBehavior { return Card2521106MoonlightScroll{} },
 	"2521107": func() CardBehavior { return Card2521107PanaceaP{} },

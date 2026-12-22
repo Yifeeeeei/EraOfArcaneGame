@@ -434,8 +434,34 @@ func TestEverySupportedCardHasRunnablePrimaryAction(t *testing.T) {
 					}
 				}
 
+			case card.Number == "2501001":
+				// Shackle has an on-draw effect, with no active use in hand.
+				shackle := NewCardInstance(card, 0, engine.State.TurnNumber)
+				next := ps.Deck[0]
+				ps.Deck = append([]*CardInstance{shackle}, ps.Deck...)
+				engine.drawCards(0, 1)
+				if a := engine.State.PendingAction; a == nil || a.Type != "shackle_draw" || !cardInstanceInSlice(ps.Graveyard, shackle) {
+					t.Fatal("drawing Shackle must discard it and offer a redraw")
+				}
+				resolvePendingSelection(t, engine, 0, "draw")
+				if !cardInstanceInSlice(ps.Hand, next) || engine.State.PendingAction != nil {
+					t.Fatal("accepting the replacement should draw the next card")
+				}
 			case card.IsItem():
 				if isSpellScrollCard(card) && isDefenseOnlySkill(card) {
+					scroll := NewCardInstance(card, 0, engine.State.TurnNumber)
+					ps.Hand = append(ps.Hand, scroll)
+					engine.State.CurrentTurn = 1
+					engine.State.Phase = PhaseDefenseWindow
+					engine.State.PendingSpell = &SpellCast{
+						AttackerID: 1, Skill: readySkill(cards.PlayableCardDB["3121001"], 1),
+						Target: SpellTarget{Type: "unit", Position: Position{Col: 1, Row: 1}}, TotalPower: 3,
+					}
+					if err := engine.HandleAction(0, ActionMessage{Action: "defend", Data: map[string]any{
+						"scroll_ids": []any{scroll.InstanceID},
+					}}); err != nil || !cardInstanceInSlice(ps.Graveyard, scroll) || engine.State.PendingSpell != nil {
+						t.Fatalf("defense scroll did not resolve: %v", err)
+					}
 					return
 				}
 				instance := NewCardInstance(card, 0, engine.State.TurnNumber)

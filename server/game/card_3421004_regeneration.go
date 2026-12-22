@@ -34,7 +34,7 @@ func (Card3421004Regeneration) OnSpellHit(ctx *EffectContext) error {
 				return
 			}
 			card, _ := ctx.Engine.findFriendlyCandidate(ctx.PlayerID, selected[0])
-			resetInstance(card)
+			ctx.Engine.resetCard(card)
 		})
 	return nil
 }

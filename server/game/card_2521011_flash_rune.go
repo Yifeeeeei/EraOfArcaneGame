@@ -5,7 +5,8 @@ func (Card2521011FlashRune) CounterTriggers() []EffectTrigger {
 }
 
 func (Card2521011FlashRune) CanTriggerCounter(ctx *CounterContext) bool {
-	return ctx.Event.Trigger == TriggerOnSpellCast && ctx.EventIsEnemy()
+	return ctx.Event.Trigger == TriggerOnSpellCast && ctx.EventIsEnemy() &&
+		ctx.Event.Card != nil && ctx.Event.Card.Card != nil && ctx.Event.Card.Card.IsSkill()
 }
 
 type Card2521011FlashRune struct{ AlwaysActive }

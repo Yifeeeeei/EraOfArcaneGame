@@ -2,11 +2,13 @@
 (function (root) {
   "use strict";
   const KEY = "eraofarcane.preferences.v1";
-  const IMAGE_BASE =
+  const PREVIEWS = "/assets/card-previews/";
+  const REMOTE_ART =
     "https://raw.githubusercontent.com/Yifeeeeei/ArcaneImages/main/";
+  const MISSING_CARD = "/images/card-back.svg";
   const defaults = {
     motion: "full", effects: "normal", largeText: false, manualTriggerOrder: false,
-    fanLayout: "fan", fanSpread: 105,
+    fanLayout: "fan", fanSpread: 105, cardPreviews: true,
     muted: false, musicVolume: 35, sfxVolume: 72,
   };
   const volumeKeys = ["musicVolume", "sfxVolume"];
@@ -15,6 +17,7 @@
     try {
       const p = { ...defaults, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
       p.fanLayout = p.fanLayout === "flat" ? "flat" : "fan";
+      p.cardPreviews = p.cardPreviews !== false;
       p.fanSpread = Math.max(60, Math.min(125, Number(p.fanSpread) || defaults.fanSpread));
       p.muted = p.muted === true;
       for (const key of volumeKeys) {
@@ -35,6 +38,7 @@
     );
     document.documentElement.classList.toggle("large-text", !!p.largeText);
     document.documentElement.dataset.effects = p.effects;
+    refreshCardPreviews(p.cardPreviews);
     return p;
   }
   function save(p) {
@@ -43,8 +47,9 @@
       localStorage.setItem(KEY, JSON.stringify(p));
       const next = apply();
       const event = new CustomEvent("arcane-preferences", { detail: next });
-      // Adjusting the mix must not clear a spell or resend trigger preferences.
-      const changed = Object.keys(defaults).filter(key => next[key] !== before[key]);
+      // Image changes are handled by apply(). Leave active spells and choices alone.
+      const changed = Object.keys(defaults).filter(key => key !== "cardPreviews" && next[key] !== before[key]);
+      if (!changed.length) return true;
       event.audioOnly = changed.length > 0 && changed.every(key => audioKeys.includes(key));
       root.dispatchEvent(event);
       return true;
@@ -121,6 +126,7 @@
       '<div class="setting-row volume-row"><label for="music-volume">音乐音量</label><input id="music-volume" name="musicVolume" type="range" min="0" max="100"><output for="music-volume"></output></div>' +
       '<div class="setting-row volume-row"><label for="sfx-volume">音效音量</label><input id="sfx-volume" name="sfxVolume" type="range" min="0" max="100"><output for="sfx-volume"></output></div>' +
       '<label class="setting-row">动态效果<select name="motion"><option value="full">标准</option><option value="reduced">减少动态效果</option></select></label><label class="setting-row">特效强度<select name="effects"><option value="normal">标准</option><option value="low">轻量</option><option value="off">关闭</option></select></label><label class="setting-row">较大文字<input type="checkbox" name="largeText"></label>' +
+      '<label class="setting-row">高清卡图加载失败时使用低清备份<input type="checkbox" name="cardPreviews"></label>' +
       '<label class="setting-row">手牌排列<select name="fanLayout"><option value="fan">扇形</option><option value="flat">平铺</option></select></label>' +
       '<label class="setting-row">手牌间距<input name="fanSpread" type="range" min="60" max="125" aria-label="手牌间距"></label>' +
       '<label class="setting-row">同时触发的效果<select name="triggerOrder"><option value="auto">自动排序</option><option value="manual">手动排序</option></select></label>' +
@@ -159,6 +165,7 @@
         host.querySelector("[name=motion]").value = p.motion;
         host.querySelector("[name=effects]").value = p.effects;
         host.querySelector("[name=largeText]").checked = p.largeText;
+        host.querySelector("[name=cardPreviews]").checked = p.cardPreviews;
         host.querySelector("[name=fanLayout]").value = p.fanLayout;
         host.querySelector("[name=fanSpread]").value = p.fanSpread;
         host.querySelector("[name=triggerOrder]").value = p.manualTriggerOrder ? "manual" : "auto";
@@ -171,6 +178,7 @@
             effects: host.querySelector("[name=effects]").value,
             manualTriggerOrder: host.querySelector("[name=triggerOrder]").value === "manual",
             largeText: host.querySelector("[name=largeText]").checked,
+            cardPreviews: host.querySelector("[name=cardPreviews]").checked,
           };
           // Keep changes from other tabs to settings left untouched here.
           const next = preferences();
@@ -212,10 +220,8 @@
     if (card?.hidden || card?.is_hidden) return "/assets/card-back.png";
     const portrait = /^adventure-([a-z][a-z0-9_]*)$/.exec(card?.number)?.[1];
     if (portrait) return "/assets/adventure/" + adventureScene(portrait) + ".webp";
-    return card?.output_path
-      ? IMAGE_BASE +
-          card.output_path.replace(/\\/g, "/").replace(/\/{2,}/g, "/")
-      : "/images/card-back.svg";
+    const path = card?.output_path?.replace(/\\/g, "/").replace(/\/{2,}/g, "/");
+    return path?.startsWith("output/") ? REMOTE_ART + path : MISSING_CARD;
   }
   function artworkPath(card) {
     if (!card || card.hidden || card.is_hidden) return "";
@@ -223,7 +229,7 @@
   }
   function artwork(card) {
     const path = artworkPath(card);
-    return path ? IMAGE_BASE + path : image(card);
+    return path ? REMOTE_ART + path : image(card);
   }
   // Cover crops discard different amounts at different viewport aspect ratios.
   // Convert an original-image point into the CSS alignment for this viewport.
@@ -280,39 +286,150 @@
   }
   function artworkLoaded(event, observe = true) {
     const img = event.target;
-    if ((img.currentSrc || img.src).includes("/drawings/")) {
-      img.removeAttribute("data-art-fallback");
-      updateArtFocus(img);
-      if (observe && img.dataset.artFocusX !== undefined)
-        artObserver?.observe(img);
+    // Vue reuses the same slot when a different card takes its place.
+    const src = img.getAttribute("src") || "";
+    if (img.dataset.artwork !== "true" || !src.includes("/drawings/")) {
+      artObserver?.unobserve(img);
+      img.style.removeProperty("--art-position");
+      if (img.dataset.artwork !== "true") img.removeAttribute("data-art-fallback");
+      else if (src.includes("/output/")) img.setAttribute("data-art-fallback", "true");
+      return;
     }
+    img.removeAttribute("data-art-fallback");
+    updateArtFocus(img);
+    if (observe && img.dataset.artFocusX !== undefined)
+      artObserver?.observe(img);
   }
   function artAttrs(card, observe = true) {
-    const point =
-      artworkPath(card) && root.ArcaneArtworkFocusIndex?.[card.number];
+    const path = artworkPath(card);
+    const art = path ? REMOTE_ART + path : null;
+    const src = art || image(card);
+    const isCard = src.startsWith(REMOTE_ART);
+    const point = art && root.ArcaneArtworkFocusIndex?.[card.number];
     return {
-      src: artwork(card),
-      "data-artwork": artworkPath(card) ? "true" : null,
-      "data-art-type": card?.type || null,
-      "data-card-src": image(card),
+      src,
+      "data-artwork": isCard ? "true" : null,
+      "data-art-type": card?.hidden || card?.is_hidden ? null : card?.type || null,
+      "data-art-fallback": !art && isCard ? "true" : null,
       "data-art-focus-x": point ? point[0] : null,
       "data-art-focus-y": point ? point[1] : null,
       onLoad: observe ? artworkLoaded : (event) => artworkLoaded(event, false),
       ...(observe ? { onVnodeUnmounted: artworkUnmounted } : {}),
     };
   }
+  function clearMissingCard(event) {
+    const img = event.target;
+    if (img.getAttribute("src") === MISSING_CARD) return;
+    img.classList.remove("image-unavailable");
+    img.removeEventListener("load", clearMissingCard);
+  }
+  function backupImage(url) {
+    // Only numbered images from the card library have local previews.
+    // Always derive the number from the failed request, never stale Vue data.
+    if (url.startsWith(REMOTE_ART)) {
+      const match = /^(drawings|output)\/.+\/(\d{7})\.(?:webp|png|jpe?g)$/i.exec(url.slice(REMOTE_ART.length));
+      if (match) return PREVIEWS + match[1] + "/" + match[2] + ".webp";
+    }
+    if (url.startsWith(PREVIEWS + "drawings/"))
+      return url.replace("/drawings/", "/output/");
+    return MISSING_CARD;
+  }
+  function replaceImage(img, next) {
+    if (img.dataset.artwork === "true") {
+      if (next.includes("/drawings/")) img.removeAttribute("data-art-fallback");
+      else img.setAttribute("data-art-fallback", next === MISSING_CARD ? "missing" : "true");
+    }
+    if (next === MISSING_CARD) {
+      img.classList.add("image-unavailable");
+      img.addEventListener("load", clearMissingCard);
+    }
+    img.src = next;
+  }
+  // Keep the original URL off the DOM and only for the exact fallback shown.
+  const retries = new WeakMap();
+  let previewsEnabled;
+  function refreshCardPreviews(enabled) {
+    if (previewsEnabled === enabled) return;
+    const initial = previewsEnabled === undefined;
+    previewsEnabled = enabled;
+    if (initial) return;
+    for (const img of document.images || []) {
+      const url = img.getAttribute("src") || "";
+      const retry = retries.get(img);
+      if (retry && retry.fallback === url) {
+        retries.delete(img);
+        replaceImage(img, retry.original);
+      } else if (url.startsWith(REMOTE_ART)) watchImage(img);
+    }
+  }
   function imageError(e) {
     const img = e.target;
+    // A native error may be queued just before Vue reuses the same <img>.
+    // A pending or already decoded replacement must not be downgraded.
+    if (e.type === "error" && (!img.complete || img.naturalWidth)) return;
+    stopWaiting(img);
     artObserver?.unobserve(img);
     img.style.removeProperty("--art-position");
     const url = img.getAttribute("src") || "";
-    if (img.dataset.artwork === "true" && url.includes("/drawings/")) {
-      img.setAttribute("data-art-fallback", "true");
-      img.src = img.dataset.cardSrc || "/images/card-back.svg";
-    } else if (!url.includes("/images/card-back.svg")) {
-      img.src = "/images/card-back.svg";
-      img.classList.add("image-unavailable");
+    if (!url || url === MISSING_CARD) return;
+    const fallback = previewsEnabled ? backupImage(url) : MISSING_CARD;
+    const retry = retries.get(img);
+    if (url.startsWith(REMOTE_ART)) retries.set(img, { original: url, fallback });
+    else if (retry?.fallback === url) retry.fallback = fallback;
+    else retries.delete(img);
+    replaceImage(img, fallback);
+  }
+
+  // The full-card inspector and deck list bind only :src, while board art
+  // uses artAttrs. Watch both without starting downloads for off-screen cards.
+  const waiting = new WeakMap();
+  const visible = root.IntersectionObserver && new root.IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries)
+      if (isIntersecting) watchImage(target, true);
+  });
+  function stopWaiting(img) {
+    visible?.unobserve(img);
+    if (!waiting.has(img)) return;
+    root.clearTimeout(waiting.get(img));
+    waiting.delete(img);
+  }
+  function watchImage(img, inView = false) {
+    stopWaiting(img);
+    const url = img.getAttribute("src") || "";
+    if (retries.get(img)?.fallback !== url) retries.delete(img);
+    if (!previewsEnabled || !img.isConnected || img.complete || !url.startsWith(REMOTE_ART)) return;
+    if (!inView && img.loading === "lazy") {
+      visible?.observe(img);
+      return;
     }
+    const timer = root.setTimeout(() => {
+      if (waiting.get(img) !== timer) return;
+      waiting.delete(img);
+      if (previewsEnabled && img.isConnected && !img.complete && img.getAttribute("src") === url)
+        imageError({ target: img });
+    }, 4500);
+    waiting.set(img, timer);
+  }
+  if (root.MutationObserver) {
+    const selector = 'img[src^="' + REMOTE_ART + '"]';
+    function visit(node) {
+      if (node.tagName === "IMG") watchImage(node);
+      else if (node.childElementCount)
+        node.querySelectorAll(selector).forEach(img => watchImage(img));
+    }
+    new root.MutationObserver(records => {
+      for (const record of records) {
+        if (record.type === "attributes") {
+          if (record.target.tagName === "IMG") watchImage(record.target);
+        } else {
+          record.removedNodes.forEach(visit);
+          record.addedNodes.forEach(visit);
+        }
+      }
+    }).observe(document.documentElement, { subtree: true, childList: true, attributeFilter: ["src"] });
+    document.addEventListener("load", e => {
+      if (e.target.tagName === "IMG" && e.target.complete) stopWaiting(e.target);
+    }, true);
   }
   function cost(cost) {
     const entries = Object.entries(cost || {}).filter(([, n]) => n > 0);

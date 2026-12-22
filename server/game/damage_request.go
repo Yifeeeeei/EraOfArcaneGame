@@ -70,3 +70,27 @@ func (e *Engine) ApplyDamage(request DamageRequest) {
 	}
 	e.resolveDamage(request.Target, request.Amount, request.Target.OwnerID, request.triggerData())
 }
+
+func (e *Engine) applySpellHitDamage(targets []*CardInstance, amount int, request DamageRequest) {
+	data := request.triggerData()
+	e.withIncomingDamageWindow(targets, amount, data, func() {
+		remaining := amount
+		if len(targets) > 1 {
+			for _, unit := range targets {
+				if unit != nil && !e.companionSpellDamageImmune(unit) {
+					remaining = e.applyPlayerShieldDamage(unit, amount, data)
+					break
+				}
+			}
+			request.SkipPlayerShield = true
+			// All targets share protection active before the last shield broke.
+			request.shieldBlockedThisHit = remaining < amount
+			data = request.triggerData()
+		}
+		for _, unit := range targets {
+			if unit != nil {
+				e.reduceAndCommitDamage(unit, remaining, unit.OwnerID, data)
+			}
+		}
+	})
+}

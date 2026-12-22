@@ -197,25 +197,6 @@ const (
 	treadingWaveTriggerCountStatus = "treading_wave_trigger_count"
 )
 
-func (e *Engine) validateOracleGlorySupport(playerID int, scroll *CardInstance, action ActionMessage) (int, error) {
-	if e == nil || scroll == nil || scroll.Card == nil || scroll.Card.Number != "2521111" {
-		return 0, nil
-	}
-	supportID, _ := action.Data["support_id"].(string)
-	if supportID == "" {
-		return 0, fmt.Errorf("2521111 requires a friendly companion support")
-	}
-	target, zone := e.findFriendlyCandidate(playerID, supportID)
-	if zone != "unit" || target == nil || target.Card == nil || !target.Card.IsCompanion() {
-		return 0, fmt.Errorf("2521111 requires a friendly companion support")
-	}
-	bonus := max(target.CurrentLife, 0) + e.totalLoad(target)
-	if bonus <= 5 {
-		return 0, fmt.Errorf("2521111 support companion life plus load must be greater than 5")
-	}
-	return bonus, nil
-}
-
 func (e *Engine) hasForesightOrbActive(playerID int) bool {
 	if e == nil || playerID < 0 || playerID >= len(e.State.Players) {
 		return false

@@ -11,7 +11,8 @@ func (Card3421110CrushingStone) ModifySkillContribution(ctx *EffectContext, stat
 		return
 	}
 	target, _ := ctx.ExtraData["spell_target_unit"].(*CardInstance)
-	if target != nil && ctx.Engine.hasEffectiveStatus(target, StatusPetrify) {
+	// Suppressing petrification does not remove the layers on the target.
+	if target != nil && target.Statuses[StatusPetrify] > 0 {
 		stats.PowerBonus += 2
 	}
 }

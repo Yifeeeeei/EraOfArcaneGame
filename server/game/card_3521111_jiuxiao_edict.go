@@ -7,7 +7,6 @@ type Card3521111JiuxiaoEdict struct{ AlwaysActive }
 func (Card3521111JiuxiaoEdict) ID() string    { return "3521111" }
 func (Card3521111JiuxiaoEdict) Name() string  { return "九霄敕令" }
 func (Card3521111JiuxiaoEdict) Cooldown() int { return 1 }
-func (Card3521111JiuxiaoEdict) HasRush() bool { return true }
 
 func (b Card3521111JiuxiaoEdict) OnSorceryResolved(ctx *EffectContext) {
 	e := ctx.Engine

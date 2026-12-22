@@ -13,17 +13,20 @@ func (e *Engine) handleMulligan(playerID int, action ActionMessage) error {
 		return fmt.Errorf("already submitted mulligan")
 	}
 
-	// Check if player wants to redraw
-	keepStr, _ := action.Data["keep"].(bool)
+	ps := e.State.Players[playerID]
+	keep, ok := action.Data["keep"].(bool)
+	if !ok {
+		return fmt.Errorf("请选择保留手牌或全部重抽")
+	}
 
-	if !keepStr {
+	if !keep {
 		// Redraw to the same starting hand size. Raven starts with one extra card,
 		// so its mulligan should also redraw that extra card.
-		ps := e.State.Players[playerID]
 		ps.Deck = append(ps.Deck, ps.Hand...)
 		ps.Hand = make([]*CardInstance, 0)
 		e.shuffleCards(ps.Deck)
 		drawn := e.drawCards(playerID, e.initialHandSizeForPlayer(ps))
+		ps.redrawsRemaining--
 		e.emit(GameEvent{
 			Type:   "mulligan_redraw",
 			Player: playerID,
@@ -32,8 +35,15 @@ func (e *Engine) handleMulligan(playerID int, action ActionMessage) error {
 				"count": len(drawn),
 			},
 		})
+		if ps.redrawsRemaining > 0 {
+			// Another seat may still submit from the original snapshot. This
+			// seat must see its new hand before spending the next redraw.
+			ps.lastRedrawRevision = e.revision + 1
+			return nil
+		}
 	}
 
+	ps.redrawsRemaining = 0
 	e.State.MulliganDone[playerID] = true
 
 	e.emit(GameEvent{

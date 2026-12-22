@@ -129,7 +129,7 @@ func traitsForCardNumber(number string) cardTraits {
 	switch number {
 	case "2121011", "2521008", "3021011", "3121006", "3121010", "3121015", "3201002", "3221011", "3321004", "3321009", "3321013", "3421009", "3421010", "3421012", "3521005", "3621004", "3621011":
 		t.pierce = true
-	case "3121106", "3511102", "3521103":
+	case "2521111", "3121106", "3511102", "3521103":
 		t.pierce = true
 	}
 	switch number {
@@ -206,7 +206,7 @@ func traitsForCardNumber(number string) cardTraits {
 	}
 
 	switch number {
-	case "2321003", "3021009", "3321003", "3321006", "3421007", "3521004", "3521008":
+	case "2321003", "3321003", "3321006", "3421007", "3521004", "3521008":
 		t.statuses = map[string]int{StatusStun: 1}
 	case "3211101", "3621109":
 		t.statuses = map[string]int{StatusStun: 1}
@@ -554,11 +554,11 @@ func staticCanUseSkillForPurpose(card *model.Card, t cardTraits, purpose skillPu
 	case skillPurposeAttack:
 		return !t.defenseOnly && !t.noAttack
 	case skillPurposeDefend:
-		return !t.noDefend && card.Power > 0
+		return !t.noDefend && card.Power >= 0
 	case skillPurposeBoost, skillPurposeAttackBoost:
-		return !t.defenseOnly && !t.noBoost && card.Power > 0
+		return !t.defenseOnly && !t.noBoost && card.Power >= 0
 	case skillPurposeDefenseBoost:
-		return !t.noBoost && card.Power > 0
+		return !t.noBoost && card.Power >= 0
 	default:
 		return false
 	}

@@ -10,6 +10,7 @@ type BeforeDrawBehavior interface {
 type OpeningHandBehavior interface {
 	HasActiveOpeningHand(*CardInstance) bool
 	OpeningHandBonus(*CardInstance) int
+	OpeningRedrawBonus(*CardInstance) int
 }
 
 type EmptyDeckDrawBehavior interface {

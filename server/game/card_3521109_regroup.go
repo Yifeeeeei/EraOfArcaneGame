@@ -71,12 +71,12 @@ func (b Card3521109Regroup) OnSpellHit(ctx *EffectContext) error {
 			ctx.Engine.recordSpellCast(ctx.PlayerID, source)
 			castData := map[string]any{"cast_player": ctx.PlayerID, "attacker": ctx.PlayerID, "purpose": string(skillPurposeReaction), "skill": cardToInfo(source), "spell_source": source, "overexert_units": units}
 			finish := func() {
-				if !ctx.Engine.unitStillOnField(target) {
-					return
+				if ctx.Engine.unitStillOnField(target) {
+					ctx.Engine.gainLife(target, 1, source)
+					ctx.Engine.addElementsGainBonus(target, ctx.PlayerID, model.ElementLight, 1, source)
+					ctx.Engine.emit(GameEvent{Type: "effect_trigger", Player: ctx.PlayerID, Data: map[string]any{"source": cardToInfo(source), "target": cardToInfo(target), "effect": "regroup_buff_companion"}})
 				}
-				ctx.Engine.gainLife(target, 1, source)
-				ctx.Engine.addElementsGainBonus(target, ctx.PlayerID, model.ElementLight, 1, source)
-				ctx.Engine.emit(GameEvent{Type: "effect_trigger", Player: ctx.PlayerID, Data: map[string]any{"source": cardToInfo(source), "target": cardToInfo(target), "effect": "regroup_buff_companion"}})
+				ctx.Engine.finishSkillReaction(source, nil)
 			}
 			ctx.Engine.emit(GameEvent{Type: "spell_cast", Player: -1, Data: castData})
 			ctx.Engine.triggerEffects(TriggerOnSpellCast, source, nil, castData)

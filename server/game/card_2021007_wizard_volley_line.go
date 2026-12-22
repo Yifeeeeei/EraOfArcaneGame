@@ -16,9 +16,10 @@ func (Card2021007WizardVolleyLine) OnUseItem(ctx *EffectContext) error {
 	if companionCount < 7 {
 		return nil
 	}
-	targets := ctx.Engine.friendlySkills(ctx.PlayerID, func(card *CardInstance) bool {
-		return card.Card.IsSkill()
-	})
+	canTarget := func(card *CardInstance) bool {
+		return card != nil && isCombatSpellCard(card.Card) && ctx.Engine.acceptsCardEffect(ctx.Source, card)
+	}
+	targets := ctx.Engine.friendlySkillsIncludingBound(ctx.PlayerID, canTarget)
 	if len(targets) == 0 {
 		return nil
 	}
@@ -28,12 +29,12 @@ func (Card2021007WizardVolleyLine) OnUseItem(ctx *EffectContext) error {
 			if len(selected) == 0 {
 				return
 			}
-			card, _ := ctx.Engine.findFriendlyCandidate(ctx.PlayerID, selected[0])
-			if card == nil {
+			card := ctx.Engine.findSkill(ctx.Engine.State.Players[ctx.PlayerID], selected[0])
+			if !canTarget(card) {
 				return
 			}
-			resetInstance(card)
-			card.Statuses["下一次范围前排"] = 1
+			ctx.Engine.resetCard(card)
+			card.Statuses[StatusNextFrontRowRange] = 1
 		})
 	return nil
 }
