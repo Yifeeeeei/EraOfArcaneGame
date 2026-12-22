@@ -264,7 +264,7 @@ func TestDecemberFrostBreathAddsFreezeOnlyToWaterSpells(t *testing.T) {
 func TestDecemberJiuxiaoEdictCountsOnlyRevealedMarks(t *testing.T) {
 	e := setupEffectTest(t)
 	self, opponent := e.State.Players[0], e.State.Players[1]
-	self.Elements = map[string]int{model.ElementLight: 10}
+	self.Elements = map[string]int{model.ElementLight: 10, model.ElementAir: 1}
 	self.Hand = nil
 	self.Deck = []*CardInstance{NewCardInstance(baseCard(t, "1021001"), 0, 1)}
 	opponent.Hand = nil
@@ -273,9 +273,17 @@ func TestDecemberJiuxiaoEdictCountsOnlyRevealedMarks(t *testing.T) {
 		opponent.Deck = append(opponent.Deck, NewCardInstance(baseCard(t, number), 1, 1))
 	}
 	opponent.Deck = opponent.Deck[len(opponent.Deck)-6:]
-	edict := readySkill(baseCard(t, "3521111"), 0)
-	self.Skills[0] = edict
-	if err := e.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{"instance_id": edict.InstanceID}}); err != nil {
+	edict := NewCardInstance(baseCard(t, "3521111"), 0, 1)
+	self.SkillPool = []*CardInstance{edict}
+	use := ActionMessage{Action: "cast_spell", Data: map[string]any{"instance_id": edict.InstanceID}}
+	if err := e.HandleAction(0, ActionMessage{Action: "learn_skill", Data: use.Data}); err != nil {
+		t.Fatal(err)
+	}
+	if !edict.IsHorizontal || cardHasRush(edict) || e.HandleAction(0, use) == nil {
+		t.Fatal("a newly learned edict must wait for a reset")
+	}
+	e.resetCard(edict)
+	if err := e.HandleAction(0, use); err != nil {
 		t.Fatal(err)
 	}
 	if p := e.State.PendingAction; p == nil || p.Type != "jiuxiao_edict_reveal" || len(p.Candidates) != 5 {
@@ -284,7 +292,7 @@ func TestDecemberJiuxiaoEdictCountsOnlyRevealedMarks(t *testing.T) {
 	resolvePendingSelection(t, e, 0)
 	if self.Elements[model.ElementArcane] != 0 || len(self.Hand) != 1 || len(opponent.Hand) != 1 || self.Shield != 0 ||
 		len(opponent.Deck) != 5 || opponent.DrawCountThisTurn != 1 ||
-		opponent.Hand[len(opponent.Hand)-1].Card.Number != jiuxiaoMarkNumber || edict.Statuses[StatusCooldown] != 1 || !cardHasRush(edict) {
+		opponent.Hand[len(opponent.Hand)-1].Card.Number != jiuxiaoMarkNumber || edict.Statuses[StatusCooldown] != 1 {
 		t.Fatalf("edict result: hand=%d opponent hand=%d opponent deck=%d opponent draws=%d cooldown=%d rush=%v",
 			len(self.Hand), len(opponent.Hand), len(opponent.Deck), opponent.DrawCountThisTurn, edict.Statuses[StatusCooldown], cardHasRush(edict))
 	}

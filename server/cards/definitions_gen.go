@@ -20067,7 +20067,7 @@ func (CardDef3521111) Card() model.Card {
 		Name:            "九霄敕令",
 		Category:        "光",
 		Tag:             "咒术-创造",
-		Description:     "冷却1.速攻.翻开对方卡组顶5张牌,对方抽取其中所有的九霄印记,你抽取等量的牌,然后对方重洗卡组",
+		Description:     "冷却1.翻开对方卡组顶5张牌,对方抽取其中所有的九霄印记,你抽取等量的牌,然后对方重洗卡组",
 		Quote:           "",
 		ElementsCost:    map[string]int{"光": 1, "气": 1},
 		ElementsGain:    map[string]int{},

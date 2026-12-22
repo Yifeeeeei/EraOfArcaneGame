@@ -717,7 +717,6 @@ window.ArcaneKeywordIndex = {
     ],
     "1511102": [
       "K04",
-      "K11",
       "K37"
     ],
     "1511103": [
@@ -2490,7 +2489,6 @@ window.ArcaneKeywordIndex = {
       "A01"
     ],
     "3521111": [
-      "K10",
       "K35"
     ],
     "3601101": [
