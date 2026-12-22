@@ -45,6 +45,33 @@ test("returning from the lobby only requests the saved seat, even after reload",
   }
 });
 
+test("a private return link resumes the same seat without a deck, including after reload", () => {
+  const tab = browser();
+  const url = new URL("http://localhost/game.html?room=0421#player_id=private-token&resume=1");
+  const seat = {room:"0421", player_id:"private-token", player_name:"观星"};
+  assert.equal(tab.save(seat), false);
+  const params = tab.readEntry(url);
+  assert.equal(tab.history.path, "/game.html?room=0421");
+  const refresh = new URL(tab.history.path, url);
+  for (const entry of [params, tab.readEntry(refresh)]) {
+    const join = joinFrame(tab, entry);
+    assert.equal(join.player_id, seat.player_id);
+    assert.equal(join.resume, true);
+    assert.equal("deck_code" in join, false);
+  }
+  assert.equal(tab.readEntry({search:"?room=0422"}).has("player_id"), false);
+  assert.equal(tab.save({...seat, resume:true}), true);
+  const [saved] = tab.list();
+  const returned = new URL(tab.url(saved), url);
+  assert.equal(returned.href.includes("private-token"), false);
+  assert.deepEqual(joinFrame(tab, tab.readEntry(returned)), {
+    type:"join", player_id:seat.player_id, player_name:seat.player_name, resume:true,
+  });
+  tab.remove(seat.room, seat.player_id);
+  assert.equal(tab.list().length, 0);
+  assert.equal(tab.readEntry(refresh).has("player_id"), false);
+});
+
 test("only a started match changes retries and refreshes to resume, observers stay read-only", () => {
   for (const blocked of [false, true]) {
     const tab = browser(blocked);

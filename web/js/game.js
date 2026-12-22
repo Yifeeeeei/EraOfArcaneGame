@@ -212,6 +212,7 @@
             let ws = null;
 
             const gameState = ref(null);
+            const restoreWaiting = computed(() => !replayMode && !!gameState.value?.restore_waiting);
             const adventure = computed(() => replayMode ? null : gameState.value?.adventure || null);
             const riverBook = ref(null);
             const riverPlace = computed(() => riverBook.value?.nodes[adventure.value?.node] || {});
@@ -488,6 +489,12 @@
             const fanPreviewID = ref('');
             const selectedBattleID = ref('');
             function reloadMatch() { window.location.reload(); }
+            // Pasting the private link over the same room's public address only
+            // changes the fragment. Re-run entry handling to claim the seat.
+            function onSeatFragment() {
+                const fields = new URLSearchParams(location.hash.slice(1));
+                if (fields.get('resume') === '1' && fields.get('player_id')) reloadMatch();
+            }
             const loadDistribution = ref({});
             const allocationAmounts = ref({});
             const resourceModes = ref({});
@@ -502,6 +509,7 @@
             });
             const decisionOwnerLabel = computed(() => {
                 const s = gameState.value;
+                if (restoreWaiting.value) return '等待双方入席';
                 if (!s) {
                     if (!connected.value) return '正在连接';
                     const room = roomInfo.value;
@@ -753,6 +761,8 @@
             const playerName = params.get('player_name');
             const deckCode = params.get('deck_code');
             const isSpectator = replayMode || params.get('role') === 'spectator';
+            const resumeOnly = params.get('resume') === '1';
+            const canConnect = roomID && playerID && (isSpectator || deckCode || resumeOnly);
             const publicOnly = computed(() => isSpectator && (!replayMode || mySlot.value < 0));
             const timers = ArcaneRoomUI.useTimers(mySlot, isSpectator);
             const waitingRules = computed(() => ArcaneRoomUI.rules(roomInfo.value));
@@ -841,9 +851,10 @@
             }
             function rememberMatch() {
                 if (riverSeat) return false;
-                if (isSpectator || !roomID || !playerID || !deckCode) return false;
+                if (isSpectator || !canConnect) return false;
                 if (gameState.value?.phase === 'game_over') { ArcaneMatchSessions.remove(roomID, playerID); return true; }
-                return ArcaneMatchSessions.save({room:roomID, player_id:playerID, player_name:playerName, deck_code:deckCode});
+                return ArcaneMatchSessions.save({room:roomID, player_id:playerID, resume:resumeOnly,
+                    player_name:playerName || gameState.value?.you?.player_name, deck_code:deckCode});
             }
             function returnToLobby() {
                 if (riverSeat) { location.href = homeURL; return; }
@@ -858,7 +869,7 @@
 
             if (replayMode) {
                 document.body.classList.add('playback-mode');
-            } else if (!roomID || !playerID || (!isSpectator && !deckCode)) {
+            } else if (!canConnect) {
                 error.value = '缺少参数，请从大厅进入';
                 connectionStatus.value = '连接失败';
             }
@@ -1689,7 +1700,7 @@
             // All writes still pass through the same revision/in-flight gate in commitDraft.
             function sendAction(action, data = {}, callbacks = null, finalize = ['consume','mulligan','resolve_action','no_defend','end_turn','use_ability','learn_skill'].includes(action) && !(action === 'use_ability' && data.ability_type === 'ultimate')) {
                 if (!tutorialAllows(action)) { decisionError.value = '请按当前教学提示完成指定操作。'; return false; }
-                if (isSpectator || actionBusy.value || actionDraft.value) return false;
+                if (isSpectator || restoreWaiting.value || actionBusy.value || actionDraft.value) return false;
                 if (isTeamMatch.value && ['defend','no_defend','delegate_defense','react_spell'].includes(action)) {
                     data = {...data, window_id: pendingSpellView.value?.raw.window_id};
                 }
@@ -1702,7 +1713,7 @@
             // Settings never advance the game revision or replace a pending decision.
             let orderPreferenceSynced = false;
             function syncTriggerPreference(event) {
-                if (event?.audioOnly) return;
+                if (event?.audioOnly || restoreWaiting.value) return;
                 const current = gameState.value?.you?.manual_trigger_order;
                 if (isSpectator || typeof current !== 'boolean' || ws?.readyState !== WebSocket.OPEN) return;
                 const manual = !!window.ArcaneUI?.preferences?.().manualTriggerOrder;
@@ -4055,7 +4066,7 @@
                         if (session.revision !== null && d.revision < session.revision) break;
                         ArcaneMatchSessions.markStarted(params);
                         const previous = connected.value ? gameState.value : null;
-                        capture?.snapshot(d,mySlot.value);
+                        if (!d.restore_waiting) capture?.snapshot(d,mySlot.value);
                         timers.snapshot(d);
                         if (d.phase !== 'game_over') timeoutReason.value = '';
                         acceptSnapshot(d);
@@ -4327,10 +4338,10 @@
                     };
                 }
                 if (replayMode) openPlayback();
-                else if (roomID && playerID && (isSpectator || deckCode)) {
+                else if (canConnect) {
                     window.addEventListener('pagehide', suspendReplay);
                     transport.connect();
-                }
+                } else if (roomID) window.addEventListener('hashchange', onSeatFragment);
             });
             onUnmounted(() => {
                 revealResult();
@@ -4345,11 +4356,12 @@
                     window.removeEventListener('keydown', onMatchKeydown);
                 }
                 window.removeEventListener('pagehide', suspendReplay);
+                window.removeEventListener('hashchange', onSeatFragment);
                 transport.stop();
             });
 
             return {
-                waitingRules, baseOnly, clockItems: timers.items, timeoutReason, publicOnly,
+                waitingRules, baseOnly, clockItems: timers.items, timeoutReason, publicOnly, restoreWaiting,
                 replayMode, playback, play:playback.view, playbackTurn, savedReplay, recording, saveReplay,
                 tutorial, currentLesson, nextLesson, openLesson, openingLesson, lessonError, tutorialDefenseHint, tutorialBoost, tutorialAllows, continueTutorial, locateTutorial, restartTutorial,
                 crest: ArcaneUI.crest, artAttrs: ArcaneUI.artAttrs, showInspector, defenseReactionCard, resultDismissed, resultRevealTimer, revealResult, copyRoomLink, returnToLobby,

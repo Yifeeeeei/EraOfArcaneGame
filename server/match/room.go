@@ -36,6 +36,8 @@ type Room struct {
 	botError        string
 	tutorial        *tutorialSeat
 	adventure       *adventureSeat
+	duel            *duelJournal
+	restoreWaiting  bool
 	clock           matchClock
 	reconnectTimers [4]*time.Timer
 	reconnectEnds   [4]int64
@@ -51,29 +53,31 @@ type Room struct {
 
 // PlayerSeat identifies a particular connection to a player slot.
 type PlayerSeat struct {
-	Slot         int
-	Reconnected  bool
-	Done         <-chan ConnectionEnd
-	Disconnect   func()
-	IsCurrent    func() bool
-	HandleAction func(game.ActionMessage) (uint64, bool, error)
-	SetReady     func(bool) error
-	Move         func(int) error
-	AddBot       func(int, string) error
-	RemoveBot    func(int) error
+	Slot              int
+	Reconnected       bool
+	Done              <-chan ConnectionEnd
+	Disconnect        func()
+	IsCurrent         func() bool
+	HandleAction      func(game.ActionMessage) (uint64, bool, error)
+	FinishRestoreJoin func() bool
+	SetReady          func(bool) error
+	Move              func(int) error
+	AddBot            func(int, string) error
+	RemoveBot         func(int) error
 }
 
 // RoomPlayer represents a player in a room
 type RoomPlayer struct {
-	ID          string                     `json:"id"`
-	Name        string                     `json:"name"`
-	Deck        *model.Deck                `json:"deck"`
-	Ready       bool                       `json:"ready"`
-	SendFn      func(event game.GameEvent) `json:"-"`
-	IsConnected bool                       `json:"is_connected"`
-	IsBot       bool                       `json:"is_bot"`
-	botProfile  string
-	done        chan ConnectionEnd
+	ID            string                     `json:"id"`
+	Name          string                     `json:"name"`
+	Deck          *model.Deck                `json:"deck"`
+	Ready         bool                       `json:"ready"`
+	SendFn        func(event game.GameEvent) `json:"-"`
+	IsConnected   bool                       `json:"is_connected"`
+	IsBot         bool                       `json:"is_bot"`
+	botProfile    string
+	restoreJoined bool
+	done          chan ConnectionEnd
 }
 
 // RoomSpectator represents a read-only observer connection in a room.
@@ -94,6 +98,7 @@ type SpectatorSeat struct {
 type RoomManager struct {
 	rooms    map[string]*Room
 	roomLogs *roomLogStore
+	duels    *duelStore
 	mu       sync.RWMutex
 }
 
@@ -156,12 +161,20 @@ func (rm *RoomManager) registerRoom(room *Room) (*Room, error) {
 	if room.ID == "" {
 		start := rand.Intn(roomNumbers)
 		room.ID = fmt.Sprintf("%04d", start)
-		for i := 1; rm.rooms[room.ID] != nil; i++ {
+		for i := 1; rm.rooms[room.ID] != nil || (room.restoreWaiting && room.ID == room.duel.save.ID[:4]); i++ {
+			if i >= roomNumbers {
+				return nil, ErrRoomCapacity
+			}
 			room.ID = fmt.Sprintf("%04d", (start+i)%roomNumbers)
 		}
 	}
 
 	id, testMode := room.ID, room.TestMode
+	if room.restoreWaiting {
+		if err := room.duel.fork(id); err != nil {
+			return nil, err
+		}
+	}
 	room.manager = rm
 	room.Spectators = make(map[string]*RoomSpectator)
 	logger, err := rm.roomLogs.open(id, testMode)
@@ -268,6 +281,7 @@ func (rm *RoomManager) removeRoom(room *Room) {
 
 	room.stopBot()
 	room.stopMatchTimers()
+	room.duel.release()
 	// An engine game_over callback can be removing the last disconnected
 	// player. Taking a state snapshot here would re-enter the engine lock.
 	room.Logger.Write("room_removed", roomLogEntry{})
@@ -380,6 +394,7 @@ func (r *Room) reconnectPlayerLocked(slot int, sendFn func(game.GameEvent)) Play
 	player := r.Players[slot]
 	replaceConnection(&player.done)
 	connected := *player
+	connected.restoreJoined = false
 	connected.SendFn = sendFn
 	connected.IsConnected = true
 	r.Players[slot] = &connected
@@ -394,10 +409,11 @@ func (r *Room) playerSeatLocked(slot int, reconnected bool) PlayerSeat {
 	r.hadHuman = true
 	r.updateIdleTimerLocked()
 	return PlayerSeat{
-		Slot:        slot,
-		Reconnected: reconnected,
-		Done:        player.done,
-		Disconnect:  func() { r.disconnectPlayer(player.ID, player) },
+		Slot:              slot,
+		Reconnected:       reconnected,
+		FinishRestoreJoin: func() bool { return r.finishRestoreJoin(player) },
+		Done:              player.done,
+		Disconnect:        func() { r.disconnectPlayer(player.ID, player) },
 		IsCurrent: func() bool {
 			r.mu.Lock()
 			defer r.mu.Unlock()
@@ -407,13 +423,16 @@ func (r *Room) playerSeatLocked(slot int, reconnected bool) PlayerSeat {
 			r.seatMu.Lock()
 			defer r.seatMu.Unlock()
 			r.mu.Lock()
-			slot, engine := r.currentSlotLocked(player), r.Engine
+			slot, engine, waiting := r.currentSlotLocked(player), r.Engine, r.restoreWaiting
 			r.mu.Unlock()
 			if slot < 0 {
 				return 0, false, fmt.Errorf("此席位已在另一连接打开")
 			}
 			if engine == nil {
 				return 0, false, fmt.Errorf("game not started")
+			}
+			if waiting {
+				return 0, false, fmt.Errorf("等待双方选手进入续赛房间")
 			}
 			return r.playSeatAction(engine, slot, action)
 		},
@@ -656,6 +675,14 @@ func (r *Room) StartGame() error {
 		r.mu.Unlock()
 		return fmt.Errorf("room has closed")
 	}
+	if r.manager != nil && r.manager.duels != nil && r.Mode == game.ModeDuel && !r.TestMode &&
+		tutorial == nil && r.adventure == nil && !seats[0].IsBot && !seats[1].IsBot {
+		journal, err := r.manager.duels.start(r.ID, r.Options, firstPlayer, engine, [2]game.MatchSeat(seats[:2]))
+		if err != nil {
+			log.Printf("[DuelSave %s] cannot create journal: %v", r.ID, err)
+		}
+		r.duel = journal
+	}
 	r.Engine = engine
 	r.IsStarted = true
 	r.isStarting = false
@@ -713,6 +740,7 @@ func (r *Room) sendGameEvent(event game.GameEvent, targetPlayer int) {
 		cancelBot()
 	}
 	if gameOver {
+		r.duel.release()
 		r.stopMatchTimers()
 		r.removeIfFinishedAndEmpty()
 	}

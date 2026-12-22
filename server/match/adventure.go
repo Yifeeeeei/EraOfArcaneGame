@@ -252,6 +252,9 @@ func battleHash(parts ...any) (string, error) {
 // Even a rejected rule can advance a revision or resolve deferred effects.
 // A preference change may mutate the engine without advancing the revision.
 func (r *Room) handleMatchAction(engine *game.Engine, slot int, action game.ActionMessage) (uint64, bool, error) {
+	if r.duel != nil {
+		return r.duel.handle(engine, slot, action)
+	}
 	if a := r.adventure; a != nil {
 		action.RequestID = ""
 		command, err := json.Marshal(action)

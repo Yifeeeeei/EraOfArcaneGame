@@ -403,7 +403,10 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 		room.SyncLobby(sendFn)
 
 		if isSpectator || isReconnect {
-			room.SendState(slot, sendFn)
+			// The last restored seat starts the clock and refreshes both clients.
+			if isSpectator || !seat.FinishRestoreJoin() {
+				room.SendState(slot, sendFn)
+			}
 		} else {
 			// If room is full, start the game (first time only)
 			if room.ShouldStart() {

@@ -6,6 +6,7 @@ server/server
 tmp/
 server/logs/
 server/saves/
+/saves/duels/
 server/api/saves/
 docs/project/
 agent-data/

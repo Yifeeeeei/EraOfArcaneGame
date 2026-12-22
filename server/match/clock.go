@@ -55,7 +55,7 @@ func (r *Room) syncMatchClock(engine *game.Engine) {
 		}
 	}()
 	c := &r.clock
-	if r.closed || r.isFinished || next.Revision < c.state.Revision {
+	if r.closed || r.isFinished || r.restoreWaiting || next.Revision < c.state.Revision {
 		return
 	}
 	old := c.state
@@ -138,7 +138,7 @@ func (r *Room) expireDecision(engine *game.Engine, state game.ClockState) {
 			return
 		}
 		r.announceTimeout(seat, state.Kind)
-		if err := engine.HandleAction(seat, action); err != nil {
+		if _, _, err := r.handleMatchAction(engine, seat, action); err != nil {
 			r.LogActionError(seat, "", action, err)
 			break
 		}
@@ -153,20 +153,26 @@ func (r *Room) announceTimeout(seat int, kind string) {
 }
 
 func (r *Room) withTurnClock(view map[string]any) map[string]any {
-	if !r.hasMatchClock() {
-		return view
+	if view == nil {
+		return nil
 	}
 	r.mu.Lock()
-	c := r.clock
+	c, waiting := r.clock, r.restoreWaiting
 	r.mu.Unlock()
-	if c.timer == nil || c.state.Revision != view["revision"] {
+	showClock := c.timer != nil && c.state.Revision == view["revision"]
+	if !waiting && !showClock && view["game_id"] == r.ID {
 		return view
 	}
 	// Several spectator connections can still be encoding the same public view.
 	out := maps.Clone(view)
-	out["turn_clock"] = map[string]any{
-		"kind": c.state.Kind, "seats": c.state.Seats,
-		"deadline_ms": c.deadline.UnixMilli(), "server_ms": time.Now().UnixMilli(),
+	out["game_id"] = r.ID
+	if waiting {
+		out["restore_waiting"] = true
+	} else if showClock {
+		out["turn_clock"] = map[string]any{
+			"kind": c.state.Kind, "seats": c.state.Seats,
+			"deadline_ms": c.deadline.UnixMilli(), "server_ms": time.Now().UnixMilli(),
+		}
 	}
 	return out
 }
@@ -180,7 +186,7 @@ func (r *Room) cancelDisconnectLocked(seat int) {
 }
 
 func (r *Room) scheduleDisconnectLocked(seat int, connection *RoomPlayer) {
-	if r.Options.DisconnectSeconds == 0 || connection.IsBot ||
+	if r.restoreWaiting || r.Options.DisconnectSeconds == 0 || connection.IsBot ||
 		r.Mode == game.ModeTeams && r.clock.state.Revision > 0 && !r.clock.state.Live[seat] {
 		return
 	}
@@ -201,7 +207,7 @@ func (r *Room) scheduleDisconnectLocked(seat int, connection *RoomPlayer) {
 		r.mu.Unlock()
 		if engine != nil && engine.ClockState().Live[seat] {
 			r.announceTimeout(seat, "disconnect")
-			_ = engine.HandleAction(seat, game.ActionMessage{Action: "surrender"})
+			_, _, _ = r.handleMatchAction(engine, seat, game.ActionMessage{Action: "surrender"})
 			r.BroadcastState()
 		}
 		r.BroadcastLobby()
