@@ -40,7 +40,7 @@ func (Card2221110LingeringFrostScroll) ModifySkillContribution(ctx *EffectContex
 	if ps == nil {
 		return
 	}
-	stats.PowerBonus += ps.SpellsCastThisTurn[model.ElementWater] * 3
+	stats.PowerBonus += combatSpellUsesThisTurn(ps, model.ElementWater) * 3
 }
 
 type Card2521112OracleScrollUnity struct{ AlwaysActive }

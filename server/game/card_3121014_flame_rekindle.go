@@ -14,11 +14,11 @@ func (Card3121014FlameRekindle) OnSpellCast(ctx *EffectContext) error {
 	if !isFriendlySpellCast(ctx) || !isSpellBeingCast(ctx) {
 		return nil
 	}
-	count := ctx.Engine.State.Players[ctx.PlayerID].SpellsCastThisTurn[model.ElementFire]
+	ps := ctx.Engine.State.Players[ctx.PlayerID]
+	count := combatSpellUsesThisTurn(ps, model.ElementFire)
 	if count <= 0 {
 		return nil
 	}
-	ps := ctx.Engine.State.Players[ctx.PlayerID]
 	ps.GainElements(map[string]int{model.ElementFire: count})
 	ctx.Engine.emit(GameEvent{Type: "effect_trigger", Player: ctx.PlayerID, Data: map[string]any{
 		"source":   cardToInfo(ctx.Source),

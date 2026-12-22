@@ -8286,8 +8286,8 @@ func TestDelayedAndTurnCountEffects(t *testing.T) {
 		}}); err != nil {
 			t.Fatalf("cast flame rekindle: %v", err)
 		}
-		if p0.Elements[model.ElementFire] != 3 {
-			t.Fatalf("flame rekindle should pay 1 and gain 2 fire for two fire casts, elements=%v", p0.Elements)
+		if p0.Elements[model.ElementFire] != 2 {
+			t.Fatalf("only fireball counts, flame rekindle is a sorcery and cannot refund itself, elements=%v", p0.Elements)
 		}
 	})
 }

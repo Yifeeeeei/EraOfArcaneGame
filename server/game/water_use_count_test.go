@@ -32,6 +32,23 @@ func TestWaterCountRippleFirstResolution(t *testing.T) {
 	}
 }
 
+func TestLingeringFrostOnlyCountsWaterSpells(t *testing.T) {
+	e := setupReportedBugEngine(t)
+	p := e.State.Players[0]
+	p.Elements[model.ElementWater] = 20
+	p.Skills[0] = readySkill(baseCard(t, "3221101"), 0)
+	scroll := NewCardInstance(baseCard(t, "2221110"), 0, 1)
+	p.Hand = []*CardInstance{scroll}
+	waterCast(t, e, p.Skills[0])
+	if got := e.effectiveSpellPower(0, scroll, nil); got != 0 {
+		t.Fatalf("踏浪术 is a sorcery and must not power the scroll, got %d", got)
+	}
+	e.recordSpellUse(0, readySkill(baseCard(t, "3221002"), 0), false)
+	if got := e.effectiveSpellPower(0, scroll, nil); got != 3 {
+		t.Fatalf("a water boost should contribute exactly once, got %d", got)
+	}
+}
+
 func TestWaterCountTreadingActivation(t *testing.T) {
 	e := setupReportedBugEngine(t)
 	p := e.State.Players[0]
