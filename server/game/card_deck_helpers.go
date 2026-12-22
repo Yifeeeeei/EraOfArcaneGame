@@ -179,10 +179,12 @@ func applyIceDissolveToSource(ctx *EffectContext, spell *SpellCast, instanceID s
 			"power_source_power": removed,
 		},
 	})
-	if ctx.Engine.State.PendingSpell == spell {
-		window := &iceBoostWindow{spell: spell, player: spell.AttackerID, main: spell.Skill, initialPower: spell.TotalPower + removed}
-		window.prompt(ctx.Engine)
-	}
+	ctx.Engine.finishSkillReaction(ctx.Source, func() {
+		if ctx.Engine.State.PendingSpell == spell {
+			window := &iceBoostWindow{spell: spell, player: spell.AttackerID, main: spell.Skill, initialPower: spell.TotalPower + removed}
+			window.prompt(ctx.Engine)
+		}
+	})
 }
 
 func ailimerShuffleShacklesOnce(ctx *EffectContext) {

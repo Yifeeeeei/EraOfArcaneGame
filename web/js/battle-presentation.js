@@ -16,6 +16,9 @@
   const aliases = {
     winter_bow_water_mark: "水纹",
     cannot_use_skill_until_turn: "技能受限",
+    "orin_seen_skill_kind:创造": "创造已用",
+    "orin_seen_skill_kind:幻变": "幻变已用",
+    "orin_seen_skill_kind:灵媒": "灵媒已用",
   };
   function activeStatus(card, status) {
     return Number(card?.statuses?.[status]) > 0 && !card.suppressed_statuses?.includes(status);
@@ -27,6 +30,10 @@
       if (/[A-Za-z_]/.test(key) && !aliases[key]) continue;
       const count = Number(raw),
         name = aliases[key] || key;
+      if (all && key === "战狂 炎者标记物" && Number.isInteger(count) && count >= 0) {
+        entries.push({ name, label: "剩余标记物 " + count });
+        continue;
+      }
       if (
         count <= 0 ||
         !Number.isFinite(count) ||

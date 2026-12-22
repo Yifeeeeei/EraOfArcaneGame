@@ -13,10 +13,15 @@ func (Card4211103FerrymanOrin) OnOwnSkillUseFinished(ctx *EffectContext, skill *
 	if separator < 0 || separator+1 == len(tag) {
 		return
 	}
-	key := "orin_seen_skill_kind:" + tag[separator+1:]
+	kind := tag[separator+1:]
+	if kind != "创造" && kind != "幻变" && kind != "灵媒" {
+		return
+	}
+	key := "orin_seen_skill_kind:" + kind
 	if ctx.Source.Statuses[key] > 0 {
 		return
 	}
+	// First use is spent even when another kind already triggered this turn.
 	ctx.Source.Statuses[key] = 1
 	if ctx.Engine.hasEffectiveStatus(ctx.Source, StatusPetrify) || !useTriggeredTurn(ctx.Source) {
 		return

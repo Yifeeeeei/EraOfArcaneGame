@@ -622,11 +622,18 @@ func (e *Engine) promptDispelDefenseSpellIfEligible(attackerID, defenderID int, 
 			}})
 			if nullify {
 				spell.dissolvePower(source.InstanceID)
-				window := &iceBoostWindow{spell: spell, player: defenderID, main: defenseSkills[0], defending: true, defenseBoosts: boostSkills, overexerted: overexerted}
-				window.prompt(e)
-			} else {
-				e.finishDefenseResolution(defenderID, withoutCardInstance(defenseSkills, source), boostSkills, overexerted)
 			}
+			e.finishSkillReaction(dispel, func() {
+				if e.State.PendingSpell != spell {
+					return
+				}
+				if nullify {
+					window := &iceBoostWindow{spell: spell, player: defenderID, main: defenseSkills[0], defending: true, defenseBoosts: boostSkills, overexerted: overexerted}
+					window.prompt(e)
+				} else {
+					e.finishDefenseResolution(defenderID, withoutCardInstance(defenseSkills, source), boostSkills, overexerted)
+				}
+			})
 			return nil
 		})
 	return e.State.PendingAction != nil && e.State.PendingAction.Type == "dispel_defense_spell"

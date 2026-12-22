@@ -122,6 +122,7 @@ func (e *Engine) offerSpellHitReaction(ctx *EffectContext, actionType, prompt st
 				return err
 			}
 			apply()
+			e.finishSkillReaction(skill, nil)
 			return nil
 		},
 	})

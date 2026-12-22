@@ -273,6 +273,21 @@ test("battle badges keep important states; full inspection preserves the other p
   assert.equal(P.statuses(card, false, 2).length, 2);
 });
 
+test("人物详情显示炎者剩余标记和奥林已用种类，不占用战场状态栏", () => {
+  for (const count of [2, 1, 0]) {
+    const yan = { statuses: { "战狂 炎者标记物": count } };
+    assert.deepEqual(P.statuses(yan, true).map(s => s.label), ["剩余标记物 " + count]);
+    assert.deepEqual(P.statuses(yan), []);
+  }
+  const orin = { statuses: {
+    "orin_seen_skill_kind:创造": 1, "orin_seen_skill_kind:幻变": 1,
+    "orin_seen_skill_kind:灵媒": 1, "orin_seen_skill_kind:代赎": 1,
+  }};
+  assert.deepEqual(P.statuses(orin, true).map(s => s.label), ["创造已用", "幻变已用", "灵媒已用"]);
+  assert.deepEqual(P.statuses(orin), []);
+  assert.deepEqual(P.statuses({ ...orin, hidden: true }, true), []);
+});
+
 test("targeting follows structured needs_target for all skill categories", () => {
   for (const is_sorcery of [true, false]) {
     assert.equal(
