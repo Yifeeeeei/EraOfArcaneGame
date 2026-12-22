@@ -224,10 +224,19 @@ func (Card2311101SkyCityZenithStone) OnDraw(ctx *EffectContext) error {
 			targets = append(targets, unit)
 		}
 	}
-	for _, target := range targets {
-		ctx.Engine.ApplyDamage(DamageRequest{Target: target, Amount: 1, Kind: "sky_city_zenith_stone", SourcePlayer: ctx.PlayerID, SourceKnown: true, Source: ctx.Source})
-		ctx.Engine.addStatus(target, StatusStun, 1)
-	}
+	// Keep the whole front row in one damage window before applying stun.
+	ctx.Engine.runResolution("sky city zenith stone", func() {
+		for _, target := range targets {
+			ctx.Engine.ApplyDamage(DamageRequest{Target: target, Amount: 1, Kind: "sky_city_zenith_stone", SourcePlayer: ctx.PlayerID, SourceKnown: true, Source: ctx.Source})
+		}
+	}, func() {
+		if ctx.Engine.duelHasFallenHero() {
+			return
+		}
+		for _, target := range targets {
+			ctx.Engine.addStatus(target, StatusStun, 1)
+		}
+	})
 	return nil
 }
 
@@ -486,6 +495,9 @@ func (Card2521107PanaceaP) OnUseItem(ctx *EffectContext) error {
 		return nil
 	}
 	resolveHealAndDraw := func() {
+		if ctx.Engine.duelHasFallenHero() {
+			return
+		}
 		targets := ctx.Engine.friendlyUnits(ctx.PlayerID, true, func(card *CardInstance) bool {
 			return card != nil && card.CurrentLife < maxLife(card)
 		})
@@ -519,10 +531,9 @@ func (Card2521107PanaceaP) OnUseItem(ctx *EffectContext) error {
 		"百灵药P型:选择1个单位造成1点伤害", targets, 1, 1,
 		func(selected []string) {
 			target := selectedUnitFromCandidates(ctx.Engine, selected, targets)
-			if target != nil {
+			ctx.Engine.runResolution("panacea p", func() {
 				ctx.Engine.ApplyDamage(DamageRequest{Target: target, Amount: 1, Kind: "panacea_p", SourcePlayer: ctx.PlayerID, SourceKnown: true, Source: ctx.Source})
-			}
-			resolveHealAndDraw()
+			}, resolveHealAndDraw)
 		})
 	return nil
 }

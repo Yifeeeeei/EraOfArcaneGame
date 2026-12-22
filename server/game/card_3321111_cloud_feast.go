@@ -13,6 +13,10 @@ func (Card3321111CloudFeast) OnSorceryResolved(ctx *EffectContext) {
 		if selectedSeat(choices, firstSelected(selected)) == second {
 			first, second = second, first
 		}
-		e.runResolution("cloud feast", func() { e.drawCards(first, 1) }, func() { e.drawCards(second, 1) })
+		e.runResolution("cloud feast", func() { e.drawCards(first, 1) }, func() {
+			if !e.duelHasFallenHero() {
+				e.drawCards(second, 1)
+			}
+		})
 	})
 }
