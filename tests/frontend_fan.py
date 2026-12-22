@@ -65,6 +65,8 @@ async def run():
   names={c['instance_id']:c['name'] for c in cards}
   for width,height in [(1440,1000),(1366,768),(1024,768),(920,760)]:
    await a.set_viewport_size(dict(width=width,height=height))
+   # Cached previews can finish before ResizeObserver recalculates fan spacing.
+   await a.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
    await assert_faces(a)
    first=a.locator('.hand-card').first
    await first.focus(); await a.keyboard.press('Home'); await a.keyboard.press('Escape')

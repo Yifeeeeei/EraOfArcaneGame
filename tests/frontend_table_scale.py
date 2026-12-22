@@ -21,11 +21,14 @@ async def measure(page, width, height):
         const box = sel => document.querySelector(sel).getBoundingClientRect();
         const table = box('.game-layout'), arena = box('#arena');
         const card = box('.hand-bar .card-rack'), cell = box('.my-board .unit-cell');
+        const slot = box('.my-board .slot'), gear = box('.my-board .board-side');
+        const field = box('.my-board .board-grid');
         const side = box('.fixed-inspector'), log = box('.log-panel');
         const hero = box('.player-panel'), header = box('.match-status');
         return {
             table: table.width, header: header.height, hero: hero.width, side: side.width,
             hand: card.width, cell: cell.width, row: cell.height,
+            slotRatio: slot.width / slot.height, alignment: Math.abs(gear.bottom - field.bottom),
             over: document.documentElement.scrollWidth - innerWidth,
             bottom: Math.max(table.bottom, log.bottom, card.bottom) - innerHeight,
             centered: Math.abs(arena.left + arena.width / 2 - card.left - card.width / 2),
@@ -43,11 +46,18 @@ async def check(browser):
     await skill.wait_for()
     reference = await measure(page, 1920, 1080)
     for w, h in [(1920, 1080), (2560, 1440), (3840, 2160), (2048, 1152),
+                 (2560, 1600), (1920, 1200), (1707, 1067), (1707, 901),
                  (2560, 1312), (3440, 1440), (2560, 1080), (1600, 900), (1366, 768), (1280, 720)]:
         metrics = await measure(page, w, h)
         print(w, h, {k:round(v, 1) for k, v in metrics.items()})
         assert metrics["over"] < 2 and metrics["bottom"] <= 2 and metrics["centered"] < 3
         assert metrics["gap"] >= 0 and metrics["row"] > 40
+        assert metrics["alignment"] <= 2
+        if abs(w / h - 1.6) < .001:
+            assert metrics["slotRatio"] >= .50, metrics
+            await page.locator(".hand-card").first.hover()
+            await page.wait_for_function("""() => [...document.querySelectorAll('.fan-face')]
+                .every(e => e.getBoundingClientRect().bottom <= innerHeight + 1)""", timeout=2000)
         if w >= 1920 and w * 9 == h * 16:
             for k in ("hero", "side", "header", "hand", "cell", "row", "table"):
                 assert abs(metrics[k] / reference[k] - w / 1920) < .04, (k, metrics, reference)

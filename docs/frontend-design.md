@@ -10,6 +10,28 @@
 - 手机按资源、双方战场、手牌、决策、技能/事件纵向排列，装备/技能行与密集手牌自身横向滚动，常驻导航直达战场、手牌或当前决策；导航占独立空间，不浮盖卡图。手机不承诺整场同时塞入一屏。
 - `web/game-legacy.html` 是基线完整原页。新页无 emergency DOM、无第二套 pending 面板；旧页只是独立回退入口。
 
+## 卡图与低清备份
+
+对局优先加载 GitHub 上的高清原画与完整卡面。界面设置中的「高清卡图加载失败时使用低清备份」默认开启，保存在当前浏览器。高清请求失败或等待 4.5 秒后，浏览器按需从游戏服取对应的 WebP。传奇登场动画持续时间较短，等待 650 毫秒后就尝试备份。关闭选项后，慢请求继续等待，加载失败时显示占位图。盖放牌始终使用牌背。
+
+战场、技能、装备与手牌共用原画焦点。低清原画也缺失时，从低清成卡中裁出插画。查看详情时保留完整卡面。低清图仅保存在部署机器的 `web/assets/card-previews/`，该目录已被 Git 忽略。游戏服仍然只需要提供静态文件。
+
+### 部署与更新
+
+首次生成需要 Node.js、Playwright 和 Chromium。在游戏仓库根目录运行以下命令。已有可用浏览器时，可将环境变量 `ARCANE_CHROMIUM` 设为 Edge 或 Chromium 的完整路径，跳过浏览器安装。
+
+```sh
+npm install --no-save --package-lock=false playwright
+npx playwright install chromium
+node scripts/build-card-previews.cjs ../ArcaneImages
+```
+
+没有本地美术仓库时，改用 `node scripts/build-card-previews.cjs --github` 从 ArcaneImages 的 main 下载原图生成备份，当前两套卡包的源文件合计约 1.4 GB。也可以在有原图的机器上生成后，把备份目录随静态资源复制到服务器。
+
+每次更新时，先同步已核对的 `data/all_card_infos.json` 和 ArcaneImages 的卡面，再运行 `python scripts/update-cards.py`。此命令依次生成支持卡表、Go 定义、关键词索引、原画焦点索引与本地低清图。可以传入 `--image-repo 路径` 指向美术仓库。只更新卡图时运行 `python scripts/sync-card-art-index.py`，只生成索引时加 `--index-only`。设有 `NODE_BINARY` 时使用该路径的 Node.js。
+
+原画长边上限为 480 像素，成卡为 640 像素。本地模式校验原图和备份的内容摘要，仅重新生成改变、缺失或损坏的图。摘要保存在 `agent-data/card-preview-hashes.json`。删除该文件后重新执行可强制全量生成。
+
 ## 数据和提交边界
 
 `gameState` 是过滤后的服务器事实。pending 事件只进入叙事，真正可操作的窗口来自 state_sync。本地目标/候选/排序/数量/付款形成草稿；`sendAction` 建立草稿，明确的简单操作会直接进入 `commitDraft`；有目标/参数的动作完成编辑后提交一次，付款确认即最终提交。只有 `commitDraft` 发 WebSocket。具体确认策略见 [桌面易用性复核](review/usability-desktop/README.md)。

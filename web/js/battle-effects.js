@@ -468,11 +468,7 @@
     img.className = "legendary-art";
     img.alt = "";
     const artwork = ArcaneUI.artwork(card);
-    const cardImage = ArcaneUI.image(card);
-    img.onerror = (event) => {
-      if (artwork !== cardImage && img.getAttribute("src") === artwork) img.src = cardImage;
-      else ArcaneUI.imageError(event);
-    };
+    img.onerror = ArcaneUI.imageError;
     const name = document.createElement("strong");
     name.textContent = card.name;
     const skip = document.createElement("button");
@@ -496,7 +492,7 @@
       const ratio = Math.max(3 / 4, Math.min(3 / 2, img.naturalWidth / img.naturalHeight));
       img.style.setProperty("--arrival-art-width", img.naturalWidth + "px");
       img.style.setProperty("--arrival-art-ratio", ratio);
-      const focus = artwork !== cardImage && img.getAttribute("src") === artwork &&
+      const focus = img.getAttribute("src").includes("/drawings/") &&
         root.ArcaneArtworkFocusIndex?.[card.number];
       if (focus) {
         img.style.objectPosition = ArcaneUI.artFocusPosition(focus, img.naturalWidth, img.naturalHeight, ratio * 100, 100);
@@ -504,6 +500,12 @@
       show();
     }, { once: true });
     img.src = artwork;
+    // This banner lasts less than the normal card image timeout.
+    later(() => {
+      if (banner.isConnected && !img.complete && img.getAttribute("src") === artwork &&
+          ArcaneUI.preferences().cardPreviews)
+        ArcaneUI.imageError({ target: img });
+    }, 650);
     later(show, 950);
   }
   function cardsIn(state, slot, spectator) {

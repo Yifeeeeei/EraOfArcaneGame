@@ -379,8 +379,8 @@ textarea::placeholder {
   inset: 0;
   background: linear-gradient(transparent 58%, #0b1419a0);
 }
-/* Original art fills its viewport; printed-card crop rules remain the fallback. */
-img[data-artwork="true"]:not([data-art-fallback]) {
+/* Art viewports and full-size card previews use different image attributes. */
+img[data-artwork="true"][src] {
   position: absolute;
   left: 0;
   top: 0;
@@ -393,6 +393,20 @@ img[data-artwork="true"]:not([data-art-fallback]) {
 }
 img[data-artwork="true"][data-art-type="人物"]:not([data-art-fallback]) {
   object-position: var(--art-position, 50% 18%);
+}
+/* The printed illustration sits between the title and rules (15–59%).
+   Cover this band even in very tall slots, without stretching the drawing. */
+img[data-artwork="true"][data-art-fallback="true"] {
+  left: -8%;
+  top: -34%;
+  width: 116%;
+  height: 225%;
+  max-width: none;
+  object-position: 50% 35%;
+}
+img[data-artwork="true"][data-art-fallback="missing"] {
+  object-fit: contain;
+  object-position: center;
 }
 .arcane-dialog-backdrop {
   position: fixed;
