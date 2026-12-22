@@ -29,9 +29,43 @@ for (const kind of ["drawings", "output"]) {
     const output = path.join(dest, key);
     const input = remote ? github + file : path.join(source, file);
     const digest = remote ? null : hash(fs.readFileSync(input));
-    if (digest && cache[key]?.source === digest && fs.existsSync(output) &&
-        cache[key].preview === hash(fs.readFileSync(output))) continue;
-    jobs.push({ input, output, kind, key, digest });
+    const valid = cache[key] && fs.existsSync(output) && cache[key].preview === hash(fs.readFileSync(output));
+    if (valid && digest && cache[key].source === digest) continue;
+    jobs.push({ input, output, kind, key, digest, valid });
+  }
+}
+
+function saveCache() {
+  fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+  const temp = cacheFile + "." + process.pid + ".tmp";
+  fs.writeFileSync(temp, JSON.stringify(cache));
+  fs.renameSync(temp, cacheFile);
+}
+
+// A remote build can span many requests. Revalidate only intact previews,
+// retry temporary network failures, and keep successful work across restarts.
+async function download(request, job) {
+  const prior = cache[job.key];
+  const etag = job.valid && prior.url === job.input && prior.etag;
+  for (let attempt = 0; ; attempt++) {
+    let response;
+    try {
+      response = await request.get(job.input, {
+        timeout: 45000, headers: etag ? { "If-None-Match": etag } : {}
+      });
+      if (etag && response.status() === 304) return null;
+      if (!response.ok()) throw new Error(`HTTP ${response.status()}`);
+      const body = await response.body();
+      job.digest = hash(body);
+      job.etag = response.headers().etag;
+      return body;
+    } catch (err) {
+      if (attempt >= 2 || response?.status() === 404)
+        throw new Error(`${job.input}: ${err.message}`);
+    } finally {
+      await response?.dispose();
+    }
+    await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1)));
   }
 }
 
@@ -40,28 +74,25 @@ async function build() {
   const { chromium } = require("playwright");
   const browser = await chromium.launch({ executablePath: process.env.ARCANE_CHROMIUM });
   const bytes = { drawings: 0, output: 0 };
-  let next = 0;
+  let next = 0, built = 0;
   async function worker() {
     const page = await browser.newPage();
+    let body;
     await page.route("**/*", async route => {
       const id = new URL(route.request().url()).pathname.slice(1);
       if (!id) return route.fulfill({ contentType: "text/html", body: "<canvas></canvas>" });
       if (!/^\d+$/.test(id) || !jobs[id]) return route.abort();
-      const job = jobs[id];
-      if (!remote) return route.fulfill({ path: job.input });
-      const response = await page.request.get(job.input, { timeout: 45000 });
-      try {
-        if (!response.ok()) throw new Error(`${job.input}: HTTP ${response.status()}`);
-        job.digest = hash(await response.body());
-        await route.fulfill({ response });
-      } finally {
-        await response.dispose();
-      }
+      return route.fulfill(remote ? { body } : { path: jobs[id].input });
     });
     await page.goto("http://preview.test/");
     while (next < jobs.length) {
       const id = next++;
-      const { kind, output } = jobs[id];
+      const job = jobs[id];
+      const { kind, output } = job;
+      if (remote) {
+        body = await download(page.request, job);
+        if (!body) continue;
+      }
       const data = await page.evaluate(async ({ id, kind }) => {
         const img = new Image();
         img.src = "/" + id;
@@ -86,16 +117,18 @@ async function build() {
         fs.writeFileSync(temp, buf);
         fs.renameSync(temp, output);
       }
-      cache[jobs[id].key] = { source: jobs[id].digest, preview: hash(buf) };
+      cache[job.key] = { source: job.digest, preview: hash(buf) };
+      if (remote) Object.assign(cache[job.key], { url: job.input, etag: job.etag });
+      built++;
+      if (remote && built % 25 === 0) saveCache();
     }
   }
   try {
     await Promise.all(Array.from({ length: 4 }, worker));
-    fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
-    fs.writeFileSync(cacheFile, JSON.stringify(cache));
-    console.log(`${cards.length} cards, ${jobs.length} previews (bytes)`, bytes);
+    console.log(`${cards.length} cards, ${built} previews (bytes)`, bytes);
   } finally {
     await browser.close();
+    saveCache();
   }
 }
 

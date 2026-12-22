@@ -28,6 +28,8 @@ node scripts/build-card-previews.cjs ../ArcaneImages
 
 没有本地美术仓库时，改用 `node scripts/build-card-previews.cjs --github` 从 ArcaneImages 的 main 下载原图生成备份，当前两套卡包的源文件合计约 1.4 GB。也可以在有原图的机器上生成后，把备份目录随静态资源复制到服务器。
 
+网络中断后可重跑同一条命令。脚本会校验本地文件，对完好的备份用 GitHub 返回的 ETag 检查更新，缺失或损坏的文件会重新生成。图片与 `agent-data/card-preview-hashes.json` 均留在本地。
+
 每次更新时，先同步已核对的 `data/all_card_infos.json` 和 ArcaneImages 的卡面，再运行 `python scripts/update-cards.py`。此命令依次生成支持卡表、Go 定义、关键词索引、原画焦点索引与本地低清图。可以传入 `--image-repo 路径` 指向美术仓库。只更新卡图时运行 `python scripts/sync-card-art-index.py`，只生成索引时加 `--index-only`。设有 `NODE_BINARY` 时使用该路径的 Node.js。
 
 原画长边上限为 480 像素，成卡为 640 像素。本地模式校验原图和备份的内容摘要，仅重新生成改变、缺失或损坏的图。摘要保存在 `agent-data/card-preview-hashes.json`。删除该文件后重新执行可强制全量生成。
