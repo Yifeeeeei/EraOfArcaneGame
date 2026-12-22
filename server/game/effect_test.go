@@ -1343,7 +1343,7 @@ func TestRoyalConflictLightweightSpellAndItemEffects(t *testing.T) {
 		airSpell := readySkill(baseCard(t, "3321101"), 0)
 		fireSpell := readySkill(baseCard(t, "3121001"), 0)
 
-		p0.DrawCountThisTurn = 1
+		p0.DrawCountThisTurn, p0.drewAtTurnStart = 1, true
 		if got := engine.effectiveSpellPower(0, airSpell, nil); got != airSpell.Card.Power+1 {
 			t.Fatalf("3321107 should buff air spells before extra draws, got=%d base=%d", got, airSpell.Card.Power)
 		}

@@ -14,9 +14,8 @@ func (Card3521007CallOfHope) OnSpellCast(ctx *EffectContext) error {
 	if !isFriendlySpellCast(ctx) || !isSpellBeingCast(ctx) {
 		return nil
 	}
-	ctx.Engine.drawFirstDeckMatch(ctx.PlayerID, func(card *CardInstance) bool {
+	ctx.Engine.flipDeckMatchesToHand(ctx.PlayerID, 1, 0, func(card *CardInstance) bool {
 		return card.Card.IsCompanion() && card.Card.Category == model.ElementLight
 	})
-	ctx.Engine.shuffleDeck(ctx.PlayerID)
 	return nil
 }

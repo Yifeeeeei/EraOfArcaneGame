@@ -3,6 +3,7 @@ package game
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"maps"
 	"slices"
 
 	"eraofarcane/model"
@@ -50,6 +51,26 @@ func replayEncounter(a *adventureBattle) any {
 	}
 }
 
+// Older duel and adventure checkpoints include the most recent round a card
+// was drawn and the count since the player's own turn began. Preserve that
+// projection for unaffected saves, without carrying it into live triggers.
+type replayDrawHistory struct {
+	rounds map[string]int
+	count  int
+}
+
+func (p *PlayerState) archiveTurnDraws(ownTurn bool) {
+	if p.priorDraws.rounds == nil {
+		p.priorDraws.rounds = make(map[string]int)
+	}
+	maps.Copy(p.priorDraws.rounds, p.DrawnTurn)
+	if ownTurn {
+		p.priorDraws.count = 0
+	} else {
+		p.priorDraws.count += p.DrawCountThisTurn
+	}
+}
+
 func replayPlayer(p *PlayerState, turn int) any {
 	if p == nil {
 		return nil
@@ -60,6 +81,11 @@ func replayPlayer(p *PlayerState, turn int) any {
 		terrain[i] = replayCards(p.Terrain[i][:])
 	}
 	modifiers := slices.Clone(p.TempModifiers)
+	rounds := p.DrawnTurn
+	if len(p.priorDraws.rounds) > 0 {
+		rounds = maps.Clone(p.priorDraws.rounds)
+		maps.Copy(rounds, p.DrawnTurn)
+	}
 	for i := range modifiers {
 		modifiers[i].SourceName = ""
 	}
@@ -74,10 +100,15 @@ func replayPlayer(p *PlayerState, turn int) any {
 		p.SpellsCastByNumberThisTurn, replayCard(p.LastLowCostWaterSpell),
 		p.SpellHitsThisTurn, p.SpellHitsLastTurn, p.SpellHitTargetsThisTurn,
 		p.SpellHitTargetsLastTurn, p.SpellDamageThisTurn, p.SpellDamageLastTurn,
-		p.DiscardAtTurnEnd, p.LoadGainAtTurnEnd, p.RevealedHand, p.DrawnTurn,
-		p.DrawCountThisTurn, p.DiscardedHandCountThisTurn, p.FriendlyUnitDamagedThisTurn,
+		p.DiscardAtTurnEnd, p.LoadGainAtTurnEnd, p.RevealedHand, rounds,
+		p.priorDraws.count + p.DrawCountThisTurn, p.DiscardedHandCountThisTurn, p.FriendlyUnitDamagedThisTurn,
 		p.FriendlyUnitDamagedLastTurn, p.HeroDamageTakenThisTurn, p.HeroDamageTakenLastTurn,
 		p.friendlyUnitDamageThisTurn, p.dreamWaterChallenge, p.mindSeaOpeningCastUsed, p.Charge,
+	}
+	// The legacy count cannot distinguish an off-turn draw or a first draw
+	// after skipping the draw step from a regular start-of-turn draw.
+	if p.DrawCountThisTurn > 0 && !p.drewAtTurnStart && len(p.priorDraws.rounds) > 0 {
+		state = append(state, p.DrawCountThisTurn, p.DrawnTurn)
 	}
 	// Preserve old battle logs unless a learned 亡灵护壁 has an active bonus.
 	if p.hasRecentFriendlyDeath(turn) && countCardInstancesByNumber(p.Skills[:], Card3621013UndeadWall{}.ID()) > 0 {

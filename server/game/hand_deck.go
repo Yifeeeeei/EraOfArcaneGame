@@ -108,6 +108,12 @@ func (e *Engine) millTopDeckCards(playerID int, n int) []*CardInstance {
 }
 
 func (e *Engine) notifyCardDrawn(playerID int, card *CardInstance) {
+	e.recordDraw(playerID, card, false)
+}
+
+// Search is a draw with a specific private log entry. All observers see the
+// same draw, so the player can order search and draw effects together.
+func (e *Engine) recordDraw(playerID int, card *CardInstance, searched bool) {
 	if card == nil {
 		return
 	}
@@ -128,14 +134,19 @@ func (e *Engine) notifyCardDrawn(playerID int, card *CardInstance) {
 			}
 		}
 	}
+	eventType := "draw_card"
+	if searched {
+		eventType = "search_card"
+	}
 	e.emit(GameEvent{
-		Type:   "draw_card",
+		Type:   eventType,
 		Player: playerID,
 		Data:   map[string]any{"card": cardToInfo(card)},
 	})
 	data := map[string]any{
 		"drawn_card":           card,
 		"drawn_player":         playerID,
+		"searched":             searched,
 		"draw_count_this_turn": ps.DrawCountThisTurn,
 		"initial_hand":         e.State.Phase == PhaseWaitingPlayers || e.State.Phase == PhaseMulligan,
 	}

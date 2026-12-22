@@ -30,12 +30,14 @@ function harness() {
 
 test("public actions and private hand events coalesce within a burst", () => {
   const h = harness();
-  for (const type of ["draw_card", "discard"]) {
+  for (const type of ["draw_card", "search_card", "discard"]) {
     h.send(type, {}, 1);
     h.send(type, {}, 0, 0, true);
   }
   h.send("opponent_draw", { count: 0 }, 0);
   assert.deepEqual(h.playing(), []);
+  h.send("search_card", {}, 0);
+  assert.deepEqual(h.playing(), ["draw"]);
   for (let i = 0; i < 4; i++) h.send("draw_card", {}, 0);
   h.send("discard", {}, 0);
   for (const type of ["consume", "learn_skill", "equip", "summon", "unit_destroyed",

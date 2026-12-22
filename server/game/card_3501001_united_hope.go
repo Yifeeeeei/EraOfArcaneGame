@@ -19,7 +19,7 @@ func (Card3501001UnitedHope) OnSpellCast(ctx *EffectContext) error {
 	candidates := make([]map[string]any, 0, limit)
 	for i := 0; i < limit; i++ {
 		card := ps.Deck[i]
-		if card == nil || !card.Card.IsCompanion() || card.Card.Category != model.ElementLight {
+		if !canFlipOrSearchCard(card) || !card.Card.IsCompanion() || card.Card.Category != model.ElementLight {
 			continue
 		}
 		candidates = append(candidates, candidateInfo(card, "deck", "own"))
@@ -36,7 +36,6 @@ func (Card3501001UnitedHope) OnSpellCast(ctx *EffectContext) error {
 				return
 			}
 			ctx.Engine.searchDeckToHand(ctx.PlayerID, selected[0])
-			ctx.Engine.shuffleDeck(ctx.PlayerID)
 		})
 	return nil
 }

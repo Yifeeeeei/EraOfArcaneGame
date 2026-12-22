@@ -8,6 +8,15 @@ import (
 )
 
 func TestDrawCounterDoesNotRevealTheDraw(t *testing.T) {
+	checkThirdDrawPrivacy(t, false)
+}
+
+func TestSearchCounterDoesNotRevealTheDraw(t *testing.T) {
+	checkThirdDrawPrivacy(t, true)
+}
+
+func checkThirdDrawPrivacy(t *testing.T, search bool) {
+	t.Helper()
 	for _, manual := range []bool{false, true} {
 		t.Run(map[bool]string{false: "automatic", true: "manual"}[manual], func(t *testing.T) {
 			e := setupEffectTest(t)
@@ -26,7 +35,13 @@ func TestDrawCounterDoesNotRevealTheDraw(t *testing.T) {
 				t.Fatal(err)
 			}
 			from := len(e.log)
-			e.drawCards(0, 1)
+			if search {
+				if got := e.searchDeckCardToHand(0, drawn.InstanceID); got != drawn {
+					t.Fatal("search failed to take the selected card")
+				}
+			} else {
+				e.drawCards(0, 1)
+			}
 			if manual {
 				resolvePendingSelection(t, e, 0, deathOrderTokens(t, e, "2311101", "2311002")...)
 			}
@@ -34,6 +49,10 @@ func TestDrawCounterDoesNotRevealTheDraw(t *testing.T) {
 				t.Fatal("the drawing player should be offered a choice to reveal the card")
 			}
 			resolvePendingSelection(t, e, 0) // Keep the draw hidden.
+			if a.DrawCountThisTurn != 3 || a.DrawnTurn[drawn.InstanceID] != e.State.TurnNumber ||
+				a.Equipment[1].Statuses[skyCityZenithStoneMarkerStatus] != 1 || a.RevealedHand[drawn.InstanceID] {
+				t.Fatal("the third card must count once for the stone and stay hidden after declining the drum")
+			}
 
 			assertHidden := func(where string, payload any, card *CardInstance) {
 				t.Helper()
@@ -86,6 +105,40 @@ func TestDrawCounterDoesNotRevealTheDraw(t *testing.T) {
 				t.Fatal("the rune must resolve normally and finish the draw group")
 			}
 		})
+	}
+}
+
+func TestTideRuneCountsSearchesWithinOnePlayersTurn(t *testing.T) {
+	e := setupEffectTest(t)
+	a, b := e.State.Players[0], e.State.Players[1]
+	a.Hand, a.DrawCountThisTurn = nil, 2
+	if err := e.HandleAction(0, ActionMessage{Action: "end_turn"}); err != nil {
+		t.Fatal(err)
+	}
+	// The other player now acts in the same numbered round. Draws by the
+	// previous player must start a fresh count even on the opponent's turn.
+	if e.State.CurrentTurn != 1 || a.DrawCountThisTurn != 0 {
+		t.Fatal("draw counts carried over when the acting player changed")
+	}
+	placeUnit(baseCard(t, "1221003"), 1, 0, 0, e)
+	rune := e.newCardInstance(baseCard(t, "2221010"), 1, 0)
+	b.Hand, b.Elements["水"] = []*CardInstance{rune}, 2
+	if err := e.placeCounterTrap(1, rune, 0); err != nil {
+		t.Fatal(err)
+	}
+	for n := 1; n <= 4; n++ {
+		if e.searchDeckCardToHand(0, a.Deck[0].InstanceID) == nil || a.DrawCountThisTurn != n {
+			t.Fatalf("search %d should count as one draw", n)
+		}
+		if n == 3 {
+			if p := e.State.PendingAction; p == nil || p.Type != "counter_trigger" || p.PlayerID != 1 || p.Context["draw_count"] != 3 {
+				t.Fatal("the rune should be offered on the third search")
+			}
+			resolvePendingSelection(t, e, 1) // Leave the rune set for the fourth search.
+		}
+		if e.State.PendingAction != nil || !rune.IsSetCounter {
+			t.Fatalf("unexpected counter window or spent rune after search %d", n)
+		}
 	}
 }
 
