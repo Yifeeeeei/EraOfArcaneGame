@@ -3,7 +3,7 @@ from frontend_card_visibility import *
 
 async def run():
  async with async_playwright() as pw:
-  browser=await pw.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--no-sandbox'])
+  browser=await pw.chromium.launch(executable_path=os.getenv('ARCANE_CHROMIUM','/usr/bin/chromium'),headless=True,args=['--no-sandbox'])
   room,pages,errors=await start(browser); actor=(await state(pages[0]))['current_turn']; a=pages[actor]; b=pages[1-actor]
   await add(room,actor,'1021001','unit',col=0,row=0)
   await add(room,actor,'2021018','hand')
@@ -49,7 +49,8 @@ async def run():
   assert await a.locator('.my-board .set-card-back').count()==1
   hidden=b.locator('.opponent-board .set-card-back')
   assert await hidden.count()==1
-  assert await hidden.get_attribute('src')=='images/card-back.svg'
+  assert await hidden.get_attribute('src')=='assets/card-back.png'
+  assert await hidden.evaluate('img=>img.complete && img.naturalWidth>0')
   await hidden.hover(); await hidden.click()
   assert '奥术符文' not in await b.locator('.fixed-inspector').inner_text()
   assert await b.locator('.card-detail-modal,.context-menu').count()==0

@@ -36,6 +36,7 @@ const (
 	TempModResetSkillsOnOpponentTurnEnd ModifierKind = "reset_skills_on_opponent_turn_end"
 	TempModLampusSwordDelayedDamage     ModifierKind = "lampus_sword_delayed_damage"
 	TempModNextEarthSkillLearnCostMinus ModifierKind = "next_earth_skill_learn_cost_minus"
+	TempModTaggedSkillLearnCostMinus    ModifierKind = "tagged_skill_learn_cost_minus"
 	TempModAllSpellDamageZeroUntilEnd   ModifierKind = "all_spell_attack_zero_until_end"
 	TempModCompanionSpellDamageImmunity ModifierKind = "companion_spell_damage_immunity"
 	TempModSkillUseCooldownAdd          ModifierKind = "skill_use_cooldown_add"
@@ -49,6 +50,7 @@ const (
 	TempModGameSkillAttackBonus         ModifierKind = "game_skill_attack_bonus"
 	TempModGameSkillPowerBonus          ModifierKind = "game_skill_power_bonus"
 	TempModFutureLearnedSpellPower      ModifierKind = "future_learned_spell_power"
+	TempModFutureCompanionLoadZero      ModifierKind = "future_companion_load_zero"
 	TempModLavaArmorYeYanShieldBreak    ModifierKind = "lava_armor_yeyan_shield_break"
 )
 
@@ -71,6 +73,24 @@ type TemporaryModifier struct {
 	CombatSpellsOnly       bool         `json:"combat_spells_only,omitempty"`
 	ExtraTargetIgnoreRange bool         `json:"extra_target_ignore_range,omitempty"`
 	AllowSameTarget        bool         `json:"allow_same_target,omitempty"`
+	SkillTags              []string     `json:"skill_tags,omitempty"`
+	MinimumLearnCost       int          `json:"minimum_learn_cost,omitempty"`
+	targetVisit            *fieldLifetime
+	mainAttackOnly         bool
+}
+
+func (m TemporaryModifier) matchesSpellInstance(skill *CardInstance) bool {
+	return (m.TargetInstanceID == "" || m.TargetInstanceID == skill.InstanceID) &&
+		(m.targetVisit == nil || m.targetVisit == skill.fieldLife && m.targetVisit.departed == nil)
+}
+
+func (ps *PlayerState) hasTemporaryModifier(kind ModifierKind) bool {
+	for _, modifier := range ps.TempModifiers {
+		if modifier.Type == kind {
+			return true
+		}
+	}
+	return false
 }
 
 func (e *Engine) addTemporaryModifier(playerID int, modifier TemporaryModifier) {
@@ -103,7 +123,7 @@ func (e *Engine) clearExpiredTemporaryModifiers(playerID int) {
 	ps := e.State.Players[playerID]
 	kept := ps.TempModifiers[:0]
 	for _, modifier := range ps.TempModifiers {
-		if modifier.expiresAfterTurn(e.State.TurnNumber) {
+		if modifier.expiresAfterTurn(e.State.TurnNumber) || (modifier.targetVisit != nil && modifier.targetVisit.departed != nil) {
 			continue
 		}
 		kept = append(kept, modifier)
@@ -127,24 +147,23 @@ func (e *Engine) clearTemporaryModifiersAtTurnEnd(endedPlayerID int) {
 	}
 }
 
-func (e *Engine) nextSkillCostZeroModifier(ps *PlayerState, skill *CardInstance) *TemporaryModifier {
-	for i := range ps.TempModifiers {
-		modifier := &ps.TempModifiers[i]
-		if modifier.Type != TempModNextSkillCostZero && modifier.Type != TempModCurrentTurnSkillCostZero {
+func skillUseCostWaived(ps *PlayerState, skill *CardInstance, purpose skillPurpose) bool {
+	for _, modifier := range ps.TempModifiers {
+		// A one-shot waiver is reserved for a main skill. A turn-long
+		// waiver covers each use of the affected skill, including boosts.
+		if modifier.Type != TempModCurrentTurnSkillCostZero &&
+			(modifier.Type != TempModNextSkillCostZero || isBoostPurpose(purpose)) {
 			continue
 		}
-		if modifier.RemainingUses == 0 {
-			continue
-		}
-		if modifier.TargetInstanceID == "" || modifier.TargetInstanceID == skill.InstanceID {
-			return modifier
+		if modifier.RemainingUses != 0 && modifier.matchesSpellInstance(skill) {
+			return true
 		}
 	}
-	return nil
+	return false
 }
 
 func (e *Engine) temporaryNextSkillUseCostMinus(ps *PlayerState, skill *CardInstance, elem string) int {
-	if ps == nil || skill == nil || elem == "" {
+	if ps == nil || skill == nil {
 		return 0
 	}
 	total := 0
@@ -155,7 +174,7 @@ func (e *Engine) temporaryNextSkillUseCostMinus(ps *PlayerState, skill *CardInst
 		if (modifier.Type == TempModNextSkillUseCostMinus || modifier.Type == TempModNextItemOrSkillCostMinus) && modifier.RemainingUses == 0 {
 			continue
 		}
-		if modifier.Element != "" && modifier.Element != elem {
+		if modifier.Element != elem {
 			continue
 		}
 		if modifier.TargetInstanceID != "" && modifier.TargetInstanceID != skill.InstanceID {
@@ -171,7 +190,7 @@ func (e *Engine) temporaryNextSkillUseCostMinus(ps *PlayerState, skill *CardInst
 }
 
 func (e *Engine) temporaryNextCardPlayCostMinus(ps *PlayerState, card *CardInstance, elem string) int {
-	if ps == nil || card == nil || card.Card == nil || elem == "" {
+	if ps == nil || card == nil || card.Card == nil {
 		return 0
 	}
 	total := 0
@@ -192,7 +211,13 @@ func (e *Engine) temporaryNextCardPlayCostMinus(ps *PlayerState, card *CardInsta
 		default:
 			continue
 		}
-		if modifier.RemainingUses == 0 || modifier.Element != "" && modifier.Element != elem || modifier.TargetInstanceID != "" && modifier.TargetInstanceID != card.InstanceID {
+		// The trainer's stored fire element identifies eligible companions,
+		// not which element must be removed from their cost.
+		discountElement := modifier.Element
+		if modifier.Type == TempModNextFireBeastCostMinus {
+			discountElement = ""
+		}
+		if modifier.RemainingUses == 0 || discountElement != elem || modifier.TargetInstanceID != "" && modifier.TargetInstanceID != card.InstanceID {
 			continue
 		}
 		amount := modifier.Amount
@@ -309,6 +334,7 @@ func isConsumableOrSkillCardInstance(card *CardInstance) bool {
 
 func (e *Engine) applySkillUseCooldownModifiers(ps *PlayerState, skills ...*CardInstance) {
 	for _, skill := range skills {
+		skill = physicalSpellSource(skill)
 		if skill == nil || skill.Card == nil || !skill.Card.IsSkill() || cardImmuneToOtherEffects(skill) {
 			continue
 		}
@@ -465,13 +491,13 @@ func (e *Engine) temporarySpellDamageBonus(playerID int, skill *CardInstance) in
 	}
 	for _, modifier := range e.State.Players[playerID].TempModifiers {
 		if modifier.Type == TempModSkillAttackBonus {
-			if modifier.RemainingUses != 0 && (modifier.TargetInstanceID == "" || modifier.TargetInstanceID == skill.InstanceID) {
+			if modifier.RemainingUses != 0 && modifier.matchesSpellInstance(skill) {
 				total += modifier.Amount
 			}
 			continue
 		}
 		if modifier.Type == TempModNextSkillUseAttackBonus {
-			if modifier.RemainingUses != 0 && (modifier.TargetInstanceID == "" || modifier.TargetInstanceID == skill.InstanceID) {
+			if modifier.RemainingUses != 0 && modifier.matchesSpellInstance(skill) {
 				total += modifier.Amount
 			}
 			continue
@@ -506,7 +532,7 @@ func (e *Engine) consumeNextSpellAttackBonuses(ps *PlayerState, skill *CardInsta
 		if modifier.RemainingUses <= 0 {
 			continue
 		}
-		if modifier.TargetInstanceID != "" && modifier.TargetInstanceID != skill.InstanceID {
+		if !modifier.matchesSpellInstance(skill) {
 			continue
 		}
 		modifier.spendUse()
@@ -608,14 +634,18 @@ func (e *Engine) nextEarthSkillLearnCostMinus(ps *PlayerState, skill *CardInstan
 	return nil
 }
 
-func (e *Engine) consumeEarthSkillLearnCostModifier(ps *PlayerState, skill *CardInstance) {
-	modifier := e.nextEarthSkillLearnCostMinus(ps, skill)
-	if modifier == nil {
-		return
-	}
-	modifier.spendUse()
-	if modifier.RemainingUses <= 0 {
-		e.removeTemporaryModifier(ps.PlayerID, modifier.ID)
+func (e *Engine) consumeSkillLearnCostModifiers(ps *PlayerState, ids []string) {
+	for _, id := range ids {
+		for i := range ps.TempModifiers {
+			modifier := &ps.TempModifiers[i]
+			if modifier.ID == id {
+				modifier.spendUse()
+				if modifier.RemainingUses <= 0 {
+					e.removeTemporaryModifier(ps.PlayerID, id)
+				}
+				break
+			}
+		}
 	}
 }
 

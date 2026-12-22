@@ -15,19 +15,26 @@ func (Card2421105NaturalCommunion) OnUseItem(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil {
 		return nil
 	}
-	candidates := ctx.Engine.friendlyUnits(ctx.PlayerID, false, func(card *CardInstance) bool {
-		return card != nil && card.Card != nil && card.Card.IsCompanion() && card.Card.Category == model.ElementEarth
-	})
-	if len(candidates) < 2 {
+	partners := uprightEarthCompanions(ctx.Engine.State.Players[ctx.PlayerID])
+	if len(partners) < 2 {
 		return nil
 	}
+	candidates := make([]map[string]any, 0, len(partners))
+	for _, unit := range partners {
+		info := candidateInfo(unit, "unit", "own")
+		load := ctx.Engine.effectiveElementsGain(unit)
+		info["elements_gain"] = load
+		info["fixed_load"] = ctx.Engine.fixedCommunionLoad(unit, load)
+		candidates = append(candidates, info)
+	}
 	ctx.Engine.SetPendingActionWithError(ctx.PlayerID, "natural_communion_distribute",
-		"自然交感:选择2个地脉伙伴并提交新的负载分配", candidates, 2, 2, nil, false,
+		"自然交感:选择2个竖置的地脉伙伴，重新分配负载", candidates, 2, 2, nil, false,
 		func(selected []string, data map[string]any) error {
-			a, _ := ctx.Engine.findFriendlyCandidate(ctx.PlayerID, selected[0])
-			b, _ := ctx.Engine.findFriendlyCandidate(ctx.PlayerID, selected[1])
-			if !isEarthCompanionUnit(a) || !isEarthCompanionUnit(b) || a == b {
-				return fmt.Errorf("自然交感需要2个不同的地脉伙伴")
+			ps := ctx.Engine.State.Players[ctx.PlayerID]
+			a := ctx.Engine.findUnitOnGrid(ps, selected[0])
+			b := ctx.Engine.findUnitOnGrid(ps, selected[1])
+			if !uprightEarthCompanion(a) || !uprightEarthCompanion(b) || a == b {
+				return fmt.Errorf("自然交感需要2个不同的竖置地脉伙伴")
 			}
 			distribution, err := parseLoadDistribution(data["load_distribution"])
 			if err != nil {
@@ -47,10 +54,8 @@ func (Card2421105NaturalCommunion) OnUseItem(ctx *EffectContext) error {
 				card    *CardInstance
 				desired map[string]int
 			}{{a, aLoad}, {b, bLoad}} {
-				intrinsic := effectiveElementsGainWithStealth(pair.card, ctx.Engine.hasActiveStealth(pair.card))
-				effective := ctx.Engine.effectiveElementsGain(pair.card)
-				for _, elem := range model.AllElements {
-					if pair.desired[elem] < effective[elem]-intrinsic[elem] {
+				for elem, minimum := range ctx.Engine.fixedCommunionLoad(pair.card, ctx.Engine.effectiveElementsGain(pair.card)) {
+					if pair.desired[elem] < minimum {
 						return fmt.Errorf("光环提供的负载不能通过分配变为负数")
 					}
 				}
@@ -76,15 +81,38 @@ func (Card2421105NaturalCommunion) OnUseItem(ctx *EffectContext) error {
 var _ OnUseItemBehavior = Card2421105NaturalCommunion{}
 
 func (Card2421105NaturalCommunion) ValidateItemUse(ctx *EffectContext) error {
-	e, playerID := ctx.Engine, ctx.PlayerID
-	if len(e.friendlyUnits(playerID, false, isEarthCompanionUnit)) < 2 {
-		return fmt.Errorf("Natural Communion requires two friendly earth companions")
+	if len(uprightEarthCompanions(ctx.Engine.State.Players[ctx.PlayerID])) < 2 {
+		return fmt.Errorf("自然交感需要2个竖置的地脉伙伴")
 	}
 	return nil
 }
 
-func isEarthCompanionUnit(card *CardInstance) bool {
-	return card != nil && card.Card != nil && card.Card.IsCompanion() && card.Card.Category == model.ElementEarth
+// Load supplied by another card's aura stays with this unit.
+func (e *Engine) fixedCommunionLoad(unit *CardInstance, load map[string]int) map[string]int {
+	intrinsic := effectiveElementsGainWithStealth(unit, e.hasActiveStealth(unit))
+	fixed := map[string]int{}
+	for elem, amount := range load {
+		if amount > intrinsic[elem] {
+			fixed[elem] = amount - intrinsic[elem]
+		}
+	}
+	return fixed
+}
+
+func uprightEarthCompanion(card *CardInstance) bool {
+	return card != nil && card.Card != nil && !card.IsHorizontal && card.Card.IsCompanion() && card.Card.Category == model.ElementEarth
+}
+
+func uprightEarthCompanions(ps *PlayerState) []*CardInstance {
+	var units []*CardInstance
+	for _, col := range ps.Units {
+		for _, unit := range col {
+			if uprightEarthCompanion(unit) {
+				units = append(units, unit)
+			}
+		}
+	}
+	return units
 }
 
 func parseLoadDistribution(raw any) (map[string]map[string]int, error) {
@@ -160,7 +188,6 @@ func (e *Engine) notifyRedistributedLoad(playerID int, card *CardInstance, befor
 			trigger, key, amount = TriggerOnLoadLoss, "load_loss", -delta
 		}
 		data := map[string]any{key + "_player": playerID, key + "_target": card, key + "_source": source, "element": elem, "amount": amount}
-		e.triggerEffects(trigger, card, source, data)
-		e.triggerAllFields(trigger, playerID, card, data)
+		e.triggerWithFields(trigger, playerID, card, source, data, data)
 	}
 }

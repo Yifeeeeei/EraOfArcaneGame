@@ -17,6 +17,11 @@ type FieldSpellUseFinishedBehavior interface {
 	OnFieldSpellUseFinished(*EffectContext, *CardInstance)
 }
 
+type OwnSkillUseFinishedBehavior interface {
+	HasActiveSkillUseFinished(*CardInstance) bool
+	OnOwnSkillUseFinished(*EffectContext, *CardInstance)
+}
+
 func (e *Engine) finishSkillUses(skills ...*CardInstance) {
 	seen := map[*CardInstance]bool{}
 	for _, skill := range skills {
@@ -24,11 +29,19 @@ func (e *Engine) finishSkillUses(skills ...*CardInstance) {
 			continue
 		}
 		seen[skill] = true
+		skill.printedCooldownApplied = 0
 		if b, ok := cardBehavior(skill).(SkillUseCleanupBehavior); ok {
 			b.ClearSkillUseState(skill)
 		}
 		if b, ok := cardBehavior(skill).(SkillUseFinishedBehavior); ok && b.HasActiveSkillUseFinished(skill) && !e.hasEffectiveStatus(skill, StatusPetrify) {
 			b.OnSkillUseFinished(e.skillContext(skill.OwnerID, skill))
+		}
+		if physical := physicalSpellSource(skill); physical.Card != nil && physical.Card.IsSkill() {
+			for _, source := range e.ruleSources(e.State.Players[skill.OwnerID]) {
+				if b, ok := cardBehavior(source).(OwnSkillUseFinishedBehavior); ok && b.HasActiveSkillUseFinished(source) {
+					b.OnOwnSkillUseFinished(e.skillContext(skill.OwnerID, source), skill)
+				}
+			}
 		}
 		if isCombatSpellCard(skill.Card) || isSpellScrollCard(skill.Card) && !isSorcerySkill(skill.Card) {
 			for _, seat := range e.enemySeats(skill.OwnerID) {

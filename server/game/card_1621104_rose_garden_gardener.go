@@ -6,8 +6,16 @@ func (Card1621104RoseGardenGardener) ID() string { return "1621104" }
 
 func (Card1621104RoseGardenGardener) Name() string { return "蔷薇花园园丁" }
 
+func (Card1621104RoseGardenGardener) MatchesFriendlyDeath(ctx *EffectContext) bool {
+	return triggeredTurnAvailable(ctx.Source)
+}
+
 func (Card1621104RoseGardenGardener) OnFriendlyDeath(ctx *EffectContext) error {
 	return triggerRoseGardenGardener(ctx)
+}
+
+func (Card1621104RoseGardenGardener) MatchesEnemyDeath(ctx *EffectContext) bool {
+	return triggeredTurnAvailable(ctx.Source)
 }
 
 func (Card1621104RoseGardenGardener) OnEnemyDeath(ctx *EffectContext) error {

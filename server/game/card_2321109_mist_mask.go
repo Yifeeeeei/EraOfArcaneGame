@@ -6,12 +6,19 @@ func (Card2321109MistMask) ID() string { return "2321109" }
 
 func (Card2321109MistMask) Name() string { return "幻雾面罩" }
 
-func (Card2321109MistMask) OnSpellHitBeforeDamage(ctx *EffectContext) error {
+func (Card2321109MistMask) MatchesIncomingHit(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.ExtraData == nil || ctx.Source.UltimateUsed {
-		return nil
+		return false
 	}
 	attacker, ok := ctx.ExtraData["attacker"].(int)
 	if !ok || !ctx.Engine.isEnemy(ctx.PlayerID, attacker) {
+		return false
+	}
+	return true
+}
+
+func (b Card2321109MistMask) OnSpellHitBeforeDamage(ctx *EffectContext) error {
+	if !b.MatchesIncomingHit(ctx) {
 		return nil
 	}
 	candidates := ctx.Engine.friendlyHandCards(ctx.PlayerID, nil)

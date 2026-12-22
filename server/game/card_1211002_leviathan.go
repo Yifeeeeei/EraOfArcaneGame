@@ -36,12 +36,18 @@ func (Card1211002Leviathan) OnPerTurn(ctx *EffectContext) error {
 		"利维坦:选择法力范围内1个敌方伙伴消灭", targets, 1, 1,
 		func(selected []string) {
 			target := selectedUnitFromCandidates(ctx.Engine, selected, targets)
-			if target != nil {
-				ctx.Engine.destroyUnit(target, ctx.OpponentID)
+			if target != nil && ctx.Engine.isEnemy(ctx.PlayerID, target.OwnerID) {
+				ctx.Engine.destroyUnitWithData(target, target.OwnerID, map[string]any{
+					"attacker": ctx.PlayerID, "source_card": ctx.Source,
+				})
 				ctx.Source.Statuses[leviathanCooldownStatus] = 2
 			}
 		})
 	return nil
+}
+
+func (Card1211002Leviathan) MatchesTurnEnd(ctx *EffectContext) bool {
+	return intFromData(ctx.ExtraData, "ended_player", ctx.PlayerID) == ctx.PlayerID && ctx.Source.Statuses[leviathanCooldownStatus] > 0
 }
 
 func (Card1211002Leviathan) OnTurnEnd(ctx *EffectContext) error {

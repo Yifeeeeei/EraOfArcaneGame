@@ -30,7 +30,6 @@ func (e *Engine) offerDiscardedSpeckledSparrowSummon(playerID int, card *CardIns
 	if len(positions) == 0 {
 		return
 	}
-	cardID := card.InstanceID
 	e.SetPendingActionWithError(playerID, "speckled_sparrow_discard_summon",
 		"花斑麻雀:是否支付1气召唤被弃置的此卡", positions, 0, 1, cost, false,
 		func(selected []string, data map[string]any) error {
@@ -38,13 +37,10 @@ func (e *Engine) offerDiscardedSpeckledSparrowSummon(playerID int, card *CardIns
 				return nil
 			}
 			pos, ok := positionFromSelectionID(firstSelected(selected))
-			if !ok || !pos.Valid() || e.State.Players[playerID].Units[pos.Col][pos.Row] != nil {
+			if !ok || !pos.Valid() || ps.Units[pos.Col][pos.Row] != nil {
 				return fmt.Errorf("invalid speckled sparrow position")
 			}
-			if !e.payCostForAction(ps, cost, ActionMessage{Data: data}) {
-				return fmt.Errorf("invalid speckled sparrow payment")
-			}
-			if !e.reviveCompanionFromGraveyardWithLifeAtPosition(playerID, cardID, 0, false, pos) {
+			if ps.graveyardCard(card.InstanceID) != card || !e.reviveCompanionAtPosition(playerID, card.InstanceID, 0, pos, cost, data) {
 				return fmt.Errorf("invalid speckled sparrow summon")
 			}
 			return nil

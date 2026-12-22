@@ -7,8 +7,8 @@
     气: "#b4e0c4",
     地: "#b7a072",
     光: "#e9d59a",
-    暗: "#bd9ab7",
-    无: "#b8bedb",
+    暗: "#ed9495",
+    无: "#cfb6ef",
   };
   const kinds = {
     火: "fire",
@@ -22,10 +22,26 @@
   const dawnNumber = "3511010";
   const mindSeaNumber = "3211101";
   const primalFlameNumber = "3111102";
-  const statusMarks = Object.freeze(["点燃", "冻结", "隐蔽", "石化", "护盾"]);
+  const starfallNumber = "3311102";
+  const bloodSandNumber = "3411102";
+  const bloodSandMark = "蔽天阵 血沙标记物";
+  const legendaryCombat = {
+    "3011101": "oneness", "3111101": "inferno", "3511101": "skyward",
+    "3511102": "lastStand", "3611102": "erebos",
+  };
+  const legendaryWeather = { "3211102": "snowfield", "3411101": "time" };
+  const attackCasts = [".vfx-trail", ...["dawn", "mind-sea", "primal", "blood-sand", "river",
+    ...Object.values(legendaryCombat)].map(kind => ".vfx-" + kind + "-cast")].join(", ");
+  const weatherClasses = { snowfield: "snowfield-table", time: "time-cycle-table" };
+  const markElements = { 点燃: "火", 冻结: "水", 隐蔽: "暗", 石化: "地", 护盾: "光" };
+  const statusMarks = Object.freeze(Object.keys(markElements));
   const timers = new Set();
+  const copyPrelude = new Map();
+  const arrivals = [];
   let previous = new Map();
   let redMoonActive = false;
+  let activeWeather = new Set();
+  let waitingCast = null;
   function later(fn, ms) {
     const t = setTimeout(() => {
       timers.delete(t);
@@ -50,6 +66,16 @@
     if (!node) return null;
     const r = node.getBoundingClientRect();
     if (!r.width || !r.height) return null;
+    if (r.bottom <= 0 || r.right <= 0 || r.left >= root.innerWidth || r.top >= root.innerHeight) return null;
+    // A scrolled-out team slot has a valid rectangle above or below the
+    // visible lane. A fixed overlay there would light up a different card.
+    for (const selector of [".team-slot-list", ".team-racks"]) {
+      const lane = node.closest(selector);
+      if (!lane || lane === node) continue;
+      const box = lane.getBoundingClientRect();
+      const y = r.top + r.height / 2;
+      if (y < box.top || y > box.bottom) return null;
+    }
     return {
       x: r.left + r.width / 2,
       y: r.top + r.height / 2,
@@ -89,10 +115,12 @@
       layer()?.getBoundingClientRect() ||
       { left: 0, top: 0, width: innerWidth, height: innerHeight };
   }
-  function visibleBoardBounds() {
+  function visibleBoardBounds(owner) {
     const grids = Array.from(document.querySelectorAll(".battlefield-center .board-grid, .team-unit-grid"))
+      .filter((node) => owner == null || node.querySelector(`.unit-cell[data-owner-id="${Number(owner)}"]`))
       .map((node) => node.getBoundingClientRect())
       .filter((rect) => rect.width && rect.height);
+    if (owner != null && !grids.length) return null;
     let board = boardBounds();
     if (grids.length) {
       const left = Math.min(...grids.map((rect) => rect.left));
@@ -109,14 +137,15 @@
     const top = Math.max(board.top, stage.top);
     const width = Math.min(board.left + board.width, stage.right) - left;
     const height = Math.min(board.top + board.height, stage.bottom) - top;
-    return width >= 180 && height >= 180 ? { left, top, width, height } : stage;
+    const minimum = owner == null ? 180 : 1;
+    return width >= minimum && height >= minimum ? { left, top, width, height } : owner == null ? stage : null;
   }
   function cardPoint(card) {
     if (!card) return null;
-    const dom = point(byID(card.instance_id));
-    if (dom) return dom;
+    const node = byID(card.instance_id);
+    if (node) return point(node);
     const old = previous.get(card.instance_id);
-    if (old?.point) return old.point;
+    if (old) return old.point;
     return card.position
       ? point(atPosition(card.owner ?? card.owner_id, card.position.col, card.position.row))
       : null;
@@ -125,21 +154,22 @@
     return cardPoint(card) || center();
   }
   function add(className, p, color, text, ms = 850) {
-    if (!allowed()) return;
+    if (!p || !allowed()) return;
     const parent = layer();
     if (!parent) return;
     const stage = parent.getBoundingClientRect();
     const overlays = parent.querySelectorAll(".arcane-vfx");
     if (overlays.length >= 24) overlays[0].remove();
     const n = document.createElement("div");
-    n.className = "arcane-vfx " + className + (reduced() ? " vfx-static" : "");
+    const still = reduced();
+    n.className = "arcane-vfx " + className + (still ? " vfx-static" : "");
     n.setAttribute("aria-hidden", "true");
     n.style.left = p.x - stage.left + "px";
     n.style.top = p.y - stage.top + "px";
     n.style.setProperty("--fx", color || colors["无"]);
     if (text) n.textContent = text;
     parent.append(n);
-    later(() => n.remove(), reduced() ? 450 : ms);
+    later(() => n.remove(), still ? 450 : ms);
     return n;
   }
   function pulse(card, kind = "arcane", label = "") {
@@ -151,7 +181,7 @@
     );
     if (label) add("vfx-label", p, null, label, 1000);
   }
-  function placeInSlot(data, zone, slot, spectator) {
+  function placeInSlot(data, zone, slot, spectator, afterSync = false) {
     const owner = data.player ?? data.card?.owner;
     const side = owner === (spectator ? 0 : slot) ? "my" : "opponent";
     const lane = document.querySelector(`[data-slot-lane$="-${zone}"][data-owner-id="${Number(owner)}"]`) ||
@@ -165,14 +195,21 @@
       : byID(data.card?.instance_id);
     const position = point(destination);
     const color = colors[data.card?.category];
-    if (position) {
+    const rack = lane.closest(".team-rack");
+    if (rack && !afterSync && !position) {
+      // Team slots are hidden until Vue commits the equipment/skill snapshot.
+      later(() => placeInSlot(data, zone, slot, spectator, true), 85);
+      return;
+    }
+    if (position && (!rack || !data.card?.instance_id || destination.dataset.instanceId === data.card.instance_id)) {
       const marker = add("vfx-slot-placement", position, color, null, 800);
       if (marker) {
         marker.style.width = position.width + "px";
         marker.style.height = position.height + "px";
       }
     } else if (identified) {
-      const heading = point(lane.querySelector(".slot-heading"));
+      const heading = point(rack?.querySelector(".slot-label") || lane.querySelector(".slot-heading")) ||
+        (rack ? teamTab(owner) : null);
       const label = zone === "skills" ? "技能" : "装备";
       if (heading) add("vfx-slot-notice", heading, color, `${label} ${index + 1}`, 900);
     }
@@ -184,25 +221,93 @@
       low: root.ArcaneUI?.preferences().effects === "low",
     };
   }
-  function fadeLegendaryCasts() {
-    for (const canvas of layer()?.querySelectorAll(".vfx-mind-sea-cast, .vfx-primal-cast") || []) {
+  function fadeCasts() {
+    for (const canvas of layer()?.querySelectorAll(attackCasts) || []) {
+      if (canvas.classList.contains("vfx-cast-out")) continue;
       canvas.classList.add("vfx-cast-out");
+      canvas.addEventListener("animationend", () => canvas.remove(), { once: true });
     }
   }
-  function trail(from, to, element) {
-    root.ArcaneSpellVFX.cast(spellScene(), from, to, element, kinds[element] || "arcane");
+  function retryCast(play) {
+    // Mobile switches boards on the state sync following a spell declaration.
+    // A fast defense or counter must not be followed by a stale effect.
+    waitingCast = play;
+    later(() => {
+      if (waitingCast !== play) return;
+      waitingCast = null;
+      if (allowed()) play();
+    }, 95);
+  }
+  function showBloodSandField(owner, defending = false) {
+    const play = () => {
+      const bounds = visibleBoardBounds(owner);
+      if (bounds && allowed()) root.ArcaneSpellVFX.bloodSandField(spellScene(), bounds, defending);
+      return !!bounds;
+    };
+    // On mobile the 2v2 target board may only become visible after the defense state arrives.
+    if (!play() && !defending) retryCast(() => {
+      if (document.querySelector(`.unit-cell.pending-spell-affected[data-owner-id="${Number(owner)}"]`)) play();
+    });
+  }
+  function consume(d, state, slot, spectator) {
+    const source = cardPoint({ instance_id: d.instance_id });
+    if (!source) return;
+    // "elements" is the entire pool. Only the positive payment deltas
+    // belong in this animation, including strict arcane loads.
+    const gained = { ...d.gained };
+    if (d.strict_arcane_gained > 0) gained.无 = (gained.无 || 0) + d.strict_arcane_gained;
+    const entries = Object.entries(gained).filter(([, n]) => n > 0);
+    const side = d.player === (spectator ? 0 : slot) ? "is-active" : "is-opponent";
+    const pool = state?.mode === "2v2"
+      ? document.querySelector(`.team-board[data-seat="${Number(d.player)}"] .team-elements`)
+      : document.querySelector(`.player-panel.${side} .elem-grid`);
+    const gains = [];
+    for (const [element, amount] of entries) {
+      const icon = element === "无" ? "none" : kinds[element];
+      const to = point(pool?.querySelector(`img[src$="/${icon}.png"]`)) || point(pool);
+      if (to) gains.push({ element, amount, to });
+    }
+    if (gains.length) root.ArcaneSpellVFX.collect(spellScene(), source, gains);
+    const color = colors[entries[0]?.[0]] || colors.无;
+    const label = entries.map(([element, amount]) => "+" + amount + (element === "无" ? "奥术" : element)).join(" ");
+    add("vfx-label vfx-consume", source, color, label || "消耗", 770);
   }
   function playerBoard(state, player, slot, spectator) {
     if (state?.mode === "2v2") return state.players?.find(board => board.player_id === Number(player));
     return (spectator ? player === 0 : player === slot) ? state?.you : state?.opponent;
   }
-  function targetPoint(target, attacker, state, slot, spectator) {
-    if (!target || target.type === "none") return null;
+  function teamTab(owner) {
+    return point(document.querySelector(`.team-board-tabs button[data-owner-id="${Number(owner)}"]`));
+  }
+  function shieldFeedback(state, slot, spectator, owner, mode, amount, target) {
+    const hero = playerBoard(state, owner, slot, spectator)?.hero;
+    const p = cardPoint(hero) || cardPoint(target);
+    const anchor = p || teamTab(owner);
+    if (!anchor || !(amount > 0)) return;
+    if (p) root.ArcaneSpellVFX.shield(spellScene(), p, mode);
+    const label = { gain:"护盾 +", block:"护盾 −", break:"破盾 −" }[mode];
+    const lift = p ? Math.min(68, Math.max(37, anchor.height * 0.67)) : 29;
+    const y = p && anchor.y > lift + 20 ? anchor.y - lift : anchor.y + lift;
+    add("vfx-shield vfx-shield-" + mode, {x:anchor.x, y}, colors.水, label + amount, 980);
+  }
+  function declaredTarget(data) {
+    const target = data?.target;
+    if (target?.type !== "unit" || target.owner_id != null) return target;
+    // Older friendly-target declarations can omit the seat. The resolved
+    // scope already identifies the board even if the origin cell is empty.
+    const owner = data.target_player ?? data.affected_positions?.[0]?.owner_id;
+    return owner == null ? target : { ...target, owner_id: owner };
+  }
+  function spellTargetOwner(target, attacker, state, slot, spectator) {
     const caster = playerBoard(state, attacker, slot, spectator);
     const enemy = state?.mode === "2v2"
       ? state.players?.find(board => board.team !== caster?.team && !board.defeated)?.player_id
       : 1 - Number(attacker);
-    const owner = target.owner_id ?? (target.type === "hero" ? attacker : enemy);
+    return target?.owner_id ?? (target?.type === "hero" ? attacker : enemy);
+  }
+  function targetPoint(target, attacker, state, slot, spectator) {
+    if (!target || target.type === "none") return null;
+    const owner = spellTargetOwner(target, attacker, state, slot, spectator);
     if (target.type === "hero") {
       return cardPoint(playerBoard(state, owner, slot, spectator)?.hero);
     }
@@ -210,29 +315,147 @@
     if (pos) return point(atPosition(owner, pos.col, pos.row));
     return cardPoint(target);
   }
-  function hitPoints(data, state, slot, spectator) {
+  function impactPoints(data, state, slot, spectator) {
+    const origin = targetPoint(declaredTarget(data), data.attacker ?? data.cast_player, state, slot, spectator);
     if (!Array.isArray(data.affected_positions)) {
-      return [targetPoint(data.target, data.attacker, state, slot, spectator)].filter(Boolean);
+      return { origin, targets: origin ? [origin] : [] };
     }
     const seen = new Set();
-    return data.affected_positions.flatMap(({ owner_id, col, row }) => {
+    const targets = data.affected_positions.flatMap(({ owner_id, col, row }) => {
       const key = [owner_id, col, row].join(":");
       if (seen.has(key)) return [];
       seen.add(key);
       const p = point(atPosition(owner_id, col, row));
       return p ? [p] : [];
     });
+    // A square is enumerated from its corner, which need not be the
+    // selected cell. Keep an empty origin out of the actual hit list.
+    if (origin && targets.length > 1) {
+      const distance = p => Math.hypot((p.x - origin.x) / origin.width, (p.y - origin.y) / origin.height);
+      targets.sort((a, b) => distance(a) - distance(b));
+    }
+    return { origin, targets };
+  }
+  function playCast(d, state, slot, spectator) {
+    const attacker = d.attacker ?? d.cast_player;
+    const play = () => {
+      const target = targetPoint(declaredTarget(d), attacker, state, slot, spectator);
+      if (!target) return false;
+      if (d.skill.number === "adventure-blade") {
+        root.ArcaneSpellVFX.riverBlade(spellScene(), target, "cast", d.power);
+        return true;
+      }
+      const source = cardPoint(d.skill) || cardPoint(playerBoard(state, attacker, slot, spectator)?.hero) ||
+        (state?.mode === "2v2" ? teamTab(attacker) : null);
+      const element = d.skill.category;
+      if (source) root.ArcaneSpellVFX.cast(spellScene(), source, target, element, kinds[element] || "arcane");
+      return true;
+    };
+    if (!play() && state?.mode === "2v2") retryCast(play);
+  }
+  function playLegendaryCombat(kind, cast, d, state, slot, spectator) {
+    const vfx = root.ArcaneSpellVFX;
+    if (!cast) {
+      const { origin, targets } = impactPoints(d, state, slot, spectator);
+      vfx.legendaryImpact(spellScene(), kind, targets, { origin });
+      return;
+    }
+    const attacker = d.attacker ?? d.cast_player;
+    const owner = spellTargetOwner(declaredTarget(d), attacker, state, slot, spectator);
+    const play = () => {
+      const target = targetPoint(declaredTarget(d), attacker, state, slot, spectator);
+      if (kind === "erebos") {
+        if (!target) return false;
+        vfx.clawDrop(spellScene(), target);
+      } else if (kind === "skyward" || kind === "lastStand") {
+        const { targets } = impactPoints(d, state, slot, spectator);
+        if (!targets.length) return false;
+        vfx.areaCast(spellScene(), kind, targets, target);
+      } else {
+        const bounds = visibleBoardBounds(owner);
+        if (!bounds) return false;
+        vfx.legendaryField(spellScene(), kind, bounds, { power: d.power });
+      }
+      return true;
+    };
+    if (!play() && state?.mode === "2v2") retryCast(play);
+  }
+
+  function playClawContributions(sources, includeMain) {
+    for (const source of sources || []) {
+      if (source.card_number !== "3611102" || (!includeMain && source.is_main)) continue;
+      const location = cardPoint({ instance_id: source.instance_id });
+      if (location) root.ArcaneSpellVFX.legendaryImpact(spellScene(), "erebosUse", [location]);
+    }
+  }
+
+  function playLegendaryResult(d, state, slot, spectator) {
+    const vfx = root.ArcaneSpellVFX;
+    const scene = spellScene();
+    const locate = (id) => cardPoint({ instance_id: id });
+    const source = locate(d.source_id);
+    switch (d.scene) {
+      case "oneness_count":
+        if (source) vfx.arcaneCount(scene, source, d.count);
+        break;
+      case "inferno_burn":
+        // When a defense lets ignition through, show the shield first.
+        if (d.defended && !scene.reduced) {
+          later(() => {
+            if (allowed()) vfx.legendaryImpact(spellScene(), "burn", d.target_ids.map(locate).filter(Boolean), d);
+          }, 245);
+        } else vfx.legendaryImpact(scene, "burn", d.target_ids.map(locate).filter(Boolean), d);
+        break;
+      case "snowfield_freeze": {
+        const target = locate(d.target_id);
+        if (target) vfx.legendaryImpact(scene, "freeze", [target]);
+        break;
+      }
+      case "snowfield_dragon": {
+        const target = point(atPosition(d.player, d.position.col, d.position.row));
+        if (target) vfx.frostDragon(scene, target);
+        break;
+      }
+      case "learned_spell_copy":
+        vfx.skyCopy(scene, locate(d.donor_id), source);
+        if (source && !scene.reduced) {
+          const cue = performance.now() + 265;
+          copyPrelude.set(d.source_id, cue);
+          later(() => { if (copyPrelude.get(d.source_id) === cue) copyPrelude.delete(d.source_id); }, 750);
+        }
+        break;
+      case "skyward_hand": {
+        const self = !spectator && d.player === slot;
+        const board = visibleBoardBounds(d.player);
+        const target = (self && point(document.getElementById("hand"))) ||
+          cardPoint(playerBoard(state, d.player, slot, spectator)?.hero) ||
+          (board && { x: board.left + board.width / 2, y: board.top + board.height * 0.42 });
+        if (target) vfx.skywardHand(scene, target, d.discarded, d.drawn);
+        break;
+      }
+      case "erebos_weaken":
+        vfx.legendaryImpact(scene, "weaken", d.target_ids.map(locate).filter(Boolean));
+        break;
+    }
   }
   function isLegendary(card) {
     return String(card?.tag || "").split(/[-,，、\s]+/).includes("传奇");
   }
   function legendary(card) {
+    if (!isLegendary(card) || !card.name || card.is_set_counter || card.is_hidden || card.hidden) return;
+    arrivals.push(card);
+    showNextArrival();
+  }
+  function showNextArrival() {
     const parent = layer();
-    if (!parent || !allowed() || !card?.name) return;
-    parent.querySelector(".legendary-arrival")?.remove();
+    if (!parent || !allowed() || parent.querySelector(".legendary-arrival")) return;
+    const card = arrivals.shift();
+    if (!card) return;
     const banner = document.createElement("div");
+    const staticMotion = reduced();
     banner.className =
-      "legendary-arrival" + (reduced() ? " legend-static" : "");
+      "legendary-arrival" + (staticMotion ? " legend-static" : "");
+    banner.hidden = true;
     banner.setAttribute("role", "status");
     const halo = document.createElement("div");
     halo.className = "legendary-halo";
@@ -241,36 +464,47 @@
     const label = document.createElement("span");
     label.className = "legendary-kicker";
     label.textContent = "LEGEND AWAKENS";
-    const art = document.createElement("div");
-    art.className = "legendary-art";
     const img = document.createElement("img");
-    // This temporary DOM node has a fixed viewport and no Vue unmount lifecycle.
-    const attrs = ArcaneUI.artAttrs(card, false);
-    for (const [key, value] of Object.entries(attrs)) {
-      if (key === "onLoad") img.onload = value;
-      else if (value !== null) img.setAttribute(key, value);
-    }
+    img.className = "legendary-art";
     img.alt = "";
-    img.onerror = ArcaneUI.imageError;
-    art.append(img);
+    const artwork = ArcaneUI.artwork(card);
+    const cardImage = ArcaneUI.image(card);
+    img.onerror = (event) => {
+      if (artwork !== cardImage && img.getAttribute("src") === artwork) img.src = cardImage;
+      else ArcaneUI.imageError(event);
+    };
     const name = document.createElement("strong");
     name.textContent = card.name;
     const skip = document.createElement("button");
     skip.className = "mini-btn";
     skip.textContent = "跳过";
     skip.setAttribute("aria-label", "跳过登场特效");
-    skip.onclick = () => banner.remove();
-    const identity = document.createElement("span");
-    identity.className = "legendary-identity";
-    identity.textContent = [
-      card.category === "无" ? "奥术" : card.category,
-      card.type,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    banner.append(halo, label, art, name, identity, skip);
+    function dismiss() {
+      if (!banner.isConnected) return;
+      banner.remove();
+      showNextArrival();
+    }
+    skip.onclick = dismiss;
+    banner.append(halo, label, img, name, skip);
     parent.append(banner);
-    later(() => banner.remove(), reduced() ? 1200 : 1600);
+    function show() {
+      if (!banner.isConnected || !banner.hidden) return;
+      banner.hidden = false;
+      later(dismiss, staticMotion ? 1200 : 1600);
+    }
+    img.addEventListener("load", () => {
+      const ratio = Math.max(3 / 4, Math.min(3 / 2, img.naturalWidth / img.naturalHeight));
+      img.style.setProperty("--arrival-art-width", img.naturalWidth + "px");
+      img.style.setProperty("--arrival-art-ratio", ratio);
+      const focus = artwork !== cardImage && img.getAttribute("src") === artwork &&
+        root.ArcaneArtworkFocusIndex?.[card.number];
+      if (focus) {
+        img.style.objectPosition = ArcaneUI.artFocusPosition(focus, img.naturalWidth, img.naturalHeight, ratio * 100, 100);
+      }
+      show();
+    }, { once: true });
+    img.src = artwork;
+    later(show, 950);
   }
   function cardsIn(state, slot, spectator) {
     const result = new Map();
@@ -278,52 +512,104 @@
       [[spectator ? 0 : slot, state?.you], [spectator ? 1 : 1 - slot, state?.opponent]];
     for (const [owner, p] of boards) {
       if (!p) continue;
-      const push = (card, pos) => {
-        if (card && !card.is_hidden && !card.hidden && card.instance_id)
-          result.set(card.instance_id, {
-            card,
-            owner,
-            point:
-              point(byID(card.instance_id)) ||
-              (pos ? point(atPosition(owner, pos.col, pos.row)) : null),
-          });
+      const push = (card, pos, host) => {
+        if (!card || card.is_hidden || card.hidden || !card.instance_id) return;
+        // The Vue patch, mobile board switch and slot scrolling can all happen
+        // after snapshot(). Resolve coordinates only when an effect uses them.
+        const entry = {
+          card, owner,
+          get point() {
+            return point(byID(card.instance_id)) || host?.point ||
+              (pos ? point(atPosition(owner, pos.col, pos.row)) : null);
+          },
+        };
+        result.set(card.instance_id, entry);
+        for (const bound of card.bound_skills || []) push(bound, null, entry);
       };
       for (let c = 0; c < 3; c++)
-        for (let r = 0; r < 3; r++) push(p.units?.[c]?.[r], { col: c, row: r });
+        for (let r = 0; r < 3; r++) {
+          push(p.units?.[c]?.[r], { col: c, row: r });
+          push(p.terrain?.[c]?.[r], { col: c, row: r });
+        }
       for (const card of [...(p.skills || []), ...(p.equipment || [])])
         push(card);
     }
     return result;
   }
   function moonActive(state, field) {
+    if (state?.phase === "game_over") return false;
     if (typeof state?.red_moon_active === "boolean") return state.red_moon_active;
     return [...field.values()].some(({ card }) =>
       card.number === "3611101" && Number(card.statuses?.["异能持续"]) > 0 &&
       !(Number(card.statuses?.["石化"]) > 0)
     );
   }
-  function syncMoonScene() {
+  function weatherIn(state, field) {
+    const result = new Set();
+    if (state?.phase === "game_over") return result;
+    for (const { card } of field.values()) {
+      if (legendaryWeather[card.number] && Number(card.statuses?.["异能持续"]) > 0 &&
+          !(Number(card.statuses?.["石化"]) > 0)) result.add(legendaryWeather[card.number]);
+    }
+    return result;
+  }
+  function syncPersistentScenes() {
     document.documentElement.classList.toggle("red-moon-table", redMoonActive && allowed());
     if (!redMoonActive) layer()?.querySelector(".vfx-red-moon")?.remove();
+    for (const [kind, theme] of Object.entries(weatherClasses)) {
+      document.documentElement.classList.toggle(theme, activeWeather.has(kind) && allowed());
+    }
+  }
+  function showLegendarySkillChanges(entry, before) {
+    const { card } = entry;
+    if (card.number === starfallNumber) {
+      const difference = (card.under_cards?.length || 0) - (before.under_cards?.length || 0);
+      if (difference) root.ArcaneSpellVFX.starfallLeaf(spellScene(), entry.point || center(), difference > 0 ? "store" : "recycle");
+    } else if (card.number === bloodSandNumber) {
+      const gained = (card.statuses?.[bloodSandMark] || 0) - (before.statuses?.[bloodSandMark] || 0);
+      if (gained > 0) root.ArcaneSpellVFX.bloodSandCharge(spellScene(), entry.point || center(), gained);
+    }
   }
   function snapshot(next, old, slot, spectator) {
     const now = cardsIn(next, slot, spectator),
       oldMap = cardsIn(old, slot, spectator);
     redMoonActive = moonActive(next, now);
-    syncMoonScene();
+    activeWeather = weatherIn(next, now);
+    syncPersistentScenes();
+    if (old && allowed()) {
+      const priorWeather = weatherIn(old, oldMap);
+      for (const kind of Object.keys(weatherClasses)) {
+        if (priorWeather.has(kind) !== activeWeather.has(kind)) {
+          root.ArcaneSpellVFX.legendaryField(spellScene(), kind, visibleBoardBounds(), { retiring: !activeWeather.has(kind) });
+        }
+      }
+    }
     if (redMoonActive && old && !moonActive(old, oldMap) && allowed()) {
       add("vfx-red-moon", center(), "#d18077", null, 1380);
     }
-    if (old && next.revision !== old.revision && allowed())
+    if (old && next.revision !== old.revision && allowed()) {
+      // Shield gain events are private and may omit the source. The public
+      // board delta gives all clients the correct recipient, exactly once.
+      const owners = next.mode === "2v2" ? (next.players || []).map(p => p.player_id) : [0, 1];
+      for (const owner of owners) {
+        const before = playerBoard(old, owner, slot, spectator);
+        const after = playerBoard(next, owner, slot, spectator);
+        if (before && after?.shield > (before.shield || 0)) {
+          shieldFeedback(next, slot, spectator, owner, "gain", after.shield - (before.shield || 0));
+        }
+      }
       for (const [id, entry] of now) {
         const before = oldMap.get(id)?.card,
           card = entry.card;
         if (!before) continue;
+        showLegendarySkillChanges(entry, before);
         const delta = Number(card.current_life) - Number(before.current_life);
         if (delta && Number.isFinite(delta)) {
+          const target = entry.point;
+          if (target && delta > 0) root.ArcaneSpellVFX.restoreLife(spellScene(), target);
           add(
             "vfx-number " + (delta < 0 ? "vfx-loss" : "vfx-gain"),
-            entry.point || center(),
+            target,
             null,
             (delta > 0 ? "+" : "") + delta,
             1050,
@@ -336,36 +622,44 @@
             later(() => element.classList.remove("card-tapped"), 400);
           }
         }
-        for (const [status, count] of Object.entries(card.statuses || {})) {
-          if (
-            Number(count) > Number(before.statuses?.[status] || 0) &&
-            statusMarks.includes(status)
-          )
-            add(
-              "vfx-state",
-              entry.point || center(),
-              status === "点燃" ? colors["火"] : colors["水"],
-              status + " " + count,
-              900,
-            );
+        const gained = statusMarks.filter(mark =>
+          Number(card.statuses?.[mark]) > Number(before.statuses?.[mark] || 0));
+        if (gained.length) {
+          const p = entry.point;
+          const text = gained.map(mark => mark + " " + card.statuses[mark]).join(" · ");
+          if (p && delta) p.y += Math.min(32, p.height * 0.39);
+          add("vfx-state", p, colors[markElements[gained[0]]], text, 900);
         }
       }
+    }
     previous = new Map([...oldMap, ...now]);
   }
   function event(evt, state, slot, spectator) {
     if (!evt || !allowed()) return;
     const d = evt.data || {};
     switch (evt.type) {
+      case "adventure":
+        if (d.kind === "drum" || d.kind === "moon") {
+          const hero = playerBoard(state, 0, slot, spectator)?.hero;
+          const drum = d.kind === "drum";
+          if (hero) {
+            root.ArcaneSpellVFX.summon(spellScene(), cardPoint(hero), drum ? "火" : "暗");
+            pulse(hero, drum ? "fire" : "dark", drum ? "擂鼓" : "借月");
+          }
+        } else if (d.kind === "aid") {
+          const cell = byID(state?.adventure?.target_id) || atPosition(0, 1, 1);
+          root.ArcaneSpellVFX.riverBlade(spellScene(), point(cell), "aid", d.power);
+        }
+        break;
       case "summon": {
-        const p =
-          point(atPosition(d.player, d.position?.col, d.position?.row)) ||
-          anchor(d.card);
-        add("vfx-ring vfx-summon", p, colors[d.card?.category]);
-        if (isLegendary(d.card)) legendary(d.card);
+        const p = point(atPosition(d.player, d.position?.col, d.position?.row)) || cardPoint(d.card);
+        root.ArcaneSpellVFX.summon(spellScene(), p, d.card?.category);
+        legendary(d.card);
         break;
       }
       case "equip":
         placeInSlot(d, "equipment", slot, spectator);
+        legendary(d.card);
         break;
       case "learn_skill":
         placeInSlot(d, "skills", slot, spectator);
@@ -375,13 +669,38 @@
         break;
       case "spell_cast":
       case "spell_hit": {
+        waitingCast = null;
         const skill = d.skill;
-        if (!skill || d.is_sorcery || skill.is_sorcery) break;
+        if (!skill) break;
+        if (evt.type === "spell_hit") copyPrelude.delete(skill.instance_id);
+        const prelude = copyPrelude.get(skill.instance_id);
+        const delay = prelude - performance.now();
+        if (delay > 0) {
+          later(() => {
+            if (copyPrelude.get(skill.instance_id) !== prelude) return;
+            copyPrelude.delete(skill.instance_id);
+            event(evt, state, slot, spectator);
+          }, delay);
+          break;
+        }
         const vfx = root.ArcaneSpellVFX;
         const scene = spellScene();
+        const attacker = d.attacker ?? d.cast_player;
+        if (skill.number === starfallNumber && evt.type === "spell_cast") {
+          vfx.starfallLeaf(scene, anchor(skill), "cast");
+          break;
+        }
+        if (d.is_sorcery || skill.is_sorcery) break;
+        const cast = evt.type === "spell_cast";
+        const kind = legendaryCombat[skill.number];
+        if (cast) playClawContributions(d.power_sources, false);
+        else fadeCasts();
+        if (kind) {
+          playLegendaryCombat(kind, cast, d, state, slot, spectator);
+          break;
+        }
         const element = skill.category;
-        if (evt.type === "spell_cast") {
-          const attacker = d.attacker ?? d.cast_player;
+        if (cast) {
           if (skill.number === dawnNumber) {
             vfx.dawnCast(scene, visibleBoardBounds());
           } else if (skill.number === mindSeaNumber) {
@@ -389,50 +708,42 @@
           } else if (skill.number === primalFlameNumber) {
             const source = cardPoint(skill) || cardPoint(playerBoard(state, attacker, slot, spectator)?.hero);
             vfx.primalCast(scene, visibleBoardBounds(), source, skill.attack);
+          } else if (skill.number === bloodSandNumber) {
+            const owner = spellTargetOwner(declaredTarget(d), attacker, state, slot, spectator);
+            showBloodSandField(owner);
           } else {
-            const source = cardPoint(skill) || cardPoint(playerBoard(state, attacker, slot, spectator)?.hero);
-            const target = targetPoint(d.target, attacker, state, slot, spectator);
-            if (target) vfx.cast(scene, source, target, element, kinds[element] || "arcane");
+            playCast(d, state, slot, spectator);
           }
         } else {
-          const targets = hitPoints(d, state, slot, spectator);
-          if (skill.number === dawnNumber) {
-            scene.layer?.querySelector(".vfx-dawn-cast")?.classList.add("vfx-dawn-out");
+          const { origin, targets } = impactPoints(d, state, slot, spectator);
+          if (skill.number === "adventure-blade") {
+            vfx.riverBlade(scene, targets[0], "hit", skill.base_power);
+          } else if (skill.number === dawnNumber) {
             vfx.dawnHit(scene, visibleBoardBounds(), targets);
           } else if (skill.number === mindSeaNumber) {
-            scene.layer?.querySelector(".vfx-mind-sea-cast")?.classList.add("vfx-cast-out");
             vfx.mindSeaHit(scene, targets);
           } else if (skill.number === primalFlameNumber) {
-            scene.layer?.querySelector(".vfx-primal-cast")?.classList.add("vfx-cast-out");
             vfx.primalHit(scene, targets, skill.attack);
+          } else if (skill.number === bloodSandNumber) {
+            vfx.bloodSandHit(scene, targets);
           } else {
-            vfx.hit(scene, targets, element, kinds[element] || "arcane");
+            vfx.hit(scene, targets, element, kinds[element] || "arcane", origin);
           }
         }
         break;
       }
       case "unit_attack":
-        trail(anchor(d.attacker), anchor(d.target), d.attacker?.category);
+        root.ArcaneSpellVFX.strike(spellScene(), cardPoint(d.attacker) || teamTab(d.attacker_player),
+          cardPoint(d.target), d.attacker?.category);
         break;
-      case "consume": {
-        const card = previous.get(d.instance_id)?.card || {
-          instance_id: d.instance_id,
-        };
-        const own = spectator ? d.player === 0 : d.player === slot;
-        const pool = document.querySelector(
-          own
-            ? ".player-panel.is-active .elem-grid"
-            : ".player-panel.is-opponent .elem-grid",
-        );
-        trail(
-          anchor(card),
-          point(pool),
-          Object.keys(d.gained || d.elements || {})[0] || "无",
-        );
-        pulse(card, "arcane", "消耗");
+      case "consume":
+        consume(d, state, slot, spectator);
         break;
-      }
       case "defense_attempt":
+        playClawContributions(d.power_sources, true);
+        if (d.power_sources?.some((source) => source.is_main && source.card_number === bloodSandNumber)) {
+          showBloodSandField(d.target_player ?? d.defender, true);
+        }
         if (Number(d.overexerted) > 0)
           add(
             "vfx-state",
@@ -443,21 +754,39 @@
           );
         break;
       case "defense_success": {
-        fadeLegendaryCasts();
-        const spell = state?.pending_spell;
-        const defended = targetPoint(spell?.target, spell?.attacker_id ?? spell?.attacker, state, slot, spectator);
-        add("vfx-shield", defended || center(), colors["水"], "防御", 850);
+        waitingCast = null;
+        copyPrelude.clear();
+        fadeCasts();
+        const spell = d.target ? d : state?.pending_spell;
+        const target = declaredTarget(spell);
+        const attacker = spell?.attacker_id ?? spell?.attacker;
+        // Defense resolves once, even on an empty cell. Never substitute
+        // a neighbouring unit or the defending teammate's board.
+        const defended = targetPoint(target, attacker, state, slot, spectator);
+        if (defended) root.ArcaneSpellVFX.ward(spellScene(), [defended]);
+        const owner = target?.owner_id ?? spell?.target_player ?? d.defender;
+        const p = defended || (state?.mode === "2v2" && teamTab(owner)) || center();
+        add("vfx-shield", { x: p.x, y: p.y + Math.min(37, (p.height || 70) * 0.39) }, colors["水"], "防御", 790);
         break;
       }
       case "spell_cancelled":
+      case "spell_hit_cancelled":
       case "spell_miss":
-        fadeLegendaryCasts();
+        waitingCast = null;
+        copyPrelude.clear();
+        fadeCasts();
         break;
+      case "shield_block": {
+        shieldFeedback(state, slot, spectator, d.owner, d.broken ? "break" : "block", d.prevented, d.target);
+        break;
+      }
       case "damage_prevented":
         pulse(d.target, "water", "阻止伤害");
         break;
       case "unit_destroyed": {
-        const p = anchor(d.card);
+        const p = cardPoint(d.card);
+        root.ArcaneSpellVFX.departure(spellScene(), p, d.card?.category);
+        if (p) p.y += Math.min(27, p.height * 0.34);
         add("vfx-departure", p, colors[d.card?.category], d.card?.name, 800);
         break;
       }
@@ -477,19 +806,23 @@
         );
         break;
       case "effect_trigger":
-        if (d.effect === "gain_shield")
-          pulse(d.source, "water", "护盾 +" + d.amount);
         if (d.effect === "mind_sea_maze_reform")
           root.ArcaneSpellVFX.mindSeaReform(spellScene(), anchor(d.source), d.area);
         break;
       case "primal_divine_flame_growth":
         root.ArcaneSpellVFX.primalGrowth(spellScene(), anchor(d.source), cardPoint({ instance_id: d.exiled }));
         break;
+      case "legendary_vfx":
+        playLegendaryResult(d, state, slot, spectator);
+        break;
     }
   }
   function clearTransients() {
     for (const t of timers) clearTimeout(t);
     timers.clear();
+    waitingCast = null;
+    copyPrelude.clear();
+    arrivals.length = 0;
     root.ArcaneSpellVFX?.clear();
     layer()?.replaceChildren();
     document
@@ -497,21 +830,24 @@
       .forEach((n) => n.classList.remove("card-tapped"));
   }
   function clear() {
+    previous.clear();
     redMoonActive = false;
+    activeWeather.clear();
     clearTransients();
-    syncMoonScene();
+    syncPersistentScenes();
   }
   function hasFinishingImpact() {
     return allowed() && !reduced() &&
-      !!layer()?.querySelector(".vfx-spell-hit, .vfx-dawn-hit, .vfx-departure");
+      !!layer()?.querySelector(".vfx-spell-hit, .vfx-dawn-hit, .vfx-legendary-hit, .vfx-strike, .vfx-departure");
   }
   root.ArcaneEffects = { event, snapshot, clear, statusMarks, hasFinishingImpact };
-  root.addEventListener("arcane-preferences", () => {
+  root.addEventListener("arcane-preferences", (event) => {
+    if (event.audioOnly) return;
     clearTransients();
-    syncMoonScene();
+    syncPersistentScenes();
   });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) clearTransients();
-    syncMoonScene();
+    syncPersistentScenes();
   });
 })(window);

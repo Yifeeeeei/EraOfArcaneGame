@@ -14,14 +14,11 @@ func (Card3421001ForestShelter) OnMastery(ctx *EffectContext, level int) error {
 	return nil
 }
 
-func (Card3421001ForestShelter) ModifySkillContribution(ctx *EffectContext, stats *SpellStats) {
-	if ctx.ExtraData == nil || ctx.ExtraData["purpose"] != string(skillPurposeDefend) {
-		return
-	}
+func (Card3421001ForestShelter) ModifyIntrinsicSpellStats(ctx *EffectContext, stats *SpellStats) {
 	switch mastery := ctx.Source.Statuses[StatusMastery]; {
 	case mastery >= 3:
-		stats.PowerBonus = 6
+		stats.PowerBonus += 6 - ctx.Source.Card.Power
 	case mastery >= 1:
-		stats.PowerBonus = 4
+		stats.PowerBonus += 4 - ctx.Source.Card.Power
 	}
 }

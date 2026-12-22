@@ -14,6 +14,11 @@ func (Card3221101TreadingWave) HasActiveSpellCast(card *CardInstance) bool {
 	return abilityDurationActive(card)
 }
 
+func (Card3221101TreadingWave) MatchesSpellCast(ctx *EffectContext) bool {
+	spell := spellCastCardForTrigger(ctx)
+	return isFriendlySpellCast(ctx) && spell != nil && isCombatSpellCard(spell.Card) && spell.Card.Category == model.ElementWater
+}
+
 func (Card3221101TreadingWave) OnSpellCast(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || !abilityDurationActive(ctx.Source) || !isFriendlySpellCast(ctx) {
 		return nil

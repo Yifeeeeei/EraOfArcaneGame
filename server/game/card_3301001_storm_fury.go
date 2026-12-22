@@ -19,4 +19,5 @@ func (Card3301001StormFury) ModifySpellStats(ctx *EffectContext, stats *SpellSta
 		return
 	}
 	stats.PowerBonus += len(ctx.Engine.State.Players[ctx.PlayerID].Hand)
+	stats.PowerPerHandCard++
 }

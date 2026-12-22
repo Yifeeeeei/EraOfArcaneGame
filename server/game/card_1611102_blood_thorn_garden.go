@@ -11,8 +11,12 @@ func (Card1611102BloodThornGarden) ID() string { return "1611102" }
 
 func (Card1611102BloodThornGarden) Name() string { return "蔷薇花园的血荆棘" }
 
-func (Card1611102BloodThornGarden) OnDeath(ctx *EffectContext) error {
-	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || !bloodThornKilledByFriendlyCard(ctx) {
+func (Card1611102BloodThornGarden) MatchesOwnDeath(ctx *EffectContext) bool {
+	return ctx != nil && ctx.Engine != nil && ctx.Source != nil && deathCausedByFriendlyCard(ctx)
+}
+
+func (b Card1611102BloodThornGarden) OnDeath(ctx *EffectContext) error {
+	if !b.MatchesOwnDeath(ctx) {
 		return nil
 	}
 	ps := ctx.Engine.State.Players[ctx.PlayerID]
@@ -44,13 +48,7 @@ func (e *Engine) promptBloodThornResummonPosition(playerID int, instanceID strin
 				return fmt.Errorf("invalid resummon position or card")
 			}
 			ps := e.State.Players[playerID]
-			var source *CardInstance
-			for _, card := range ps.Graveyard {
-				if card != nil && card.InstanceID == instanceID {
-					source = card
-					break
-				}
-			}
+			source := ps.graveyardCard(instanceID)
 			if source == nil || !pos.Valid() || ps.Units[pos.Col][pos.Row] != nil || !e.canPayCost(ps, map[string]int{model.ElementShadow: 1}) {
 				return fmt.Errorf("invalid resummon position or card")
 			}

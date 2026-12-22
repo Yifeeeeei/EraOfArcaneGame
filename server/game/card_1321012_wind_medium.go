@@ -10,6 +10,10 @@ func (Card1321012WindMedium) ID() string { return "1321012" }
 
 func (Card1321012WindMedium) Name() string { return "风灵媒师" }
 
+func (Card1321012WindMedium) MatchesSpellCast(ctx *EffectContext) bool {
+	return isFriendlySpellCast(ctx) && triggeredTurnAvailable(ctx.Source) && spellCastSourceElement(ctx) == model.ElementAir
+}
+
 func (Card1321012WindMedium) OnSpellCast(ctx *EffectContext) error {
 	if !isFriendlySpellCast(ctx) {
 		return nil

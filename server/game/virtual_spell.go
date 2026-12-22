@@ -43,6 +43,10 @@ func (e *Engine) startVirtualSpellCastNoBoost(playerID int, skill *CardInstance,
 	if !canUseSkillForPurpose(skill.Card, skillPurposeAttack) {
 		return fmt.Errorf("virtual spell cannot attack")
 	}
+	target, err := e.normalizeDeclaredSpellTarget(playerID, skill, target)
+	if err != nil {
+		return err
+	}
 	if skillNeedsTargetInstance(skill) {
 		if err := e.validateSpellTargetWithPierce(playerID, skill, target, e.skillHasPierce(playerID, skill)); err != nil {
 			return err
@@ -103,6 +107,10 @@ func (e *Engine) startVirtualSpellCastWithBoosts(playerID int, skill *CardInstan
 	}
 	if !canUseSkillForPurpose(skill.Card, skillPurposeAttack) {
 		return fmt.Errorf("virtual spell cannot attack")
+	}
+	target, err := e.normalizeDeclaredSpellTarget(playerID, skill, target)
+	if err != nil {
+		return err
 	}
 	if target.Type == "unit" && !target.Position.Valid() {
 		return fmt.Errorf("invalid virtual spell target")

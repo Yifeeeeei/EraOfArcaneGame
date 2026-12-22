@@ -10,11 +10,18 @@ func (Card1121115LegionStaffOfficer) ID() string { return "1121115" }
 
 func (Card1121115LegionStaffOfficer) Name() string { return "军团参谋" }
 
-func (Card1121115LegionStaffOfficer) OnSpellCast(ctx *EffectContext) error {
+func (Card1121115LegionStaffOfficer) MatchesSpellCast(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Target == nil || ctx.Target.Card == nil {
-		return nil
+		return false
 	}
 	if !triggeredTurnAvailable(ctx.Source) || !isFriendlySpellCast(ctx) || !hasCardTag(ctx.Target.Card, "创造") {
+		return false
+	}
+	return true
+}
+
+func (b Card1121115LegionStaffOfficer) OnSpellCast(ctx *EffectContext) error {
+	if !b.MatchesSpellCast(ctx) {
 		return nil
 	}
 	if !deckHasMatch(ctx.Engine.State.Players[ctx.PlayerID], isFireConsumableItem) {

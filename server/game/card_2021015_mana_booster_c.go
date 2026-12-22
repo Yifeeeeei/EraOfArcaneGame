@@ -11,15 +11,15 @@ func (Card2021015ManaBoosterC) OnUseItem(ctx *EffectContext) error {
 		Type:             TempModCurrentTurnSkillCostZero,
 		SourceCardNumber: ctx.Source.Card.Number,
 		SourceName:       ctx.Source.Card.Name,
-		RemainingUses:    99,
-		ExpiresTurn:      ctx.Engine.State.TurnNumber + 1,
+		RemainingUses:    -1,
+		ExpiresAtOrdinal: ctx.Engine.turnOrdinal(),
 	})
 	ctx.Engine.addTemporaryModifier(ctx.PlayerID, TemporaryModifier{
 		Type:             TempModSkillUseCooldownAdd,
 		SourceCardNumber: ctx.Source.Card.Number,
 		SourceName:       ctx.Source.Card.Name,
 		Amount:           2,
-		ExpiresTurn:      ctx.Engine.State.TurnNumber + 1,
+		ExpiresAtOrdinal: ctx.Engine.turnOrdinal(),
 	})
 	return nil
 }

@@ -3,6 +3,8 @@ package game
 import (
 	"encoding/json"
 	"fmt"
+
+	"eraofarcane/cards"
 )
 
 // DecisionObservation is a detached, player-permitted snapshot. Controllers
@@ -25,6 +27,7 @@ type DecisionCard struct {
 	CanReplace           bool             `json:"can_replace"`
 	CanSummon            bool             `json:"can_summon"`
 	CanUseItem           bool             `json:"can_use_item"`
+	TerrainPositions     []Position       `json:"terrain_positions,omitempty"`
 	DrawnThisTurn        bool             `json:"drawn_this_turn"`
 	DiscardAtEnd         bool             `json:"discard_at_end"`
 	HasAura              bool             `json:"has_aura"`
@@ -121,7 +124,7 @@ func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 	}
 	if spell := e.State.PendingSpell; spell != nil && e.State.Phase == PhaseDefenseWindow && e.decisionPlayer() == player {
 		result.RequiredDefensePower = e.requiredDefensePowerForSpell(spell.Skill, spell.TotalPower)
-		protected := e.State.Players[e.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target)].Hero
+		protected := e.State.Players[e.targetBoard(spell.AttackerID, spell.Target)].Hero
 		if protected != nil && !e.rejectsNegativeStatusApplication(protected, StatusBurn) {
 			result.IncomingBurn = max(0, e.decisionSpellHitStatuses(spell.Skill, protected)[StatusBurn])
 		}
@@ -143,12 +146,20 @@ func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 		opt.CanReplace = onField && card.Card.IsSkill() && cardCanBeReplaced(card)
 		if hand, _ := ps.FindHandCard(card.InstanceID); hand != nil {
 			opt.CanSummon = card.Card.IsCompanion() && !e.actionRestricted(RuleSummon, nil)
-			opt.CanUseItem = card.Card.IsItem() && !e.actionRestricted(RuleUseItem, nil) && e.validateConsumableItemUse(player, card) == nil
+			if card.Card.IsItem() {
+				// Plain use_item decisions supply no coordinates.
+				if cards.IsTerrain(card.Card.Number) {
+					opt.TerrainPositions = e.terrainPlacementPositions(ps)
+				} else {
+					opt.CanUseItem = !e.actionRestricted(RuleUseItem, nil) && e.validateConsumableItemUse(player, card) == nil
+				}
+			}
 			opt.DrawnThisTurn = ps.DrawnTurn[card.InstanceID] == e.State.TurnNumber
 			opt.DiscardAtEnd = ps.DiscardAtTurnEnd[card.InstanceID]
-			if len(summonDevourRequirement(card)) > 0 {
+			requirement, cards := summonDevourRequirement(card), summonDevourCardRequirement(card)
+			if len(requirement) > 0 || cards.Count > 0 {
 				for _, candidate := range field {
-					if isValidSummonDevourTarget(candidate, card) {
+					if _, valid := e.devourContribution(candidate, card, requirement, cards); valid {
 						opt.DevourCandidates = append(opt.DevourCandidates, candidate.InstanceID)
 					}
 				}
@@ -215,9 +226,11 @@ func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 			}
 			if isSpellScrollCard(card.Card) {
 				opt.CanCast = true
-				opt.CanDefend = canUseSkillForPurpose(card.Card, skillPurposeDefend) && e.validateSkillUsePermissionModifiers(card, skillPurposeDefend) == nil
+				opt.CanDefend = e.validateHandSpellScrollForPurpose(card, skillPurposeDefend) == nil
+				opt.CanDefenseBoost = e.validateHandSpellScrollForPurpose(card, skillPurposeDefenseBoost) == nil
 				opt.UseCost = e.effectiveCardPlayCost(ps, card)
 				opt.DefenseCost = opt.UseCost
+				opt.DefenseBoostCost = opt.UseCost
 			}
 			if !skillNeedsTargetInstance(card) {
 				opt.Targets = append(opt.Targets, DecisionTarget{Type: "none", Cost: opt.UseCost})
@@ -251,12 +264,13 @@ func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 	counterWindow := pending != nil && (pending.Type == "counter_trigger" || pending.Type == "frost_heart_sacrifice")
 	if spell := e.State.PendingSpell; spell != nil && (e.State.Phase == PhaseDefenseWindow || counterWindow) &&
 		e.defenseSeat(spell) == player && e.decisionPlayer() == player {
-		target := e.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target)
-		affected := e.spellAffectedUnits(target, spell.Skill, spell.Target)
-		for _, t := range e.spellTargetsOnBoard(spell.AttackerID, spell.Target, spell.ExtraTargets) {
-			if unit := e.spellTargetUnitForCaster(spell.AttackerID, t); unit != nil {
-				affected = append(affected, unit)
-			}
+		target := e.targetBoard(spell.AttackerID, spell.Target)
+		affected := e.spellHitUnits(spell.AttackerID, target, spell.Skill, spell.Target, spell.ExtraTargets)
+		for _, hit := range e.spellTerrainImpacts(spell.AttackerID, target, spell.Skill, spell.Target, spell.ExtraTargets) {
+			id := hit.card.InstanceID
+			opt := result.Cards[id]
+			opt.Incoming = &DecisionImpact{InstanceID: id, Destroyed: true}
+			result.Cards[id] = opt
 		}
 		for _, impact := range e.decisionIncomingImpacts(spell, target, affected) {
 			opt := result.Cards[impact.InstanceID]

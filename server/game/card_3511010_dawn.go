@@ -11,16 +11,16 @@ func (Card3511010Dawn) ID() string { return "3511010" }
 
 func (Card3511010Dawn) Name() string { return "破晓" }
 
-func (Card3511010Dawn) OnUnitEnter(ctx *EffectContext) error {
+func (Card3511010Dawn) MatchesUnitEntry(ctx *EffectContext) bool {
 	if ctx.Target == nil || ctx.Target.Card == nil || !ctx.Target.Card.IsCompanion() {
-		return nil
+		return false
 	}
-	if ctx.ExtraData != nil {
-		if enteredPlayer, ok := ctx.ExtraData["entered_player"].(int); ok && enteredPlayer != ctx.PlayerID {
-			return nil
-		}
-	}
-	if ctx.Engine.effectiveElementsGain(ctx.Target)[model.ElementLight] <= 0 {
+	enteredPlayer, ok := ctx.ExtraData["entered_player"].(int)
+	return !ok || enteredPlayer == ctx.PlayerID
+}
+
+func (b Card3511010Dawn) OnUnitEnter(ctx *EffectContext) error {
+	if !b.MatchesUnitEntry(ctx) || ctx.Engine.effectiveElementsGain(ctx.Target)[model.ElementLight] <= 0 {
 		return nil
 	}
 	ctx.Source.PowerBonus++

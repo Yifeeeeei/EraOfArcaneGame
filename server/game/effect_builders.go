@@ -198,7 +198,7 @@ func ModifySelfLife(delta int) EffectHandler {
 		if delta > 0 {
 			ctx.Engine.gainLife(ctx.Source, delta, ctx.Source)
 		} else {
-			ctx.Source.CurrentLife += delta
+			ctx.Engine.loseLifeFromEffect(ctx.Source, -delta)
 		}
 		return nil
 	}
@@ -227,7 +227,7 @@ func ModifyTargetLife(delta int) EffectHandler {
 		if delta > 0 {
 			ctx.Engine.gainLife(ctx.Target, delta, ctx.Source)
 		} else {
-			ctx.Target.CurrentLife += delta
+			ctx.Engine.loseLifeFromEffect(ctx.Target, -delta)
 		}
 		return nil
 	}
@@ -383,20 +383,13 @@ func SummonToken(cardID string) EffectHandler {
 				if card == nil {
 					return fmt.Errorf("unknown card: %s", cardID)
 				}
-				// 获取当前回合数
-				turn := 0
-				if ctx.Engine.State != nil {
-					turn = ctx.Engine.State.TurnNumber
+				if !card.IsCompanion() {
+					return fmt.Errorf("expected a companion token: %s", cardID)
 				}
-				instance := ctx.Engine.newCardInstance(card, ctx.PlayerID, turn)
-				instance.Position = &Position{Col: col, Row: 0}
-				ps.Units[col][0] = instance
-				ctx.Engine.ApplyKeywordOnEnter(instance)
-				ctx.Engine.ApplySummonModifiersOnEnter(instance)
-				ctx.Engine.emit(GameEvent{
-					Type: "summon", Player: ctx.PlayerID,
-					Data: map[string]any{"card": cardToInfo(instance)},
-				})
+				instance := ctx.Engine.newCardInstance(card, ctx.PlayerID, ctx.Engine.State.TurnNumber)
+				if !ctx.Engine.placeExistingCompanionAtPosition(ctx.PlayerID, instance, Position{Col: col}, true) {
+					return fmt.Errorf("cannot satisfy companion entry requirements")
+				}
 				return nil
 			}
 		}

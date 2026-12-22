@@ -7,6 +7,10 @@ type fieldLifetime struct {
 	departed *CardInstance
 }
 
+type FieldExitCleanupBehavior interface {
+	ClearFieldExitState(*Engine, *CardInstance)
+}
+
 func fieldVisit(card *CardInstance) *fieldLifetime {
 	if card == nil {
 		return nil
@@ -57,12 +61,20 @@ func (e *Engine) leaveBattlefield(card *CardInstance) *CardInstance {
 	if card == nil {
 		return nil
 	}
+	if cleanup, ok := cardBehavior(card).(FieldExitCleanupBehavior); ok {
+		cleanup.ClearFieldExitState(e, card)
+	}
 	visit.departed = card
 	// The old field object remains last-known information for in-flight damage
 	// and death handlers. Only the new zone object is playable/serializable.
 	clean := snapshotFieldCard(card)
 	e.releaseUnderCardsToGraveyard(card.OwnerID, card)
 	e.exileTransferredBoundSkills(card.OwnerID, card)
+	e.detachSkillModifiers(card, nil)
+	for _, bound := range card.BoundSkills {
+		// Generated bound skills disappear with their host, without a zone move.
+		e.detachSkillModifiers(bound, nil)
+	}
 	resetCardForPublicSpecialZone(clean)
 	return clean
 }
@@ -71,13 +83,16 @@ func (e *Engine) effectSourceAvailable(visit *fieldLifetime) bool {
 	return visit == nil || !e.hasEffectiveStatus(visit.state(), StatusPetrify)
 }
 
-func transferCardControl(card *CardInstance, playerID int) {
+func (e *Engine) transferCardControl(card *CardInstance, playerID int) {
 	if card == nil {
 		return
 	}
+	if card.OwnerID != playerID {
+		e.detachSkillModifiers(card, e.State.Players[playerID])
+	}
 	card.OwnerID = playerID
 	for _, skill := range card.BoundSkills {
-		transferCardControl(skill, playerID)
+		e.transferCardControl(skill, playerID)
 	}
 }
 

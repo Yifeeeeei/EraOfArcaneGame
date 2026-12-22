@@ -24,6 +24,85 @@ func setupTeamMatchTest(t *testing.T) *Engine {
 	return e
 }
 
+func setupTeamMulligan(t *testing.T) *Engine {
+	t.Helper()
+	e := setupReportedBugEngine(t)
+	deck, err := model.ParseDeckCode(testDeckCode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seats [4]MatchSeat
+	for i, name := range []string{"A1", "A2", "B1", "B2"} {
+		seats[i] = MatchSeat{Name: name, Deck: deck}
+	}
+	if err := e.SetupTeamGame(seats, 0); err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func TestTeamMulliganFourSeatsShareOneOpeningSnapshot(t *testing.T) {
+	e := setupTeamMulligan(t)
+	opening := e.revision
+	var wg sync.WaitGroup
+	var errs [4]error
+	for seat := range errs {
+		wg.Go(func() {
+			errs[seat] = e.HandleAction(seat, ActionMessage{
+				Action: "mulligan", ExpectedRevision: &opening,
+				Data: map[string]any{"keep": seat%2 == 0},
+			})
+		})
+	}
+	wg.Wait()
+	for seat, err := range errs {
+		if err != nil || !e.State.MulliganDone[seat] {
+			t.Fatalf("seat %d did not finish: %v", seat, err)
+		}
+	}
+	if e.revision != opening+4 || e.State.Phase != PhaseMain || e.State.TurnNumber != 1 {
+		t.Fatalf("expected one game start, got revision=%d phase=%v turn=%d", e.revision, e.State.Phase, e.State.TurnNumber)
+	}
+}
+
+func TestTeamMulliganOnlyRebasesIndependentOpeningChoices(t *testing.T) {
+	e := setupTeamMulligan(t)
+	opening := e.revision
+	keep := func(seat int, expected uint64) {
+		t.Helper()
+		if err := e.HandleAction(seat, ActionMessage{
+			Action: "mulligan", ExpectedRevision: &expected, Data: map[string]any{"keep": true},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reject := func(seat int, action string, expected uint64) {
+		t.Helper()
+		before := e.revision
+		_, executed, err := e.HandleActionWithRevision(seat, ActionMessage{
+			Action: action, ExpectedRevision: &expected, Data: map[string]any{"keep": false},
+		})
+		if err == nil || executed || e.revision != before {
+			t.Fatalf("seat %d %s at %d should have failed preflight: %v", seat, action, expected, err)
+		}
+	}
+	keep(0, opening)
+	reject(0, "mulligan", opening)
+	reject(1, "mulligan", opening-1)
+	reject(1, "mulligan", e.revision+1)
+	reject(1, "end_turn", opening)
+	if err := e.DebugAddCard(2, "1021001", "hand", 1); err != nil {
+		t.Fatal(err)
+	}
+	reject(2, "mulligan", opening)
+	edited := e.revision
+	keep(1, edited)
+	reject(2, "mulligan", opening)
+	keep(2, edited)
+	keep(3, edited)
+	reject(3, "mulligan", edited)
+}
+
 func TestOpeningHeroLoadAppliesToBothSeatsOnEitherFirstTeam(t *testing.T) {
 	for team, name := range []string{"甲队先攻", "乙队先攻"} {
 		t.Run(name, func(t *testing.T) {

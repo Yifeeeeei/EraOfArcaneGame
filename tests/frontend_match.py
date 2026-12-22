@@ -41,12 +41,14 @@ async def payment(page):
         for _ in range(amount):
             await page.locator('.payment-token').filter(has=page.locator('span',has_text=names[elem])).click()
     await page.get_by_role('button',name='支付并提交',exact=True).click()
-async def start(browser, from_workbench=False):
+async def start(browser, from_workbench=False, init_script=None):
     room=None if from_workbench else api('/api/test-room/create',{})['room_id']
     pages=[]; errors=[]
     for i in range(2):
         page=await browser.new_page(viewport={'width':1440,'height':1000},ignore_https_errors=True)
         page.set_default_timeout(12000)
+        if init_script:
+            await page.add_init_script(init_script)
         await page.add_init_script("""window.__sent=[]; const NativeWS=WebSocket; window.WebSocket=class extends NativeWS { constructor(...args){super(...args);window.__testSocket=this;} send(data){window.__sent.push(JSON.parse(data));super.send(data);} };""")
         page.on('console',lambda m: (errors.append(m.text),print('CONSOLE',m.text,flush=True)) if m.type=='error' and 'Failed to load resource' not in m.text else None)
         page.on('pageerror',lambda e: (errors.append(str(e)),print('PAGEERROR',str(e),flush=True)))
@@ -324,7 +326,7 @@ async def main():
     assert await a.evaluate('window.__sent.filter(m=>m.action === "offer_draw").length')==1
     await a.get_by_role('button',name='重连并同步',exact=True).click()
     await a.wait_for_function('window.__arcaneDebug?.gameState.value')
-    assert await a.evaluate('window.__sent.filter(m=>m.action !== "client_log").length')==0
+    assert await a.evaluate('window.__sent.filter(m=>m.type !== "join" && m.action !== "client_log").length')==0
     print('PASS disconnect: unknown-result action is not replayed after reconnect',flush=True)
     print('PASS continuous choices: two wings, target death refresh, replacement, private wait, retry, duplicate click, narrow desktop',flush=True)
     (OUT/'result.json').write_text(json.dumps({'passed':True,'rooms':[room],'viewports':[[1440,1000],[1024,768]],'page_errors':errors},ensure_ascii=False,indent=2))

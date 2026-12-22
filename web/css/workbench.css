@@ -2,7 +2,7 @@ body {
   height: 100vh;
   overflow: hidden;
   background:
-    linear-gradient(#0d1619e6, #0d1619ee),
+    linear-gradient(#120e0dc9, #0e0c0be6),
     url("../assets/backgrounds/battlefield.png") center/cover;
   min-width: 1100px;
 }
@@ -26,7 +26,7 @@ body {
 .detail {
   min-height: 0;
   overflow: auto;
-  background: #152023db;
+  background: var(--panel-finish);
   border: 1px solid var(--arcane-line);
 }
 .panel.right {
@@ -37,7 +37,7 @@ body {
   top: 0;
   z-index: 2;
   padding: 14px;
-  background: #172427;
+  background: #211e1b;
   border-bottom: 1px solid var(--arcane-line);
 }
 .search {
@@ -74,12 +74,13 @@ body {
   gap: 8px;
   padding: 5px;
   border: 1px solid transparent;
-  background: #0a1518;
+  background: #100f0db0;
   cursor: pointer;
 }
 .card-row.active,
 .card-row:hover {
   border-color: var(--arcane-gold);
+  background: linear-gradient(90deg, #c8914a36, #151412);
 }
 .card-row > img {
   width: 36px;
@@ -91,14 +92,14 @@ body {
   flex: 1;
 }
 .row-name {
-  font-size: 12px;
+  font: 600 13px/1.5 var(--font-display);
   color: var(--arcane-bone);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .row-meta {
-  font-size: 9px;
+  font-size: 11px;
   color: var(--arcane-muted);
   margin-top: 4px;
 }
@@ -119,7 +120,7 @@ body {
 }
 .summary {
   padding: 12px 6px;
-  background: #0d181c;
+  background: #141311;
   border: 1px solid var(--arcane-line);
   text-align: center;
 }
@@ -129,7 +130,7 @@ body {
   color: var(--arcane-gold-bright);
 }
 .summary span {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--arcane-muted);
 }
 .selected-card {
@@ -176,7 +177,7 @@ body {
 .step {
   display: flex;
   gap: 10px;
-  font-size: 11px;
+  font-size: 13px;
   align-items: start;
 }
 .step-num {
@@ -207,7 +208,7 @@ body {
 }
 .test-panel > .btn {
   width: 100%;
-  font-size: 11px;
+  font-size: 13px;
 }
 .test-result {
   white-space: pre-wrap;
@@ -234,4 +235,30 @@ body {
   .detail {
     padding: 18px;
   }
+}
+@media (max-width: 1099px) {
+  body { height: auto; min-width: 0; overflow: auto; }
+  .lab {
+    grid-template-columns: 230px minmax(0, 1fr);
+    height: auto;
+    padding: 12px;
+  }
+  .panel:first-child { max-height: 76dvh; }
+  .panel.right { grid-column: 1/-1; }
+  .lab :is(button, input) { min-height: 42px; }
+  .lab .search { font-size: 16px; }
+  .detail { min-width: 0; }
+}
+@media (max-width: 760px) {
+  .lab { grid-template-columns: minmax(0, 1fr); }
+  .panel:first-child { max-height: 42dvh; }
+  .detail { padding: 12px; overflow: visible; }
+  .summary-grid { gap: 3px; margin-bottom: 16px; }
+  .summary { padding: 4px 0; }
+  .summary strong { font-size: 18px; }
+  .summary span { font-size: 10px; }
+  .selected-card { grid-template-columns: minmax(0, 1fr); }
+  .selected-card > img { max-width: 195px; justify-self: center; }
+  .selected-card h2 { text-align: center; font-size: 22px; }
+  .action-box > .btn { font-size: 13px; flex: 1 0 100%; }
 }

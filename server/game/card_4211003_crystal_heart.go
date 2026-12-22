@@ -11,11 +11,18 @@ func (Card4211003CrystalHeart) OnUltimate(ctx *EffectContext) error {
 	return nil
 }
 
-func (Card4211003CrystalHeart) OnSpellHit(ctx *EffectContext) error {
+func (Card4211003CrystalHeart) MatchesSpellHit(ctx *EffectContext) bool {
 	if ctx.Source.Statuses["水晶心冻结法术"] <= 0 {
-		return nil
+		return false
 	}
 	if !isFriendlySpellHit(ctx) {
+		return false
+	}
+	return true
+}
+
+func (b Card4211003CrystalHeart) OnSpellHit(ctx *EffectContext) error {
+	if !b.MatchesSpellHit(ctx) {
 		return nil
 	}
 	if targets, ok := ctx.ExtraData["affected_units"].([]*CardInstance); ok {
@@ -30,6 +37,10 @@ func (Card4211003CrystalHeart) OnSpellHit(ctx *EffectContext) error {
 		ctx.Engine.addStatus(ctx.Target, StatusFreeze, 1)
 	}
 	return nil
+}
+
+func (Card4211003CrystalHeart) MatchesTurnEnd(ctx *EffectContext) bool {
+	return ctx.Source.Statuses["水晶心冻结法术"] > 0
 }
 
 func (Card4211003CrystalHeart) OnTurnEnd(ctx *EffectContext) error {

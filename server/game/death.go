@@ -70,8 +70,19 @@ func (e *Engine) resolvePendingDeaths() {
 	}
 
 	e.resolvingDeaths = false
+	// Finish removing the entire batch so two lethal heroes can still draw.
+	// No deathrattle from that batch can change an already decided duel.
+	if !e.isTeamGame() {
+		e.checkWinCondition()
+		if e.State.Phase == PhaseGameOver {
+			e.deathTriggers = nil
+			return
+		}
+	}
 	e.resolveQueuedDeathTriggers()
-	e.checkWinCondition()
+	if e.isTeamGame() {
+		e.checkWinCondition()
+	}
 }
 
 func (e *Engine) queueDeathTriggers(unit *CardInstance, ownerID int) {
@@ -97,10 +108,23 @@ func (e *Engine) resolveQueuedDeathTriggers() {
 		rightCurrent := e.isOwnTurn(e.deathTriggers[j].ownerID)
 		return leftCurrent && !rightCurrent
 	})
+	if e.manualTriggerOrder() {
+		// Freeze the whole batch after every casualty has left play. New
+		// deaths caused by these effects belong to a later batch.
+		batch := e.deathTriggers
+		e.deathTriggers = nil
+		e.runTriggerGroup("死亡与遗言", e.deathBatchTriggers(batch))
+		return
+	}
 	for len(e.deathTriggers) > 0 {
 		pending := e.deathTriggers[0]
 		e.deathTriggers = e.deathTriggers[1:]
 		e.resolveDeathTriggersWithData(pending.unit, pending.ownerID, pending.deathData)
+		if e.duelHasFallenHero() {
+			// endResolution will settle the lethal damage from this trigger.
+			e.deathTriggers = nil
+			break
+		}
 	}
 }
 
@@ -112,10 +136,14 @@ func (e *Engine) resolveDeathTriggersWithData(unit *CardInstance, ownerID int, d
 	if unit == nil || unit.Card == nil {
 		return
 	}
+	if e.manualTriggerOrder() {
+		e.runTriggerGroup("死亡与遗言", e.deathBatchTriggers([]pendingDeathTrigger{{unit, ownerID, deathData}}))
+		return
+	}
 
 	// Trigger 遗言 (on death) effects
 	e.triggerEffects(TriggerOnDeath, unit, nil, deathData)
-	if !unit.Card.IsHero() && !unit.Card.IsCompanion() {
+	if e.duelHasFallenHero() || (!unit.Card.IsHero() && !unit.Card.IsCompanion()) {
 		return
 	}
 
@@ -128,6 +156,34 @@ func (e *Engine) resolveDeathTriggersWithData(unit *CardInstance, ownerID int, d
 	for _, seat := range e.enemySeats(ownerID) {
 		e.triggerFieldEffectsWithData(TriggerOnEnemyDeath, seat, unit, deathData)
 	}
+}
+
+// Deathrattles retain the departing object's last field state. Observers are
+// collected from the surviving field, once for each relevant death.
+func (e *Engine) deathBatchTriggers(batch []pendingDeathTrigger) []orderedTrigger {
+	var entries []orderedTrigger
+	for _, death := range batch {
+		unit := death.unit
+		if unit == nil || unit.Card == nil {
+			continue
+		}
+		entries = append(entries, e.cardTriggers(TriggerOnDeath, unit, nil, death.deathData)...)
+		if !unit.Card.IsHero() && !unit.Card.IsCompanion() {
+			continue
+		}
+		observe := func(trigger EffectTrigger, seats []int, label string) {
+			for _, seat := range seats {
+				observers := e.fieldTriggers(trigger, seat, unit, death.deathData)
+				for i := range observers {
+					observers[i].label = label + "「" + unit.Card.Name + "」死亡"
+				}
+				entries = append(entries, observers...)
+			}
+		}
+		observe(TriggerOnFriendlyDeath, e.teamSeats(death.ownerID), "友方")
+		observe(TriggerOnEnemyDeath, e.enemySeats(death.ownerID), "敌方")
+	}
+	return entries
 }
 
 func (e *Engine) unitInOwnerGrid(unit *CardInstance, ownerID int) bool {
@@ -163,19 +219,30 @@ func (e *Engine) destroyUnitWithCause(unit *CardInstance, ownerID int, cause str
 }
 
 func (e *Engine) destroyUnitWithData(unit *CardInstance, ownerID int, deathData map[string]any) {
-	e.removeQueuedDeath(unit)
-	ps := e.State.Players[ownerID]
-
-	// Remove from grid
-	if unit.Position != nil {
-		ps.Units[unit.Position.Col][unit.Position.Row] = nil
+	// More than one reaction can try to destroy the same visit. Never remove
+	// its replacement, or a different player’s unit at the same coordinates.
+	if unit == nil || unit.OwnerID != ownerID || !e.validSeat(ownerID) || unit.Position == nil || !unit.Position.Valid() {
+		return
 	}
+	ps := e.State.Players[ownerID]
+	if ps == nil || ps.Units[unit.Position.Col][unit.Position.Row] != unit {
+		return
+	}
+	e.removeQueuedDeath(unit)
+	ps.Units[unit.Position.Col][unit.Position.Row] = nil
 
 	// Printed/generated bound skills live only while their host is on the
 	// battlefield. Learned skills turned into bound skills have their own exile
 	// rule and are handled before clearing the host.
 	snapshot := unit
 	unit = e.leaveBattlefield(unit)
+	if ps.Hero == snapshot && snapshot.CurrentLife > 0 {
+		// Sacrifice and destruction can kill a hero without damage. Preserve
+		// the hero's previous life on the snapshot for death effects only.
+		dead := *unit
+		dead.CurrentLife = 0
+		ps.Hero = &dead
+	}
 
 	// Add to graveyard
 	e.addToGraveyard(ownerID, unit)
@@ -193,6 +260,9 @@ func (e *Engine) destroyUnitWithData(unit *CardInstance, ownerID int, deathData 
 
 	if e.resolvingDeaths || e.resolutionDepth > 0 {
 		e.queueDeathTriggersWithData(snapshot, ownerID, deathData)
+	} else if e.duelHasFallenHero() {
+		e.checkWinCondition()
+		return
 	} else {
 		e.resolveDeathTriggersWithData(snapshot, ownerID, deathData)
 	}

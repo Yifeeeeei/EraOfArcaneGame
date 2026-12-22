@@ -50,6 +50,7 @@ type dreamPosition struct {
 	nextWater, pressure, defense, enemyDefense int
 	spellDamage, directDamage                  int
 	guardActive                                bool
+	mindActive                                 bool
 	afterDispel                                int
 	available                                  map[string]int
 }
@@ -67,6 +68,9 @@ func newDreamPosition(s state, opts map[string]game.DecisionCard) dreamPosition 
 		ordinal++
 	}
 	for _, modifier := range s.You.Modifiers {
+		if d.mind != nil && modifier.Type == game.TempModSkillPowerBonus && modifier.SourceCardNumber == dreamMind && modifier.TargetInstanceID == d.mind.ID {
+			d.mindActive = true
+		}
 		if modifier.Type == game.TempModAllSpellDamageZeroUntilEnd && modifier.ExpiresAtOrdinal > ordinal {
 			d.guardActive = true
 		}
@@ -80,10 +84,10 @@ func newDreamPosition(s state, opts map[string]game.DecisionCard) dreamPosition 
 	if s.EnemyDefensePower != nil {
 		d.enemyDefense = *s.EnemyDefensePower
 	} else {
-		d.enemyDefense = dreamPublicDefense(enemy, budget, s.Mode == game.ModeTeams, false)
+		d.enemyDefense = dawnPublicDefense(enemy, budget)
 	}
 	if d.mind != nil && d.enemyDefense > 0 && dawnReady(dawnFind(d.You.Skills, dreamDispel)) {
-		d.afterDispel = dreamPublicDefense(enemy, budget, s.Mode == game.ModeTeams, true)
+		d.afterDispel = estimatePublicDefense(enemy, budget, true)
 	}
 	return d
 }
@@ -187,46 +191,6 @@ func dreamDefenseAfterReset(p player) int {
 	q.Equipment = nil
 	q.Units = [3][3]*card{}
 	return dawnPublicDefense(q, plus(map[string]int{"水": nextWaterSupply(p)}, p.Elements))
-}
-
-func dreamPublicDefense(enemy player, available map[string]int, singleMain, nullifyStrongest bool) int {
-	if singleMain && !nullifyStrongest {
-		return dawnPublicDefense(enemy, available)
-	}
-	var ready []*card
-	for _, c := range enemy.spells() {
-		if dawnReady(c) && (c.CanDefend || c.CanDefenseBoost) {
-			ready = append(ready, c)
-		}
-	}
-	ready = ready[:min(10, len(ready))]
-	best := 0
-	var visit func(int, bool, int, int, map[string]int)
-	visit = func(i int, hasMain bool, power, strongest int, cost map[string]int) {
-		if _, ok := game.DecisionPayment(available, cost, enemy.Strict, enemy.Light, enemy.LightCost); !ok {
-			return
-		}
-		if hasMain {
-			remaining := power
-			if nullifyStrongest {
-				remaining -= strongest
-			}
-			best = max(best, remaining)
-		}
-		if i == len(ready) {
-			return
-		}
-		c := ready[i]
-		visit(i+1, hasMain, power, strongest, cost)
-		if c.CanDefend && (!singleMain || !hasMain) {
-			visit(i+1, true, power+c.DefensePower, max(strongest, c.DefensePower), plus(cost, c.DefenseCost))
-		}
-		if c.CanDefenseBoost && (singleMain || !c.CanDefend || c.DefenseBoostPower > c.DefensePower || sum(c.DefenseBoostCost) < sum(c.DefenseCost)) {
-			visit(i+1, hasMain, power+c.DefenseBoostPower, max(strongest, c.DefenseBoostPower), plus(cost, c.DefenseBoostCost))
-		}
-	}
-	visit(0, false, 0, 0, nil)
-	return best
 }
 
 func (p *Policy) dreamMain(s state, opts map[string]game.DecisionCard) Decision {

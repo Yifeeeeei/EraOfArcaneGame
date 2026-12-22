@@ -4,6 +4,18 @@ import (
 	"fmt"
 )
 
+func (e *Engine) duelHasFallenHero() bool {
+	if e.isTeamGame() {
+		return false
+	}
+	for _, ps := range e.State.Players {
+		if ps != nil && ps.Hero != nil && ps.Hero.CurrentLife <= 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // checkWinCondition checks if the game is over
 func (e *Engine) checkWinCondition() {
 	if e.State.Phase == PhaseGameOver {
@@ -78,6 +90,7 @@ func (e *Engine) finishGame(winner int, reason string, actor int) {
 }
 
 func (e *Engine) clearPendingForGameOver() {
+	e.triggerBatch = nil
 	e.State.PendingAction = nil
 	e.State.PendingActionQueue = nil
 	e.State.PendingSpell = nil

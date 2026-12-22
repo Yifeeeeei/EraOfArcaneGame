@@ -50,33 +50,45 @@ func (e *Engine) triggerSpellCastFieldEffectsWithContinuation(casterID int, sour
 		fieldData := cloneExtraData(extraData)
 		fieldData["skip_counter_traps"] = true
 
+		spell := e.State.PendingSpell
+		var bloodSandMarks map[*CardInstance]int
+		if spell != nil && spell.Skill == source && spell.AttackerID == casterID {
+			for _, card := range append([]*CardInstance{spell.Skill}, spell.BoostSkills...) {
+				if _, ok := cardBehavior(card).(Card3411102BloodSandArray); ok {
+					if bloodSandMarks == nil {
+						bloodSandMarks = make(map[*CardInstance]int)
+					}
+					bloodSandMarks[card] = card.Statuses[bloodSandArrayMarkerStatus]
+				}
+			}
+		}
+
 		e.triggerSpellObservers(TriggerOnSpellCast, casterID, source, fieldData)
 
-		continueAfterFieldEffects := func() {
-			counters := spellCastCounterCandidates(e, casterID, source, extraData, suppressesOpponentResponses)
-			if e.promptCounterTrapQueue(counters, TriggerOnSpellCast, source, extraData, afterDone) {
-				return
+		promptCounters := func() bool {
+			counterData := extraData
+			if e.State.PendingSpell == spell && len(bloodSandMarks) > 0 &&
+				e.refreshBloodSandCastPower(spell, bloodSandMarks) {
+				// The original spell_cast event describes the declaration, not
+				// the result of observers. Do not mutate its payload.
+				counterData = cloneExtraData(extraData)
+				counterData["power"] = spell.TotalPower
+				counterData["power_sources"] = spell.PowerSources
 			}
-			if afterDone != nil {
-				afterDone()
-			}
+			counters := spellCastCounterCandidates(e, casterID, source, counterData, suppressesOpponentResponses)
+			return e.promptCounterTrapQueue(counters, TriggerOnSpellCast, source, counterData, afterDone)
 		}
 
 		if e.State.PendingAction != nil {
-			e.continueAfterPendingAction(continueAfterFieldEffects)
+			e.continueAfterPendingAction(func() {
+				if !promptCounters() && afterDone != nil {
+					afterDone()
+				}
+			})
 			return true
 		}
 
-		if e.promptCounterTrapQueue(
-			spellCastCounterCandidates(e, casterID, source, extraData, suppressesOpponentResponses),
-			TriggerOnSpellCast,
-			source,
-			extraData,
-			afterDone,
-		) {
-			return true
-		}
-		return false
+		return promptCounters()
 	}
 
 	if e.State.PendingAction != nil {
@@ -104,13 +116,45 @@ func spellCastCounterCandidates(e *Engine, casterID int, source *CardInstance, e
 	return counters
 }
 
-func (e *Engine) triggerSpellObservers(trigger EffectTrigger, caster int, skill *CardInstance, data map[string]any) {
-	e.triggerFieldEffectsWithData(trigger, caster, skill, data)
-	suppress := spellSuppressesOpponentResponses(skill)
-	for _, seat := range e.livingSeats() {
-		if seat != caster && (!suppress || e.sameTeam(caster, seat)) {
+func (e *Engine) triggerSpellHitEffects(t EffectTrigger, caster int, skill, target *CardInstance, data map[string]any, combat bool) {
+	if combat && e.manualTriggerOrder() {
+		e.triggerSpellObservers(t, caster, skill, data, e.cardTriggers(t, skill, target, data)...)
+		return
+	}
+	e.triggerEffects(t, skill, target, data)
+	if combat {
+		e.triggerSpellObservers(t, caster, skill, data)
+	}
+}
+
+func (e *Engine) triggerSpellObservers(trigger EffectTrigger, caster int, skill *CardInstance, data map[string]any, group ...orderedTrigger) {
+	// Only the main attack can suppress responses. Its restriction follows
+	// the entire battle, including boosts and the defender's own casts.
+	attacker, attack := caster, skill
+	if spell := e.State.PendingSpell; spell != nil {
+		attacker, attack = spell.AttackerID, spell.Skill
+	} else if boolFromData(data, "boost_use") || boolFromData(data, "defense_use") {
+		attack = nil
+	}
+	suppress := spellSuppressesOpponentResponses(attack)
+	manual := e.manualTriggerOrder()
+	observe := func(seat int) {
+		if manual {
+			group = append(group, e.fieldTriggers(trigger, seat, skill, data)...)
+		} else {
 			e.triggerFieldEffectsWithData(trigger, seat, skill, data)
 		}
+	}
+	if !suppress || e.sameTeam(attacker, caster) {
+		observe(caster)
+	}
+	for _, seat := range e.livingSeats() {
+		if seat != caster && (!suppress || e.sameTeam(attacker, seat)) {
+			observe(seat)
+		}
+	}
+	if manual {
+		e.runTriggerGroup(triggerLabel(trigger), group)
 	}
 }
 

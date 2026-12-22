@@ -1,6 +1,8 @@
 package game
 
 import (
+	"fmt"
+
 	"eraofarcane/model"
 )
 
@@ -10,8 +12,7 @@ func (Card2121104FireRebirthScroll) CounterTriggers() []EffectTrigger {
 
 func (Card2121104FireRebirthScroll) CanTriggerCounter(ctx *CounterContext) bool {
 	return ctx.Event.Trigger == TriggerOnTurnEnd && ctx.EventIsEnemy() &&
-		len(ctx.Engine.rebirthScrollReviveCandidates(ctx.Source.OwnerID)) > 0 &&
-		len(ctx.Engine.friendlyEmptyUnitPositions(ctx.Source.OwnerID)) > 0
+		len(ctx.Engine.rebirthScrollReviveCandidates(ctx.Source.OwnerID)) > 0
 }
 
 type Card2121104FireRebirthScroll struct{ AlwaysActive }
@@ -31,9 +32,6 @@ func (Card2121104FireRebirthScroll) OnTurnEnd(ctx *EffectContext) error {
 	}
 	candidates := ctx.Engine.rebirthScrollReviveCandidates(ctx.PlayerID)
 	if len(candidates) == 0 {
-		return nil
-	}
-	if len(ctx.Engine.friendlyEmptyUnitPositions(ctx.PlayerID)) == 0 {
 		return nil
 	}
 	if len(candidates) == 1 {
@@ -58,55 +56,38 @@ func (Card2121104FireRebirthScroll) OnTurnEnd(ctx *EffectContext) error {
 var _ OnTurnEndBehavior = Card2121104FireRebirthScroll{}
 
 func (e *Engine) promptFireRebirthScrollPosition(playerID int, source *CardInstance, instanceID string) {
-	positions := e.friendlyEmptyUnitPositions(playerID)
-	if len(positions) == 0 || e.findRecentFireRebirthCandidate(playerID, instanceID) == nil {
+	card := e.State.Players[playerID].graveyardCard(instanceID)
+	if !e.recentFireRebirthCandidate(card) {
 		return
 	}
-	e.SetPendingAction(playerID, "fire_rebirth_scroll_position",
-		"浴火重生卷轴:选择复活位置", positions, 1, 1,
-		func(selected []string) {
-			pos, ok := positionFromSelectionID(firstSelected(selected))
-			if !ok {
-				return
+	// The counter has already paid and is discarded before the player answers.
+	e.chooseEffectEntry(playerID, card, nil, nil, "fire_rebirth_scroll_position",
+		"浴火重生卷轴:选择复活位置", func(pos Position, materials []*CardInstance) error {
+			if !e.recentFireRebirthCandidate(card) {
+				return fmt.Errorf("浴火重生卷轴的复活目标已经失效")
 			}
-			if e.reviveRecentFireCompanionAtPosition(playerID, instanceID, pos) {
-				e.emit(GameEvent{
-					Type:   "fire_rebirth_scroll_revive",
-					Player: -1,
-					Data: map[string]any{
-						"player":   playerID,
-						"source":   cardToInfo(source),
-						"revived":  instanceID,
-						"position": pos,
-						"count":    1,
-					},
-				})
+			if err := e.commitRevival(playerID, revival{card: card}, pos, materials, nil); err != nil {
+				return err
 			}
+			card.IsHorizontal = false
+			e.emit(GameEvent{
+				Type:   "fire_rebirth_scroll_revive",
+				Player: -1,
+				Data: map[string]any{
+					"player":   playerID,
+					"source":   cardToInfo(source),
+					"revived":  instanceID,
+					"position": pos,
+					"count":    1,
+				},
+			})
+			return nil
 		})
 }
 
-func (e *Engine) findRecentFireRebirthCandidate(playerID int, instanceID string) *CardInstance {
-	for _, card := range e.rebirthScrollReviveCandidates(playerID) {
-		if card != nil && card.InstanceID == instanceID {
-			return card
-		}
-	}
-	return nil
-}
-
-func (e *Engine) reviveRecentFireCompanionAtPosition(playerID int, instanceID string, pos Position) bool {
-	card := e.findRecentFireRebirthCandidate(playerID, instanceID)
-	if card == nil || !pos.Valid() || e.State.Players[playerID].Units[pos.Col][pos.Row] != nil {
-		return false
-	}
-	if e.reviveCompanionFromGraveyardWithLifeAtPosition(playerID, card.InstanceID, 0, false, pos) {
-		card.IsHorizontal = false
-		if card.Statuses != nil {
-			delete(card.Statuses, enteredGraveyardTurnStatus)
-		}
-		return true
-	}
-	return false
+func (e *Engine) recentFireRebirthCandidate(card *CardInstance) bool {
+	return revivableCompanion(card) && card.Card.Category == model.ElementFire &&
+		card.graveyardFromDeath && card.Statuses[enteredGraveyardTurnStatus] == e.State.TurnNumber
 }
 
 func (e *Engine) rebirthScrollReviveCandidates(playerID int) []*CardInstance {
@@ -116,10 +97,7 @@ func (e *Engine) rebirthScrollReviveCandidates(playerID int) []*CardInstance {
 	ps := e.State.Players[playerID]
 	candidates := make([]*CardInstance, 0)
 	for _, card := range ps.Graveyard {
-		if card == nil || card.Card == nil || !card.Card.IsCompanion() || card.Card.Category != model.ElementFire {
-			continue
-		}
-		if card.graveyardFromDeath && card.Statuses[enteredGraveyardTurnStatus] == e.State.TurnNumber {
+		if e.recentFireRebirthCandidate(card) && e.canEffectEntry(playerID, card, nil, nil) {
 			candidates = append(candidates, card)
 		}
 	}

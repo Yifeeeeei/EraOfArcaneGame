@@ -66,6 +66,11 @@ type Card3611101RedMoon struct{ AlwaysActive }
 
 func (Card3611101RedMoon) ID() string   { return "3611101" }
 func (Card3611101RedMoon) Name() string { return "红月" }
+func (Card3611101RedMoon) ModifySelfCardPlayCost(ctx *EffectContext, cost map[string]int) {
+	if ctx.Engine.State.Players[ctx.PlayerID].botEnhancement == BotRedMoon {
+		reduceCost(cost, model.ElementShadow, 1)
+	}
+}
 func (Card3611101RedMoon) HasActiveSpellStatModifier(card *CardInstance) bool {
 	return abilityDurationActive(card)
 }
@@ -239,8 +244,12 @@ func (e *Engine) applyNextRedMoonModifiers(playerID int, redMoon *CardInstance) 
 		redMoon.Statuses[StatusAbilityDuration] += ps.NextRedMoonDuration
 		ps.NextRedMoonDuration = 0
 	}
-	if ps.NextRedMoonCooldown > 0 {
-		redMoon.Statuses[StatusCooldown] = max(0, redMoon.Statuses[StatusCooldown]-ps.NextRedMoonCooldown)
+	reduction := ps.NextRedMoonCooldown
+	if ps.botEnhancement == BotRedMoon {
+		reduction++
+	}
+	if reduction > 0 {
+		redMoon.Statuses[StatusCooldown] = max(0, redMoon.Statuses[StatusCooldown]-reduction)
 		if redMoon.Statuses[StatusCooldown] == 0 {
 			delete(redMoon.Statuses, StatusCooldown)
 		}

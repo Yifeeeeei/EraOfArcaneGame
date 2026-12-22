@@ -17,16 +17,44 @@ func (Card3501101FiveRainbowBeam) HasActivePierce(card *CardInstance) bool {
 
 func (Card3501101FiveRainbowBeam) HasPierce() bool { return true }
 
+const (
+	rainbowFireAttack   = 2
+	rainbowEarthPower   = 3
+	rainbowFullSetScale = 2
+)
+
 func (Card3501101FiveRainbowBeam) ModifySkillContribution(ctx *EffectContext, stats *SpellStats) {
 	if ctx == nil || ctx.Source == nil || stats == nil {
 		return
 	}
 	fire := ctx.Source.Statuses[fiveRainbowBeamSelectedStatus(model.ElementFire)]
 	earth := ctx.Source.Statuses[fiveRainbowBeamSelectedStatus(model.ElementEarth)]
-	stats.DamageBonus += fire * 2
-	stats.PowerBonus += earth * 3
+	stats.DamageBonus += fire * rainbowFireAttack
+	stats.PowerBonus += earth * rainbowEarthPower
 	if ctx.Source.Statuses[fiveRainbowBeamAllStatus] > 0 {
-		stats.PowerBonus *= 2
+		stats.PowerBonus *= rainbowFullSetScale
+	}
+}
+
+func (Card3501101FiveRainbowBeam) projectBoundPreparation(e *Engine, host, skill *CardInstance, info map[string]any) {
+	markers := make(map[string]int)
+	for _, elem := range fiveRainbowElements() {
+		if n := host.Statuses[fiveRainbowMarkerStatus(elem)]; n > 0 {
+			markers[elem] = n
+		}
+	}
+	if n := markers[model.ElementLight]; n > 0 {
+		info["rainbow_light_markers"] = n
+	}
+	if len(markers) == 0 || info["attack_power_plan"] == nil {
+		return
+	}
+	// The full set scales only this spell's contribution, before other
+	// effects and boosts. Use the same pre-declaration state as the plan.
+	main := e.spellDeclarationPreview(skill, skillPurposeAttack)
+	info["rainbow"] = map[string]any{
+		"markers": markers, "base": e.intrinsicSpellStats(skill.OwnerID, main).PowerBonus,
+		"fire_attack": rainbowFireAttack, "earth_power": rainbowEarthPower, "full_scale": rainbowFullSetScale,
 	}
 }
 
@@ -40,12 +68,8 @@ func (Card3501101FiveRainbowBeam) PrepareSpellCast(ctx *EffectContext, target Sp
 		ExtraTargets: func(pierce bool) ([]SpellTarget, error) {
 			return ctx.Engine.fiveRainbowBeamExtraTargetsFromAction(ctx.PlayerID, ctx.Source, target, action, markers[model.ElementWater], pierce)
 		},
-		ModifyCost: func(cost map[string]int) {
-			if markers[model.ElementLight] > 0 {
-				reduceGenericCost(cost, model.ElementLight, markers[model.ElementLight]*2)
-			}
-		},
-		Commit: func() { ctx.Engine.applyFiveRainbowBeamMarkers(ctx.Source, ring, markers) },
+		Discount: markers[model.ElementLight] * 2,
+		Commit:   func() { ctx.Engine.applyFiveRainbowBeamMarkers(ctx.Source, ring, markers) },
 	}, nil
 }
 
@@ -169,15 +193,15 @@ func (e *Engine) fiveRainbowBeamExtraTargetsFromAction(playerID int, skill *Card
 		if err != nil {
 			return nil, fmt.Errorf("invalid five rainbow beam extra target")
 		}
-		extra := SpellTarget{Type: "unit", Position: pos}
-		if ownerF, ok := data["owner"].(float64); ok {
-			owner := int(ownerF)
+		extra := SpellTarget{Type: "unit", Position: pos, OwnerID: mainTarget.OwnerID}
+		if rawOwner, ok := data["owner"]; ok {
+			owner, err := e.targetSeat(playerID, map[string]any{"target_owner": rawOwner})
+			if err != nil {
+				return nil, err
+			}
 			extra.OwnerID = &owner
 		}
-		if extra.Position == mainTarget.Position && !e.allowsSameSpellExtraTarget(e.State.Players[playerID], skill) {
-			continue
-		}
-		if err := e.validateSpellTargetWithPierce(playerID, skill, extra, hasPierce); err != nil {
+		if err := e.validateSpellExtraTargetForSkill(playerID, skill, mainTarget, extra, hasPierce); err != nil {
 			return nil, err
 		}
 		result = append(result, extra)

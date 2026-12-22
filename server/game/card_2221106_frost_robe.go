@@ -10,6 +10,10 @@ func (Card2221106FrostRobe) ID() string { return "2221106" }
 
 func (Card2221106FrostRobe) Name() string { return "凛冰法袍" }
 
+func (Card2221106FrostRobe) MatchesDamage(ctx *EffectContext, event DamageEvent) bool {
+	return !ctx.Source.UltimateUsed && event.Kind == "spell" && event.IsEnemyDamage(ctx.PlayerID) && event.Target.Card != nil && event.Target.Card.Category == model.ElementWater
+}
+
 func (Card2221106FrostRobe) DamageScope() DamageScope { return DamageFriendly }
 
 func (Card2221106FrostRobe) OnDamaged(ctx *EffectContext, event DamageEvent) error {

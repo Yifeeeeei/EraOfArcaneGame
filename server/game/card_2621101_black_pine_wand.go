@@ -6,7 +6,7 @@ func (Card2621101BlackPineWand) ID() string { return "2621101" }
 
 func (Card2621101BlackPineWand) Name() string { return "黑松木魔杖" }
 
-func (Card2621101BlackPineWand) ModifySkillUseCost(ctx *EffectContext, cost map[string]int) {
+func (Card2621101BlackPineWand) ModifySkillUseCost(ctx *EffectContext, _ map[string]int) {
 	if ctx == nil || ctx.Source == nil || ctx.Source.Card == nil || ctx.ExtraData == nil {
 		return
 	}
@@ -15,7 +15,7 @@ func (Card2621101BlackPineWand) ModifySkillUseCost(ctx *EffectContext, cost map[
 	if target.Type != "unit" || targetUnit == nil || targetUnit.OwnerID != ctx.PlayerID || ctx.Source.Card.Category == "" {
 		return
 	}
-	reduceGenericCost(cost, ctx.Source.Card.Category, 1)
+	ctx.genericDiscount++
 }
 
 var _ SkillUseCostModifier = Card2621101BlackPineWand{}

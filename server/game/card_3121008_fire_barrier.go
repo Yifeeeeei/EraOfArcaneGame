@@ -25,8 +25,15 @@ func (Card3121008FireBarrier) ModifySpellStats(ctx *EffectContext, stats *SpellS
 	stats.PowerBonus += 2
 }
 
-func (Card3121008FireBarrier) OnSpellHit(ctx *EffectContext) error {
+func (Card3121008FireBarrier) MatchesSpellHit(ctx *EffectContext) bool {
 	if !isFriendlySpellHit(ctx) || !fireBarrierIncludesFireSpell(ctx) {
+		return false
+	}
+	return true
+}
+
+func (b Card3121008FireBarrier) OnSpellHit(ctx *EffectContext) error {
+	if !b.MatchesSpellHit(ctx) {
 		return nil
 	}
 	for _, unit := range affectedUnitsFromHit(ctx) {

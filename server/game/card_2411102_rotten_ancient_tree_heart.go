@@ -7,9 +7,16 @@ import (
 
 type Card2411102RottenAncientTreeHeart struct{ AlwaysActive }
 
+const rottenAncientTreeHeartSpellInterval = 3
+
 func (Card2411102RottenAncientTreeHeart) ID() string { return "2411102" }
 
 func (Card2411102RottenAncientTreeHeart) Name() string { return "腐朽的古树之心" }
+
+func (Card2411102RottenAncientTreeHeart) MatchesSpellCast(ctx *EffectContext) bool {
+	player, ok := ctx.ExtraData["cast_player"].(int)
+	return ok && ctx.Engine.validSeat(player) && !boolFromData(ctx.ExtraData, "is_sorcery")
+}
 
 func (Card2411102RottenAncientTreeHeart) OnSpellCast(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.ExtraData == nil {
@@ -24,7 +31,7 @@ func (Card2411102RottenAncientTreeHeart) OnSpellCast(ctx *EffectContext) error {
 	}
 	key := fmt.Sprintf("%s%d", rottenAncientTreeHeartSpellCountPrefix, castPlayer)
 	ctx.Source.Statuses[key]++
-	if ctx.Source.Statuses[key] < 2 {
+	if ctx.Source.Statuses[key] < rottenAncientTreeHeartSpellInterval {
 		return nil
 	}
 	candidates := loadRemovalCandidates(ctx.Engine, castPlayer, "own")
@@ -41,7 +48,7 @@ func (Card2411102RottenAncientTreeHeart) OnSpellCast(ctx *EffectContext) error {
 			return
 		}
 		ctx.Engine.reduceCardElementLoadWithTriggers(castPlayer, target, elem, 1, ctx.Source)
-		ctx.Source.Statuses[key] -= 2
+		ctx.Source.Statuses[key] -= rottenAncientTreeHeartSpellInterval
 		if ctx.Source.Statuses[key] < 0 {
 			ctx.Source.Statuses[key] = 0
 		}
@@ -75,6 +82,10 @@ func (Card2411102RottenAncientTreeHeart) OnSpellCast(ctx *EffectContext) error {
 var _ OnSpellCastBehavior = Card2411102RottenAncientTreeHeart{}
 
 const rottenAncientTreeHeartSpellCountPrefix = "rotten_ancient_tree_heart_spell_count_p"
+
+func (Card2411102RottenAncientTreeHeart) MatchesLoadLoss(ctx *EffectContext) bool {
+	return ctx.ExtraData["load_loss_target"] == ctx.Source && ctx.Engine.totalLoad(ctx.Source) == 0
+}
 
 func (Card2411102RottenAncientTreeHeart) OnLoadLoss(ctx *EffectContext) error {
 	if target, _ := ctx.ExtraData["load_loss_target"].(*CardInstance); target == ctx.Source && ctx.Engine.totalLoad(target) == 0 {

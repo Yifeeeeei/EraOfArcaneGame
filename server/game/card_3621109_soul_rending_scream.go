@@ -6,12 +6,18 @@ func (Card3621109SoulRendingScream) ID() string { return "3621109" }
 
 func (Card3621109SoulRendingScream) Name() string { return "裂魂尖啸" }
 
-func (Card3621109SoulRendingScream) OnDefend(ctx *EffectContext) error {
+func (Card3621109SoulRendingScream) MatchesSpellBattle(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.ExtraData == nil {
-		return nil
+		return false
 	}
-	attackSkill, _ := ctx.ExtraData["attack_skill"].(*CardInstance)
-	if attackSkill != ctx.Source && !cardInstanceInSlice(spellInstancesFromData(ctx.ExtraData, "defense_skills"), ctx.Source) {
+	if !isMainAttack(ctx) && !isMainDefense(ctx) {
+		return false
+	}
+	return true
+}
+
+func (b Card3621109SoulRendingScream) OnDefend(ctx *EffectContext) error {
+	if !b.MatchesSpellBattle(ctx) {
 		return nil
 	}
 	weakened := 0

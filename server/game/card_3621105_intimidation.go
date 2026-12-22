@@ -10,16 +10,7 @@ func (Card3621105Intimidation) ModifyIntrinsicSpellStats(ctx *EffectContext, sta
 	if ctx == nil || ctx.Engine == nil {
 		return
 	}
-	count := 0
-	for _, skill := range ctx.Engine.ruleSources(ctx.Engine.State.Players[ctx.OpponentID]) {
-		if skill == nil || skill.Card == nil || !isCombatSpellCard(skill.Card) {
-			continue
-		}
-		if skill.Statuses[StatusWeaken] > 0 && ctx.Engine.hasEffectiveStatus(skill, StatusWeaken) {
-			count++
-		}
-	}
-	bonus := min(count, 2)
+	bonus := min(enemyWeakenedSpellCount(ctx.Engine, ctx.PlayerID), 2)
 	stats.PowerBonus += bonus
 	stats.DamageBonus += bonus
 }

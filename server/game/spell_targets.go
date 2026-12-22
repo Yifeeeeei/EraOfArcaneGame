@@ -26,81 +26,89 @@ func (e *Engine) spellHitUnits(attackerID, defenderID int, skill *CardInstance, 
 	return units
 }
 
-func (e *Engine) spellAffectedUnits(defenderID int, skill *CardInstance, target SpellTarget) []*CardInstance {
-	if target.Type != "unit" || !e.liveSeat(defenderID) {
+// spellAffectedPositions is the shared geometry for legality, damage, terrain
+// and the defense preview. Empty positions are part of an area, too.
+func (e *Engine) spellAffectedPositions(owner int, skill *CardInstance, target SpellTarget) []Position {
+	if target.Type != "unit" || !target.Position.Valid() || !e.liveSeat(owner) {
 		return nil
 	}
-	defender := e.State.Players[defenderID]
-	units := make([]*CardInstance, 0, 9)
-
-	if affected, ok := e.customSpellAffectedUnits(defenderID, skill, target); ok {
-		if !e.isTeamGame() {
-			return affected
-		}
+	board := e.State.Players[owner]
+	if target.lockedUnit != nil && board.Units[target.Position.Col][target.Position.Row] != target.lockedUnit {
+		return nil
+	}
+	if affected, ok := e.customSpellAffectedUnits(owner, skill, target); ok {
+		positions := make([]Position, 0, len(affected))
 		for _, unit := range affected {
-			if unit != nil && unit.OwnerID == defenderID {
-				units = append(units, unit)
+			if unit != nil && unit.OwnerID == owner && unit.Position != nil && unit.Position.Valid() {
+				positions = append(positions, *unit.Position)
 			}
 		}
-		return units
+		return positions
 	}
-
+	positions := make([]Position, 0, 9)
+	add := func(col, row int) {
+		if validGridPosition(col, row) {
+			positions = append(positions, Position{Col: col, Row: row})
+		}
+	}
 	switch e.spellAreaForTarget(skill, target) {
 	case SpellAreaSquare:
 		origin := squareAreaOrigin(target)
-		startCol, startRow := origin.Col, origin.Row
-		for col := startCol; col < startCol+2; col++ {
-			for row := startRow; row < startRow+2; row++ {
-				if defender.Units[col][row] != nil {
-					units = append(units, defender.Units[col][row])
-				}
+		if !squareContains(origin, target.Position) {
+			return nil
+		}
+		for col := origin.Col; col <= origin.Col+1; col++ {
+			for row := origin.Row; row <= origin.Row+1; row++ {
+				add(col, row)
 			}
 		}
-		return units
 	case SpellAreaAll:
 		for col := 0; col < 3; col++ {
 			for row := 0; row < 3; row++ {
-				if defender.Units[col][row] != nil {
-					units = append(units, defender.Units[col][row])
-				}
+				add(col, row)
 			}
 		}
-		return units
 	case SpellAreaColumn:
 		for row := 0; row < 3; row++ {
-			if defender.Units[target.Position.Col][row] != nil {
-				units = append(units, defender.Units[target.Position.Col][row])
-			}
+			add(target.Position.Col, row)
 		}
-		return units
 	case SpellAreaFrontRow:
-		frontRow := defender.GetFrontRow()
-		if frontRow >= 0 {
+		if row := board.GetFrontRow(); row >= 0 {
 			for col := 0; col < 3; col++ {
-				if defender.Units[col][frontRow] != nil {
-					units = append(units, defender.Units[col][frontRow])
-				}
+				add(col, row)
 			}
 		}
-		return units
 	case SpellAreaSplashCross:
-		for _, delta := range []struct{ col, row int }{{0, 0}, {-1, 0}, {1, 0}, {0, -1}, {0, 1}} {
-			col := target.Position.Col + delta.col
-			row := target.Position.Row + delta.row
-			if col < 0 || col >= 3 || row < 0 || row >= 3 {
-				continue
-			}
-			if defender.Units[col][row] != nil {
-				units = append(units, defender.Units[col][row])
-			}
-		}
-		return units
+		col, row := target.Position.Col, target.Position.Row
+		add(col, row)
+		add(col-1, row)
+		add(col+1, row)
+		add(col, row-1)
+		add(col, row+1)
+	default:
+		add(target.Position.Col, target.Position.Row)
 	}
+	return positions
+}
 
-	if target.Position.Valid() && defender.Units[target.Position.Col][target.Position.Row] != nil {
-		return []*CardInstance{defender.Units[target.Position.Col][target.Position.Row]}
+func (e *Engine) spellAffectedUnits(owner int, skill *CardInstance, target SpellTarget) []*CardInstance {
+	positions := e.spellAffectedPositions(owner, skill, target)
+	units := make([]*CardInstance, 0, len(positions))
+	for _, pos := range positions {
+		if unit := e.State.Players[owner].Units[pos.Col][pos.Row]; unit != nil {
+			units = append(units, unit)
+		}
 	}
-	return nil
+	return units
+}
+
+func (e *Engine) spellAreaHasTargets(owner int, skill *CardInstance, target SpellTarget) bool {
+	for _, pos := range e.spellAffectedPositions(owner, skill, target) {
+		if e.State.Players[owner].Units[pos.Col][pos.Row] != nil || (isCombatSpellCard(skill.Card) && e.destructibleTerrainAt(owner, pos) != nil) {
+			return true
+		}
+	}
+	return false
 }
 
 func (e *Engine) effectiveSpellArea(skill *CardInstance) SpellArea {

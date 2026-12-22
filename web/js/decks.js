@@ -14,6 +14,7 @@
         typeFilter = ref("全部"),
         versionFilter = ref(""),
         elementFilter = ref(""),
+        catalogGrid = ref(null),
         page = ref(0),
         selected = ref(null),
         fullCard = ref(null),
@@ -46,7 +47,7 @@
             (!versionFilter.value || c.version_name === versionFilter.value) &&
             (!elementFilter.value || c.category === elementFilter.value) &&
             (!q ||
-              [c.number, c.name, c.tag].some((v) =>
+              [c.number, c.name, c.tag, c.description].some((v) =>
                 String(v || "")
                   .toLowerCase()
                   .includes(q),
@@ -81,6 +82,20 @@
       watch([query, typeFilter, versionFilter, elementFilter], () => {
         page.value = 0;
       });
+      watch([effectivePage, filtered], () => {
+        if (catalogGrid.value) catalogGrid.value.scrollTop = 0;
+      }, {flush: "post"});
+      watch(() => draft.value.extra.length, count => {
+        if (!count && draftTab.value === "extra") draftTab.value = "main";
+      });
+      const elementCounts = computed(() => {
+        const counts = new Map();
+        for (const id of draft.value[draftTab.value]) {
+          const key = cards.value[id]?.category;
+          if (key) counts.set(key, (counts.get(key) || 0) + 1);
+        }
+        return elements.filter(key => counts.has(key)).map(key => ({key, count: counts.get(key)}));
+      });
       function signature() {
         savedSignature.value = JSON.stringify([deckName.value, deckCode.value]);
       }
@@ -100,6 +115,8 @@
         if (!discardChanges()) return;
         try {
           draft.value = DS.parse(deck.code);
+          draftTab.value = "main";
+          selected.value = null;
           deckName.value = deck.name;
           editingId.value = deck.id;
           validCode.value = "";
@@ -113,6 +130,7 @@
         if (busy.value) return;
         if (!discardChanges()) return;
         draft.value = { hero: "", main: [], skills: [], extra: [] };
+        draftTab.value = "main";
         deckName.value = "未命名卡组";
         editingId.value = "";
         validCode.value = "";
@@ -181,11 +199,15 @@
           draft.value[zone].push(card.number);
           draftTab.value = zone;
         }
+        window.ArcaneAudio?.play("draw", { volume: 0.75 });
       }
       function removeCard(number) {
         const zone = draft.value[draftTab.value];
         const i = zone.indexOf(number);
-        if (i >= 0) zone.splice(i, 1);
+        if (i >= 0) {
+          zone.splice(i, 1);
+          window.ArcaneAudio?.play("discard", { volume: 0.75 });
+        }
       }
       function loadPreconstructed(recipe) {
         if (busy.value) return;
@@ -198,6 +220,7 @@
         selected.value = cards.value[draft.value.hero] || null;
         draftTab.value = "main";
         showPreconstructed.value = false;
+        window.ArcaneAudio?.play("shuffle");
       }
       function importDeck() {
         if (busy.value) return;
@@ -206,6 +229,7 @@
           const next = DS.parse(importCode.value);
           if (!discardChanges()) return;
           draft.value = next;
+          draftTab.value = "main";
           editingId.value = "";
           deckName.value = "导入卡组";
           validCode.value = "";
@@ -376,6 +400,9 @@
       });
       return {
         crest: UI.crest,
+        elementIcon: UI.elementIcon,
+        elementCounts,
+        catalogGrid,
         image: UI.image,
         artAttrs: UI.artAttrs,
         imageError: UI.imageError,

@@ -3,9 +3,29 @@ Run with the server running; ARCANE_CHROMIUM may select a local Chrome executabl
 """
 from frontend_match import *
 
+async def check_expired_seat(browser):
+ room = api('/api/room/create', dict(mode='1v1'))['room_id']
+ page = await browser.new_page(ignore_https_errors=True)
+ page.set_default_timeout(12000)
+ await page.goto(BASE + '/')
+ # A valid deck could join this empty room if the old seat was treated as a new arrival.
+ await page.evaluate("""seat => {
+   ArcaneMatchSessions.save({...seat, player_id:'another-seat'});
+   ArcaneMatchSessions.save({...seat, player_id:'expired-seat'});
+ }""", dict(room=room, deck_code=DECK))
+ await page.reload()
+ await page.get_by_role('button', name='返回对局', exact=True).click()
+ await page.get_by_role('alert').filter(has_text='原席位已过期').wait_for()
+ assert page.url == BASE + '/'
+ assert await page.evaluate('ArcaneMatchSessions.list().map(s=>s.player_id)') == ['another-seat']
+ assert api('/api/room/info?id=' + room)['players'] == []
+ await page.close()
+ print('PASS expired return clears only the original record and leaves the reused room empty', flush=True)
+
 async def run():
  async with async_playwright() as pw:
   browser = await pw.chromium.launch(executable_path=os.environ.get('ARCANE_CHROMIUM', '/usr/bin/chromium'), headless=True, args=['--no-sandbox'])
+  await check_expired_seat(browser)
   room, pages, errors = await start(browser)
   actor = (await state(pages[0]))['current_turn']; a = pages[actor]; b = pages[1-actor]
   original_url = a.url; original_slot = await a.evaluate('window.__arcaneDebug.mySlot.value')
@@ -21,11 +41,13 @@ async def run():
   await a.wait_for_url(BASE + '/')
   await a.get_by_role('button', name='返回对局', exact=True).click()
   await a.wait_for_function('window.__arcaneDebug?.gameState.value?.phase === "main"')
-  assert a.url == original_url
+  restored = urllib.parse.parse_qs(urllib.parse.urlsplit(a.url).query)
+  assert restored.get('room') == [room] and not {'player_id','deck_code','player_name'}.intersection(restored)
   assert await a.evaluate('window.__arcaneDebug.mySlot.value') == original_slot
   assert (await state(a))['you']['hero']['instance_id'] == original_hero
   assert (await state(a))['revision'] == revision
-  assert await a.evaluate('window.__sent.filter(m=>m.action!=="client_log").length') == 0
+  assert await a.evaluate('window.__sent.some(m=>m.type==="join" && m.resume===true && !m.deck_code)')
+  assert await a.evaluate('window.__sent.filter(m=>m.type!=="join" && m.action!=="client_log").length') == 0
   print('PASS leave confirmation, cancel and lobby resume with original identity/no replay', flush=True)
 
   await add(room, actor, '1321001', 'unit', col=0, row=0)
@@ -34,7 +56,7 @@ async def run():
   api('/api/test-room/card-state', dict(room_id=room, player=actor, instance_id=raven['instance_id'], horizontal=False))
   await a.wait_for_function('!window.__arcaneDebug.gameState.value.you.units[0][0].is_horizontal')
   await a.locator('.my-board .unit-img[alt="渡鸦信使"]').click()
-  await a.get_by_role('menuitem', name='消耗', exact=True).wait_for()
+  await a.get_by_role('menuitem', name='消耗取元素', exact=True).wait_for()
   await a.get_by_role('menuitem', name='消耗抽牌', exact=True).wait_for()
   hand_count = len((await state(a))['you']['hand']); revision = (await state(a))['revision']
   await a.get_by_role('menuitem', name='消耗抽牌', exact=True).click()
@@ -46,8 +68,10 @@ async def run():
   await a.wait_for_function('!window.__arcaneDebug.gameState.value.you.units[0][0].is_horizontal')
   await a.locator('.my-board .unit-img[alt="渡鸦信使"]').click()
   revision = (await state(a))['revision']; hand_count = len((await state(a))['you']['hand'])
-  await a.get_by_role('menuitem', name='消耗', exact=True).click()
+  air_before = (await state(a))['you']['elements'].get('气', 0)
+  await a.get_by_role('menuitem', name='消耗取元素', exact=True).click()
   await a.wait_for_function('r=>window.__arcaneDebug.gameState.value.revision>r', arg=revision)
+  assert (await state(a))['you']['elements']['气'] == air_before + 1
   assert len((await state(a))['you']['hand']) == hand_count
   assert await a.evaluate('window.__sent.filter(m=>m.action==="consume").length') == 1
   print('PASS distinct Raven labels and correct ordinary consume / ability actions', flush=True)

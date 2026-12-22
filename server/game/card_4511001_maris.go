@@ -10,6 +10,10 @@ func (Card4511001Maris) ID() string { return "4511001" }
 
 func (Card4511001Maris) Name() string { return "圣使 玛丽斯 南森埃尔" }
 
+func (Card4511001Maris) MatchesDamage(ctx *EffectContext, event DamageEvent) bool {
+	return !ctx.Source.UltimateUsed && event.SourcePlayer != ctx.PlayerID
+}
+
 func (Card4511001Maris) DamageScope() DamageScope { return DamageFriendly }
 
 func (Card4511001Maris) OnDamaged(ctx *EffectContext, event DamageEvent) error {

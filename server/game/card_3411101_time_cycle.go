@@ -21,7 +21,7 @@ func (Card3411101TimeCycle) PaymentConstraint(_ *CardInstance, purpose paymentPu
 	if arcane > 0 {
 		required[model.ElementArcane] = arcane
 	}
-	return PaymentConstraint{StrictElements: required}
+	return PaymentConstraint{StrictCost: "earth_arcane", StrictElements: required}
 }
 
 func (Card3411101TimeCycle) RestrictsAction(_ *CardInstance, action RuleAction, card *CardInstance) bool {

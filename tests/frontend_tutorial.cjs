@@ -43,7 +43,8 @@ const assert = (ok, why) => { if (!ok) throw Error(why); };
   }
   try {
     await page.goto(base + '/');
-    assert(await page.locator('.mode-choices button').count() === 3, 'home must contain exactly three mode entries');
+    assert(await page.locator('.mode-choices .mode-choice').count() === 4, 'home must contain all four modes');
+    assert(await page.locator('[data-mode=adventure]').getAttribute('href') === '/adventure.html', 'adventure map must be reachable');
     assert(await page.locator('#player-name, .room-browser, [data-solo-start], [data-tutorial-start]').count() === 0, 'home exposes mode setup or rooms');
     await page.screenshot({path:path.join(out,'lobby-home.png'),fullPage:true});
     await page.locator('[data-mode="multiplayer"]').click();
@@ -102,7 +103,13 @@ const assert = (ok, why) => { if (!ok) throw Error(why); };
         checkedHelp = true;
       }
       const a = c.allowed, d = a.data || {};
-      if (a.action === 'tutorial_continue') await page.locator('[data-tutorial-continue]').click();
+      if (a.action === 'tutorial_continue') {
+        if (c.question) {
+          assert(await page.locator('[data-tutorial-continue]').isDisabled(), 'question was already answered');
+          await page.locator(`[data-tutorial-answer="${c.question.correct}"]`).click();
+        }
+        await page.locator('[data-tutorial-continue]').click();
+      }
       else if (a.action === 'mulligan') await page.locator('[data-tutorial-keep]').click();
       else if (a.action === 'consume') await menu(d.instance_id,'消耗');
       else if (a.action === 'summon') {

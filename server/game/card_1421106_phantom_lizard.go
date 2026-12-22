@@ -6,11 +6,18 @@ func (Card1421106PhantomLizard) ID() string { return "1421106" }
 
 func (Card1421106PhantomLizard) Name() string { return "幻影蜥蜴" }
 
-func (Card1421106PhantomLizard) OnSpellCast(ctx *EffectContext) error {
+func (Card1421106PhantomLizard) MatchesSpellCast(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Target == nil || ctx.Target.Card == nil || ctx.Source.UltimateUsed {
-		return nil
+		return false
 	}
 	if !isFriendlySpellCast(ctx) || !hasCardTag(ctx.Target.Card, "灵媒") || !ctx.Engine.canConsumeCard(ctx.Source) {
+		return false
+	}
+	return true
+}
+
+func (b Card1421106PhantomLizard) OnSpellCast(ctx *EffectContext) error {
+	if !b.MatchesSpellCast(ctx) {
 		return nil
 	}
 	if len(ctx.Engine.friendlyEmptyUnitPositions(ctx.PlayerID)) < 1 {

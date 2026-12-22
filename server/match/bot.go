@@ -22,10 +22,10 @@ func (rm *RoomManager) CreateSoloRoomWithProfile(id string) (*Room, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := rm.CreateRoom()
-	r.mu.Lock()
-	r.Players[1] = player
-	r.mu.Unlock()
+	r := rm.createConfiguredRoom(game.ModeDuel, false, nil, player)
+	if r == nil {
+		return nil, ErrRoomCapacity
+	}
 	r.LogRoomEvent("solo_room_created", map[string]any{"profile": profile.ID, "deck_revision": profile.DeckRevision})
 	return r, nil
 }
@@ -86,7 +86,7 @@ func (r *Room) startBot() {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.isFinished || r.botCancel != nil || r.Engine == nil {
+	if r.closed || r.isFinished || r.botCancel != nil || r.Engine == nil {
 		return
 	}
 	var bots []roomBot
@@ -94,7 +94,13 @@ func (r *Room) startBot() {
 		if player == nil || !player.IsBot {
 			continue
 		}
-		policy, err := bot.NewForProfile(player.botProfile)
+		var policy *bot.Policy
+		var err error
+		if r.adventure != nil {
+			policy = r.adventure.policy
+		} else {
+			policy, err = bot.NewForProfile(player.botProfile)
+		}
 		if err != nil {
 			r.LogPlayerEvent("bot_policy_error", slot, player.ID, map[string]any{"error": err.Error()})
 			continue
@@ -159,18 +165,36 @@ func (r *Room) runBots(ctx context.Context, engine *game.Engine, bots []roomBot)
 }
 
 func (r *Room) playBotAction(engine *game.Engine, ai roomBot) bool {
-	observation, err := engine.ObserveDecision(ai.slot)
-	if err != nil {
-		r.LogRoomEvent("bot_observation_error", map[string]any{"seat": ai.slot, "error": err.Error()})
-		return false
+	a := r.adventure
+	if a != nil {
+		// The human may disconnect between the scheduler tick and this turn.
+		r.seatMu.Lock()
+		defer r.seatMu.Unlock()
+		r.mu.Lock()
+		present := !r.closed && !r.isFinished && r.Players[0] != nil && r.Players[0].IsConnected
+		r.mu.Unlock()
+		if !present {
+			return false
+		}
 	}
-	decision, act, err := ai.policy.Next(observation)
-	if err != nil {
-		r.LogRoomEvent("bot_policy_error", map[string]any{"seat": ai.slot, "error": err.Error()})
-		return false
-	}
-	if !act {
-		return false
+	var decision bot.Decision
+	if a != nil && a.retry != nil {
+		decision = *a.retry
+	} else {
+		observation, err := engine.ObserveDecision(ai.slot)
+		if err != nil {
+			r.LogRoomEvent("bot_observation_error", map[string]any{"seat": ai.slot, "error": err.Error()})
+			return false
+		}
+		var act bool
+		decision, act, err = ai.policy.Next(observation)
+		if err != nil {
+			r.LogRoomEvent("bot_policy_error", map[string]any{"seat": ai.slot, "error": err.Error()})
+			return false
+		}
+		if !act {
+			return false
+		}
 	}
 	if r.Mode == game.ModeDuel && decision.Action.Action == "surrender" {
 		r.mu.Lock()
@@ -179,12 +203,41 @@ func (r *Room) playBotAction(engine *game.Engine, ai roomBot) bool {
 	}
 	r.LogRoomEvent("bot_decision", map[string]any{"seat": ai.slot, "profile": ai.profile, "reason": decision.Reason})
 	r.LogClientAction(ai.slot, ai.id, decision.Action)
-	if _, _, err = engine.HandleActionWithRevision(ai.slot, decision.Action); err != nil {
+	// Teams share an action clock. Serialize only the actual command with
+	// human actions and timeout callbacks, not bot deliberation.
+	if r.Mode == game.ModeTeams {
+		r.seatMu.Lock()
+	}
+	_, executed, err := r.playSeatAction(engine, ai.slot, decision.Action)
+	if r.Mode == game.ModeTeams {
+		r.seatMu.Unlock()
+	}
+	if a != nil && err == errBattleWrite {
+		// A storage outage is not a rejected move. Don't exhaust the bot's
+		// choices (or let it concede) while trying to persist this decision.
+		if a.retry == nil {
+			a.retry = &decision
+			r.mu.Lock()
+			r.botError = "战斗进度暂时无法保存，正在重试。"
+			r.mu.Unlock()
+			r.BroadcastState()
+		}
+		return true
+	}
+	if a != nil && a.retry != nil {
+		a.retry = nil
+		r.mu.Lock()
+		r.botError = ""
+		r.mu.Unlock()
+	}
+	if err != nil {
 		ai.policy.Reject(decision)
 		r.LogActionError(ai.slot, ai.id, decision.Action, err)
 	} else {
 		ai.policy.Accept()
 	}
-	r.BroadcastState()
+	if executed {
+		r.BroadcastState()
+	}
 	return true
 }

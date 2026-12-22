@@ -5,10 +5,7 @@ import (
 	"fmt"
 )
 
-const (
-	erebosSoulChainMarkedUnitStatus  = "erebos_soul_chain_marked_unit"
-	erebosSoulChainMarkedSpellStatus = "erebos_soul_chain_marked_spell"
-)
+const ()
 
 func playerHasPainScreamModifier(ps *PlayerState) bool {
 	if ps == nil {
@@ -60,8 +57,7 @@ func (e *Engine) resolveConsumedCardForEffect(playerID int, card *CardInstance, 
 	if sourceNumber != "" {
 		consumeData["consume_source"] = sourceNumber
 	}
-	e.triggerEffects(TriggerOnConsume, card, nil, consumeData)
-	e.triggerAllFields(TriggerOnConsume, playerID, card, consumeData)
+	e.triggerWithFields(TriggerOnConsume, playerID, card, nil, consumeData, consumeData)
 	e.advanceMastery(card, playerID, 1)
 	e.destroyFuyeDoomedCardAfterExert(card)
 }
@@ -183,15 +179,15 @@ func (e *Engine) promptCounterWindHoleScroll(counter *CardInstance, original *Ca
 		})
 }
 
-func bloodThornKilledByFriendlyCard(ctx *EffectContext) bool {
-	if ctx == nil || ctx.ExtraData == nil {
+func deathCausedByFriendlyCard(ctx *EffectContext) bool {
+	if ctx == nil || ctx.Engine == nil || ctx.ExtraData == nil {
 		return false
 	}
-	if attacker, ok := ctx.ExtraData["attacker"].(int); ok && attacker == ctx.PlayerID {
-		return true
+	if attacker, ok := ctx.ExtraData["attacker"].(int); ok {
+		return ctx.Engine.sameTeam(attacker, ctx.PlayerID)
 	}
-	if source, ok := ctx.ExtraData["source_card"].(*CardInstance); ok && source != nil && source.OwnerID == ctx.PlayerID {
-		return true
+	if source, ok := ctx.ExtraData["source_card"].(*CardInstance); ok && source != nil {
+		return ctx.Engine.sameTeam(source.OwnerID, ctx.PlayerID)
 	}
 	return false
 }

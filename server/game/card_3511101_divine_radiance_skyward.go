@@ -52,16 +52,20 @@ func (Card3511101DivineRadianceSkyward) OnSpellHit(ctx *EffectContext) error {
 			}
 			count := ctx.Engine.discardAllHandCards(targetPlayer)
 			limit := ctx.Engine.handLimitForPlayer(ctx.Engine.State.Players[targetPlayer])
-			if limit > 0 {
-				ctx.Engine.drawCards(targetPlayer, limit)
-			}
-			ctx.Engine.emit(GameEvent{Type: "effect_trigger", Player: ctx.PlayerID, Data: map[string]any{
-				"source":    cardToInfo(ctx.Source),
-				"effect":    "divine_radiance_reset_hand",
-				"target":    targetPlayer,
-				"discarded": count,
-				"drawn":     limit,
-			}})
+			ctx.Engine.drawCardsThen(targetPlayer, limit, func(drawn []*CardInstance) {
+				ctx.Engine.emit(GameEvent{Type: "effect_trigger", Player: ctx.PlayerID, Data: map[string]any{
+					"source":    cardToInfo(ctx.Source),
+					"effect":    "divine_radiance_reset_hand",
+					"target":    targetPlayer,
+					"discarded": count,
+					"drawn":     len(drawn),
+				}})
+				if count > 0 || len(drawn) > 0 {
+					ctx.Engine.emitLegendaryVFX("skyward_hand", map[string]any{
+						"player": targetPlayer, "discarded": count, "drawn": len(drawn),
+					})
+				}
+			})
 		})
 	return nil
 }

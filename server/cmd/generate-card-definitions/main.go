@@ -154,7 +154,7 @@ func generateMarkers(cards []model.Card) []byte {
 			if isConsumable(card) {
 				fmt.Fprintf(&b, "func (%s) isConsumableCard() {}\n", typeName)
 			}
-			if isTerrain(card) {
+			if card.IsTerrain() {
 				fmt.Fprintf(&b, "func (%s) isTerrainCard() {}\n", typeName)
 			}
 			b.WriteString("\n")
@@ -239,8 +239,4 @@ func isArtifact(card model.Card) bool {
 
 func isConsumable(card model.Card) bool {
 	return card.Type == model.CardTypeItem && strings.Contains(card.Tag, "消耗品")
-}
-
-func isTerrain(card model.Card) bool {
-	return card.Type == model.CardTypeItem && strings.Contains(card.Tag, "地形")
 }

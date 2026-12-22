@@ -80,14 +80,17 @@ func TestGameHTMLDefenseWindowIncludesBoundSkills(t *testing.T) {
 	for _, want := range []string{
 		"return allMySkills.value.filter(canUseSkillAsDefense);",
 		"...allMySkills.value,",
-		"...allMySkills.value.filter(s => s && defenseSelected.value.includes(s.instance_id)),",
+		"const choices = main.kind === 'skill' ? availableDefenseSkills.value : availableDefenseScrolls.value;",
 		"const learnedBoosts = allMySkills.value.filter(s =>",
 		"const scrollBoosts = myHand.value.filter(s =>",
 		"canUseScrollAsDefenseBoost(s)",
 		"function canUseScrollAsDefenseBoost(scroll)",
 		"const availableDefenseBoostCandidates = computed(() =>",
 		"function isDefenseBoostDisabled(skill)",
-		"const skills = allMySkills.value;",
+		"return allMySkills.value.find(s => s && s.instance_id === id)",
+		"quoteDefense(defenseBoostSelected.value)",
+		"const {skills, cards} = splitActionCostCards(ids);",
+		"ArcaneBattlePresentation.defensePower(main, [...skills, ...cards]",
 	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("defense window should include bound skills, missing %q", want)
@@ -183,9 +186,9 @@ func TestGameHTMLIssue156SpellRangeAndScrollBoostControls(t *testing.T) {
 		"function isPendingSpellCenter(ownerID, col, row)",
 		"function isPendingSpellAffected(ownerID, col, row)",
 		"myBoardOwnerID, opponentBoardOwnerID, isPendingSpellCenter, isPendingSpellAffected,",
-		"selectedSkill && fanPreviewCard && canBoostWith(fanPreviewCard)",
+		"selectedMainSpell && fanPreviewCard && canBoostWith(fanPreviewCard)",
 		"toggleBoostSkill(fanPreviewCard)",
-		"isSpellScrollItem(skill) || skill.statuses?.['石化'] > 0 || !skill.can_attack_boost",
+		"isSpellScrollItem(skill) || activeStatus(skill, '石化') || !skill.can_attack_boost",
 	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("issue #156 frontend behavior missing %q", want)
@@ -219,7 +222,8 @@ func TestGameHTMLCompositeCostsUseSequentialPlannerAndActionAcknowledgement(t *t
 		"missingCostText(attackActionCost(entry.card, []))",
 		"!canPayAttackAction(skill, [])",
 		"function reactionActionCost(skill)",
-		"skillUseCost, attackActionCost, reactionActionCost, canLearnSkill",
+		"defensePaymentCost(entry.card, entry.kind)",
+		"attackActionCost, reactionActionCost, canLearnSkill",
 		"const session = new ArcaneDecisions.DecisionSession();",
 		"expected_revision:draft.revision",
 		"else if (msg.type === 'action_result')",
@@ -244,12 +248,17 @@ func TestGameHTMLRoom5543TargetingRegressions(t *testing.T) {
 		t.Fatalf("read game.html: %v", err)
 	}
 	html := string(content)
+	// board-view.test.js covers front-row geometry and friendly targeting.
+	// Check that every board and both casting paths use those rules.
 	for _, want := range []string{
 		"target_owner: targetOwner",
 		"hasActiveTargeting, activeTargetSpell,",
-		"if (area === 'front_row') {",
-		"return !!unit && row === opponentFrontRow.value;",
-		"function canAttackSpellTargetFriendlyUnit(spell)",
+		"js/board-view.js",
+		"return ArcaneBoardView.spellTarget(board, col, row, spell,",
+		"return boardSpellTarget(opponent.value, opponentBoardOwnerID(), col, row);",
+		"return boardSpellTarget(myState.value, myBoardOwnerID(), col, row);",
+		"return boardSpellTarget(board, owner, col, row);",
+		"selectedSkill.value && isFriendlySpellTarget(col, row)",
 		"selectedItemSpellScroll.value && isFriendlySpellTarget(col, row)",
 		"if (card.unavailable_reason) return false;",
 		"if (card.unavailable_reason) return card.unavailable_reason;",

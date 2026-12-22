@@ -92,27 +92,3 @@ func (Card2111001FireDragonHeartV20260619) OnPerTurn(ctx *EffectContext) error {
 		})
 	return nil
 }
-
-type Card2211002WinterBowV20260619 struct{ AlwaysActive }
-
-func (Card2211002WinterBowV20260619) ID() string   { return "2211002" }
-func (Card2211002WinterBowV20260619) Name() string { return "嗜魔弓 凛冬" }
-func (Card2211002WinterBowV20260619) OnEnter(ctx *EffectContext) error {
-	bindSkillToHost(ctx, "3201002")
-	return nil
-}
-func (Card2211002WinterBowV20260619) OnSpellCast(ctx *EffectContext) error {
-	if ctx.ExtraData == nil {
-		return nil
-	}
-	if _, ok := ctx.ExtraData["cast_player"].(int); !ok {
-		return nil
-	}
-	ctx.Source.Statuses[winterBowWaterMark]++
-	ctx.Engine.emit(GameEvent{Type: "effect_trigger", Player: ctx.PlayerID, Data: map[string]any{
-		"source": cardToInfo(ctx.Source),
-		"effect": "winter_bow_water_mark",
-		"amount": 1,
-	}})
-	return nil
-}

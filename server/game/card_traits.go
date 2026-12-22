@@ -135,7 +135,7 @@ func traitsForCardNumber(number string) cardTraits {
 	switch number {
 	case "3021006", "3021008", "3021010", "3021012", "3121007", "3121008", "3221006", "3221007", "3221008", "3221010", "3221015", "3321007", "3321008", "3321012", "3321014", "3421009", "3421013", "3421014", "3521014", "3621010":
 		t.cooldown = 1
-	case "3021103", "3021108", "3111101", "3121110", "3221104", "3321105", "3411102", "3421101", "3421107", "3521108":
+	case "3021103", "3021108", "3111101", "3121110", "3221104", "3321105", "3421101", "3421107", "3521108":
 		t.cooldown = 1
 	case "3021004", "3421015", "3521011", "3621015":
 		t.cooldown = 2
@@ -184,7 +184,7 @@ func traitsForCardNumber(number string) cardTraits {
 		t.noBoost = true
 	}
 	switch number {
-	case "3021010", "3221008", "3321008", "3521109", "3521111", "3621015":
+	case "3021010", "3221008", "3321008", "3521109", "3621015":
 		t.noAttack = true
 	}
 	switch number {
@@ -195,11 +195,11 @@ func traitsForCardNumber(number string) cardTraits {
 	switch number {
 	case "3021001", "3021004", "3021006", "3021007", "3021010", "3021012", "3221007", "3221010", "3321007", "3321014", "3621012":
 		t.needsTarget = falsePtr()
-	case "3021103", "3021105", "3021107", "3021108", "3121110", "3211102", "3221101", "3321105", "3321107", "3321111", "3411101", "3421101", "3501101", "3521108", "3611101":
+	case "3021103", "3021105", "3021107", "3021108", "3121110", "3211102", "3221101", "3321105", "3321107", "3321111", "3411101", "3421101", "3521108", "3521111", "3611101":
 		t.needsTarget = falsePtr()
 	case "2121003", "2121008", "2121011", "2221008", "2221009", "2321003", "2321009", "2421008", "2421009", "2521008", "2521009", "2621008", "2621009", "3021005", "3021008", "3021009", "3121003", "3121005", "3121006", "3121010", "3121011", "3221001", "3221005", "3221006", "3221011", "3221012", "3321003", "3321004", "3321006", "3321009", "3321011", "3321013", "3421002", "3421007", "3421009", "3421010", "3421012", "3421013", "3421014", "3521001", "3521004", "3521005", "3521008", "3521011", "3521012", "3621003", "3621004", "3621011":
 		t.needsTarget = truePtr()
-	case "2121105", "2121109", "2121111", "2121112", "2221110", "2321112", "2521112", "3011101", "3021102", "3111101", "3121101", "3121102", "3121104", "3121105", "3121106", "3121107", "3121108", "3211101", "3221102", "3221103", "3221104", "3221107", "3221108", "3221110", "3321101", "3321102", "3321103", "3321104", "3411102", "3421102", "3421106", "3421107", "3421108", "3511102", "3521103", "3521106", "3521107", "3601101", "3621107", "3621109":
+	case "2121105", "2121109", "2121111", "2121112", "2221110", "2321112", "2521112", "3011101", "3021102", "3111101", "3121101", "3121102", "3121104", "3121105", "3121106", "3121107", "3121108", "3211101", "3221102", "3221103", "3221104", "3221107", "3221108", "3221110", "3321101", "3321102", "3321103", "3321104", "3411102", "3421102", "3421106", "3421107", "3421108", "3501101", "3511102", "3521103", "3521106", "3521107", "3601101", "3621107", "3621109":
 		t.needsTarget = truePtr()
 	case "3421109":
 		t.needsTarget = truePtr()
@@ -242,12 +242,8 @@ func hasPerTurnAbilityNumber(number string) bool {
 		return false
 	}
 	switch number {
-	case "1211001", "1221005", "1221014", "1221015",
-		"1121003", "1321001", "1321013", "1421009", "1421010",
-		"1421012", "1521001", "2111001", "2111002", "2121001",
-		"2311002", "2421011",
-		"4111002",
-		"1221102":
+	case "1121003", "1221014", "1221102", "1321001", "1321013", "1421010",
+		"1421012", "2111001", "2121001", "2311002", "4111002":
 		return true
 	default:
 		return false
@@ -256,7 +252,9 @@ func hasPerTurnAbilityNumber(number string) bool {
 
 func isPrayerAbilityNumber(number string) bool {
 	switch number {
-	case "1211001", "1221005", "1221015", "1411101", "1421009", "1521001", "1521014", "2111002", "2421011":
+	case "1211001", "1221005", "1221015", "1221106", "1221115", "1321101", "1321112",
+		"1411101", "1421009", "1421105", "1421112", "1521001", "1521014", "1611101",
+		"2111002", "2321104", "2421011", "3111102", "4011002":
 		return true
 	default:
 		return false
@@ -278,11 +276,13 @@ func hasUltimateAbilityNumber(number string) bool {
 func devourRequirementForNumber(number string) map[string]int {
 	switch number {
 	case "1111001":
-		return map[string]int{model.ElementFire: 3}
+		return Card1111001FireDragonBrilliant{}.DevourRequirement()
 	case "1321010":
-		return map[string]int{model.ElementAir: 3}
+		return Card1321010StormChimera{}.DevourRequirement()
+	case "1621003":
+		return Card1621003FearDemon{}.DevourRequirement()
 	case "1621010":
-		return map[string]int{model.ElementShadow: 4}
+		return Card1621010DemonLord{}.DevourRequirement()
 	default:
 		return nil
 	}
@@ -511,7 +511,11 @@ func canUseSkillForPurpose(card *model.Card, purpose skillPurpose) bool {
 	if h, ok := behaviorForNumber(card.Number).(SkillUsabilityBehavior); ok && h.HasActiveSkillUsability(instance) {
 		return h.CanUseForSkillPurpose(purpose)
 	}
-	return staticCanUseSkillForPurpose(card, traitsForCardNumber(card.Number), purpose)
+	traits := traitsForCardNumber(card.Number)
+	if h, ok := behaviorForNumber(card.Number).(DefenseOnlySkillBehavior); ok && h.HasActiveDefenseOnlySkill(instance) {
+		traits.defenseOnly = h.IsDefenseOnlySkill()
+	}
+	return staticCanUseSkillForPurpose(card, traits, purpose)
 }
 
 type DefenseOnlyBoostElementBehavior interface {
@@ -529,6 +533,9 @@ func defenseOnlyBoostElement(card *model.Card) string {
 
 func canBoostMainSpells(boost *model.Card, purpose skillPurpose, mainSpells []*CardInstance) bool {
 	for _, main := range mainSpells {
+		if !canSkillBeBoosted(main) {
+			return false
+		}
 		if element := defenseOnlyBoostElement(main.Card); element != "" {
 			if boost.Category != element || !isDefenseOnlySkill(boost) {
 				return false
@@ -558,7 +565,7 @@ func staticCanUseSkillForPurpose(card *model.Card, t cardTraits, purpose skillPu
 }
 
 func canSkillBeBoosted(skill *CardInstance) bool {
-	if skill == nil || skill.Card == nil || !skill.Card.IsSkill() {
+	if skill == nil || skill.Card == nil || !(skill.Card.IsSkill() || spellScrollUsesGenericCast(skill.Card)) {
 		return false
 	}
 	return !isSorcerySkill(skill.Card) && !traitsForCardNumber(skill.Card.Number).noBoosted
@@ -618,6 +625,9 @@ func ruleInfoForCard(card *model.Card) map[string]any {
 	}
 	if requirement := devourRequirementForNumber(card.Number); len(requirement) > 0 {
 		info["devour_requirement"] = requirement
+	}
+	if card.Number == "1621108" {
+		info["devour_card_requirement"] = Card1621108DemonChild{}.DevourCardRequirement()
 	}
 	if isSpellLikeCard(card) {
 		needsTarget := max(card.Attack, 0) > 0 || max(card.Power, 0) > 0

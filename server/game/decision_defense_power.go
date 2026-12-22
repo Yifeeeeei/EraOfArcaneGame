@@ -42,20 +42,25 @@ func (e *Engine) decisionDefenseWithOneShotBonuses(enemy *PlayerState, budget ma
 			if len(mains) == 0 {
 				return
 			}
+			for _, c := range boosts {
+				if !canBoostMainSpells(c.Card, skillPurposeDefenseBoost, mains) {
+					return
+				}
+			}
 			bonuses := e.allocateSpellPowerBonuses(enemy.PlayerID, mains, boosts, skillPurposeDefend, skillPurposeDefenseBoost, false)
 			power := 0
 			for _, c := range mains {
-				power += e.effectiveSkillPowerForPurposeWithData(enemy.PlayerID, c, nil, skillPurposeDefend, map[string]any{"stat": "power"}, bonuses)
+				power += e.effectiveSkillPowerForPurposeWithData(enemy.PlayerID, c, mains[0], skillPurposeDefend, map[string]any{"stat": "power"}, bonuses)
 			}
 			for _, c := range boosts {
-				power += e.effectiveSkillPowerForPurposeWithData(enemy.PlayerID, c, nil, skillPurposeDefenseBoost, map[string]any{"stat": "power"}, bonuses)
+				power += e.effectiveSkillPowerForPurposeWithData(enemy.PlayerID, c, mains[0], skillPurposeDefenseBoost, map[string]any{"stat": "power"}, bonuses)
 			}
 			best = max(best, power)
 			return
 		}
 		s := sources[index]
 		visit(index+1, mains, boosts, cost)
-		if s.main && (!e.isTeamGame() || len(mains) == 0) {
+		if s.main && len(mains) == 0 {
 			visit(index+1, append(mains, s.card), boosts, mergeElementCosts(cost, s.mainCost))
 		}
 		if s.boost {

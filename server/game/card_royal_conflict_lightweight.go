@@ -58,12 +58,19 @@ type Card3521101Gospel struct{ AlwaysActive }
 
 func (Card3521101Gospel) ID() string   { return "3521101" }
 func (Card3521101Gospel) Name() string { return "福音" }
-func (Card3521101Gospel) OnConsume(ctx *EffectContext) error {
+func (Card3521101Gospel) MatchesConsumption(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Target == nil || ctx.Target.Card == nil {
-		return nil
+		return false
 	}
 	consumedPlayer, _ := ctx.ExtraData["consumed_player"].(int)
 	if consumedPlayer != ctx.PlayerID || !ctx.Target.Card.IsCompanion() || ctx.Target.Card.Category != model.ElementLight {
+		return false
+	}
+	return true
+}
+
+func (b Card3521101Gospel) OnConsume(ctx *EffectContext) error {
+	if !b.MatchesConsumption(ctx) {
 		return nil
 	}
 	ctx.Engine.addTemporaryModifier(ctx.PlayerID, TemporaryModifier{
@@ -84,15 +91,18 @@ func (Card3421106RottingErosion) ID() string               { return "3421106" }
 func (Card3421106RottingErosion) Name() string             { return "腐朽侵蚀" }
 func (Card3421106RottingErosion) MasteryMax() int          { return 6 }
 func (Card3421106RottingErosion) MasteryThresholds() []int { return []int{3, 6} }
-func (Card3421106RottingErosion) OnMastery(ctx *EffectContext, level int) error {
+func (b Card3421106RottingErosion) OnMastery(ctx *EffectContext, level int) error {
 	if ctx == nil || ctx.Source == nil {
 		return nil
 	}
-	if level == 3 || level == 6 {
-		ctx.Source.PowerBonus++
-		ctx.Source.AttackBonus++
-	}
+	b.ApplyMasteryStats(ctx.Source, level)
 	return nil
+}
+func (Card3421106RottingErosion) ApplyMasteryStats(card *CardInstance, level int) {
+	if level == 3 || level == 6 {
+		card.PowerBonus++
+		card.AttackBonus++
+	}
 }
 func (Card3421106RottingErosion) OnSpellHit(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || !isOwnSpellHit(ctx) {
@@ -127,14 +137,16 @@ func enemySpellInstancesIncludingBound(e *Engine, playerID int) []*CardInstance 
 	if e == nil || playerID < 0 || playerID >= len(e.State.Players) {
 		return nil
 	}
-	opponent := e.State.Players[e.opponentID(playerID)]
-	if opponent == nil {
-		return nil
-	}
+	return e.combatSpellsForSeats(e.enemySeats(playerID))
+}
+
+func (e *Engine) combatSpellsForSeats(seats []int) []*CardInstance {
 	result := make([]*CardInstance, 0)
-	for _, skill := range e.ruleSources(opponent) {
-		if skill != nil && skill.Card != nil && skill.Card.IsSkill() && isCombatSpellCard(skill.Card) {
-			result = append(result, skill)
+	for _, seat := range seats {
+		for _, skill := range e.ruleSources(e.State.Players[seat]) {
+			if skill != nil && skill.Card != nil && skill.Card.IsSkill() && isCombatSpellCard(skill.Card) {
+				result = append(result, skill)
+			}
 		}
 	}
 	return result
@@ -162,6 +174,10 @@ type Card2621104DevotionContract struct{ AlwaysActive }
 
 func (Card2621104DevotionContract) ID() string   { return "2621104" }
 func (Card2621104DevotionContract) Name() string { return "献身契约" }
+func (Card2621104DevotionContract) MatchesSpellCast(ctx *EffectContext) bool {
+	return ctx.Target != nil && ctx.Target.Card != nil && isFriendlySpellCast(ctx) && hasCardTag(ctx.Target.Card, "代赎") && triggeredTurnAvailable(ctx.Source)
+}
+
 func (Card2621104DevotionContract) OnSpellCast(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Target == nil || ctx.Target.Card == nil {
 		return nil
@@ -169,10 +185,7 @@ func (Card2621104DevotionContract) OnSpellCast(ctx *EffectContext) error {
 	if !isFriendlySpellCast(ctx) || !hasCardTag(ctx.Target.Card, "代赎") || !useTriggeredTurn(ctx.Source) {
 		return nil
 	}
-	hero := ctx.Engine.State.Players[ctx.PlayerID].Hero
-	if hero != nil {
-		ctx.Engine.ApplyDamage(DamageRequest{Target: hero, Amount: 1, Kind: "devotion_contract", SourcePlayer: ctx.PlayerID, SourceKnown: true, Source: ctx.Source})
-	}
+	ctx.DealDamage(ctx.Engine.State.Players[ctx.PlayerID].Hero, 1)
 	ctx.Engine.drawCards(ctx.PlayerID, 1)
 	return nil
 }
@@ -222,8 +235,12 @@ const bloodGuMarkerStatus = "血蛊标记物"
 
 type Card2621103BloodGu struct{ AlwaysActive }
 
-func (Card2621103BloodGu) ID() string               { return "2621103" }
-func (Card2621103BloodGu) Name() string             { return "血蛊" }
+func (Card2621103BloodGu) ID() string   { return "2621103" }
+func (Card2621103BloodGu) Name() string { return "血蛊" }
+func (Card2621103BloodGu) MatchesDamage(ctx *EffectContext, event DamageEvent) bool {
+	return event.Target == ctx.Engine.playerHeroCard(ctx.PlayerID)
+}
+
 func (Card2621103BloodGu) DamageScope() DamageScope { return DamageFriendly }
 
 func (Card2621103BloodGu) OnDamaged(ctx *EffectContext, event DamageEvent) error {
@@ -269,6 +286,10 @@ type Card2521108CouncilJudgmentHammer struct{ AlwaysActive }
 
 func (Card2521108CouncilJudgmentHammer) ID() string   { return "2521108" }
 func (Card2521108CouncilJudgmentHammer) Name() string { return "议庭审判锤" }
+func (Card2521108CouncilJudgmentHammer) MatchesSpellCast(ctx *EffectContext) bool {
+	return ctx.Target != nil && isEnemySpellCast(ctx) && spellUsePurpose(ctx) == skillPurposeAttack && isCombatSpellCard(ctx.Target.Card) && triggeredTurnAvailable(ctx.Source)
+}
+
 func (Card2521108CouncilJudgmentHammer) OnSpellCast(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Target == nil || ctx.Target.Card == nil {
 		return nil
@@ -373,12 +394,16 @@ type Card1521111CouncilConsul struct{ AlwaysActive }
 
 func (Card1521111CouncilConsul) ID() string   { return "1521111" }
 func (Card1521111CouncilConsul) Name() string { return "议庭执政官" }
-func (Card1521111CouncilConsul) OnUnitEnter(ctx *EffectContext) error {
+func (Card1521111CouncilConsul) MatchesUnitEntry(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Engine == nil || ctx.Target == nil || ctx.Target.Card == nil || ctx.ExtraData == nil {
-		return nil
+		return false
 	}
 	enteredPlayer, _ := ctx.ExtraData["entered_player"].(int)
-	if enteredPlayer != ctx.OpponentID || !ctx.Target.Card.IsCompanion() {
+	return enteredPlayer == ctx.OpponentID && ctx.Target.Card.IsCompanion()
+}
+
+func (b Card1521111CouncilConsul) OnUnitEnter(ctx *EffectContext) error {
+	if !b.MatchesUnitEntry(ctx) {
 		return nil
 	}
 	addGeneratedCardsToPlayerDeck(ctx, ctx.OpponentID, jiuxiaoMarkNumber, 3)
@@ -389,12 +414,16 @@ type Card4011101PureSpiritOshis struct{ AlwaysActive }
 
 func (Card4011101PureSpiritOshis) ID() string   { return "4011101" }
 func (Card4011101PureSpiritOshis) Name() string { return "纯净灵体 奥希斯" }
-func (Card4011101PureSpiritOshis) OnCardEnter(ctx *EffectContext) error {
+func (Card4011101PureSpiritOshis) MatchesCardEntry(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Engine == nil || ctx.Target == nil || ctx.Target.Card == nil || ctx.ExtraData == nil {
-		return nil
+		return false
 	}
 	enteredPlayer, _ := ctx.ExtraData["entered_player"].(int)
-	if enteredPlayer != ctx.PlayerID || ctx.Target.Card.Category == model.ElementArcane {
+	return enteredPlayer == ctx.PlayerID && ctx.Target.Card.Category != model.ElementArcane
+}
+
+func (b Card4011101PureSpiritOshis) OnCardEnter(ctx *EffectContext) error {
+	if !b.MatchesCardEntry(ctx) {
 		return nil
 	}
 	for _, skill := range friendlySpellInstancesIncludingBound(ctx.Engine, ctx.PlayerID) {
@@ -430,71 +459,6 @@ func friendlySpellInstancesIncludingBound(e *Engine, playerID int) []*CardInstan
 		}
 	}
 	return result
-}
-
-type Card3611102ClawOfErebos struct{ AlwaysActive }
-
-func (Card3611102ClawOfErebos) ID() string   { return "3611102" }
-func (Card3611102ClawOfErebos) Name() string { return "厄瑞波斯之爪" }
-func (Card3611102ClawOfErebos) ValidateSkillLearn(ctx *EffectContext, skill *CardInstance) error {
-	if ctx == nil || ctx.Engine == nil || enemyWeakenedSpellCount(ctx.Engine, ctx.PlayerID) >= 3 {
-		return nil
-	}
-	return fmt.Errorf("敌方需要有三个及以上虚弱法术才能学习厄瑞波斯之爪")
-}
-func (Card3611102ClawOfErebos) ModifyIntrinsicSpellStats(ctx *EffectContext, stats *SpellStats) {
-	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Source.Card == nil || ctx.Source.Card.Number != "3611102" {
-		return
-	}
-	stats.PowerBonus += enemySkillSlotWeakenedSpellLayers(ctx.Engine, ctx.PlayerID)
-}
-func (Card3611102ClawOfErebos) OnSpellCast(ctx *EffectContext) error {
-	if !isSpellBeingCast(ctx) {
-		return nil
-	}
-	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Source.Card == nil || ctx.Source.Card.Number != "3611102" || !isFriendlySpellCast(ctx) {
-		return nil
-	}
-	candidates := ctx.Engine.enemySkills(ctx.PlayerID, canInstanceBeWeakened)
-	if len(candidates) == 0 {
-		return nil
-	}
-	maxSelect := min(3, len(candidates))
-	ctx.Engine.SetPendingAction(ctx.PlayerID, "claw_of_erebos_weaken",
-		"厄瑞波斯之爪:使最多3个不同的敌方法术虚弱1", candidates, 0, maxSelect,
-		func(selected []string) {
-			seen := map[string]bool{}
-			for _, id := range selected {
-				if seen[id] {
-					continue
-				}
-				seen[id] = true
-				for _, skill := range ctx.Engine.ruleSources(ctx.Engine.State.Players[ctx.OpponentID]) {
-					if skill != nil && skill.InstanceID == id && canInstanceBeWeakened(skill) {
-						ctx.Engine.addStatus(skill, StatusWeaken, 1)
-						break
-					}
-				}
-			}
-		})
-	return nil
-}
-
-func enemySkillSlotWeakenedSpellLayers(e *Engine, playerID int) int {
-	if e == nil || playerID < 0 || playerID >= len(e.State.Players) {
-		return 0
-	}
-	total := 0
-	opponent := e.State.Players[e.opponentID(playerID)]
-	if opponent == nil {
-		return 0
-	}
-	for _, skill := range e.ruleSources(opponent) {
-		if skill != nil && skill.Card != nil && isCombatSpellCard(skill.Card) && skill.Statuses[StatusWeaken] > 0 && e.hasEffectiveStatus(skill, StatusWeaken) {
-			total += skill.Statuses[StatusWeaken]
-		}
-	}
-	return total
 }
 
 type Card3621102Retribution struct{ AlwaysActive }
@@ -758,9 +722,6 @@ var _ SkillUsePermissionModifier = Card3511102LastStandLight{}
 var _ IntrinsicSpellStatModifier = Card3511102LastStandLight{}
 var _ OnUnitEnterBehavior = Card1521111CouncilConsul{}
 var _ OnCardEnterBehavior = Card4011101PureSpiritOshis{}
-var _ SkillLearnPermissionModifier = Card3611102ClawOfErebos{}
-var _ IntrinsicSpellStatModifier = Card3611102ClawOfErebos{}
-var _ OnSpellCastBehavior = Card3611102ClawOfErebos{}
 var _ SkillContributionModifier = Card3621102Retribution{}
 var _ OnUseItemBehavior = Card2521107PanaceaP{}
 var _ OnUseItemBehavior = Card2121110OfferingTorch{}
@@ -768,23 +729,4 @@ var _ OnUseItemBehavior = Card2121101LavafortAshes{}
 
 func (Card3321107HeldBreath) HasActiveSpellStatModifier(card *CardInstance) bool {
 	return abilityDurationActive(card)
-}
-
-func enemyWeakenedSpellCount(e *Engine, playerID int) int {
-	count := 0
-	for _, skill := range e.ruleSources(e.State.Players[e.opponentID(playerID)]) {
-		if skill.Card != nil && isCombatSpellCard(skill.Card) && e.hasEffectiveStatus(skill, StatusWeaken) {
-			count++
-		}
-	}
-	return count
-}
-func combatSpellCount(e *Engine, playerID int) int {
-	count := 0
-	for _, skill := range e.ruleSources(e.State.Players[playerID]) {
-		if skill.Card != nil && isCombatSpellCard(skill.Card) {
-			count++
-		}
-	}
-	return count
 }

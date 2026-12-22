@@ -4,34 +4,47 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"eraofarcane/cards"
 	"eraofarcane/game"
+	"eraofarcane/model"
 	"time"
 )
 
-func (rm *RoomManager) CreateTutorialRoom() (*Room, string, error) {
+type tutorialSeat struct {
+	owner, lesson string
+	deck          *model.Deck
+}
+
+func (rm *RoomManager) CreateTutorialRoom(lesson string) (*Room, string, string, error) {
+	human, opponent, err := game.LessonDecks(lesson)
+	if err != nil {
+		return nil, "", "", err
+	}
 	var token [16]byte
 	if _, err := rand.Read(token[:]); err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	owner := "learner_" + hex.EncodeToString(token[:])
-	r := rm.createRoomWithTutorialOwner(false, owner)
-	_, deck := game.TutorialDecks()
-	r.mu.Lock()
-	r.Players[1] = &RoomPlayer{ID: "lesson_opponent_" + r.ID, Name: "教学对手 · 巴特尔", Deck: deck, IsConnected: true, IsBot: true}
-	r.mu.Unlock()
-	r.LogRoomEvent("tutorial_room_created", map[string]any{"lesson_id": game.TutorialLessonID})
-	return r, owner, nil
+	seat := &tutorialSeat{owner: owner, lesson: lesson, deck: human}
+	r := rm.createConfiguredRoom(game.ModeDuel, false, seat, &RoomPlayer{
+		ID: "lesson_opponent", Name: "教学对手 · " + cards.PlayableCardDB[opponent.HeroID].Name, Deck: opponent, IsConnected: true, IsBot: true,
+	})
+	if r == nil {
+		return nil, "", "", ErrRoomCapacity
+	}
+	r.LogRoomEvent("tutorial_room_created", map[string]any{"lesson_id": lesson})
+	return r, owner, human.ToDeckCode(), nil
 }
 
 func (r *Room) IsTutorial() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.tutorialPlayerID != ""
+	return r.tutorial != nil
 }
 
 func (r *Room) startTutorial() {
 	r.mu.Lock()
-	if r.isFinished || r.botCancel != nil || r.Engine == nil {
+	if r.closed || r.isFinished || r.botCancel != nil || r.Engine == nil {
 		r.mu.Unlock()
 		return
 	}

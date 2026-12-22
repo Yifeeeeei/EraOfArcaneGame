@@ -265,6 +265,10 @@ func TestEverySupportedCardHasRunnablePrimaryAction(t *testing.T) {
 						)
 					}
 					targetID := engine.State.Players[1].Hero.InstanceID
+					if card.Number == "4311003" && trigger.typ == TriggerUltimate {
+						placeUnit(cards.PlayableCardDB["1021001"], 0, 0, 0, engine)
+						placeUnit(cards.PlayableCardDB["1021001"], 1, 0, 0, engine)
+					}
 					if card.Number == "4611002" && trigger.typ == TriggerUltimate {
 						target := NewCardInstance(cards.PlayableCardDB["1011002"], 0, engine.State.TurnNumber)
 						target.IsHorizontal = false
@@ -401,6 +405,9 @@ func TestEverySupportedCardHasRunnablePrimaryAction(t *testing.T) {
 						fuel := placeUnit(cards.PlayableCardDB["1621101"], 0, 0, 0, engine)
 						setElementsGain(fuel, map[string]int{})
 					}
+					if card.Number == "3621010" {
+						placeUnit(cards.PlayableCardDB["1621016"], 0, 0, 0, engine)
+					}
 					setAllElements(ps, 99)
 					err := engine.HandleAction(0, ActionMessage{
 						Action: "cast_spell",
@@ -471,6 +478,9 @@ func TestEverySupportedCardHasRunnablePrimaryAction(t *testing.T) {
 						ps.Skills[0] = readySkill(cards.PlayableCardDB["3121001"], 0)
 						ps.Skills[1] = readySkill(cards.PlayableCardDB["3121002"], 0)
 					}
+					if card.Number == "2521005" {
+						engine.addToGraveyard(0, NewCardInstance(cards.PlayableCardDB["1521005"], 0, engine.State.TurnNumber))
+					}
 					if card.Number == "2521102" {
 						counter := NewCardInstance(cards.PlayableCardDB["2021113"], 1, engine.State.TurnNumber)
 						counter.IsSetCounter = true
@@ -500,12 +510,8 @@ func TestEverySupportedCardHasRunnablePrimaryAction(t *testing.T) {
 						data["sacrifice_id"] = sacrifice.InstanceID
 					}
 					if card.Number == "2421105" {
-						first := NewCardInstance(cards.PlayableCardDB["1401101"], 0, engine.State.TurnNumber)
-						first.Position = &Position{Col: 0, Row: 0}
-						ps.Units[0][0] = first
-						second := NewCardInstance(cards.PlayableCardDB["1421001"], 0, engine.State.TurnNumber)
-						second.Position = &Position{Col: 2, Row: 0}
-						ps.Units[2][0] = second
+						placeUnit(cards.PlayableCardDB["1401101"], 0, 0, 0, engine)
+						placeUnit(cards.PlayableCardDB["1421001"], 0, 2, 0, engine)
 					}
 					if card.Number == "2521111" {
 						support := NewCardInstance(cards.PlayableCardDB["1021001"], 0, engine.State.TurnNumber)

@@ -3,6 +3,10 @@ package game
 import "eraofarcane/model"
 
 func (e *Engine) recordSpellCast(playerID int, skill *CardInstance) {
+	e.recordSpellUse(playerID, skill, true)
+}
+
+func (e *Engine) recordSpellUse(playerID int, skill *CardInstance, main bool) {
 	if e == nil || skill == nil || skill.Card == nil || playerID < 0 || playerID >= len(e.State.Players) {
 		return
 	}
@@ -18,7 +22,8 @@ func (e *Engine) recordSpellCast(playerID int, skill *CardInstance) {
 	}
 	ps.SpellsCastThisTurn[skill.Card.Category]++
 	ps.SpellsCastByNumberThisTurn[skill.Card.Number]++
-	if skill.Card.Category == model.ElementWater && isCombatSpellCard(skill.Card) && spellUsePaymentTotal(skill) < 3 {
+	// Water Mirror explicitly remembers only the main spell in a boosted cast.
+	if main && skill.Card.Category == model.ElementWater && isCombatSpellCard(skill.Card) && spellUsePaymentTotal(skill) < 3 {
 		ps.LastLowCostWaterSpell = e.cloneVirtualSpell(skill, playerID, e.State.TurnNumber)
 	}
 }

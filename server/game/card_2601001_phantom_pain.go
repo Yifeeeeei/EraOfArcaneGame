@@ -6,6 +6,10 @@ func (Card2601001PhantomPain) ID() string { return "2601001" }
 
 func (Card2601001PhantomPain) Name() string { return "幻痛" }
 
+func (Card2601001PhantomPain) MatchesSpellBattle(ctx *EffectContext) bool {
+	return boolFromData(ctx.ExtraData, "defense_success") && ctx.ExtraData["defender"] != ctx.PlayerID && triggeredTurnAvailable(ctx.Source)
+}
+
 func (Card2601001PhantomPain) OnDefend(ctx *EffectContext) error {
 	success, _ := ctx.ExtraData["defense_success"].(bool)
 	defender, _ := ctx.ExtraData["defender"].(int)

@@ -2,6 +2,7 @@ package game
 
 import (
 	"eraofarcane/model"
+	"fmt"
 )
 
 type Card3121103PrayerFlame struct{ AlwaysActive }
@@ -43,13 +44,13 @@ const prayerFlameMarkerStatus = "祈祷之焰标记物"
 
 func prayerFlameHasSummonTarget(e *Engine, playerID int, markers int) bool {
 	return markers > 0 && len(e.friendlyHandCards(playerID, func(card *CardInstance) bool {
-		return isFireCompanionWithEntryCostAtMost(card, markers)
-	})) > 0 && len(e.friendlyEmptyUnitPositions(playerID)) > 0
+		return isFireCompanionWithEntryCostAtMost(card, markers) && e.canEffectEntry(playerID, card, nil, nil)
+	})) > 0
 }
 
 func openPrayerFlameSummonPrompt(ctx *EffectContext, markers int) {
 	candidates := ctx.Engine.friendlyHandCards(ctx.PlayerID, func(card *CardInstance) bool {
-		return isFireCompanionWithEntryCostAtMost(card, markers)
+		return isFireCompanionWithEntryCostAtMost(card, markers) && ctx.Engine.canEffectEntry(ctx.PlayerID, card, nil, nil)
 	})
 	if len(candidates) == 0 {
 		return
@@ -57,22 +58,18 @@ func openPrayerFlameSummonPrompt(ctx *EffectContext, markers int) {
 	ctx.Engine.SetPendingAction(ctx.PlayerID, "prayer_flame_summon_card",
 		"祈祷之焰:选择1个火焰伙伴免费召唤", candidates, 1, 1,
 		func(selected []string) {
-			cardID := firstSelected(selected)
-			positions := ctx.Engine.friendlyEmptyUnitPositions(ctx.PlayerID)
-			if len(positions) == 0 {
-				return
-			}
-			ctx.Engine.SetPendingAction(ctx.PlayerID, "prayer_flame_summon_position",
-				"祈祷之焰:选择召唤位置", positions, 1, 1,
-				func(posSelected []string) {
-					pos, ok := positionFromSelectionID(firstSelected(posSelected))
-					if !ok {
-						return
+			e := ctx.Engine
+			card := e.findFriendlyHandCard(ctx.PlayerID, firstSelected(selected))
+			e.chooseEffectEntry(ctx.PlayerID, card, nil, nil, "prayer_flame_summon_position",
+				"祈祷之焰:选择召唤位置", func(pos Position, materials []*CardInstance) error {
+					if e.findFriendlyHandCard(ctx.PlayerID, card.InstanceID) != card || !isFireCompanionWithEntryCostAtMost(card, ctx.Source.Statuses[prayerFlameMarkerStatus]) {
+						return fmt.Errorf("标记不足或伙伴已离开手牌")
 					}
-					card := summonCardFreeFromHandOrDeckAtPosition(ctx, cardID, pos)
-					if card != nil {
-						delete(ctx.Source.Statuses, prayerFlameMarkerStatus)
-					}
+					e.removeFriendlyHandCard(ctx.PlayerID, card.InstanceID)
+					delete(ctx.Source.Statuses, prayerFlameMarkerStatus)
+					deaths := e.spendEntryDevour(ctx.PlayerID, materials)
+					e.commitHandCompanionEntry(ctx.PlayerID, card, pos, nil, deaths...)
+					return nil
 				})
 		})
 }

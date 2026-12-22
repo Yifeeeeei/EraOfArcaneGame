@@ -36,62 +36,41 @@ func calculateElementPaymentWithOptions(available map[string]int, cost map[strin
 		remainingCost[elem] += amount
 	}
 
-	for _, elem := range model.AllElements {
-		if elem == model.ElementArcane {
-			continue
-		}
-		amount := remainingCost[elem]
-		if amount <= 0 {
-			continue
-		}
-
-		pay := min(remainingAvailable[elem], amount)
+	spend := func(resource, required string) {
+		pay := min(remainingAvailable[resource], remainingCost[required])
 		if pay > 0 {
-			payment[elem] += pay
-			remainingAvailable[elem] -= pay
-			remainingCost[elem] -= pay
+			payment[resource] += pay
+			remainingAvailable[resource] -= pay
+			remainingCost[required] -= pay
 		}
 	}
 
+	// Flexible light costs can use any leftover color. Reserve arcane and
+	// rainbow light for costs that cannot be paid with those other colors.
 	for _, elem := range model.AllElements {
-		if elem == model.ElementArcane {
+		if elem == model.ElementArcane || (lightCostWildcard && elem == model.ElementLight) {
 			continue
 		}
-		amount := remainingCost[elem]
-		if amount <= 0 {
+		spend(elem, elem)
+	}
+	for _, elem := range model.AllElements {
+		if elem == model.ElementArcane || (lightCostWildcard && elem == model.ElementLight) {
 			continue
 		}
-
-		pay := min(remainingAvailable[model.ElementArcane], amount)
-		if pay > 0 {
-			payment[model.ElementArcane] += pay
-			remainingAvailable[model.ElementArcane] -= pay
-			remainingCost[elem] -= pay
+		spend(model.ElementArcane, elem)
+		if lightWildcard && elem != model.ElementLight {
+			spend(model.ElementLight, elem)
 		}
-		if remainingCost[elem] > 0 && lightWildcard && elem != model.ElementLight {
-			pay := min(remainingAvailable[model.ElementLight], remainingCost[elem])
-			if pay > 0 {
-				payment[model.ElementLight] += pay
-				remainingAvailable[model.ElementLight] -= pay
-				remainingCost[elem] -= pay
-			}
-		}
-		if remainingCost[elem] > 0 && !(lightCostWildcard && elem == model.ElementLight) {
+		if remainingCost[elem] > 0 {
 			return nil, false
 		}
 	}
 
 	if lightCostWildcard && remainingCost[model.ElementLight] > 0 {
+		spend(model.ElementLight, model.ElementLight)
+		spend(model.ElementArcane, model.ElementLight)
 		for _, elem := range model.AllElements {
-			if elem == model.ElementArcane || elem == model.ElementLight {
-				continue
-			}
-			pay := min(remainingAvailable[elem], remainingCost[model.ElementLight])
-			if pay > 0 {
-				payment[elem] += pay
-				remainingAvailable[elem] -= pay
-				remainingCost[model.ElementLight] -= pay
-			}
+			spend(elem, model.ElementLight)
 			if remainingCost[model.ElementLight] <= 0 {
 				break
 			}
@@ -101,31 +80,14 @@ func calculateElementPaymentWithOptions(available map[string]int, cost map[strin
 		}
 	}
 
-	arcaneCost := remainingCost[model.ElementArcane]
-	if arcaneCost > 0 {
-		pay := min(remainingAvailable[model.ElementArcane], arcaneCost)
-		if pay > 0 {
-			payment[model.ElementArcane] += pay
-			remainingAvailable[model.ElementArcane] -= pay
-			arcaneCost -= pay
-		}
-	}
-
+	spend(model.ElementArcane, model.ElementArcane)
 	for _, elem := range model.AllElements {
-		if arcaneCost <= 0 {
+		if remainingCost[model.ElementArcane] <= 0 {
 			break
 		}
-		if elem == model.ElementArcane {
-			continue
-		}
-		pay := min(remainingAvailable[elem], arcaneCost)
-		if pay > 0 {
-			payment[elem] += pay
-			remainingAvailable[elem] -= pay
-			arcaneCost -= pay
-		}
+		spend(elem, model.ElementArcane)
 	}
-	if arcaneCost > 0 {
+	if remainingCost[model.ElementArcane] > 0 {
 		return nil, false
 	}
 

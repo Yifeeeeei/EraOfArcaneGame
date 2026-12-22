@@ -2,12 +2,15 @@ package main
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"reflect"
 	"regexp"
+	"slices"
 	"testing"
 
 	"eraofarcane/cards"
+	"eraofarcane/match"
 	"eraofarcane/model"
 )
 
@@ -41,6 +44,9 @@ func TestPackagedRecipesMatchCurrentPlayablePool(t *testing.T) {
 		}
 		if r.Reason == "" && err != nil {
 			t.Errorf("player recipe %s is no longer legal: %v", r.ID, err)
+		}
+		if r.Reason == "" && err == nil {
+			checkPublishedRecipe(t, r, deck)
 		}
 		if r.Reason != "" && err == nil {
 			t.Errorf("recipe %s is now legal; re-sync to make it available", r.ID)
@@ -77,5 +83,39 @@ func TestPackagedRecipesMatchCurrentPlayablePool(t *testing.T) {
 	}
 	if !reflect.DeepEqual(regenerated, snapshot) {
 		t.Fatal("sync must preserve the selected recipes and keep rejected decks out of the playable list")
+	}
+}
+
+// A published recipe must work in its advertised room and list exactly the
+// cards it can generate. Player-created codes can still omit the extra deck.
+func checkPublishedRecipe(t *testing.T, r recipe, deck *model.Deck) {
+	t.Helper()
+	latest := 0
+	for _, version := range r.Version {
+		latest = max(latest, slices.Index(cards.SupportedVersionNames, version))
+	}
+	if err := match.ValidateDeckVersion(deck, cards.SupportedVersionNames[latest]); err != nil {
+		t.Errorf("%s: %v", r.ID, err)
+	}
+
+	generated := map[string]bool{}
+	pending := slices.Concat([]string{deck.HeroID}, deck.MainDeck, deck.SkillPool)
+	for len(pending) > 0 {
+		id := pending[0]
+		pending = pending[1:]
+		card := cards.PlayableCardDB[id]
+		if card == nil {
+			t.Fatalf("%s: unknown generated card %s", r.ID, id)
+		}
+		for _, child := range card.Spawns {
+			if !generated[child] {
+				generated[child] = true
+				pending = append(pending, child)
+			}
+		}
+	}
+	want := slices.Sorted(maps.Keys(generated))
+	if got := slices.Sorted(slices.Values(deck.ExtraDeck)); !slices.Equal(got, want) {
+		t.Errorf("%s: extra deck %v, expected %v from card definitions", r.ID, got, want)
 	}
 }

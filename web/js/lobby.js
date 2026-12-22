@@ -11,6 +11,25 @@
         return Object.hasOwn(modeNames, params.get('mode')) ? params.get('mode') : params.has('room') ? 'multiplayer' : '';
       }
       const mode = ref(modeFromURL());
+      const savedMatches = ref(ArcaneMatchSessions.list());
+      const lessons = ArcaneTutorial.lessons;
+      const completedLessons = ref([]);
+      const lessonIndex = ref(0);
+      const lesson = computed(() => lessons[lessonIndex.value]);
+      function onPageShow(event) {
+        if (!event.persisted) return;
+        savedMatches.value = ArcaneMatchSessions.list();
+        refreshLessons();
+      }
+      function refreshLessons() {
+        completedLessons.value = lessons.filter(l => ArcaneTutorial.completed(l.id)).map(l => l.id);
+        lessonIndex.value = Math.max(0, lessons.findIndex(l => !completedLessons.value.includes(l.id)));
+      }
+      function chooseLesson(index) {
+        lessonIndex.value = index;
+        error.value = '';
+      }
+      refreshLessons();
       const modeTitle = computed(() => modeNames[mode.value]);
       function openMode(next) {
         if (busy.value || next && !Object.hasOwn(modeNames, next)) return;
@@ -19,14 +38,37 @@
         else { url.searchParams.delete('mode'); url.searchParams.delete('room'); }
         history.pushState(null, '', url);
         mode.value = next;
+        window.ArcaneAudio?.play(next ? 'draw' : 'discard', { volume: 0.65 });
         error.value = '';
         window.scrollTo(0, 0);
       }
       function onPopState() { mode.value = modeFromURL(); error.value = ''; }
-      const savedMatches = ref(ArcaneMatchSessions.list());
       const soloOpponents = ArcaneBotProfiles;
       const selectedSoloId = ref(soloOpponents[0].id);
       const roomMode = ref("1v1");
+      const customRoom = ref("");
+      const options = ref(null);
+      const version = ref("");
+      const turnSeconds = ref(0);
+      const disconnectSeconds = ref(0);
+      const optionsError = ref("");
+      const selectedRoom = computed(() => rooms.value.find(room => room.id === joinRoomID.value));
+      const versionsIncluded = computed(() => {
+        const list = options.value?.versions || [];
+        return list.slice(0, list.indexOf(version.value) + 1).join("、");
+      });
+      watch(roomMode, mode => { disconnectSeconds.value = mode === "2v2" ? 90 : 0; });
+      async function loadOptions() {
+        if (options.value) return;
+        optionsError.value = "";
+        try {
+          const config = await UI.request("/api/room/options");
+          version.value = config.versions.at(-1);
+          options.value = config;
+        } catch {
+          optionsError.value = "房间设置读取失败";
+        }
+      }
       const selectedSoloOpponent = computed(() =>
         soloOpponents.find((opponent) => opponent.id === selectedSoloId.value),
       );
@@ -34,17 +76,8 @@
         ArcaneMatchSessions.remove(seat.room, seat.player_id);
         savedMatches.value = ArcaneMatchSessions.list();
       }
-      async function resumeMatch(seat) {
-        try {
-          const response = await fetch('/api/room/info?id=' + encodeURIComponent(seat.room));
-          if (response.status === 404) {
-            forgetMatch(seat);
-            error.value = '房间已不存在，服务器重启后对局无法恢复。';
-            return;
-          }
-          if (!response.ok) throw Error('无法确认房间状态，请稍后重试');
-          location.href = ArcaneMatchSessions.url(seat);
-        } catch (e) { error.value = e.message; }
+      function resumeMatch(seat) {
+        location.href = ArcaneMatchSessions.url({...seat, resume:true});
       }
       const playerName = ref(""),
         decks = ref([]),
@@ -58,9 +91,16 @@
         ),
         loadingRooms = ref(false),
         roomError = ref(""),
+        joinError = ref(""),
         deckExpanded = ref(false),
         inspect = ref(null),
         showPreconstructed = ref(false);
+      const url = new URL(location.href);
+      if (url.searchParams.get('notice') === 'seat_expired') {
+        error.value = '原席位已过期，请重新加入房间。';
+        url.searchParams.delete('notice');
+        history.replaceState(history.state, '', url);
+      }
       let timer;
       let store;
       try {
@@ -139,7 +179,7 @@
           busy.value = false;
         }
       }
-      async function validate() {
+      async function validate(limit) {
         if (!playerName.value.trim()) {
           error.value = "请输入玩家名称";
           document.querySelector("#player-name").focus();
@@ -152,44 +192,43 @@
         await UI.request("/api/deck/validate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ deck_code: selectedDeck.value.code }),
+          body: JSON.stringify({ deck_code: selectedDeck.value.code, version: limit || undefined }),
         });
         saveName();
         return true;
       }
       function enter(options = {}) {
-        const p = new URLSearchParams({
+        const seat = {
           room: joinRoomID.value,
-          player_id:
-            "p_" +
-            Date.now().toString(36) +
-            "_" +
-            Math.random().toString(36).slice(2, 9),
+          player_id: ArcaneMatchSessions.newPlayerID(),
           player_name: playerName.value || "观战者",
-        });
-        if (options.spectator) p.set("role", "spectator");
-        else p.set("deck_code", selectedDeck.value.code);
-        if (options.testMode) p.set("test_mode", "1");
-        location.href = "/game.html?" + p;
+        };
+        if (options.spectator) seat.role = "spectator";
+        else seat.deck_code = selectedDeck.value.code;
+        if (options.testMode) seat.test_mode = "1";
+        location.href = ArcaneMatchSessions.url(seat);
       }
       async function joinRoom(options = {}) {
         if (busy.value) return;
         error.value = "";
-        if (!joinRoomID.value) {
-          error.value = "请输入房间号";
+        joinError.value = "";
+        if (!/^[0-9]{4}$/.test(joinRoomID.value)) {
+          joinError.value = "请输入四位房间号";
           return;
         }
         busy.value = true;
         try {
-          if (options.spectator || (await validate())) enter(options);
+          const room = await UI.request("/api/room/info?id=" + encodeURIComponent(joinRoomID.value));
+          if (options.spectator || (await validate(room.version))) enter({...options, testMode:room.test_mode});
         } catch (e) {
-          error.value = e.message;
+          joinError.value = e.message === "room not found" ? "未找到房间，请核对房间号" : e.message;
         } finally {
           busy.value = false;
         }
       }
       async function createRoom(solo = false) {
         if (busy.value) return;
+        joinError.value = "";
         error.value = "";
         busy.value = true;
         try {
@@ -197,11 +236,19 @@
             error.value = "请选择 AI 对手";
             return;
           }
-          if (!(await validate())) return;
+          if (!solo && !options.value) return;
+          if (!solo && customRoom.value && !/^[1-9][0-9]{3}$/.test(customRoom.value)) {
+            error.value = "房间号须为 1000 至 9999，留空可随机生成";
+            return;
+          }
+          if (!(await validate(solo ? "" : version.value))) return;
           const room = await UI.request(solo ? "/api/solo/create" : "/api/room/create", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(solo ? { profile: selectedSoloOpponent.value.id } : { mode: roomMode.value }),
+            body: JSON.stringify(solo ? { profile: selectedSoloOpponent.value.id } : {
+              mode: roomMode.value, room_id: customRoom.value, version: version.value,
+              turn_seconds: turnSeconds.value, disconnect_seconds: disconnectSeconds.value,
+            }),
           });
           joinRoomID.value = room.room_id;
           enter();
@@ -217,8 +264,8 @@
         error.value = '';
         try {
           saveName();
-          const room = await UI.request('/api/tutorial/create', {method:'POST'});
-          location.href = '/game.html?' + new URLSearchParams({room:room.room_id,player_id:room.player_id,player_name:playerName.value || '新旅法师',deck_code:room.deck_code});
+          const room = await UI.request(ArcaneTutorial.lessonURL(lesson.value.id), {method:'POST'});
+          location.href = ArcaneMatchSessions.url({room:room.room_id,player_id:room.player_id,player_name:playerName.value || '新旅法师',deck_code:room.deck_code});
         } catch (e) { error.value = e.message; }
         finally { busy.value = false; }
       }
@@ -251,7 +298,8 @@
         }
       }
       onMounted(async () => {
-        if (mode.value === 'multiplayer') refreshRooms();
+        window.addEventListener('pageshow', onPageShow);
+        if (mode.value === 'multiplayer') { loadOptions(); refreshRooms(); }
         timer = setInterval(() => {
           if (mode.value === 'multiplayer' && !document.hidden) refreshRooms();
         }, 10000);
@@ -265,14 +313,18 @@
         }
       });
       onUnmounted(() => {
+        window.removeEventListener('pageshow', onPageShow);
         clearInterval(timer);
         document.removeEventListener("keydown", onKey);
         window.removeEventListener("storage", onStorage);
         window.removeEventListener('popstate', onPopState);
       });
-      watch(mode, value => { if (value === 'multiplayer') refreshRooms(); });
+      watch(mode, value => {
+        if (value === 'multiplayer') { loadOptions(); refreshRooms(); }
+        if (value === 'tutorial') refreshLessons();
+      });
       return {
-        mode, modeTitle, openMode,
+        mode, modeTitle, openMode, lessons, lesson, lessonIndex, chooseLesson, completedLessons,
         savedMatches, resumeMatch, forgetMatch,
         crest: UI.crest,
         image: UI.image,
@@ -285,7 +337,8 @@
         selectedDeck,
         soloOpponents,
         selectedSoloId,
-        roomMode,
+        roomMode, customRoom, options, version, versionsIncluded, turnSeconds, disconnectSeconds,
+        optionsError, loadOptions, selectedRoom, roomRules: ArcaneRoomUI.rules,
         selectedSoloOpponent,
         selectedSoloHero,
         selectedHero,
@@ -296,7 +349,7 @@
         rooms,
         joinRoomID,
         loadingRooms,
-        roomError,
+        roomError, joinError,
         deckExpanded,
         inspect,
         showPreconstructed,

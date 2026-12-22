@@ -5,6 +5,41 @@ import (
 	"sort"
 )
 
+// The starter deck carries items absent from the regular Dawn list.
+func (d dawnPosition) addExpeditionMoves(moves *dawnMoves) {
+	for _, c := range d.You.Hand {
+		if c == nil {
+			continue
+		}
+		switch c.Number {
+		case "2521001":
+			if score := d.bestAlly(func(u *card) int { return d.healValue(u, 2) }); score > 0 && d.options[c.ID].CanUseItem {
+				moves.add(action("use_item", map[string]any{"instance_id": c.ID}), c.Cost, score+20, "生命药剂回复伤势")
+			}
+		case "2521006":
+			if c.CanPlace && d.nextLight < 9 {
+				moves.add(action("equip", map[string]any{"instance_id": c.ID}), c.Cost, 776, "绿玉权杖补光负载")
+			}
+		case "2521008":
+			for _, target := range d.options[c.ID].Targets {
+				if d.Opponent.Hero == nil || target.InstanceID != d.Opponent.Hero.ID {
+					continue
+				}
+				move := dawnCast(c, target, nil, nil)
+				move.Action = "use_item"
+				moves.add(move, target.Cost, d.damageValue(target.Impacts).attackPriority(), "惩戒之箭越过前排")
+			}
+		}
+	}
+	if skill := dawnFind(d.You.Skills, dawnMissile); d.dawn == nil && skill != nil && skill.Horizontal && d.options[skill.ID].CanCastAfterReset && d.payable(d.options[skill.ID].UseCost) {
+		for _, c := range d.You.units() {
+			if c.Number == dawnSunwheel && d.options[c.ID].CanUltimate {
+				moves.add(dawnAbility(c, "ultimate"), nil, 715, "日轮法师重置光铸飞弹")
+			}
+		}
+	}
+}
+
 func (d dawnPosition) addItemMoves(moves *dawnMoves) {
 	if score := d.resetAttackAfter(nil); score > 0 {
 		for _, c := range d.You.units() {
@@ -329,6 +364,9 @@ func (d dawnPosition) choiceValue(c *card, raw map[string]any, fallback int) int
 		}
 		return score
 	case "permanent_skill_buff_target", "ember_witch_power", "reset_skill", "panacea_reset":
+		if d.Adventure.Node != "" && pa.Type == "reset_skill" && d.dawn == nil && u.Number == dawnMissile && u.Horizontal {
+			return 1900
+		}
 		if u.Number == dawnSpell {
 			return 2000
 		}
@@ -380,6 +418,8 @@ func (d dawnPosition) choiceValue(c *card, raw map[string]any, fallback int) int
 		return 0
 	case "panacea_heal":
 		return d.healValue(u, u.MaxLife-u.Life)
+	case "heal_unit":
+		return d.healValue(u, 2)
 	case "rebirth_scroll":
 		return d.rebirthValue(u)
 	case "rebirth_scroll_position":

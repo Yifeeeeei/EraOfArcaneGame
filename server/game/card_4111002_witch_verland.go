@@ -20,6 +20,10 @@ func (Card4111002WitchVerland) OnPerTurn(ctx *EffectContext) error {
 	return nil
 }
 
+func (Card4111002WitchVerland) MatchesTurnEnd(ctx *EffectContext) bool {
+	return ctx.Source.Statuses["维兰德负载转换"] > 0
+}
+
 func (Card4111002WitchVerland) OnTurnEnd(ctx *EffectContext) error {
 	count := ctx.Source.Statuses["维兰德负载转换"]
 	if count <= 0 {

@@ -10,12 +10,19 @@ func (Card4111102GeneralKelan) ID() string { return "4111102" }
 
 func (Card4111102GeneralKelan) Name() string { return "大将军 克兰" }
 
-func (Card4111102GeneralKelan) OnDefend(ctx *EffectContext) error {
+func (Card4111102GeneralKelan) MatchesSpellBattle(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.ExtraData == nil {
-		return nil
+		return false
 	}
 	success, _ := ctx.ExtraData["defense_success"].(bool)
 	if !success || !triggeredTurnAvailable(ctx.Source) {
+		return false
+	}
+	return true
+}
+
+func (b Card4111102GeneralKelan) OnDefend(ctx *EffectContext) error {
+	if !b.MatchesSpellBattle(ctx) {
 		return nil
 	}
 	ctx.Engine.SetTriggeredTurnAction(ctx.Source, ctx.PlayerID, "general_kelan_flip",

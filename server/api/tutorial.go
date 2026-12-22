@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"eraofarcane/game"
 	"eraofarcane/match"
+	"errors"
 	"net/http"
 )
 
@@ -14,13 +15,21 @@ func handleCreateTutorialRoom(rm *match.RoomManager) http.HandlerFunc {
 			jsonError(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		room, owner, err := rm.CreateTutorialRoom()
-		if err != nil {
-			jsonError(w, err.Error(), http.StatusInternalServerError)
+		lesson := r.URL.Query().Get("lesson_id")
+		if lesson == "" {
+			lesson = game.TutorialLessonID
+		}
+		room, owner, code, err := rm.CreateTutorialRoom(lesson)
+		if errors.Is(err, game.ErrUnknownLesson) {
+			jsonError(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		deck, _ := game.TutorialDecks()
+		if err != nil {
+			roomCreationError(w, err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"room_id": room.ID, "player_id": owner, "deck_code": deck.ToDeckCode(), "lesson_id": game.TutorialLessonID})
+		json.NewEncoder(w).Encode(map[string]any{"room_id": room.ID, "player_id": owner, "deck_code": code, "lesson_id": lesson})
 	}
 }

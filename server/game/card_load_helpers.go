@@ -88,8 +88,7 @@ func (e *Engine) reduceCardElementLoadWithTriggers(playerID int, card *CardInsta
 			"amount":  removed,
 		},
 	})
-	e.triggerEffects(TriggerOnLoadLoss, card, cause, data)
-	e.triggerAllFields(TriggerOnLoadLoss, playerID, card, data)
+	e.triggerWithFields(TriggerOnLoadLoss, playerID, card, cause, data, data)
 	return removed
 }
 

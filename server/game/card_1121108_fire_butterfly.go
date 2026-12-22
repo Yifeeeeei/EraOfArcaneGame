@@ -29,6 +29,10 @@ func (Card1121108FireButterfly) OnPerTurn(ctx *EffectContext) error {
 	return nil
 }
 
+func (Card1121108FireButterfly) MatchesTurnEnd(ctx *EffectContext) bool {
+	return ctx.Source.Statuses[fireButterflyTemporaryLoadStatus] > 0
+}
+
 func (Card1121108FireButterfly) OnTurnEnd(ctx *EffectContext) error {
 	if ctx.Source.Statuses[fireButterflyTemporaryLoadStatus] <= 0 {
 		return nil

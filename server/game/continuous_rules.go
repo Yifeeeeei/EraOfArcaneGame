@@ -53,10 +53,11 @@ func (e *Engine) handLimitForPlayer(ps *PlayerState) int {
 	return max(0, limit)
 }
 
-func (e *Engine) scaleSpellPower(playerID int, skill *CardInstance, power int) int {
+func (e *Engine) spellPowerScales(playerID int, skill *CardInstance) []SpellPowerScale {
 	if cardImmuneToOtherEffects(skill) {
-		return power
+		return nil
 	}
+	var scales []SpellPowerScale
 	seen := map[string]bool{}
 	for _, source := range e.getAllFieldCards(e.State.Players[playerID]) {
 		if source == nil || e.hasEffectiveStatus(source, StatusPetrify) {
@@ -76,7 +77,7 @@ func (e *Engine) scaleSpellPower(playerID int, skill *CardInstance, power int) i
 			}
 			seen[scale.Group] = true
 		}
-		power = (power*scale.Numerator + scale.Denominator - 1) / scale.Denominator
+		scales = append(scales, scale)
 	}
-	return max(0, power)
+	return scales
 }

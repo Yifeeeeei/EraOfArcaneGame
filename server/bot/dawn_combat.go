@@ -1,6 +1,10 @@
 package bot
 
-import "eraofarcane/game"
+import (
+	"maps"
+
+	"eraofarcane/game"
+)
 
 func dawnReady(c *card) bool {
 	return c != nil && !c.Horizontal && c.Statuses[game.StatusCooldown] == 0 && c.Statuses[game.StatusPetrify] == 0 && c.Statuses[game.StatusSeal] == 0
@@ -16,13 +20,35 @@ func dawnPublicBudget(p player) map[string]int {
 	return available
 }
 
-type dawnDefenseSource struct {
+type defenseSource struct {
 	c               *card
 	main, boost     bool
 	cost, boostCost map[string]int
 }
 
-func eachDawnDefense(sources []dawnDefenseSource, visit func(*card, []string, map[string]int, int)) {
+func availableDefenseSources(s state, opts map[string]game.DecisionCard) []defenseSource {
+	var sources []defenseSource
+	for _, c := range append(s.You.spells(), s.You.Hand...) {
+		if c == nil || c.Sorcery {
+			continue
+		}
+		opt := opts[c.ID]
+		if opt.CanDefend || opt.CanDefenseBoost {
+			sources = append(sources, defenseSource{c, opt.CanDefend, opt.CanDefenseBoost, opt.DefenseCost, opt.DefenseBoostCost})
+		}
+	}
+	return sources
+}
+
+func defenseAction(main *card, boosts, overexert []string, payment map[string]int) game.ActionMessage {
+	mainKey := "skill_ids"
+	if main.Scroll {
+		mainKey = "scroll_ids"
+	}
+	return action("defend", map[string]any{mainKey: []string{main.ID}, "boost_ids": boosts, "overexert_ids": overexert, "payment": payment})
+}
+
+func eachDefense(sources []defenseSource, visit func(*card, []string, map[string]int, int)) {
 	// Published starter decks have ten skills. Very large public skill areas
 	// can still be estimated using the first twelve active sources.
 	sources = sources[:min(12, len(sources))]
@@ -30,8 +56,11 @@ func eachDawnDefense(sources []dawnDefenseSource, visit func(*card, []string, ma
 		if !main.main {
 			continue
 		}
-		boosts := make([]dawnDefenseSource, 0, len(sources))
+		boosts := make([]defenseSource, 0, len(sources))
 		for j, c := range sources {
+			if elem := main.c.OnlyBoostElement; elem != "" && (!c.c.DefenseOnly || c.c.Category != elem) {
+				continue
+			}
 			if i != j && c.boost {
 				boosts = append(boosts, c)
 			}
@@ -52,14 +81,27 @@ func eachDawnDefense(sources []dawnDefenseSource, visit func(*card, []string, ma
 }
 
 func dawnPublicDefense(p player, available map[string]int) int {
-	var sources []dawnDefenseSource
+	return estimatePublicDefense(p, available, false)
+}
+
+func estimatePublicDefense(p player, available map[string]int, nullifyStrongest bool) int {
+	var sources []defenseSource
+	boostPower := map[string]int{}
 	for _, c := range p.spells() {
 		if dawnReady(c) && (c.CanDefend || c.CanDefenseBoost) {
-			sources = append(sources, dawnDefenseSource{c, c.CanDefend, c.CanDefenseBoost, c.DefenseCost, c.DefenseBoostCost})
+			sources = append(sources, defenseSource{c, c.CanDefend, c.CanDefenseBoost, c.DefenseCost, c.DefenseBoostCost})
+			boostPower[c.ID] = c.DefenseBoostPower
 		}
 	}
 	best := 0
-	eachDawnDefense(sources, func(_ *card, _ []string, cost map[string]int, power int) {
+	eachDefense(sources, func(main *card, boosts []string, cost map[string]int, power int) {
+		if nullifyStrongest {
+			strongest := main.DefensePower
+			for _, id := range boosts {
+				strongest = max(strongest, boostPower[id])
+			}
+			power -= strongest
+		}
 		if power > best {
 			if _, ok := game.DecisionPayment(available, cost, p.Strict, p.Light, p.LightCost); ok {
 				best = power
@@ -174,6 +216,11 @@ func (d dawnPosition) placement(c *card, removeID string) (game.Position, bool) 
 	return best, bestScore > -10000
 }
 
+func (d dawnPosition) blocksBlade(c *card) bool {
+	return d.Adventure.BladeTarget != "" && d.You.Hero != nil && d.Adventure.BladeTarget == d.You.Hero.ID &&
+		!c.Stealth && (c.Life > 2 || d.fodder(c))
+}
+
 func (d dawnPosition) placementScore(board player, c *card, pos game.Position, protectLoad bool) int {
 	projected := board
 	projected.Units[pos.Col][pos.Row] = c
@@ -199,6 +246,9 @@ func (d dawnPosition) placementScore(board player, c *card, pos game.Position, p
 	}
 	units := board.units()
 	if h := board.Hero; h != nil && h.Position != nil {
+		if d.blocksBlade(c) && pos.Col == 1 && pos.Row < h.Position.Row {
+			score += 120
+		}
 		score -= 20 * d.publicDamage(projected, h, *h.Position)
 		if pos.Col == h.Position.Col && len(units) < 5 {
 			score -= 3
@@ -415,6 +465,9 @@ func (d dawnPosition) hasUsefulLateSpell(c *card) bool {
 }
 
 func (d dawnPosition) canPressure() bool {
+	if d.Adventure.Node != "" {
+		return ownTurn(d.state) >= 2 && d.nextLight >= 4
+	}
 	return ownTurn(d.state) >= 5 && d.nextLight >= 6 && (d.space <= 1 || d.companions == 0)
 }
 
@@ -458,11 +511,14 @@ func (d dawnPosition) addAttacks(moves *dawnMoves) {
 		opt := d.options[c.ID]
 		for _, t := range opt.Targets {
 			value := d.damageValue(t.Impacts)
-			if value.points == 0 || c.Number != dawnSpell && !value.lethal && ownTurn(d.state) <= 3 {
+			if value.points == 0 && d.Adventure.Node == "" && (c.Number == dawnSpell || d.canPressure()) {
+				value.points = shieldPressure(d.state, t)
+			}
+			if value.points == 0 || d.Adventure.Node == "" && c.Number != dawnSpell && !value.lethal && ownTurn(d.state) <= 3 {
 				continue
 			}
 			priority := value.attackPriority()
-			if !value.lethal && c.Number != dawnSpell {
+			if !value.lethal && c.Number != dawnSpell && d.Adventure.Node == "" {
 				priority = min(450, priority)
 			}
 			if c.Number != dawnSpell && d.canPressure() && d.dawn != nil && d.options[d.dawn.ID].CanCast &&
@@ -481,6 +537,9 @@ func (d dawnPosition) addAttacks(moves *dawnMoves) {
 					moves.add(dawnCast(c, t, nil, nil), t.Cost, 540, "破晓试探公开防御，保留重置与第二击")
 				} else if d.canPressure() && t.Power > 0 && d.payable(t.Cost) {
 					probe := 255 + min(160, value.points*2) - 3*sum(t.Cost)
+					if d.Adventure.Node != "" {
+						probe = max(probe, min(priority, 610))
+					}
 					if c.Number != dawnSpell && priority >= 445 && d.dawn != nil && d.options[d.dawn.ID].CanCast &&
 						d.payable(plus(t.Cost, d.options[d.dawn.ID].UseCost)) {
 						probe = max(probe, 420+min(30, value.points))
@@ -546,22 +605,46 @@ func (p *Policy) dawnDefend(s state, opts map[string]game.DecisionCard) Decision
 	decline := Decision{action("no_defend", nil), "破晓光保留防守资源，当前没有值得抵消的伤害或状态"}
 	d := newDawnPosition(s, opts)
 	risk := d.incomingThreat()
+	// Even a small leech hit can repeatedly move the opposing hero out
+	// of lethal range. Stop the life gain while a return shot is ready.
+	if p.encounter == "" && s.Adventure.Node == "" && s.Spell != nil && s.Spell.Skill != nil &&
+		s.Spell.Skill.Number == moonSuck && dawnReady(d.dawn) && d.dawn.AttackPower > 8 &&
+		d.Opponent.Hero != nil && d.Opponent.Hero.Life <= d.dawn.Attack {
+		risk = max(risk, 65)
+	}
 	if risk < 35 || s.Spell == nil {
 		return decline
+	}
+	// Keep an active Dawn for the counterattack when the opponent can
+	// otherwise trade a minor hit for our entire turn, every round.
+	if p.encounter == "" && s.Adventure.Node == "" && d.dawn != nil && d.dawn.AttackPower > 8 &&
+		d.nextLight >= 8 && d.You.Hero != nil && d.You.Hero.Life > 2 &&
+		(d.You.DeckCount == 0 || d.dawn.Attack >= 3) {
+		hit := opts[d.You.Hero.ID].Incoming
+		safe := hit == nil || !hit.Destroyed && d.You.Hero.Life-hit.Damage-hit.EffectDamage-hit.Burn-d.You.Hero.Statuses[game.StatusBurn] > 2
+		if safe && risk < 100 {
+			// Only sources still upright after this defense can pay for Dawn.
+			// Elements left in the current pool may expire before our turn.
+			next := s
+			next.You.Elements, next.You.Strict = nil, 0
+			if _, ids, ok := defensivePayment(next, opts, d.dawn.AttackCost, true); ok {
+				choices := maps.Clone(opts)
+				delete(choices, d.dawn.ID)
+				for _, id := range ids {
+					opt := choices[id]
+					opt.CanOverexert = false
+					choices[id] = opt
+				}
+				return p.singleMainDefense(s, choices, risk, decline)
+			}
+		}
 	}
 	return p.singleMainDefense(s, opts, risk, decline)
 }
 
 func (p *Policy) singleMainDefense(s state, opts map[string]game.DecisionCard, risk int, decline Decision) Decision {
-	var sources []dawnDefenseSource
-	for _, c := range s.You.spells() {
-		if c != nil && (opts[c.ID].CanDefend || opts[c.ID].CanDefenseBoost) {
-			opt := opts[c.ID]
-			sources = append(sources, dawnDefenseSource{c, opt.CanDefend, opt.CanDefenseBoost, opt.DefenseCost, opt.DefenseBoostCost})
-		}
-	}
 	best, chosen := 10000, decline
-	eachDawnDefense(sources, func(main *card, boosts []string, cost map[string]int, power int) {
+	eachDefense(availableDefenseSources(s, opts), func(main *card, boosts []string, cost map[string]int, power int) {
 		if power < s.defensePower() {
 			return
 		}
@@ -581,7 +664,7 @@ func (p *Policy) singleMainDefense(s state, opts map[string]game.DecisionCard, r
 				penalty += 13
 			}
 		}
-		move := action("defend", map[string]any{"skill_ids": []string{main.ID}, "boost_ids": boosts, "overexert_ids": sources, "payment": pay})
+		move := defenseAction(main, boosts, sources, pay)
 		if penalty < best && (risk >= 70 || penalty < risk) && !p.blocked[Fingerprint(move)] {
 			best, chosen = penalty, Decision{move, "防守：用同一席的主防和强化覆盖来袭威力"}
 		}

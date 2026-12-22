@@ -23,15 +23,13 @@ func (Card1611001ObserverOkoru) OnEnter(ctx *EffectContext) error {
 		"欧柯茹:查看牌堆顶5张，可抽取任意张，其余按任意顺序置于牌堆顶或牌堆底；每抽1张受到1点伤害",
 		candidates, 0, lookCount,
 		func(selected []string, data map[string]any) {
-			resolveOkoruObserve(ctx.Engine, ctx.PlayerID, looked, selected, data)
+			resolveOkoruObserve(ctx, looked, selected, data)
 		})
 	return nil
 }
 
-func resolveOkoruObserve(e *Engine, playerID int, looked []*CardInstance, selected []string, data map[string]any) {
-	if e == nil {
-		return
-	}
+func resolveOkoruObserve(ctx *EffectContext, looked []*CardInstance, selected []string, data map[string]any) {
+	e, playerID := ctx.Engine, ctx.PlayerID
 	ps := e.State.Players[playerID]
 	selectedSet := make(map[string]bool, len(selected))
 	for _, id := range selected {
@@ -64,17 +62,11 @@ func resolveOkoruObserve(e *Engine, playerID int, looked []*CardInstance, select
 	ps.Deck = append(append(top, rest...), bottom...)
 	e.appendCardsToHand(playerID, drawn)
 	for _, card := range drawn {
-		ps.DrawCountThisTurn++
-		e.emit(GameEvent{Type: "draw_card", Player: playerID, Data: map[string]any{"card": cardToInfo(card)}})
-		e.triggerFieldEffectsWithData(TriggerOnDraw, playerID, card, map[string]any{
-			"drawn_card":           card,
-			"drawn_player":         playerID,
-			"draw_count_this_turn": ps.DrawCountThisTurn,
-		})
+		e.notifyCardDrawn(playerID, card)
 	}
 	e.enforceImmediateHandLimitAfterHandGain(playerID)
 	if len(drawn) > 0 && ps.Hero != nil {
-		e.dealDamage(ps.Hero, len(drawn), playerID)
+		ctx.DealDamage(ps.Hero, len(drawn))
 	}
 	e.emit(GameEvent{Type: "effect_trigger", Player: playerID, Data: map[string]any{
 		"effect":       "okoru_observe",

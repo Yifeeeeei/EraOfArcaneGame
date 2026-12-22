@@ -6,48 +6,132 @@ import (
 	"eraofarcane/game"
 	"eraofarcane/match"
 	"eraofarcane/model"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
+	"os"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
 )
 
-var upgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool { return true },
-}
+// Browsers can negotiate per-message deflate without context takeover. Large
+// four-seat snapshots contain many repeated card fields. CLI clients that do
+// not request the extension keep using uncompressed messages.
+var upgrader = websocket.Upgrader{EnableCompression: true}
+
+const (
+	wsJoinTimeout      = 10 * time.Second
+	wsJoinLimit        = 16 << 10
+	wsHandshakeTimeout = 5 * time.Second
+	wsWriteTimeout     = 20 * time.Second
+	wsPingInterval     = 30 * time.Second
+	wsPongTimeout      = 3 * wsPingInterval
+	wsReadLimit        = 1 << 20
+	wsCloseReplaced    = 4001
+)
 
 // WSConnection represents a WebSocket connection for a player in a room
 type WSConnection struct {
-	conn     *websocket.Conn
-	playerID string
-	roomID   string
-	slot     int
-	mu       sync.Mutex
-	queue    func([]byte)
+	conn   *websocket.Conn
+	events chan []byte
+	cause  atomic.Value // first local transport failure, never peer-provided text
 }
 
-// SendJSON sends a JSON message through the WebSocket
-func (wsc *WSConnection) SendJSON(v any) error {
-	wsc.mu.Lock()
-	defer wsc.mu.Unlock()
-	if err := wsc.conn.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
+// Only the join handshake writes synchronously. Concurrent broadcasts queue
+// until the client knows its role and seat.
+func (wsc *WSConnection) writeHandshake(v any) error {
+	if err := wsc.conn.SetWriteDeadline(time.Now().Add(wsHandshakeTimeout)); err != nil {
 		return err
 	}
 	return wsc.conn.WriteJSON(v)
 }
 
-func (wsc *WSConnection) writeEvent(payload []byte) error {
-	wsc.mu.Lock()
-	defer wsc.mu.Unlock()
-	if err := wsc.conn.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		return err
+func (wsc *WSConnection) rejectJoin(err error) {
+	msg := map[string]any{"type": "error", "message": err.Error()}
+	if errors.Is(err, match.ErrSeatExpired) {
+		msg["code"] = "seat_expired"
 	}
-	return wsc.conn.WriteMessage(websocket.TextMessage, payload)
+	_ = wsc.writeHandshake(msg)
 }
+
+func (wsc *WSConnection) recordFailure(operation string, err error) {
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		operation += " timeout"
+	} else if err != nil {
+		operation += " failed"
+	}
+	wsc.cause.CompareAndSwap(nil, operation)
+}
+
+func (wsc *WSConnection) disconnectReason() string {
+	if reason, ok := wsc.cause.Load().(string); ok {
+		return reason
+	}
+	return "closed"
+}
+
+func (wsc *WSConnection) writeLoop(done <-chan match.ConnectionEnd) {
+	defer wsc.conn.Close()
+	ping := time.NewTicker(wsPingInterval)
+	defer ping.Stop()
+	for {
+		select {
+		case reason := <-done:
+			if reason == match.ConnectionReplaced {
+				wsc.recordFailure("connection replaced", nil)
+				_ = wsc.conn.WriteControl(websocket.CloseMessage,
+					websocket.FormatCloseMessage(wsCloseReplaced, "connection replaced"), time.Now().Add(wsHandshakeTimeout))
+			}
+			return
+		case <-ping.C:
+			if err := wsc.conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(wsWriteTimeout)); err != nil {
+				wsc.recordFailure("ping", err)
+				return
+			}
+		case payload := <-wsc.events:
+			wsc.conn.EnableWriteCompression(len(payload) >= 1024)
+			err := wsc.conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
+			if err == nil {
+				err = wsc.conn.WriteMessage(websocket.TextMessage, payload)
+			}
+			if err != nil {
+				wsc.recordFailure("write", err)
+				return
+			}
+		}
+	}
+}
+
+func (wsc *WSConnection) queue(payload []byte) {
+	select {
+	case wsc.events <- payload:
+	default:
+		// Do not block an engine callback or silently skip part of a turn.
+		wsc.recordFailure("send queue full", nil)
+		_ = wsc.conn.Close()
+	}
+}
+
+// Gorilla's frame limit applies to wire bytes. Also bound the decoded size
+// when the browser negotiated compression.
+func readActionMessage(conn *websocket.Conn) ([]byte, error) {
+	_, reader, err := conn.NextReader()
+	if err != nil {
+		return nil, err
+	}
+	raw, err := io.ReadAll(io.LimitReader(reader, wsReadLimit+1))
+	if len(raw) > wsReadLimit {
+		return nil, websocket.ErrReadLimit
+	}
+	return raw, err
+}
+
 func sendActionResult(wsc *WSConnection, requestID string, err error, metadata ...map[string]any) {
 	if requestID == "" {
 		if err != nil {
@@ -77,50 +161,113 @@ func (wsc *WSConnection) queueJSON(message any) {
 	}
 }
 
+// Browsers send private fields after upgrading so they stay out of HTTP
+// request logs. CLI clients and older pages still join via query parameters.
+type wsJoin struct {
+	Type       string `json:"type"`
+	PlayerID   string `json:"player_id"`
+	PlayerName string `json:"player_name"`
+	DeckCode   string `json:"deck_code"`
+	Role       string `json:"role"`
+	Seat       string `json:"seat"`
+	Resume     bool   `json:"resume"`
+
+	requestedSeat int
+	deck          *model.Deck
+	room          *match.Room
+}
+
+func (j *wsJoin) readFrame(conn *websocket.Conn) error {
+	if err := conn.SetReadDeadline(time.Now().Add(wsJoinTimeout)); err != nil {
+		return fmt.Errorf("unable to read join frame")
+	}
+	kind, reader, err := conn.NextReader()
+	if err != nil || kind != websocket.TextMessage {
+		return fmt.Errorf("expected join frame")
+	}
+	// SetReadLimit would send a close frame before we can explain the error.
+	// Limit the whole message, including any continuation frames, instead.
+	raw, err := io.ReadAll(io.LimitReader(reader, wsJoinLimit+1))
+	if err != nil {
+		return fmt.Errorf("incomplete join frame")
+	}
+	if len(raw) > wsJoinLimit {
+		return fmt.Errorf("join frame too large")
+	}
+	if json.Unmarshal(raw, j) != nil || j.Type != "join" {
+		return fmt.Errorf("invalid join frame")
+	}
+	return nil
+}
+
+func (j *wsJoin) validate(rm *match.RoomManager, roomID string) (int, error) {
+	spectator := j.Role == "spectator"
+	if j.Resume {
+		// The room already holds the name, deck and current seat.
+		j.room = rm.GetRoom(roomID)
+		if spectator || j.room == nil || j.PlayerID == "" {
+			return http.StatusNotFound, match.ErrSeatExpired
+		}
+		return http.StatusOK, nil
+	}
+	j.requestedSeat = -1
+	if !spectator && j.Seat != "" {
+		seat, err := strconv.Atoi(j.Seat)
+		if err != nil || seat < 0 {
+			return http.StatusBadRequest, fmt.Errorf("invalid seat")
+		}
+		j.requestedSeat = seat
+	}
+	if roomID == "" || j.PlayerID == "" || j.PlayerName == "" || (!spectator && j.DeckCode == "") {
+		return http.StatusBadRequest, fmt.Errorf("missing parameters")
+	}
+	if !spectator {
+		deck, err := model.ParseDeckCode(j.DeckCode)
+		if err != nil {
+			return http.StatusBadRequest, fmt.Errorf("invalid deck: %w", err)
+		}
+		if err := deck.Validate(cards.PlayableCardDB); err != nil {
+			return http.StatusBadRequest, fmt.Errorf("invalid deck: %w", err)
+		}
+		j.deck = deck
+	}
+	j.room = rm.GetRoom(roomID)
+	if j.room == nil {
+		return http.StatusNotFound, fmt.Errorf("room not found")
+	}
+	// Give legacy query clients the same validation message before upgrading.
+	if !spectator {
+		if err := match.ValidateDeckVersion(j.deck, j.room.Options.Version); err != nil {
+			return http.StatusBadRequest, err
+		}
+	}
+	return http.StatusOK, nil
+}
+
 // HandleWebSocket handles WebSocket connections for game communication
 func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		roomID := r.URL.Query().Get("room")
-		playerID := r.URL.Query().Get("player_id")
-		playerName := r.URL.Query().Get("player_name")
-		deckCode := r.URL.Query().Get("deck_code")
-		role := r.URL.Query().Get("role")
-		isSpectator := role == "spectator"
-		requestedSeat := -1
-		if text := r.URL.Query().Get("seat"); !isSpectator && text != "" {
-			var err error
-			requestedSeat, err = strconv.Atoi(text)
-			if err != nil || requestedSeat < 0 {
-				http.Error(w, "invalid seat", http.StatusBadRequest)
+		query := r.URL.Query()
+		roomID := query.Get("room")
+		frameJoin := query.Get("join") == "frame"
+		var join wsJoin
+		if !frameJoin {
+			join = wsJoin{
+				PlayerID: query.Get("player_id"), PlayerName: query.Get("player_name"),
+				DeckCode: query.Get("deck_code"), Role: query.Get("role"), Seat: query.Get("seat"),
+			}
+			if query.Has("resume") {
+				resume, err := strconv.ParseBool(query.Get("resume"))
+				if err != nil {
+					http.Error(w, "invalid resume", http.StatusBadRequest)
+					return
+				}
+				join.Resume = resume
+			}
+			if status, err := join.validate(rm, roomID); err != nil {
+				http.Error(w, err.Error(), status)
 				return
 			}
-		}
-
-		if roomID == "" || playerID == "" || playerName == "" || (!isSpectator && deckCode == "") {
-			http.Error(w, "missing parameters", http.StatusBadRequest)
-			return
-		}
-
-		var deck *model.Deck
-		if !isSpectator {
-			// Parse and validate deck
-			var err error
-			deck, err = model.ParseDeckCode(deckCode)
-			if err != nil {
-				http.Error(w, "invalid deck: "+err.Error(), http.StatusBadRequest)
-				return
-			}
-			if err := deck.Validate(cards.PlayableCardDB); err != nil {
-				http.Error(w, "invalid deck: "+err.Error(), http.StatusBadRequest)
-				return
-			}
-		}
-
-		// Get or verify room
-		room := rm.GetRoom(roomID)
-		if room == nil {
-			http.Error(w, "room not found", http.StatusNotFound)
-			return
 		}
 
 		// Upgrade to WebSocket
@@ -130,38 +277,30 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 			return
 		}
 
-		wsc := &WSConnection{
-			conn:     conn,
-			playerID: playerID,
-			roomID:   roomID,
-			slot:     -1,
-		}
-
 		defer conn.Close()
-		events := make(chan []byte, 256)
-		done := make(chan struct{})
-		defer close(done)
-		go func() {
-			for {
-				select {
-				case <-done:
-					return
-				case payload := <-events:
-					if wsc.writeEvent(payload) != nil {
-						_ = conn.Close()
-						return
-					}
-				}
+		conn.SetReadLimit(wsReadLimit)
+		wsc := &WSConnection{conn: conn}
+		if frameJoin {
+			err := join.readFrame(conn)
+			if err == nil {
+				_, err = join.validate(rm, roomID)
 			}
-		}()
-		wsc.queue = func(payload []byte) {
-			select {
-			case <-done:
-			case events <- payload:
-			default:
-				_ = conn.Close()
+			if err != nil {
+				wsc.rejectJoin(err)
+				return
 			}
 		}
+		room := join.room
+		playerID, playerName := join.PlayerID, join.PlayerName
+		isSpectator := join.Role == "spectator"
+		resetReadDeadline := func(string) error {
+			return conn.SetReadDeadline(time.Now().Add(wsPongTimeout))
+		}
+		if err := resetReadDeadline(""); err != nil {
+			return
+		}
+		conn.SetPongHandler(resetReadDeadline)
+		wsc.events = make(chan []byte, 256)
 
 		// Join room (handles both new join and reconnection)
 		var eventMu sync.Mutex
@@ -191,77 +330,86 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 		slot := -1
 		isReconnect := false
 		var seat match.PlayerSeat
+		var done <-chan match.ConnectionEnd
 		if isSpectator {
-			if err := room.JoinSpectator(playerID, playerName, sendFn); err != nil {
-				wsc.SendJSON(map[string]any{"type": "error", "message": err.Error()})
+			viewer, err := room.ConnectSpectator(playerID, playerName, sendFn)
+			if err != nil {
+				wsc.rejectJoin(err)
 				return
 			}
+			done = viewer.Done
 			defer func() {
-				room.DisconnectSpectator(playerID)
-				log.Printf("Spectator %s disconnected from room %s", playerID, roomID)
+				viewer.Disconnect()
+				room.BroadcastLobby()
+				log.Printf("Spectator disconnected from room %s (%s)", roomID, wsc.disconnectReason())
 			}()
-			log.Printf("Spectator %s (%s) joined room %s", playerName, playerID, roomID)
+			log.Printf("Spectator joined room %s", roomID)
 		} else {
-			seat, err = room.JoinRoomAt(playerID, playerName, deck, requestedSeat, sendFn)
+			if join.Resume {
+				seat, err = room.ResumePlayer(playerID, sendFn)
+			} else {
+				seat, err = room.JoinRoomAt(playerID, playerName, join.deck, join.requestedSeat, sendFn)
+			}
 			if err != nil {
-				wsc.SendJSON(map[string]any{"type": "error", "message": err.Error()})
+				wsc.rejectJoin(err)
 				return
 			}
 			slot, isReconnect = seat.Slot, seat.Reconnected
+			done = seat.Done
 			defer func() {
 				seat.Disconnect()
 				room.BroadcastLobby()
-				log.Printf("Player %s disconnected from room %s", playerID, roomID)
+				log.Printf("Player disconnected from room %s slot %d (%s)", roomID, slot, wsc.disconnectReason())
 			}()
-			wsc.slot = slot
 
 			if isReconnect {
-				log.Printf("Player %s (%s) reconnected to room %s as slot %d", playerName, playerID, roomID, slot)
+				log.Printf("Player reconnected to room %s as slot %d", roomID, slot)
 			} else {
-				log.Printf("Player %s (%s) joined room %s as slot %d", playerName, playerID, roomID, slot)
+				log.Printf("Player joined room %s as slot %d", roomID, slot)
 			}
 		}
 
+		// Keep transport diagnostics in the room timeline, before disconnect
+		// can release the last seat. Never log the peer's close text.
+		joinedAt := time.Now()
+		var closeCode int
+		defer func() {
+			reason := wsc.disconnectReason()
+			if reason == "connection replaced" {
+				closeCode = wsCloseReplaced
+			}
+			room.LogPlayerEvent("transport_closed", slot, "", map[string]any{
+				"reason":      reason,
+				"close_code":  closeCode,
+				"duration_ms": time.Since(joinedAt).Milliseconds(),
+			})
+		}()
+
 		// Notify about joining
-		wsc.SendJSON(map[string]any{
+		if err := wsc.writeHandshake(map[string]any{
 			"type": "joined",
 			"data": map[string]any{
 				"room_id":     roomID,
 				"slot":        slot,
-				"role":        role,
+				"role":        join.Role,
 				"room":        room.RoomInfo(),
 				"reconnected": isReconnect,
 			},
-		})
-		room.BroadcastLobby()
+		}); err != nil {
+			wsc.recordFailure("join", err)
+			return
+		}
+		go wsc.writeLoop(done)
+		room.SyncLobby(sendFn)
 
-		if isSpectator {
-			if engine := room.EngineSnapshot(); engine != nil {
-				stateEvent := game.GameEvent{
-					Type:   "state_sync",
-					Player: -1,
-					Data:   engine.GetStateForSpectator(),
-				}
-				room.LogStateSync(-1)
-				sendFn(stateEvent)
-			}
-		} else if isReconnect {
-			// Send current game state immediately on reconnection
-			if engine := room.EngineSnapshot(); engine != nil {
-				stateEvent := game.GameEvent{
-					Type:   "state_sync",
-					Player: slot,
-					Data:   room.PlayerStateView(slot),
-				}
-				room.LogStateSync(slot)
-				sendFn(stateEvent)
-			}
+		if isSpectator || isReconnect {
+			room.SendState(slot, sendFn)
 		} else {
 			// If room is full, start the game (first time only)
 			if room.ShouldStart() {
 				if err := room.StartGame(); err != nil {
 					log.Printf("Failed to start game: %v", err)
-					wsc.SendJSON(map[string]any{"type": "error", "message": err.Error()})
+					wsc.queueJSON(map[string]any{"type": "error", "message": err.Error()})
 				} else {
 					// Send initial state to connected players and spectators.
 					room.BroadcastState()
@@ -271,10 +419,19 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 
 		// Read loop
 		for {
-			_, message, err := conn.ReadMessage()
+			message, err := readActionMessage(conn)
 			if err != nil {
-				if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseNormalClosure) {
-					log.Printf("WebSocket error: %v", err)
+				var closeErr *websocket.CloseError
+				if errors.As(err, &closeErr) {
+					closeCode = closeErr.Code
+				}
+				if errors.Is(err, websocket.ErrReadLimit) {
+					closeCode = websocket.CloseMessageTooBig
+					wsc.recordFailure("message too large", nil)
+					_ = conn.WriteControl(websocket.CloseMessage,
+						websocket.FormatCloseMessage(websocket.CloseMessageTooBig, ""), time.Now().Add(wsHandshakeTimeout))
+				} else if !websocket.IsCloseError(err, websocket.CloseGoingAway, websocket.CloseNormalClosure) {
+					wsc.recordFailure("read", err)
 				}
 				break
 			}
@@ -282,7 +439,7 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 			var action game.ActionMessage
 			if err := json.Unmarshal(message, &action); err != nil {
 				room.LogMalformedClientMessage(slot, playerID, string(message), err)
-				wsc.SendJSON(map[string]any{"type": "error", "message": "invalid action format"})
+				wsc.queueJSON(map[string]any{"type": "error", "message": "invalid action format"})
 				continue
 			}
 			if action.Action == "client_log" {
@@ -296,8 +453,9 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 				continue
 			}
 			if !seat.IsCurrent() {
-				_ = wsc.SendJSON(map[string]any{"type": "error", "message": "此席位已在另一连接打开"})
-				break
+				// The writer owns the closing handshake, including the code
+				// telling a replaced browser to stop reconnecting.
+				continue
 			}
 			switch action.Action {
 			case "room_ready", "room_move", "room_add_bot", "room_remove_bot":
@@ -318,7 +476,7 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 						case "room_move":
 							if err = seat.Move(to); err == nil {
 								slot = to
-								wsc.SendJSON(map[string]any{"type": "room_seat", "data": map[string]any{"slot": slot}})
+								wsc.queueJSON(map[string]any{"type": "room_seat", "data": map[string]any{"slot": slot}})
 							}
 						case "room_add_bot":
 							profile, ok := action.Data["profile"].(string)
@@ -351,16 +509,20 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 				continue
 			}
 
-			revision, executed, actionErr := engine.HandleActionWithRevision(slot, action)
+			revision, executed, actionErr := seat.HandleAction(action)
 			if actionErr != nil {
 				room.LogActionError(slot, playerID, action, actionErr)
 			}
 			sendActionResult(wsc, action.RequestID, actionErr, map[string]any{
 				"revision": revision, "state_advanced": executed,
 			})
-			// The engine is unlocked here. Broadcast filtered views even on errors:
-			// executed errors may mutate state; stale preflight errors need a resync.
-			room.BroadcastState()
+			// Executed errors may mutate the board. Preflight failures leave it
+			// untouched, so only the client with the stale view needs a refresh.
+			if executed {
+				room.BroadcastState()
+			} else {
+				room.SendState(slot, sendFn)
+			}
 		}
 	}
 }

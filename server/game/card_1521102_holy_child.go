@@ -10,6 +10,10 @@ func (Card1521102HolyChild) ID() string { return "1521102" }
 
 func (Card1521102HolyChild) Name() string { return "神圣之子" }
 
+func (Card1521102HolyChild) MatchesLifeOrLoadGain(ctx *EffectContext) bool {
+	return ctx.Target == ctx.Source && !ctx.Source.UltimateUsed && ctx.Source.Statuses[holyChildResolvingStatus] == 0
+}
+
 func (Card1521102HolyChild) OnLoadGain(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.Target != ctx.Source {
 		return nil

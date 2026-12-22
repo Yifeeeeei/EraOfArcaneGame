@@ -5,11 +5,19 @@ import (
 	"eraofarcane/model"
 	"fmt"
 	"reflect"
+	"slices"
 )
 
 const TutorialLessonID = "first-duel-v1"
 
+type tutorialQuestion struct {
+	Options     []string `json:"options"`
+	Correct     int      `json:"correct"`
+	Explanation string   `json:"explanation"`
+}
+
 type tutorialStep struct {
+	question                                           *tutorialQuestion
 	id, chapter, title, text, instruction, focus, card string
 	player                                             int
 	action                                             string
@@ -17,37 +25,40 @@ type tutorialStep struct {
 }
 
 type tutorialSession struct {
-	steps   []tutorialStep
-	index   int
-	roles   map[string]string
-	failure string
+	id       string
+	skillIDs []string
+	steps    []tutorialStep
+	index    int
+	roles    map[string]string
+	failure  string
+}
+
+func lessonDeck(hero string, types, opening, skills []string) *model.Deck {
+	remaining := map[string]int{}
+	for _, number := range types {
+		remaining[number] = 2
+	}
+	main := append([]string{}, opening...)
+	for _, number := range opening {
+		remaining[number]--
+	}
+	for _, number := range types {
+		for range remaining[number] {
+			main = append(main, number)
+		}
+	}
+	return &model.Deck{HeroID: hero, MainDeck: main, SkillPool: skills}
 }
 
 // TutorialDecks returns fresh, legal decks. Its declared order is private to the
 // authored scenario; it never changes normal-game shuffling or deck visibility.
 func TutorialDecks() (*model.Deck, *model.Deck) {
-	makeDeck := func(hero string, types, opening, skills []string) *model.Deck {
-		remaining := map[string]int{}
-		for _, number := range types {
-			remaining[number] = 2
-		}
-		main := append([]string{}, opening...)
-		for _, number := range opening {
-			remaining[number]--
-		}
-		for _, number := range types {
-			for range remaining[number] {
-				main = append(main, number)
-			}
-		}
-		return &model.Deck{HeroID: hero, MainDeck: main, SkillPool: skills}
-	}
-	human := makeDeck("4111003", []string{
+	human := lessonDeck("4111003", []string{
 		"1021001", "1021002", "1021003", "1021004", "1021005", "1021013", "1121005", "1121006", "1121007", "1121015", "1121105", "2021001", "2021008", "2121006", "2121103",
 	}, []string{"1021001", "2121006", "1021001", "2121006", "2021001", "2021001", "1121006", "1121006", "1121007"}, []string{
 		"3121009", "3121012", "3121001", "3221002", "3321002", "3321005", "3321106", "3521006", "3621001", "3621005",
 	})
-	opponent := makeDeck("4211001", []string{
+	opponent := lessonDeck("4211001", []string{
 		"1021001", "1021002", "1021003", "1021004", "1021005", "1021013", "1221002", "1221003", "1221007", "1221009", "1221104", "1221113", "2021001", "2021008", "2221007",
 	}, nil, []string{"3221002", "3121001", "3121009", "3321002", "3321005", "3321106", "3521006", "3621001", "3621005", "3121012"})
 	return human, opponent
@@ -69,42 +80,35 @@ func arrangeScenarioDeck(ps *PlayerState) {
 // SetupTutorialGame uses the real setup/turn/action rules and only fixes decks,
 // first player and initial draw order. No gameplay state is patched mid-lesson.
 func (e *Engine) SetupTutorialGame(name string) error {
+	return e.SetupTutorialLesson(name, TutorialLessonID)
+}
+
+func (e *Engine) SetupTutorialLesson(name, id string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.tutorial != nil || e.State.Players[0] != nil {
 		return fmt.Errorf("game already initialized")
 	}
-	p1, p2 := TutorialDecks()
+	l, err := makeLesson(id)
+	if err != nil {
+		return err
+	}
+	p1, p2 := l.human, l.opponent
 	for _, deck := range []*model.Deck{p1, p2} {
 		if err := deck.Validate(getCardDB()); err != nil {
 			return err
 		}
 	}
-	if err := e.setupGameWithOrder(name, p1, "教学对手 · 巴特尔", p2, 0, true); err != nil {
+	if err := e.setupGameWithOrder(name, p1, "教学对手 · "+getCardDB()[p2.HeroID].Name, p2, 0, true); err != nil {
 		return err
 	}
-	t := &tutorialSession{roles: map[string]string{}}
-	e.tutorial = t
-	t.roles["hero"] = e.State.Players[0].Hero.InstanceID
-	t.roles["enemy"] = e.State.Players[1].Hero.InstanceID
-	t.roles["apprentice"] = e.State.Players[0].Hand[0].InstanceID
-	t.roles["mask"] = e.State.Players[0].Hand[1].InstanceID
-	t.roles["spare_mask"] = e.State.Players[0].Hand[3].InstanceID
-	for _, entry := range []struct {
-		player       int
-		number, role string
-	}{{0, "3121009", "blast"}, {0, "3121012", "shield"}, {0, "3121001", "fireball"}, {1, "3221002", "ice"}} {
-		for _, skill := range e.State.Players[entry.player].SkillPool {
-			if skill.Card.Number == entry.number {
-				t.roles[entry.role] = skill.InstanceID
-			}
-		}
-	}
-	t.steps = e.firstLessonSteps()
-	return nil
+	return l.bind(e)
 }
 
 func copyTutorialData(data map[string]any) map[string]any {
+	if data == nil {
+		return map[string]any{}
+	}
 	raw, _ := json.Marshal(data)
 	result := map[string]any{}
 	_ = json.Unmarshal(raw, &result)
@@ -115,6 +119,18 @@ func copyTutorialData(data map[string]any) map[string]any {
 func normalizedTutorialData(data map[string]any) map[string]any {
 	result := copyTutorialData(data)
 	for k, v := range result {
+		// Players may choose the highlighted tap sources in any order. Only
+		// compare sets here, retaining the submitted order for the game action.
+		if k == "overexert_ids" {
+			if ids, ok := v.([]any); ok {
+				ordered := make([]string, len(ids))
+				for i, id := range ids {
+					ordered[i], _ = id.(string)
+				}
+				slices.Sort(ordered)
+				result[k] = ordered
+			}
+		}
 		if k == "payment" {
 			if elements, ok := v.(map[string]any); ok {
 				for element, amount := range elements {
@@ -236,12 +252,15 @@ func (e *Engine) tutorialInfo(player int) any {
 	if t == nil || player != 0 {
 		return nil
 	}
-	info := map[string]any{"lesson_id": TutorialLessonID, "index": t.index, "total": len(t.steps), "failure": t.failure,
+	info := map[string]any{"lesson_id": t.id, "index": t.index, "total": len(t.steps), "failure": t.failure,
 		"completed": e.State.Phase == PhaseGameOver && e.State.Winner == 0 && t.index == len(t.steps)}
 	if t.index >= len(t.steps) {
 		return info
 	}
 	step := t.steps[t.index]
+	if q := step.question; q != nil {
+		info["question"] = tutorialQuestion{Options: append([]string{}, q.Options...), Correct: q.Correct, Explanation: q.Explanation}
+	}
 	info["id"] = step.id
 	info["chapter"] = step.chapter
 	info["title"] = step.title
@@ -250,7 +269,7 @@ func (e *Engine) tutorialInfo(player int) any {
 	info["focus"] = step.focus
 	info["waiting"] = step.player != 0
 	info["reading"] = step.action == "" && step.player == 0
-	info["lesson_skill_ids"] = []string{t.roles["blast"], t.roles["shield"], t.roles["fireball"]}
+	info["lesson_skill_ids"] = append([]string{}, t.skillIDs...)
 	if step.player == 0 {
 		info["card_id"] = t.roles[step.card]
 		info["allowed"] = e.tutorialStepAction(step)

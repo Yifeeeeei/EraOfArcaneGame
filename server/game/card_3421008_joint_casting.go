@@ -11,5 +11,5 @@ func (Card3421008JointCasting) ModifySkillContribution(ctx *EffectContext, stats
 	if !isBoostPurpose(skillPurpose(purpose)) {
 		return
 	}
-	stats.DamageBonus++
+	stats.BoostDamageBonus++
 }

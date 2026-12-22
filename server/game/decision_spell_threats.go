@@ -32,16 +32,7 @@ func (e *Engine) addDecisionStatus(unit *CardInstance, impact *DecisionImpact, s
 
 func (e *Engine) decisionIncomingImpacts(spell *SpellCast, defender int, units []*CardInstance) []DecisionImpact {
 	skill := spell.Skill
-	ctx := &EffectContext{Engine: e, Source: skill, PlayerID: spell.AttackerID, OpponentID: defender,
-		ExtraData: map[string]any{"target": spell.Target}}
-	if len(units) > 0 {
-		ctx.Target = units[0]
-	}
-	raw := max(0, skill.Card.Attack+skill.AttackBonus)
-	if override, ok := globalRegistry.SpellDamage(skill.Card.Number, ctx); ok {
-		raw = max(0, override)
-	}
-	raw = e.effectiveSpellDamage(spell.AttackerID, skill, raw, spell.BoostSkills, units)
+	raw := e.spellHitAttack(spell.AttackerID, defender, skill, spell.Target, spell.BoostSkills, units)
 	impacts := e.decisionSpellImpacts(spell.AttackerID, skill, raw, units, spell.BoostSkills...)
 	byUnit := make(map[*CardInstance]*DecisionImpact)
 	for i, n := 0, 0; i < len(units); i++ {

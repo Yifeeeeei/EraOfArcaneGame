@@ -211,13 +211,28 @@ func defensivePayment(s state, opts map[string]game.DecisionCard, cost map[strin
 		}
 	}
 	available := plus(s.You.Elements, nil)
-	var ids []string
-	for _, c := range sources {
+	for i, c := range sources {
 		available = plus(available, c.Gain)
-		ids = append(ids, c.ID)
-		if pay, ok := payment(s, available, cost); ok {
-			return pay, ids, true
+		pay, ok := payment(s, available, cost)
+		if !ok {
+			continue
 		}
+		// The last source may cover the whole cost or replace earlier
+		// off-colour taps. Unspent overexertion is lost, so trim them
+		// while preserving the actual payment rules (including strict).
+		ids := make([]string, 0, i+1)
+		for _, earlier := range sources[:i] {
+			without := plus(available, nil)
+			for element, amount := range earlier.Gain {
+				without[element] -= amount
+			}
+			if reduced, enough := payment(s, without, cost); enough {
+				available, pay = without, reduced
+			} else {
+				ids = append(ids, earlier.ID)
+			}
+		}
+		return pay, append(ids, c.ID), true
 	}
 	return nil, nil, false
 }

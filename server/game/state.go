@@ -22,21 +22,24 @@ func (p Position) String() string {
 
 // CardInstance represents a card in play with runtime state
 type CardInstance struct {
-	printedCard          *model.Card
-	fieldLife            *fieldLifetime
-	copySource           *CardInstance
-	learnPayment         map[string]int
-	usePayment           map[string]int
-	arcaneOnenessReveal  *int
-	mindSeaRange         SpellArea
-	mindSeaRangeTurn     int
-	graveyardFromDeath   bool
-	spellTapPowerBonus   int
-	spellSacrificeAttack int
-	spellSacrificePower  int
-	InstanceID           string      `json:"instance_id"`
-	Card                 *model.Card `json:"card"`
-	OwnerID              int         `json:"owner_id"` // 0 or 1
+	printedCard            *model.Card
+	fieldLife              *fieldLifetime
+	copySource             *CardInstance
+	publicCopyDonorID      string
+	learnPayment           map[string]int
+	usePayment             map[string]int
+	printedCooldownApplied int
+	arcaneOnenessReveal    *int
+	mindSeaRange           SpellArea
+	mindSeaRangeTurn       int
+	graveyardFromDeath     bool
+	spellTapPowerBonus     int
+	spellSacrificeAttack   int
+	spellSacrificePower    int
+	nextTurnAttackBonus    int         // Portion of TurnAttackBonus that survives the next change of sides.
+	InstanceID             string      `json:"instance_id"`
+	Card                   *model.Card `json:"card"`
+	OwnerID                int         `json:"owner_id"` // 0 or 1
 
 	// Runtime state
 	CurrentLife         int                `json:"current_life"`
@@ -188,6 +191,7 @@ type PlayerState struct {
 	friendlyUnitDamageThisTurn int
 
 	dreamWaterChallenge    bool
+	botEnhancement         BotEnhancement
 	mindSeaOpeningCastUsed bool
 
 	// Legacy charge pool. Do not use this for 精通; mastery is a per-card
@@ -230,6 +234,9 @@ func (e *Engine) initPlayerCards(ps *PlayerState, turn int) {
 
 	// Create hero
 	heroCard := cardDB[ps.DeckDef.HeroID]
+	if e.adventure != nil && ps.PlayerID == 1 {
+		heroCard = e.adventure.hero()
+	}
 	ps.Hero = e.newCardInstance(heroCard, ps.PlayerID, turn)
 	ps.Hero.IsHorizontal = false // hero starts vertical
 	ps.Hero.Position = &Position{Col: 1, Row: 1}
@@ -424,6 +431,7 @@ type PendingAction struct {
 	MinSelect       int                                                `json:"min_select"` // minimum selections required
 	MaxSelect       int                                                `json:"max_select"` // maximum selections allowed
 	Context         map[string]any                                     `json:"context,omitempty"`
+	CostOptions     []map[string]int                                   `json:"cost_options,omitempty"`
 	Cost            map[string]int                                     `json:"cost,omitempty"`
 	CanOverexert    bool                                               `json:"can_overexert,omitempty"`
 	Callback        func(selected []string)                            `json:"-"` // called when resolved
@@ -476,14 +484,17 @@ type SpellCast struct {
 	defensePower        int
 	attackPowerBonuses  spellPowerBonuses
 	defensePowerBonuses spellPowerBonuses
+	dissolvedPower      map[string]bool // Sources zeroed for this spell battle only.
 	// Number of earlier casts of this card number, excluding this committed cast.
 	priorSameNumberCasts *int
 	usedDefenseSpells    []*CardInstance
+	afterResolution      []func()
 	resolutions          []*resolutionFrame
 }
 
 type SpellPowerSource struct {
 	InstanceID string `json:"instance_id"`
+	CardNumber string `json:"card_number,omitempty"`
 	CardName   string `json:"card_name"`
 	Power      int    `json:"power"`
 	IsMain     bool   `json:"is_main"`
@@ -491,12 +502,13 @@ type SpellPowerSource struct {
 
 // SpellTarget represents the target of a spell
 type SpellTarget struct {
-	Area        SpellArea `json:"area,omitempty"`
-	ignoreRange bool      // Effect-owned grant; never accepted from player JSON.
-	AreaOrigin  *Position `json:"area_origin,omitempty"`
-	Type        string    `json:"type"`     // "unit" or "area"
-	Position    Position  `json:"position"` // for unit targets
-	OwnerID     *int      `json:"owner_id,omitempty"`
+	Area        SpellArea     `json:"area,omitempty"`
+	ignoreRange bool          // Effect-owned grant; never accepted from player JSON.
+	lockedUnit  *CardInstance // A unit-specific effect cannot hit a later occupant.
+	AreaOrigin  *Position     `json:"area_origin,omitempty"`
+	Type        string        `json:"type"`     // "unit" or "area"
+	Position    Position      `json:"position"` // for unit targets
+	OwnerID     *int          `json:"owner_id,omitempty"`
 }
 
 // NewGameState creates a new game state

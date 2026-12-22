@@ -1,20 +1,51 @@
 package game
 
-import (
-	"eraofarcane/model"
-	"fmt"
-)
+import "fmt"
 
 // handleCastSpell handles casting a spell
 func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
-	if e.State.Phase != PhaseMain {
-		return fmt.Errorf("not in main phase")
-	}
-	if !e.mayPlay(playerID) {
-		return fmt.Errorf("not your turn")
+	return e.castSpellWithScrollCost(playerID, action, nil)
+}
+
+// A non-nil scroll cost is supplied only by an effect that casts a scroll itself.
+func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scrollCost map[string]int) error {
+	if scrollCost == nil {
+		if e.State.Phase != PhaseMain {
+			return fmt.Errorf("not in main phase")
+		}
+		if !e.mayPlay(playerID) {
+			return fmt.Errorf("not your turn")
+		}
 	}
 	instanceID, _ := action.Data["instance_id"].(string)
+	ps := e.State.Players[playerID]
+	skill := e.findSkill(ps, instanceID)
+	var handSource *CardInstance
+	if skill == nil {
+		handSource, _ = ps.FindHandCard(instanceID)
+		if handSource != nil {
+			_, copies := cardBehavior(handSource).(SpellCopyBehavior)
+			if copies || spellScrollUsesGenericCast(handSource.Card) {
+				skill = handSource
+			}
+		}
+	}
+	if skill == nil {
+		return fmt.Errorf("skill not found in skill area or bound skills")
+	}
+	if handSource != nil && scrollCost == nil && e.actionRestricted(RuleUseItem, nil) {
+		return fmt.Errorf("a field rule prevents playing cards")
+	}
+	isScroll := handSource != nil && spellScrollUsesGenericCast(handSource.Card)
+	retry := func(a ActionMessage) error { return e.castSpellWithScrollCost(playerID, a, scrollCost) }
 	targetType, _ := action.Data["target_type"].(string)
+	if isScroll {
+		if !skillNeedsTargetInstance(skill) {
+			targetType = "none"
+		} else if targetType == "" {
+			targetType = "unit"
+		}
+	}
 	targetPos := Position{}
 	var err error
 	if targetType == "unit" {
@@ -33,38 +64,28 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 	}
 	boostIDsRaw, _ := action.Data["boost_ids"].([]any)
 
-	ps := e.State.Players[playerID]
 	uses := []spellCopyUse{{instanceID, skillPurposeAttack}}
 	for _, id := range stringsFromAnySlice(boostIDsRaw) {
 		uses = append(uses, spellCopyUse{id, skillPurposeAttackBoost})
 	}
-	forms, handled, err := e.prepareSpellCopies(playerID, action, uses, func(a ActionMessage) error { return e.handleCastSpell(playerID, a) })
+	forms, handled, err := e.prepareSpellCopies(playerID, action, uses, &copyAttackCosts{target, scrollCost}, retry)
 	if handled || err != nil {
 		return err
 	}
 
-	skill := e.findSkill(ps, instanceID)
-	var handSource *CardInstance
-	if skill == nil {
-		handSource, _ = ps.FindHandCard(instanceID)
-		if handSource != nil {
-			if _, ok := cardBehavior(handSource).(SpellCopyBehavior); ok {
-				skill = handSource
-			}
-		}
-	}
-	if skill == nil {
-		return fmt.Errorf("skill not found in skill area or bound skills")
-	}
 	skill = spellForm(skill, forms)
-	if handled, err := e.chooseCopiedAttackTarget(playerID, skill, action, func(a ActionMessage) error { return e.handleCastSpell(playerID, a) }); handled || err != nil {
+	if playerID == 1 && e.adventureBladeTurn() && isCombatSpellCard(skill.Card) {
+		return fmt.Errorf("归剑已占用本回合的法术主攻")
+	}
+	if handled, err := e.chooseCopiedAttackTarget(playerID, skill, action, retry); handled || err != nil {
 		return err
 	}
-	if handSource != nil && e.chooseCopiedItemBoosts(playerID, skill, action) {
+	copiedItem := handSource != nil && skill.copySource != nil
+	if copiedItem && e.chooseCopiedItemBoosts(playerID, skill, action) {
 		return nil
 	}
 
-	if e.chooseCastSpellArea(playerID, skill, action) {
+	if e.chooseCastSpellArea(playerID, skill, action, retry) {
 		return nil
 	}
 	if err := e.validateCopiedOrLearnedSpell(skill, handSource, skillPurposeAttack); err != nil {
@@ -75,22 +96,33 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 	if err != nil {
 		return err
 	}
-	if (target.Area == SpellAreaSquare || (skill.copySource != nil && e.spellAreaForTarget(skill, target) == SpellAreaSquare)) && target.AreaOrigin == nil {
-		handled, err := e.chooseEffectSpellSquare(playerID, skill, target, func(chosen SpellTarget) error {
-			data := copyActionData(action)
-			data["area_col"] = float64(chosen.AreaOrigin.Col)
-			data["area_row"] = float64(chosen.AreaOrigin.Row)
-			return e.handleCastSpell(playerID, ActionMessage{Data: data})
-		})
-		if handled {
+	target, err = e.normalizeDeclaredSpellTarget(playerID, skill, target)
+	if err != nil {
+		return err
+	}
+	if (target.Type == "" || target.Type == "none") && e.spellAreaForTarget(skill, target) == SpellAreaFrontRow {
+		target.Type = "unit"
+		if err := e.setDeclaredTargetSeat(playerID, action.Data, &target); err != nil {
 			return err
 		}
+		board := e.targetBoard(playerID, target)
+		if !e.liveSeat(board) || e.State.Players[board].GetFrontRow() < 0 {
+			return fmt.Errorf("no opposing front row")
+		}
+		target.Position = Position{Col: 1, Row: e.State.Players[board].GetFrontRow()}
 	}
 	targetUnit := e.spellTargetUnitForCaster(playerID, target)
 
 	options, err := e.prepareSpellOptions(playerID, skill, target, action)
 	if err != nil {
 		return err
+	}
+	oracleGloryBonus := 0
+	if isScroll {
+		oracleGloryBonus, err = e.validateOracleGlorySupport(playerID, skill, action)
+		if err != nil {
+			return err
+		}
 	}
 	if len(boostIDsRaw) > 0 && !canSkillBeBoosted(skill) {
 		return fmt.Errorf("skill cannot be boosted")
@@ -112,8 +144,22 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 	if err := e.validateSpellTargetWithPierce(playerID, skill, target, hasPierce); err != nil {
 		return err
 	}
+	// Check range before offering a choice. Legacy occupied centers keep their
+	// deterministic default, while empty centers require an occupied square.
+	if target.AreaOrigin == nil && e.spellAreaForTarget(skill, target) == SpellAreaSquare &&
+		(target.Area == SpellAreaSquare || skill.copySource != nil || targetUnit == nil) {
+		handled, err := e.chooseEffectSpellSquare(playerID, skill, target, func(chosen SpellTarget) error {
+			data := copyActionData(action)
+			data["area_col"] = float64(chosen.AreaOrigin.Col)
+			data["area_row"] = float64(chosen.AreaOrigin.Row)
+			return retry(ActionMessage{Data: data})
+		})
+		if handled {
+			return err
+		}
+	}
 	extraTargets := make([]SpellTarget, 0, 1)
-	if (options.AllowExtraTarget || e.hasNextDriveSpellExtraTarget(ps, skill)) && hasExtraTarget {
+	if hasExtraTarget && (spellOffersExtraTarget(skill) || e.hasNextDriveSpellExtraTarget(ps, skill)) {
 		extra := SpellTarget{Type: "unit", Position: extraTargetPos, OwnerID: target.OwnerID}
 		if err := e.validateSpellExtraTargetForSkill(playerID, skill, target, extra, hasPierce); err != nil {
 			return err
@@ -132,36 +178,37 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 	consumeNextExtraTargetModifier := e.hasNextSpellExtraTarget(ps, skill)
 	extraTargets = e.expandSpellTargets(playerID, skill, target, extraTargets, boostSources)
 	costPlan := newActionCostPlan(ps)
-	cost := costPlan.skillUseCost(e, skill, skillPurposeAttack, map[string]any{
-		"spell_target":      target,
-		"spell_target_unit": targetUnit,
-	})
-	if handSource != nil {
-		cost = costPlan.cardPlayCost(e, handSource)
+	var mainCosts costOptions
+	switch {
+	case handSource == nil:
+		mainCosts = costPlan.skillUseCostOptions(e, skill, skillPurposeAttack, map[string]any{
+			"spell_target":      target,
+			"spell_target_unit": targetUnit,
+		}, options.Discount)
+	case scrollCost != nil:
+		mainCosts = costOptions{copyElementCost(scrollCost)}
+	default:
+		mainCosts = costOptions{costPlan.cardPlayCost(e, handSource)}
 	}
-	if options.ModifyCost != nil {
-		options.ModifyCost(cost)
-	}
-	if err := e.validateOwnCost(playerID, skill, cost, action); err != nil {
-		return err
-	}
-	totalCost := mergeElementCosts(cost)
-	paymentParts := []spellPaymentPart{{skill, cost}}
+	var quotes spellQuotes
+	quotes.add(skill, mainCosts, action)
 	for _, boostSkill := range boostSkills {
-		partCost := costPlan.skillUseCost(e, boostSkill, skillPurposeAttackBoost, nil)
-		paymentParts = append(paymentParts, spellPaymentPart{boostSkill, partCost})
-		totalCost = mergeElementCosts(totalCost, partCost)
+		quotes.add(boostSkill, costPlan.skillUseCostOptions(e, boostSkill, skillPurposeAttackBoost, nil, 0), action)
 	}
 	for _, boostScroll := range boostScrolls {
-		partCost := costPlan.cardPlayCost(e, boostScroll)
-		paymentParts = append(paymentParts, spellPaymentPart{boostScroll, partCost})
-		totalCost = mergeElementCosts(totalCost, partCost)
+		quotes.add(boostScroll, costOptions{costPlan.cardPlayCost(e, boostScroll)}, action)
+	}
+	quote := quotes.choose(e, ps, action, nil, false)
+	paymentParts, totalCost := quote.parts, quote.total
+	cost := paymentParts[0].cost
+	if err := e.validateOwnCost(playerID, skill, cost, action); err != nil {
+		return err
 	}
 	if !e.canPayCost(ps, totalCost) {
 		return fmt.Errorf("not enough elements for boost skills")
 	}
 	spellSources := append([]*CardInstance{skill}, boostSources...)
-	tapCosts, handled, err := e.prepareSpellTapCosts(playerID, spellSources, action, func(a ActionMessage) error { return e.handleCastSpell(playerID, a) })
+	tapCosts, handled, err := e.prepareSpellTapCosts(playerID, spellSources, action, retry)
 	if handled || err != nil {
 		return err
 	}
@@ -169,34 +216,32 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 	for _, tap := range tapCosts {
 		reservedSacrificeTargets = append(reservedSacrificeTargets, tap.target)
 	}
-	sacrifices, handled, err := e.prepareSpellSacrifices(playerID, spellSources, reservedSacrificeTargets, action, func(a ActionMessage) error { return e.handleCastSpell(playerID, a) })
+	sacrifices, handled, err := e.prepareSpellSacrifices(playerID, spellSources, reservedSacrificeTargets, action, retry)
 	if handled || err != nil {
 		return err
 	}
 
 	// Pay costs and set cards horizontal only after all validation succeeds.
-	if handSource != nil && len(boostSources) > 0 && !boolFromData(action.Data, "copy_payment_done") {
-		e.SetPendingActionWithError(playerID, "copied_spell_payment", "确认复制法术及强化的支付", []map[string]any{{"instance_id": "pay", "name": "支付并施放", "zone": "choice"}}, 1, 1, totalCost, false, func(_ []string, choice map[string]any) error {
+	if copiedItem && len(boostSources) > 0 && !boolFromData(action.Data, "copy_payment_done") {
+		e.setPendingPayment(playerID, "copied_spell_payment", "确认复制法术及强化的支付", []map[string]any{{"instance_id": "pay", "name": "支付并施放", "zone": "choice"}}, 1, 1, quotes.totals(), false, nil, func(_ []string, choice map[string]any) error {
 			data := copyActionData(action)
 			data["copy_payment_done"] = true
 			data["payment"] = choice["payment"]
-			return e.handleCastSpell(playerID, ActionMessage{Data: data})
+			return retry(ActionMessage{Data: data})
 		})
 		return nil
 	}
 	actualPayment, _, _ := e.cardPaymentPlanForAction(ps, skill, cost, totalCost, paymentPurposeUse, action)
 	if actualPayment == nil && hasCopiedSpellUse(skill, boostSources) {
 		available := copyElements(ps.Elements)
-		available[model.ElementArcane] += ps.StrictArcane
-		e.retryCopiedSpellPayment(playerID, action, totalCost, available, func(a ActionMessage) error { return e.handleCastSpell(playerID, a) })
+		e.retryCopiedSpellPayment(playerID, action, quotes.totals(), available, ps.StrictArcane, retry)
 		return nil
 	}
 	if actualPayment != nil {
-		if handled, err := e.prepareUsePaymentAttributions(ps, paymentParts, actualPayment, action, func(a ActionMessage) error { return e.handleCastSpell(playerID, a) }); handled || err != nil {
+		if handled, err := e.prepareUsePaymentAttributions(ps, paymentParts, actualPayment, action, retry); handled || err != nil {
 			if err != nil && hasCopiedSpellUse(skill, boostSources) {
 				available := copyElements(ps.Elements)
-				available[model.ElementArcane] += ps.StrictArcane
-				e.retryCopiedSpellPayment(playerID, action, totalCost, available, func(a ActionMessage) error { return e.handleCastSpell(playerID, a) })
+				e.retryCopiedSpellPayment(playerID, action, quotes.totals(), available, ps.StrictArcane, retry)
 				return nil
 			}
 			return err
@@ -211,8 +256,13 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 	if options.Commit != nil {
 		options.Commit()
 	}
-	physicalSpellSource(skill).IsHorizontal = true
-	skill.IsHorizontal = true
+	tracksMainSkillUse := !isScroll || copiedItem
+	usedSkills := boostSkills
+	if tracksMainSkillUse {
+		physicalSpellSource(skill).IsHorizontal = true
+		skill.IsHorizontal = true
+		usedSkills = append([]*CardInstance{skill}, boostSkills...)
+	}
 	if handSource != nil {
 		e.notifyCardPlayCostPaid(ps, handSource)
 		_, idx := ps.FindHandCard(handSource.InstanceID)
@@ -222,21 +272,25 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 	}
 	tapSkills(boostSkills)
 
-	// Apply cooldown from keyword
-	if !e.shouldSkipCooldown(ps, skill) {
-		e.ApplyKeywordOnSkillUse(physicalSpellSource(skill))
+	if tracksMainSkillUse {
+		e.applyMainSpellKeywords(ps, skill)
+		// Main spell effects such as Red Moon reduce the combined cooldown.
+		e.applySkillUseCooldownModifiers(ps, skill)
 	}
-	e.applySkillUseCooldownModifiers(ps, append([]*CardInstance{skill}, boostSkills...)...)
 	e.notifySkillUseCommitted(playerID, skill)
 	for _, boost := range boostSources {
 		e.notifySkillUseCommitted(playerID, boost)
 	}
-	e.consumeNextSkillUseModifiers(ps, skill)
+	// A boost's own use effect can establish its cooldown before penalties.
+	e.applySkillUseCooldownModifiers(ps, boostSkills...)
+	if tracksMainSkillUse {
+		e.consumeNextSkillUseModifiers(ps, skill)
+	}
 	for _, boostSkill := range boostSkills {
 		e.consumeNextSkillUseModifiersForPurpose(ps, boostSkill, skillPurposeAttackBoost)
 	}
 	e.moveHandSpellScrollsToGraveyard(ps, boostScrolls, "attack_boost")
-	e.advanceMasteryForUsedSkills(playerID, append([]*CardInstance{skill}, boostSkills...)...)
+	e.advanceMasteryForUsedSkills(playerID, usedSkills...)
 
 	if options.ResolveInstead != nil {
 		e.recordSpellAttack(playerID, skill)
@@ -257,6 +311,16 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 		e.commitSpellSacrifices(playerID, sacrifices)
 		e.runResolution("cast after sacrifice", func() {
 			e.applyCoralBellyFirstSpellAttackBonus(playerID, skill)
+			if oracleGloryBonus > 0 {
+				e.addTemporaryModifier(playerID, TemporaryModifier{
+					Type:             TempModNextAttackSpellPowerBonus,
+					SourceCardNumber: skill.Card.Number,
+					SourceName:       skill.Card.Name,
+					TargetInstanceID: skill.InstanceID,
+					Amount:           oracleGloryBonus,
+					RemainingUses:    1,
+				})
+			}
 			powerTargets := append([]SpellTarget{target}, extraTargets...)
 			totalPower, powerSources, powerBonuses := e.commitAttackSpellPower(playerID, skill, boostSources, powerTargets...)
 			if len(extraTargets) > 0 {
@@ -279,15 +343,23 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 				"boost_count": len(boostSources),
 				"is_sorcery":  isSorcery,
 			}
+			if handSource != nil {
+				spellCastData["spell_scroll"] = true
+			}
+			spell := &SpellCast{AttackerID: playerID, Skill: skill, Target: target,
+				TotalPower: totalPower, PowerSources: powerSources, BoostSkills: boostSources, ExtraTargets: extraTargets,
+				attackPowerBonuses: powerBonuses}
+			if !isSorcery {
+				spellCastData["affected_positions"] = e.pendingSpellAffectedPositions(spell)
+				spellCastData["power_sources"] = powerSources
+			}
 			e.emit(GameEvent{
 				Type:   "spell_cast",
 				Player: -1,
 				Data:   spellCastData,
 			})
 			e.triggerEffects(TriggerOnSpellCast, skill, nil, spellCastData)
-			e.dispatchPreparedSpell(&SpellCast{AttackerID: playerID, Skill: skill, Target: target,
-				TotalPower: totalPower, PowerSources: powerSources, BoostSkills: boostSources, ExtraTargets: extraTargets,
-				attackPowerBonuses: powerBonuses}, spellCastData, false)
+			e.dispatchPreparedSpell(spell, spellCastData, false)
 		})
 	}
 	continueCast := func() {
@@ -295,15 +367,17 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 			cancelled := false
 			useData := map[string]any{"used_player": playerID, "cancel_item": &cancelled, "spell_scroll": true}
 			resolveItem := func() {
-				if !cancelled {
+				if cancelled {
+					e.finishSkillUses(append([]*CardInstance{skill}, boostSources...)...)
+				} else if copiedItem {
 					e.runResolution("copied item use", func() {
 						e.triggerAllFields(TriggerOnUseItem, playerID, handSource, useData)
 					}, resolveCastAfterTap)
 				} else {
-					e.finishSkillUses(append([]*CardInstance{skill}, boostSources...)...)
+					resolveCastAfterTap()
 				}
 			}
-			if e.promptOpponentCounterTrap(playerID, TriggerOnUseItem, handSource, useData, resolveItem) {
+			if !spellSuppressesOpponentResponses(skill) && e.promptOpponentCounterTrap(playerID, TriggerOnUseItem, handSource, useData, resolveItem) {
 				return
 			}
 			resolveItem()
@@ -313,6 +387,18 @@ func (e *Engine) handleCastSpell(playerID int, action ActionMessage) error {
 	}
 	e.resolveSpellTapCosts(playerID, tapCosts, continueCast)
 	return nil
+}
+
+// A missed attack can waive the cooldown it actually incurred, without
+// erasing separate cooldown penalties or refunding a waived cost twice.
+func (e *Engine) applyMainSpellKeywords(ps *PlayerState, skill *CardInstance) {
+	skill.printedCooldownApplied = 0
+	if !e.shouldSkipCooldown(ps, skill) {
+		source := physicalSpellSource(skill)
+		before := source.Statuses[StatusCooldown]
+		e.ApplyKeywordOnSkillUse(source)
+		skill.printedCooldownApplied = max(0, source.Statuses[StatusCooldown]-before)
+	}
 }
 
 func (e *Engine) startFreeSpellCastNoBoost(playerID int, skill *CardInstance, target SpellTarget, extraData map[string]any) error {
@@ -326,6 +412,10 @@ func (e *Engine) startFreeSpellCastNoBoost(playerID int, skill *CardInstance, ta
 	if err := e.validateSkillForPurpose(skill, skillPurposeAttack); err != nil {
 		return err
 	}
+	target, err := e.normalizeDeclaredSpellTarget(playerID, skill, target)
+	if err != nil {
+		return err
+	}
 	if err := e.validateSpellTargetWithPierce(playerID, skill, target, e.skillHasPierce(playerID, skill)); err != nil {
 		return err
 	}
@@ -337,9 +427,7 @@ func (e *Engine) startFreeSpellCastNoBoost(playerID int, skill *CardInstance, ta
 
 	skill.usePayment = map[string]int{}
 	skill.IsHorizontal = true
-	if !e.shouldSkipCooldown(ps, skill) {
-		e.ApplyKeywordOnSkillUse(skill)
-	}
+	e.applyMainSpellKeywords(ps, skill)
 	e.applySkillUseCooldownModifiers(ps, skill)
 	e.notifySkillUseCommitted(playerID, skill)
 	e.advanceMasteryForUsedSkills(playerID, skill)
@@ -364,31 +452,52 @@ func (e *Engine) startFreeSpellCastNoBoost(playerID int, skill *CardInstance, ta
 	for key, value := range extraData {
 		spellCastData[key] = value
 	}
+	spell := &SpellCast{AttackerID: playerID, Skill: skill, Target: target,
+		TotalPower: totalPower, PowerSources: powerSources, attackPowerBonuses: powerBonuses}
+	if !isSorcery {
+		spellCastData["affected_positions"] = e.pendingSpellAffectedPositions(spell)
+	}
 	e.emit(GameEvent{Type: "spell_cast", Player: -1, Data: spellCastData})
 	e.triggerEffects(TriggerOnSpellCast, skill, nil, spellCastData)
-	e.dispatchPreparedSpell(&SpellCast{AttackerID: playerID, Skill: skill, Target: target,
-		TotalPower: totalPower, PowerSources: powerSources, attackPowerBonuses: powerBonuses}, spellCastData, false)
+	e.dispatchPreparedSpell(spell, spellCastData, false)
 	return nil
 }
 
 func (e *Engine) promptAttackBoostSpellCastCounters(attackerID int, boostSkills []*CardInstance, afterDone func()) bool {
-	if len(boostSkills) == 0 || e.State.PendingSpell == nil {
+	spell := e.State.PendingSpell
+	if len(boostSkills) == 0 || spell == nil {
 		return false
+	}
+	boostCounters := func(boost *CardInstance, data map[string]any) []*CardInstance {
+		if spellSuppressesOpponentResponses(spell.Skill) {
+			return nil
+		}
+		return e.enemyCounterTraps(attackerID, TriggerOnSpellCast, boost, data)
 	}
 	var promptNext func(int, bool)
 	promptNext = func(index int, continuing bool) {
 		for index < len(boostSkills) {
+			if e.State.PendingSpell != spell {
+				return
+			}
 			boost := boostSkills[index]
 			index++
 			if boost == nil || boost.Card == nil || boost.Statuses[iceSoulSealCancelledBoostStatus] > 0 {
 				continue
 			}
 			cancelled := false
+			power := 0
+			for _, source := range spell.PowerSources {
+				if source.InstanceID == boost.InstanceID {
+					power = source.Power
+					break
+				}
+			}
 			data := map[string]any{
 				"cast_player":  attackerID,
 				"attacker":     attackerID,
 				"skill":        cardToInfo(boost),
-				"power":        e.effectiveSkillPowerForPurpose(attackerID, boost, skillPurposeAttackBoost),
+				"power":        power,
 				"purpose":      string(skillPurposeAttackBoost),
 				"is_sorcery":   isSorcerySkill(boost.Card),
 				"boost_use":    true,
@@ -396,7 +505,7 @@ func (e *Engine) promptAttackBoostSpellCastCounters(attackerID int, boostSkills 
 				"cancel_boost": &cancelled,
 			}
 			continueAfterFieldEffects := func() {
-				counters := e.enemyCounterTraps(attackerID, TriggerOnSpellCast, boost, data)
+				counters := boostCounters(boost, data)
 				if e.promptCounterTrapQueue(counters, TriggerOnSpellCast, boost, data, func() {
 					promptNext(index, true)
 				}) {
@@ -407,7 +516,7 @@ func (e *Engine) promptAttackBoostSpellCastCounters(attackerID int, boostSkills 
 			if e.triggerSpellUseFieldEffectsWithContinuation(attackerID, boost, data, continueAfterFieldEffects) {
 				return
 			}
-			counters := e.enemyCounterTraps(attackerID, TriggerOnSpellCast, boost, data)
+			counters := boostCounters(boost, data)
 			if e.promptCounterTrapQueue(counters, TriggerOnSpellCast, boost, data, func() {
 				promptNext(index, true)
 			}) {

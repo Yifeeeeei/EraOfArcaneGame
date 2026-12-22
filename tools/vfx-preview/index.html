@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>特效放映室 · 奥术纪元</title>
+  <link rel="icon" href="../../web/favicon.ico">
+  <link rel="stylesheet" href="../../web/css/main.css">
+  <link rel="stylesheet" href="../../web/css/battle-effects.css">
+  <link rel="stylesheet" href="preview.css">
+  <script defer src="../../web/assets/card-art-index.js"></script>
+  <script defer src="../../web/js/arcane-ui.js"></script>
+  <script defer src="../../web/js/spell-vfx.js"></script>
+  <script defer src="../../web/js/battle-effects.js"></script>
+  <script defer src="preview.js"></script>
+</head>
+<body class="preview-page">
+  <header class="preview-header">
+    <a class="preview-brand" href="../index.html" aria-label="返回放映室首页" title="放映室首页">
+      <img src="../../web/assets/brand/arcane-emblem.png" width="40" height="40" alt="">
+      <span><strong>奥术纪元</strong><small>ERA OF ARCANE</small></span>
+    </a>
+    <h1>特效放映室</h1>
+    <a class="preview-link" href="../audio-preview/index.html">音效放映室 ↗</a>
+  </header>
+  <main class="preview-layout">
+    <section class="preview-stage" aria-labelledby="clip-title">
+      <header class="stage-header">
+        <div class="stage-selection">
+          <img id="clip-icon" width="30" height="30" alt="">
+          <div><h2 id="clip-title">破晓</h2><p id="clip-description"></p></div>
+        </div>
+        <output id="play-status" aria-live="polite">待播放</output>
+      </header>
+      <div class="battlefield-center preview-board">
+        <span class="vfx-weather" aria-hidden="true"><span class="vfx-moonlight"></span></span>
+        <div class="preview-side preview-opponent">
+          <div class="side-caption"><span>敌方战区</span><small id="target-hint">点击占用格切换目标</small></div>
+          <div class="preview-grid board-grid" id="enemy-grid"></div>
+          <div class="preview-spell-targets" id="preview-spell-targets" hidden>
+            <span class="slot" data-instance-id="preview-enemy-skill-1">火球术</span>
+            <span class="slot" data-instance-id="preview-enemy-skill-2">月之辉</span>
+          </div>
+        </div>
+        <div class="board-seam vfx-moon-anchor" aria-hidden="true">
+          <i></i><span class="vfx-time-dial"></span><span class="vfx-red-moon-orb"></span>
+        </div>
+        <div class="preview-side preview-own">
+          <div class="side-caption"><span>己方战区</span></div>
+          <div class="preview-grid board-grid" id="own-grid"></div>
+          <div class="slot cast-source" data-instance-id="preview-slot">
+            <img id="source-icon" width="19" height="19" alt="">
+            <span id="source-name">破晓</span>
+          </div>
+          <div class="slot preview-tribute" data-instance-id="preview-exile" hidden>
+            <img src="../../web/assets/elements/fire.png" width="17" height="17" alt="">
+            <span>火球术</span>
+          </div>
+          <div id="preview-slot-banks" hidden>
+            <div data-slot-lane="my-skills">
+              <span class="slot-heading">技能区</span>
+              <div class="preview-slots"><div class="slot" data-slot-index="0"></div><div class="slot" data-slot-index="1"></div><div class="slot" data-slot-index="2"></div></div>
+            </div>
+            <div data-slot-lane="my-equipment">
+              <span class="slot-heading">装备区</span>
+              <div class="preview-slots"><div class="slot" data-slot-index="0"></div><div class="slot" data-slot-index="1"></div><div class="slot" data-slot-index="2"></div></div>
+            </div>
+          </div>
+          <div id="preview-pool" class="player-panel is-active" hidden>
+            <div class="elem-grid"><img src="../../web/assets/elements/light.png" width="17" height="17" alt="" aria-hidden="true"><span>光 4</span></div>
+          </div>
+          <div id="preview-graveyard" class="preview-graveyard" hidden><span>弃牌</span><strong>1</strong></div>
+        </div>
+        <div class="vfx-layer"></div>
+      </div>
+      <div class="stage-footer">
+        <span id="target-summary"></span>
+        <label id="group-option"><input type="checkbox" id="group-targets" checked> 多目标</label>
+      </div>
+      <div class="preview-playback" role="group" aria-label="放映控制">
+        <div class="play-options">
+          <label id="part-option">片段
+            <select id="play-part">
+              <option value="full">完整演出</option>
+              <option value="cast">仅施放</option>
+              <option id="hit-option" value="hit">仅命中</option>
+              <option id="block-option" value="block">防御成功</option>
+              <option id="sand-defense-option" value="defend" hidden>使用血沙阵防御</option>
+              <option id="followup-option" value="followup" hidden>后续效果</option>
+            </select>
+          </label>
+          <label id="maze-area-option" hidden>心海范围
+            <select id="maze-area">
+              <option value="single">单体</option>
+              <option value="front_row">前排</option>
+              <option value="column">纵列</option>
+              <option value="square" selected>方阵</option>
+              <option value="splash_cross">溅射</option>
+            </select>
+          </label>
+          <label id="skyward-area-option" hidden>法术范围
+            <select id="skyward-area">
+              <option value="front_row">前排</option>
+              <option value="column">纵列</option>
+            </select>
+          </label>
+          <label>动效
+            <select id="play-quality">
+              <option value="normal">标准</option>
+              <option value="low">简化</option>
+              <option value="reduced">减少动态</option>
+              <option value="off">关闭</option>
+            </select>
+          </label>
+        </div>
+        <div class="transport">
+          <button class="btn btn-primary" id="play" type="button">播放</button>
+          <button class="mini-btn" id="loop" type="button" aria-pressed="false">循环</button>
+          <button class="mini-btn" id="stop" type="button" disabled>停止</button>
+        </div>
+      </div>
+    </section>
+    <aside class="preview-controls" aria-label="特效片段">
+      <div class="preview-categories" aria-label="特效分类" role="group">
+        <button type="button" data-gallery="spell" aria-pressed="true">法术</button>
+        <button type="button" data-gallery="action" aria-pressed="false">行动</button>
+        <button type="button" data-gallery="resolution" aria-pressed="false">结算</button>
+        <button type="button" data-gallery="status" aria-pressed="false">状态</button>
+      </div>
+      <div class="preview-lists" data-gallery-panel="spell">
+        <section aria-labelledby="legendary-heading">
+          <h2 id="legendary-heading">传奇法术</h2>
+          <div id="legendary-list" class="clip-list"></div>
+        </section>
+        <section aria-labelledby="element-heading">
+          <h2 id="element-heading">元素法术</h2>
+          <div id="element-list" class="clip-list"></div>
+        </section>
+      </div>
+      <div class="preview-lists" data-gallery-panel="action" hidden>
+        <section aria-labelledby="action-heading">
+          <h2 id="action-heading">入场与行动</h2>
+          <div id="action-list" class="clip-list"></div>
+        </section>
+      </div>
+      <div class="preview-lists" data-gallery-panel="resolution" hidden>
+        <section aria-labelledby="resolution-heading">
+          <h2 id="resolution-heading">防御与结算</h2>
+          <div id="resolution-list" class="clip-list"></div>
+        </section>
+      </div>
+      <div class="preview-lists" data-gallery-panel="status" hidden>
+        <section aria-labelledby="status-heading">
+          <h2 id="status-heading">状态与回合</h2>
+          <div id="status-list" class="clip-list"></div>
+        </section>
+      </div>
+    </aside>
+  </main>
+</body>
+</html>

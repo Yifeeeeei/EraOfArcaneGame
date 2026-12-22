@@ -27,7 +27,7 @@ func (e *Engine) defenseSeat(spell *SpellCast) int {
 	if spell.defense != nil {
 		return spell.defense.responder
 	}
-	return e.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target)
+	return e.targetBoard(spell.AttackerID, spell.Target)
 }
 
 func (e *Engine) openDefenseWindow() {
@@ -35,12 +35,12 @@ func (e *Engine) openDefenseWindow() {
 	if spell == nil {
 		return
 	}
-	if !e.spellAllowsDefense(spell.AttackerID, spell.Skill, spell.Target) {
+	if !e.spellAllowsDefense(spell.AttackerID, spell.Target) {
 		e.resolvePendingSpellHit()
 		return
 	}
 	e.State.ResumePhase, e.State.Phase = PhaseDefenseWindow, PhaseDefenseWindow
-	target := e.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target)
+	target := e.targetBoard(spell.AttackerID, spell.Target)
 	e.setDefenseResponder(spell, target, target)
 }
 
@@ -98,7 +98,7 @@ func (e *Engine) availableTeamReactions(seat int) []string {
 }
 
 func (e *Engine) alternateDefender(spell *SpellCast, current int) int {
-	if !e.isTeamGame() || current != e.spellDefenderID(spell.AttackerID, spell.Skill, spell.Target) {
+	if !e.isTeamGame() || current != e.targetBoard(spell.AttackerID, spell.Target) {
 		return -1
 	}
 	for _, seat := range e.teamSeats(current) {
