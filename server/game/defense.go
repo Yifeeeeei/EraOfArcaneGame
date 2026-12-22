@@ -86,7 +86,12 @@ func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
 	}
 	tapSources := append(append([]*CardInstance{}, mainSpells...), boostSkills...)
 	tapSources = append(tapSources, boostScrolls...)
-	tapCosts, handled, err := e.prepareSpellTapCosts(playerID, tapSources, action, func(a ActionMessage) error { return e.handleDefend(playerID, a) })
+	retry := func(a ActionMessage) error { return e.handleDefend(playerID, a) }
+	supports, handled, err := e.prepareSpellSupports(playerID, tapSources, action, retry)
+	if handled || err != nil {
+		return err
+	}
+	tapCosts, handled, err := e.prepareSpellTapCosts(playerID, tapSources, action, retry)
 	if handled || err != nil {
 		return err
 	}
@@ -135,6 +140,7 @@ func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
 		mains := append(append([]*CardInstance{}, defenseSkills...), defenseScrolls...)
 		boosts := append(append([]*CardInstance{}, boostSkills...), boostScrolls...)
 		e.State.PendingSpell.defensePowerBonuses = e.allocateSpellPowerBonuses(playerID, mains, boosts, skillPurposeDefend, skillPurposeDefenseBoost, true)
+		supports.commit()
 		e.commitSpellTapCosts(tapCosts)
 		e.recordSpellUsePayments(ps, paymentParts, actualPayment, assignedPayments)
 		e.destroyFuyeDoomedAfterExert(overexertUnits)

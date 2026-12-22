@@ -554,11 +554,11 @@ func staticCanUseSkillForPurpose(card *model.Card, t cardTraits, purpose skillPu
 	case skillPurposeAttack:
 		return !t.defenseOnly && !t.noAttack
 	case skillPurposeDefend:
-		return !t.noDefend && card.Power > 0
+		return !t.noDefend && card.Power >= 0
 	case skillPurposeBoost, skillPurposeAttackBoost:
-		return !t.defenseOnly && !t.noBoost && card.Power > 0
+		return !t.defenseOnly && !t.noBoost && card.Power >= 0
 	case skillPurposeDefenseBoost:
-		return !t.noBoost && card.Power > 0
+		return !t.noBoost && card.Power >= 0
 	default:
 		return false
 	}

@@ -551,7 +551,7 @@ var baseSetBehaviorFactories = map[string]func() CardBehavior{
 	"2521105": func() CardBehavior {
 		return royalShieldOnEnter{id: "2521105", name: "孤星守护者", amount: 2}
 	},
-	"2521111": func() CardBehavior { return vanillaCardBehavior{id: "2521111", name: "神谕卷轴 荣耀"} },
+	"2521111": func() CardBehavior { return Card2521111OracleGlory{} },
 	"2521104": func() CardBehavior { return Card2521104GoldenDragonbone{} },
 	"2521106": func() CardBehavior { return Card2521106MoonlightScroll{} },
 	"2521107": func() CardBehavior { return Card2521107PanaceaP{} },

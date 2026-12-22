@@ -442,7 +442,7 @@ func resetCardForPublicSpecialZone(card *CardInstance) {
 	card.mindSeaRange = ""
 	card.mindSeaRangeTurn = 0
 	card.graveyardFromDeath = false
-	card.spellTapPowerBonus = 0
+	card.spellChoicePowerBonus = 0
 	card.spellSacrificeAttack = 0
 	card.spellSacrificePower = 0
 	card.CurrentLife = card.Card.Life

@@ -201,6 +201,14 @@ func (w *iceBoostWindow) candidates(e *Engine) ([]map[string]any, map[string]*Ca
 }
 
 func (e *Engine) canMeetIceBoostRequirements(player int, card *CardInstance) bool {
+	if b, ok := cardBehavior(card).(SpellSupportBehavior); ok && b.HasActiveSpellSupport(card) {
+		for _, unit := range e.getAllFieldCards(e.State.Players[player]) {
+			if b.SpellSupportPower(e.skillContext(player, card), unit) > 0 {
+				return true
+			}
+		}
+		return false
+	}
 	if b, ok := cardBehavior(card).(SpellTapCostBehavior); ok && b.HasActiveSpellTapCost(card) && !b.OptionalSpellTapCost() {
 		for _, unit := range e.getAllFieldCards(e.State.Players[player]) {
 			if _, ok := b.SpellTapCostBonus(e.skillContext(player, card), unit); ok {
@@ -248,6 +256,10 @@ func (w *iceBoostWindow) use(e *Engine, card *CardInstance, action ActionMessage
 	}
 	retry := func(a ActionMessage) error { return w.use(e, card, a) }
 	sources := []*CardInstance{card}
+	supports, handled, err := e.prepareSpellSupports(w.player, sources, action, retry)
+	if handled || err != nil {
+		return err
+	}
 	taps, handled, err := e.prepareSpellTapCosts(w.player, sources, action, retry)
 	if handled || err != nil {
 		return err
@@ -270,6 +282,7 @@ func (w *iceBoostWindow) use(e *Engine, card *CardInstance, action ActionMessage
 	}
 	w.added = true
 	w.overexerted += len(units)
+	supports.commit()
 	e.commitSpellTapCosts(taps)
 	e.recordSpellUsePayments(ps, []spellPaymentPart{{card: card, cost: cost}}, payment)
 	e.destroyFuyeDoomedAfterExert(units)

@@ -33,7 +33,7 @@ type CardInstance struct {
 	mindSeaRange           SpellArea
 	mindSeaRangeTurn       int
 	graveyardFromDeath     bool
-	spellTapPowerBonus     int
+	spellChoicePowerBonus  int
 	spellSacrificeAttack   int
 	spellSacrificePower    int
 	nextTurnAttackBonus    int         // Portion of TurnAttackBonus that survives the next change of sides.

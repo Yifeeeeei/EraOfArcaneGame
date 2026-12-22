@@ -2,6 +2,16 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const P = require("./battle-presentation.js");
 
+test("神谕卷轴荣耀作为主防或强化时，选定支援前提示威力待定", () => {
+  const scroll = { instance_id:"s", power:0, preparation:"companion_support", is_spell_scroll:true };
+  const fire = { instance_id:"f", power:3 };
+  for (const quote of [P.attackPower, P.defensePower]) {
+    assert.equal(quote(scroll, [], [], {}).pending, "待选择支援");
+    assert.equal(quote(fire, [scroll], [], {}).pending, "待选择支援");
+    assert.equal(quote(fire, [scroll], [], {s:6}).total, 9);
+  }
+});
+
 test("缺口剑鞘提高每个己方回合首次无强化的主攻，先加威再结算倍率与虚弱", () => {
   const main = { instance_id:"m", power:5, statuses:{"虚弱":1},
     attack_power_plan:{main:5,scales:[[3,2]]} };

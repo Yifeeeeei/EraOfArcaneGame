@@ -8069,6 +8069,12 @@ func TestDefenseSpellScrollsCanDefendFromHand(t *testing.T) {
 				companion := placeUnit(baseCard(t, "1121102"), 1, 0, 0, engine)
 				defenseData["consume_id"] = companion.InstanceID
 			}
+			if card.Number == "2521111" {
+				companion := placeUnit(baseCard(t, "1521001"), 1, 0, 0, engine)
+				companion.CurrentLife = 4
+				setElementsGain(companion, map[string]int{model.ElementLight: 2})
+				defenseData["support_ids"] = map[string]any{scroll.InstanceID: companion.InstanceID}
+			}
 			if err := engine.HandleAction(1, ActionMessage{Action: "defend", Data: defenseData}); err != nil {
 				t.Fatalf("defend with spell scroll: %v", err)
 			}

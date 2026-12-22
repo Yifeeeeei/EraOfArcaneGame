@@ -121,7 +121,7 @@ func replayCard(c *CardInstance) any {
 		c.InstanceID, c.OwnerID, replayDefinition(c.Card), replayDefinition(c.printedCard),
 		replayCardID(c.copySource), c.learnPayment, c.usePayment, c.printedCooldownApplied,
 		c.arcaneOnenessReveal, c.mindSeaRange, c.mindSeaRangeTurn, c.graveyardFromDeath,
-		c.spellTapPowerBonus, c.spellSacrificeAttack, c.spellSacrificePower,
+		c.spellChoicePowerBonus, c.spellSacrificeAttack, c.spellSacrificePower,
 		c.CurrentLife, c.CurrentAttack, c.DamageTakenThisTurn, c.IsHorizontal, c.Statuses,
 		c.ElementsGainBonus, c.ElementsGainSet, c.PowerBonus, c.AttackBonus, c.TurnAttackBonus,
 		c.IsSetCounter, c.Position, c.SlotIndex, c.EnterTurn, replayCards(c.BoundSkills),

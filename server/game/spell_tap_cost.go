@@ -109,7 +109,7 @@ func (e *Engine) commitSpellTapCosts(plans []spellTapCost) {
 		plan.target.IsHorizontal = true
 	}
 	for _, plan := range plans {
-		plan.source.spellTapPowerBonus = plan.bonus
+		plan.source.spellChoicePowerBonus = plan.bonus
 	}
 }
 

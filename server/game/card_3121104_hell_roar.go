@@ -19,9 +19,9 @@ func (Card3121104HellRoar) SpellTapCostBonus(ctx *EffectContext, target *CardIns
 }
 
 func (Card3121104HellRoar) ModifySkillContribution(ctx *EffectContext, stats *SpellStats) {
-	stats.PowerBonus += ctx.Source.spellTapPowerBonus
+	stats.PowerBonus += ctx.Source.spellChoicePowerBonus
 }
 
 func (Card3121104HellRoar) ClearSkillUseState(card *CardInstance) {
-	card.spellTapPowerBonus = 0
+	card.spellChoicePowerBonus = 0
 }

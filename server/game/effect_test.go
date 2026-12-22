@@ -11340,7 +11340,7 @@ func TestRoyalConflictHellRoarOptionallyConsumesFireCompanionForPower(t *testing
 					t.Fatal(err)
 				}
 			}
-			if roar.spellTapPowerBonus != 0 {
+			if roar.spellChoicePowerBonus != 0 {
 				t.Fatal("the bonus must expire after this use")
 			}
 		})

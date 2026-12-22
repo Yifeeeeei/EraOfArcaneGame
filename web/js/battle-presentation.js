@@ -102,7 +102,7 @@
       if (!pending && card.pending_stats) pending = card.pending_stats;
       if (!preparation[id] && !pending) {
         if (card.preparation === "fire_consume") pending = "待消耗伙伴";
-        if (attacking && card === main && card.preparation === "companion_support") pending = "待选择支援";
+        if (card.preparation === "companion_support") pending = "待选择支援";
       }
       const plan = card[side + "_power_plan"];
       let power;
