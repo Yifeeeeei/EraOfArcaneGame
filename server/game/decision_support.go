@@ -225,11 +225,14 @@ func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 				}
 			}
 			if isSpellScrollCard(card.Card) {
-				opt.CanCast = true
+				opt.CanCast = e.validateSpellSupport(player, card) == nil
+				opt.CanUseItem = opt.CanUseItem && opt.CanCast
 				opt.CanDefend = e.validateHandSpellScrollForPurpose(card, skillPurposeDefend) == nil
+				opt.CanAttackBoost = e.validateHandSpellScrollForPurpose(card, skillPurposeAttackBoost) == nil
 				opt.CanDefenseBoost = e.validateHandSpellScrollForPurpose(card, skillPurposeDefenseBoost) == nil
 				opt.UseCost = e.effectiveCardPlayCost(ps, card)
 				opt.DefenseCost = opt.UseCost
+				opt.AttackBoostCost = opt.UseCost
 				opt.DefenseBoostCost = opt.UseCost
 			}
 			if !skillNeedsTargetInstance(card) {

@@ -565,6 +565,11 @@ func (e *Engine) projectCardForPlayer(ps *PlayerState, card *CardInstance, isOwn
 		if e.validateSkillUsePermissionModifiers(card, skillPurposeDefenseBoost) != nil {
 			info["can_defense_boost"] = false
 		}
+		if err := e.validateSpellSupport(ps.PlayerID, card); err != nil {
+			info["unavailable_reason"] = err.Error()
+			info["can_attack"], info["can_defend"] = false, false
+			info["can_attack_boost"], info["can_defense_boost"], info["can_boost"] = false, false, false
+		}
 		info["extra_target_ignore_range"] = e.extraTargetIgnoresRange(ps.PlayerID, card)
 		info["has_pierce"] = e.skillHasPierce(ps.PlayerID, card)
 		info["spell_area"] = e.effectiveSpellArea(card)

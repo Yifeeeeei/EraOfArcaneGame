@@ -201,12 +201,7 @@ func (w *iceBoostWindow) candidates(e *Engine) ([]map[string]any, map[string]*Ca
 }
 
 func (e *Engine) canMeetIceBoostRequirements(player int, card *CardInstance) bool {
-	if b, ok := cardBehavior(card).(SpellSupportBehavior); ok && b.HasActiveSpellSupport(card) {
-		for _, unit := range e.getAllFieldCards(e.State.Players[player]) {
-			if b.SpellSupportPower(e.skillContext(player, card), unit) > 0 {
-				return true
-			}
-		}
+	if e.validateSpellSupport(player, card) != nil {
 		return false
 	}
 	if b, ok := cardBehavior(card).(SpellTapCostBehavior); ok && b.HasActiveSpellTapCost(card) && !b.OptionalSpellTapCost() {

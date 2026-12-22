@@ -356,6 +356,9 @@ func (e *Engine) validateHandSpellScrollForPurpose(card *CardInstance, purpose s
 	if !canBoostMainSpells(card.Card, purpose, mainSpells) {
 		return fmt.Errorf("spell scroll cannot be used for %s", purpose)
 	}
+	if err := e.validateSpellSupport(card.OwnerID, card); err != nil {
+		return err
+	}
 	return e.validateSkillUsePermissionModifiers(card, purpose)
 }
 

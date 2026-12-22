@@ -16,6 +16,22 @@ type spellSupport struct {
 
 type spellSupports []spellSupport
 
+// A legality query must never reserve the companion, choose it for the player,
+// or cache its contribution. Preparation checks the actual choice again.
+func (e *Engine) validateSpellSupport(player int, source *CardInstance) error {
+	b, ok := cardBehavior(source).(SpellSupportBehavior)
+	if !ok || !b.HasActiveSpellSupport(source) {
+		return nil
+	}
+	ctx := e.skillContext(player, source)
+	for _, unit := range e.getAllFieldCards(e.State.Players[player]) {
+		if b.SpellSupportPower(ctx, unit) > 0 {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s 没有符合条件的己方伙伴", source.Card.Name)
+}
+
 func (s spellSupports) commit() {
 	for _, plan := range s {
 		plan.source.spellChoicePowerBonus = plan.power
