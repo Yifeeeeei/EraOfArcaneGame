@@ -129,3 +129,35 @@ func (array Card3411102BloodSandArray) OnDamaged(ctx *EffectContext, event Damag
 func (Card3411102BloodSandArray) ModifyIntrinsicSpellStats(ctx *EffectContext, stats *SpellStats) {
 	stats.PowerBonus += ctx.Source.Statuses[bloodSandArrayMarkerStatus]
 }
+
+// A declared Blood Sand gains power if its marks change while cast observers
+// resolve (e.g. the Devotion Contract payment damages the caster). Preserve
+// other contributions and the original allocation of one-use power bonuses.
+func (e *Engine) refreshBloodSandCastPower(spell *SpellCast, marks map[*CardInstance]int) bool {
+	changed := make(map[string]bool)
+	for _, card := range append([]*CardInstance{spell.Skill}, spell.BoostSkills...) {
+		if before, ok := marks[card]; ok && card.Statuses[bloodSandArrayMarkerStatus] != before && !spell.dissolvedPower[card.InstanceID] {
+			changed[card.InstanceID] = true
+		}
+	}
+	if len(changed) == 0 {
+		return false
+	}
+	targets := append([]SpellTarget{spell.Target}, spell.ExtraTargets...)
+	_, revised := e.attackSpellPower(spell.AttackerID, spell.Skill, spell.BoostSkills, spell.attackPowerBonuses, targets...)
+	// PowerSources is shared with the earlier declaration event.
+	spell.PowerSources = append([]SpellPowerSource(nil), spell.PowerSources...)
+	for i, old := range spell.PowerSources {
+		if !changed[old.InstanceID] {
+			continue
+		}
+		for _, next := range revised {
+			if next.InstanceID == old.InstanceID {
+				spell.TotalPower += next.Power - old.Power
+				spell.PowerSources[i] = next
+				break
+			}
+		}
+	}
+	return true
+}

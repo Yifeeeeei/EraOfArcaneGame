@@ -67,6 +67,7 @@ func (e *Engine) decisionSpellTargetsInArea(ps *PlayerState, skill *CardInstance
 					}
 					expanded := base
 					expanded.ExtraTarget = extra.Position
+					expanded.Power = e.effectiveSpellPower(player, skill, nil, variant, t)
 					group := e.spellHitUnits(player, owner, skill, variant, []SpellTarget{t})
 					expanded.Damage = e.effectiveSpellDamage(player, skill, max(0, attack), nil, group)
 					expanded.Impacts = e.decisionSpellImpacts(player, skill, expanded.Damage, group)

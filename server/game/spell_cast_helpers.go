@@ -50,33 +50,45 @@ func (e *Engine) triggerSpellCastFieldEffectsWithContinuation(casterID int, sour
 		fieldData := cloneExtraData(extraData)
 		fieldData["skip_counter_traps"] = true
 
+		spell := e.State.PendingSpell
+		var bloodSandMarks map[*CardInstance]int
+		if spell != nil && spell.Skill == source && spell.AttackerID == casterID {
+			for _, card := range append([]*CardInstance{spell.Skill}, spell.BoostSkills...) {
+				if _, ok := cardBehavior(card).(Card3411102BloodSandArray); ok {
+					if bloodSandMarks == nil {
+						bloodSandMarks = make(map[*CardInstance]int)
+					}
+					bloodSandMarks[card] = card.Statuses[bloodSandArrayMarkerStatus]
+				}
+			}
+		}
+
 		e.triggerSpellObservers(TriggerOnSpellCast, casterID, source, fieldData)
 
-		continueAfterFieldEffects := func() {
-			counters := spellCastCounterCandidates(e, casterID, source, extraData, suppressesOpponentResponses)
-			if e.promptCounterTrapQueue(counters, TriggerOnSpellCast, source, extraData, afterDone) {
-				return
+		promptCounters := func() bool {
+			counterData := extraData
+			if e.State.PendingSpell == spell && len(bloodSandMarks) > 0 &&
+				e.refreshBloodSandCastPower(spell, bloodSandMarks) {
+				// The original spell_cast event describes the declaration, not
+				// the result of observers. Do not mutate its payload.
+				counterData = cloneExtraData(extraData)
+				counterData["power"] = spell.TotalPower
+				counterData["power_sources"] = spell.PowerSources
 			}
-			if afterDone != nil {
-				afterDone()
-			}
+			counters := spellCastCounterCandidates(e, casterID, source, counterData, suppressesOpponentResponses)
+			return e.promptCounterTrapQueue(counters, TriggerOnSpellCast, source, counterData, afterDone)
 		}
 
 		if e.State.PendingAction != nil {
-			e.continueAfterPendingAction(continueAfterFieldEffects)
+			e.continueAfterPendingAction(func() {
+				if !promptCounters() && afterDone != nil {
+					afterDone()
+				}
+			})
 			return true
 		}
 
-		if e.promptCounterTrapQueue(
-			spellCastCounterCandidates(e, casterID, source, extraData, suppressesOpponentResponses),
-			TriggerOnSpellCast,
-			source,
-			extraData,
-			afterDone,
-		) {
-			return true
-		}
-		return false
+		return promptCounters()
 	}
 
 	if e.State.PendingAction != nil {

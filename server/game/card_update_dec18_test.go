@@ -7,13 +7,14 @@ import (
 
 func TestBloodSandAtonementAndDevotionContract(t *testing.T) {
 	for _, tc := range []struct {
-		name         string
-		shield, loss int
-		emerald      bool
+		name                  string
+		shield, loss, defense int
+		emerald               bool
 	}{
-		{"self damage increases power", 0, 1, false},
-		{"shield does not absorb contract damage", 1, 1, false},
-		{"emerald prevents life loss and power gain", 1, 0, true},
+		{"one power cannot block after contract damage", 0, 1, 1, false},
+		{"two power blocks after contract damage", 0, 1, 2, false},
+		{"shield does not absorb contract damage", 1, 1, 1, false},
+		{"emerald prevents life loss and power gain", 1, 0, 1, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, array := displaySpellDuel(t, "3411102")
@@ -45,6 +46,30 @@ func TestBloodSandAtonementAndDevotionContract(t *testing.T) {
 			}
 			if p.Shield != tc.shield || p.Hero.CurrentLife != life-tc.loss || e.currentSpellPower(array) != power+tc.loss {
 				t.Fatalf("shield=%d life lost=%d power gained=%d", p.Shield, life-p.Hero.CurrentLife, e.currentSpellPower(array)-power)
+			}
+			spell := e.State.PendingSpell
+			want := power + tc.loss
+			if spell.TotalPower != want || len(spell.PowerSources) != 1 || spell.PowerSources[0].Power != want {
+				t.Fatalf("pending power=%d, sources=%+v, want %d", spell.TotalPower, spell.PowerSources, want)
+			}
+			declaration := displaySpellEvent(t, e, "spell_cast")
+			if declaration["power"] != power || declaration["power_sources"].([]SpellPowerSource)[0].Power != power {
+				t.Fatal("cast observers rewrote the earlier declaration event")
+			}
+
+			defender := e.State.Players[1]
+			snowDef := *baseCard(t, "3221108")
+			snowDef.Power = tc.defense
+			snow := readySkill(&snowDef, 1)
+			defender.Skills[0] = snow
+			before := defender.Hero.CurrentLife
+			if err := e.HandleAction(1, ActionMessage{Action: "defend", Data: map[string]any{
+				"skill_ids": []any{snow.InstanceID},
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			if blocked := defender.Hero.CurrentLife == before; blocked != (tc.defense >= want) {
+				t.Fatalf("defense %d against %d power: blocked=%v", tc.defense, want, blocked)
 			}
 		})
 	}
