@@ -106,7 +106,7 @@ func (e *Engine) finishAttackUses(spell *SpellCast) {
 		finish()
 	}
 	spell.afterResolution = nil
-	uses := append([]*CardInstance{spell.Skill}, spell.BoostSkills...)
+	uses := append([]*CardInstance{spell.Skill}, spell.attackBoostUses()...)
 	e.finishSkillUses(append(uses, spell.usedDefenseSpells...)...)
 }
 

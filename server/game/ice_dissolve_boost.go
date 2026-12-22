@@ -132,13 +132,8 @@ func (w *iceBoostWindow) candidates(e *Engine) ([]map[string]any, map[string]*Ca
 		return nil, nil
 	}
 	ps := e.State.Players[w.player]
-	used := skillIDSet(w.spell.BoostSkills)
+	used := skillIDSet(w.spell.attackBoostUses())
 	used[w.main.InstanceID] = true
-	// A counter can remove a committed boost from the active list. Its
-	// allocated contribution still identifies a card already used here.
-	for id := range w.spell.attackPowerBonuses {
-		used[id] = true
-	}
 	for _, card := range w.spell.usedDefenseSpells {
 		used[card.InstanceID] = true
 	}
@@ -319,6 +314,9 @@ func (w *iceBoostWindow) appendBoost(e *Engine, card *CardInstance, units []*Car
 		spell.defensePowerBonuses[card.InstanceID] = bonuses[card.InstanceID]
 	} else {
 		spell.BoostSkills = append(spell.BoostSkills, card)
+		if spell.usedAttackBoosts != nil {
+			spell.usedAttackBoosts = append(spell.usedAttackBoosts, card)
+		}
 		if spell.attackPowerBonuses == nil {
 			spell.attackPowerBonuses = spellPowerBonuses{}
 		}
@@ -331,14 +329,7 @@ func (w *iceBoostWindow) appendBoost(e *Engine, card *CardInstance, units []*Car
 		"player": w.player, "card": cardToInfo(card), "effect": "ice_dissolve_boost", "defense_use": w.defending,
 		"power": w.power(e), "boost_power": power,
 	}})
-	next := func() {
-		// Canceled attack boosts have already left BoostSkills. Defense keeps
-		// its marker until finishDefenseResolution filters canceled sources.
-		if !w.defending && card.Statuses[iceSoulSealCancelledBoostStatus] > 0 {
-			delete(card.Statuses, iceSoulSealCancelledBoostStatus)
-		}
-		w.prompt(e)
-	}
+	next := func() { w.prompt(e) }
 	if w.defending {
 		if e.promptDefenseSpellCastCounters(w.player, []*CardInstance{w.main}, sources, units, false, next) {
 			return

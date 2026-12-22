@@ -147,9 +147,13 @@ func replaySpell(s *SpellCast) any {
 		targets = append(targets, []any{t.Area, t.ignoreRange, replayCardID(t.lockedUnit),
 			t.AreaOrigin, t.Type, t.Position, t.OwnerID})
 	}
-	return []any{s.AttackerID, replayCard(s.Skill), targets, s.TotalPower, replayCards(s.BoostSkills),
+	state := []any{s.AttackerID, replayCard(s.Skill), targets, s.TotalPower, replayCards(s.BoostSkills),
 		defense, s.defensePower, s.attackPowerBonuses, s.defensePowerBonuses,
 		s.priorSameNumberCasts, replayCards(s.usedDefenseSpells)}
+	if s.usedAttackBoosts != nil {
+		state = append(state, replayCards(s.usedAttackBoosts))
+	}
+	return state
 }
 
 // Candidates often contain an entire card tooltip. Only their selectable

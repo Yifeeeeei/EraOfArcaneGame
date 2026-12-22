@@ -482,7 +482,7 @@ type SpellCast struct {
 	Target              SpellTarget        `json:"target"`
 	TotalPower          int                `json:"total_power"`
 	PowerSources        []SpellPowerSource `json:"power_sources,omitempty"`
-	BoostSkills         []*CardInstance    `json:"boost_skills"` // skills used to boost
+	BoostSkills         []*CardInstance    `json:"boost_skills"` // active attack boosts
 	ExtraTargets        []SpellTarget      `json:"extra_targets,omitempty"`
 	defense             *defenseWindow
 	defensePower        int
@@ -491,9 +491,19 @@ type SpellCast struct {
 	dissolvedPower      map[string]bool // Sources zeroed for this spell battle only.
 	// Number of earlier casts of this card number, excluding this committed cast.
 	priorSameNumberCasts *int
-	usedDefenseSpells    []*CardInstance
-	afterResolution      []func()
-	resolutions          []*resolutionFrame
+	// Until the first cancellation, BoostSkills also records all committed uses.
+	// Keep the full sequence separately once the two lists diverge.
+	usedAttackBoosts  []*CardInstance
+	usedDefenseSpells []*CardInstance
+	afterResolution   []func()
+	resolutions       []*resolutionFrame
+}
+
+func (s *SpellCast) attackBoostUses() []*CardInstance {
+	if s.usedAttackBoosts != nil {
+		return s.usedAttackBoosts
+	}
+	return s.BoostSkills
 }
 
 type SpellPowerSource struct {
