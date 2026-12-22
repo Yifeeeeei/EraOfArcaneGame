@@ -107,8 +107,12 @@ func (e *Engine) setupMatch(mode MatchMode, seats []MatchSeat, firstPlayer int, 
 	})
 
 	// Draw initial hands (4 cards each; Raven starts with one extra card)
-	for i := range e.State.Players {
-		drawn := e.drawCards(i, e.initialHandSizeForPlayer(e.State.Players[i]))
+	for i, ps := range e.State.Players {
+		ps.redrawsRemaining = 1
+		if b, ok := cardBehavior(ps.Hero).(OpeningHandBehavior); ok && b.HasActiveOpeningHand(ps.Hero) {
+			ps.redrawsRemaining += b.OpeningRedrawBonus(ps.Hero)
+		}
+		drawn := e.drawCards(i, e.initialHandSizeForPlayer(ps))
 		e.emit(GameEvent{
 			Type:   "initial_draw",
 			Player: i,

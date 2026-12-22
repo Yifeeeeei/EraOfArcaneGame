@@ -1,8 +1,8 @@
 package game
 
 func promptPermanentSkillBuff(ctx *EffectContext, prompt string) {
-	targets := ctx.Engine.friendlySkills(ctx.PlayerID, func(skill *CardInstance) bool {
-		return ctx.Source == nil || skill.InstanceID != ctx.Source.InstanceID
+	targets := ctx.Engine.friendlySkillsIncludingBound(ctx.PlayerID, func(skill *CardInstance) bool {
+		return skill != ctx.Source && isCombatSpellCard(skill.Card) && ctx.Engine.acceptsCardEffect(ctx.Source, skill)
 	})
 	if len(targets) == 0 {
 		return
@@ -28,16 +28,14 @@ func promptPermanentSkillBuff(ctx *EffectContext, prompt string) {
 					if len(selected) == 0 {
 						return
 					}
-					for _, skill := range ctx.Engine.State.Players[ctx.PlayerID].Skills {
-						if skill == nil || skill.InstanceID != targetID {
-							continue
-						}
-						if selected[0] == "attack" {
-							skill.AttackBonus++
-						} else {
-							skill.PowerBonus += 3
-						}
+					skill := ctx.Engine.findSkill(ctx.Engine.State.Players[ctx.PlayerID], targetID)
+					if skill == nil || !ctx.Engine.acceptsCardEffect(ctx.Source, skill) {
 						return
+					}
+					if selected[0] == "attack" {
+						skill.AttackBonus++
+					} else {
+						skill.PowerBonus += 3
 					}
 				})
 		})

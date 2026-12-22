@@ -17,7 +17,7 @@ func (e *Engine) AdventureReplayDigest() ([sha256.Size]byte, error) {
 	s := e.State
 	players := make([]any, len(s.Players))
 	for i, p := range s.Players {
-		players[i] = replayPlayer(p)
+		players[i] = replayPlayer(p, e.turnOrdinal())
 	}
 	queue := make([]any, len(s.PendingActionQueue))
 	for i, p := range s.PendingActionQueue {
@@ -50,7 +50,7 @@ func replayEncounter(a *adventureBattle) any {
 	}
 }
 
-func replayPlayer(p *PlayerState) any {
+func replayPlayer(p *PlayerState, turn int) any {
 	if p == nil {
 		return nil
 	}
@@ -63,7 +63,7 @@ func replayPlayer(p *PlayerState) any {
 	for i := range modifiers {
 		modifiers[i].SourceName = ""
 	}
-	return []any{
+	state := []any{
 		p.PlayerID, p.IsBot, p.Defeated, p.TurnReady, replayCard(p.Hero), units, terrain,
 		replayCards(p.Skills[:]), replayCards(p.Equipment[:]), replayCards(p.Hand),
 		replayCards(p.Deck), replayCards(p.SkillPool), replayCards(p.Graveyard),
@@ -79,6 +79,11 @@ func replayPlayer(p *PlayerState) any {
 		p.FriendlyUnitDamagedLastTurn, p.HeroDamageTakenThisTurn, p.HeroDamageTakenLastTurn,
 		p.friendlyUnitDamageThisTurn, p.dreamWaterChallenge, p.mindSeaOpeningCastUsed, p.Charge,
 	}
+	// Preserve old battle logs unless a learned 亡灵护壁 has an active bonus.
+	if p.hasRecentFriendlyDeath(turn) && countCardInstancesByNumber(p.Skills[:], Card3621013UndeadWall{}.ID()) > 0 {
+		state = append(state, p.lastFriendlyDeathTurn)
+	}
+	return state
 }
 
 func replayCards(cards []*CardInstance) []any {

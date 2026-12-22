@@ -7,7 +7,7 @@ func (Card2621101BlackPineWand) ID() string { return "2621101" }
 func (Card2621101BlackPineWand) Name() string { return "黑松木魔杖" }
 
 func (Card2621101BlackPineWand) ModifySkillUseCost(ctx *EffectContext, _ map[string]int) {
-	if ctx == nil || ctx.Source == nil || ctx.Source.Card == nil || ctx.ExtraData == nil {
+	if ctx == nil || ctx.Source == nil || !isCombatSpellCard(ctx.Source.Card) || ctx.ExtraData == nil {
 		return
 	}
 	target, _ := ctx.ExtraData["spell_target"].(SpellTarget)

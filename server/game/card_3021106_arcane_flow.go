@@ -24,7 +24,7 @@ func friendlyFieldHasOnlyArcaneCards(engine *Engine, playerID int) bool {
 	if engine == nil || playerID < 0 || playerID >= len(engine.State.Players) {
 		return false
 	}
-	for _, card := range engine.getAllFieldCards(engine.State.Players[playerID]) {
+	for _, card := range engine.ruleSources(engine.State.Players[playerID]) {
 		if card == nil || card.Card == nil {
 			continue
 		}

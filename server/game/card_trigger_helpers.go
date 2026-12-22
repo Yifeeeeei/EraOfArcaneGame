@@ -125,15 +125,6 @@ func addGeneratedCardToHand(ctx *EffectContext, cardNumber string) {
 	emitBatchEffect(ctx, "add_generated_card_to_hand")
 }
 
-func resetInstance(card *CardInstance) {
-	if card == nil {
-		return
-	}
-	card.IsHorizontal = false
-	card.Statuses[StatusCooldown] = 0
-	card.UsedThisTurn = 0
-}
-
 func reduceCost(cost map[string]int, elem string, amount int) {
 	if amount <= 0 {
 		return

@@ -15,15 +15,18 @@ func (Card3521001Healing) OnSpellHit(ctx *EffectContext) error {
 		return nil
 	}
 	target := ctx.Target
-	if target == nil || !ctx.Engine.sameTeam(target.OwnerID, ctx.PlayerID) {
+	if target == nil {
 		return nil
 	}
-	ctx.Engine.healUnit(target, 2, ctx.Source)
+	healed := ctx.Engine.healUnit(target, 2, ctx.Source)
+	if healed == 0 {
+		return nil
+	}
 	ctx.Engine.emit(GameEvent{Type: "effect_trigger", Player: ctx.PlayerID, Data: map[string]any{
 		"source": cardToInfo(ctx.Source),
 		"target": cardToInfo(target),
 		"effect": "heal",
-		"amount": 2,
+		"amount": healed,
 	}})
 	return nil
 }

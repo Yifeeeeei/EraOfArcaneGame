@@ -141,7 +141,7 @@ func TestDuelPrayerWaitsForDrawChoicesAndIgnoresManualDraws(t *testing.T) {
 			"instance_id": card.InstanceID, "ability_type": "per_turn",
 		}})
 	}
-	// The shackle replaces itself. Its draw and the E2's two extra draws
+	// The player accepts Shackle's redraw. It and the E2's two extra draws
 	// can each be replaced by Cloud Top, without opening another prayer step.
 	for _, step := range []struct {
 		choice string
@@ -149,6 +149,7 @@ func TestDuelPrayerWaitsForDrawChoicesAndIgnoresManualDraws(t *testing.T) {
 		draws  int
 	}{
 		{"foresight_prophet_top_card", nil, 0},
+		{"shackle_draw", []string{"draw"}, 1},
 		{"cloud_top_optional_draw", []string{"draw:1"}, 1},
 		{"skycarrier_e2_prayer", []string{"draw"}, 2},
 		{"cloud_top_optional_draw", []string{"draw:2"}, 2},

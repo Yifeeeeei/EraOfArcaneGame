@@ -56,6 +56,7 @@ func (e *Engine) stateForPlayerLocked(playerID int) map[string]any {
 		"revision":             e.revision,
 		"decision_player":      e.decisionPlayer(),
 		"mulligan_done":        append([]bool(nil), state.MulliganDone...),
+		"redraws_remaining":    ps.redrawsRemaining,
 		"phase":                state.Phase.String(),
 		"current_turn":         state.CurrentTurn,
 		"first_player":         state.FirstPlayer,

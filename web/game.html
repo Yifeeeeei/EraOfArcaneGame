@@ -1042,7 +1042,7 @@
         <div v-if="workspaceMode === 'mulligan'" class="workspace-mechanism">
             <div class="overlay-content interaction-panel mulligan-panel">
                 <div class="decision-scroll">
-                <h2>选择初始手牌</h2>
+                <h2>选择初始手牌<span v-if="!tutorial && gameState.redraws_remaining"> · 可重抽 {{ gameState.redraws_remaining }} 次</span></h2>
                 <div class="mulligan-order" :class="(isTeamMatch ? gameState.your_team === gameState.first_team : mySlot === gameState.first_player) ? 'is-first' : 'is-second'">
                     你是{{ gameState.turn_order?.you || (mySlot === 0 ? '先手' : '后手') }}
                 </div>

@@ -42,7 +42,76 @@ func (e *Engine) fieldDamagePreventionSource(target *CardInstance, ownerID int, 
 	return nil
 }
 
+// IncomingDamageHero may respond to an enemy hit before shield or immunity.
+// An area hit opens one window per affected player, then applies its shared
+// shield and deals all remaining damage in the same resolution step.
+type IncomingDamageHero interface {
+	HasActiveIncomingDamage(*CardInstance) bool
+	OnIncomingDamage(*EffectContext, int)
+}
+
+func (e *Engine) withIncomingDamageWindow(targets []*CardInstance, amount int, data map[string]any, apply func()) {
+	attacker := intFromData(data, "attacker", -1)
+	var steps []func()
+	offered := make([]bool, len(e.State.Players))
+	for _, target := range targets {
+		if target == nil || !e.isEnemy(attacker, target.OwnerID) || !e.liveSeat(target.OwnerID) || offered[target.OwnerID] {
+			continue
+		}
+		owner := target.OwnerID
+		offered[owner] = true
+		hero := e.State.Players[owner].Hero
+		if hero == nil || hero.Card == nil || hero.CurrentLife <= 0 {
+			continue
+		}
+		h, ok := cardBehavior(hero).(IncomingDamageHero)
+		if !ok || !h.HasActiveIncomingDamage(hero) || e.hasEffectiveStatus(hero, StatusPetrify) {
+			continue
+		}
+		// Allocated effects submit one request per recipient in the same
+		// callback. Join the open choice so declining covers the whole batch.
+		if p := e.State.PendingAction; len(targets) == 1 && p != nil && p.PlayerID == owner && p.incomingDamage != nil {
+			first := p.incomingDamage
+			source, _ := data["source_card"].(*CardInstance)
+			if first.Target != target && first.SourcePlayer == attacker && first.Source == source && first.Kind == data["damage_source"] {
+				e.continueAfterPendingAction(apply)
+				return
+			}
+		}
+		steps = append(steps, func() {
+			// Another damage event may have offered this same ultimate first.
+			if !h.HasActiveIncomingDamage(hero) || e.hasEffectiveStatus(hero, StatusPetrify) {
+				return
+			}
+			before := e.effectSource
+			e.effectSource = fieldVisit(hero)
+			defer func() { e.effectSource = before }()
+			ctx := &EffectContext{Engine: e, Source: hero, PlayerID: owner, OpponentID: attacker, Target: target, ExtraData: data}
+			h.OnIncomingDamage(ctx, amount)
+			if p := e.State.PendingAction; p != nil {
+				event := damageEventFromContext(ctx)
+				event.Amount = amount
+				p.incomingDamage = &event
+			}
+		})
+	}
+	if len(steps) == 0 {
+		apply()
+		return
+	}
+	e.runResolution("incoming damage", append(steps, apply)...)
+}
+
 func (e *Engine) resolveDamage(target *CardInstance, amount int, ownerID int, extraData map[string]any) {
+	if target == nil || target.Card == nil || amount <= 0 {
+		return
+	}
+	e.withIncomingDamageWindow([]*CardInstance{target}, amount, extraData, func() {
+		e.reduceAndCommitDamage(target, amount, ownerID, extraData)
+	})
+}
+
+func (e *Engine) reduceAndCommitDamage(target *CardInstance, amount int, ownerID int, extraData map[string]any) {
 	if target == nil || target.Card == nil || amount <= 0 {
 		return
 	}

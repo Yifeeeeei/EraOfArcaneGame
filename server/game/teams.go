@@ -54,7 +54,8 @@ func (e *Engine) canRebaseIndependentAction(seat int, action ActionMessage, expe
 	}
 	if action.Action == "mulligan" {
 		return e.State.Phase == PhaseMulligan && !e.State.MulliganDone[seat] &&
-			e.lastMulliganRevision == e.revision && expected >= e.mulliganBaseRevision
+			e.lastMulliganRevision == e.revision && expected >= e.mulliganBaseRevision &&
+			expected >= e.State.Players[seat].lastRedrawRevision
 	}
 	if !e.isTeamGame() {
 		return false

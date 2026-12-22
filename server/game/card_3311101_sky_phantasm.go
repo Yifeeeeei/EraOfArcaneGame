@@ -8,7 +8,7 @@ func (Card3311101SkyPhantasm) AutomaticSpellCopy() bool { return false }
 func (Card3311101SkyPhantasm) SpellCopies(ctx *EffectContext) []*CardInstance {
 	var result []*CardInstance
 	for _, skill := range ctx.Engine.State.Players[ctx.PlayerID].Skills {
-		if skill == nil || skill == ctx.Source || skill.Card == nil {
+		if skill == nil || skill == ctx.Source || !isCombatSpellCard(skill.Card) {
 			continue
 		}
 		if hasCardTag(skill.Card, "驱动") || hasCardTag(skill.Card, "聚能") {

@@ -43,7 +43,7 @@ func (e *Engine) applyOpponentTurnEndTemporaryModifiers(endedPlayerID int) {
 			switch modifier.Type {
 			case TempModResetSkillsOnOpponentTurnEnd:
 				for _, skill := range e.ruleSources(ps) {
-					if skill.Card.IsSkill() {
+					if skill.Card.IsSkill() && isCombatSpellCard(skill.Card) && !cardImmuneToOtherEffects(skill) {
 						e.resetCard(skill)
 					}
 				}

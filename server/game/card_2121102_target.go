@@ -4,7 +4,7 @@ import "eraofarcane/model"
 
 func (Card2121102FireCloudFan) SpellTargetGrant(ctx *EffectContext, skill *CardInstance, target SpellTarget) SpellTargetGrant {
 	e, playerID := ctx.Engine, ctx.PlayerID
-	if e == nil || skill == nil || skill.Card == nil || target.Type != "unit" || !target.Position.Valid() {
+	if e == nil || skill == nil || !isCombatSpellCard(skill.Card) || target.Type != "unit" || !target.Position.Valid() {
 		return SpellTargetGrant{}
 	}
 	if skill.Card.Category != model.ElementFire && skill.Card.Category != model.ElementAir {

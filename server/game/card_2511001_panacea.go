@@ -40,13 +40,15 @@ func (Card2511001Panacea) OnUseItem(ctx *EffectContext) error {
 						}
 					})
 			case "reset":
-				targets := ctx.Engine.friendlySkills(ctx.PlayerID, nil)
+				targets := ctx.Engine.friendlySkillsIncludingBound(ctx.PlayerID, func(skill *CardInstance) bool {
+					return ctx.Engine.acceptsCardEffect(ctx.Source, skill)
+				})
 				ctx.Engine.SetPendingAction(ctx.PlayerID, "panacea_reset", "选择1个技能重置", targets, 1, 1,
 					func(selected []string) {
 						if len(selected) == 0 {
 							return
 						}
-						target := ctx.Engine.findFieldCardByInstance(ctx.Engine.State.Players[ctx.PlayerID], selected[0])
+						target := ctx.Engine.findSkill(ctx.Engine.State.Players[ctx.PlayerID], selected[0])
 						ctx.Engine.resetCard(target)
 					})
 			}

@@ -11,7 +11,8 @@ func (Card1521107RadiantGuard) ModifySelfCardPlayCost(ctx *EffectContext, cost m
 		return
 	}
 	ps := ctx.Engine.State.Players[ctx.PlayerID]
-	if ps == nil || !ps.FriendlyUnitDamagedLastTurn {
+	// Companion and hero damage are recorded separately.
+	if ps == nil || (!ps.FriendlyUnitDamagedLastTurn && ps.HeroDamageTakenLastTurn == 0) {
 		return
 	}
 	for elem := range cost {

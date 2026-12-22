@@ -254,23 +254,7 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 					if dmg > 0 {
 						request := DamageRequest{Source: skill, Kind: "spell", Element: skill.Card.Category, Spell: skill.Card,
 							BoostCount: len(boostSkills), ActualDamage: actualSpellDamageByInstance, ActualFriendlyDamage: actualFriendlySpellDamageByInstance}
-						spellDamage := dmg
-						if len(affectedUnits) > 1 {
-							for _, unit := range affectedUnits {
-								if unit != nil && !e.companionSpellDamageImmune(unit) {
-									spellDamage = e.applyPlayerShieldDamage(unit, dmg, request.triggerData())
-									break
-								}
-							}
-							request.SkipPlayerShield = true
-							// All targets share this block, including protection that
-							// was active before the hit consumed the last shield.
-							request.shieldBlockedThisHit = spellDamage < dmg
-						}
-						for _, unit := range affectedUnits {
-							request.Target, request.Amount = unit, spellDamage
-							e.ApplyDamage(request)
-						}
+						e.applySpellHitDamage(affectedUnits, dmg, request)
 					}
 				},
 				func() {

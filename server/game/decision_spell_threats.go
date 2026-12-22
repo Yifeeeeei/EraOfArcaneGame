@@ -7,7 +7,7 @@ type decisionHitAftermath interface {
 }
 
 type decisionHitStatusObserver interface {
-	previewObservedHitStatus(*CardInstance, *SpellCast) (string, int)
+	previewObservedHitStatus(*PlayerState, *CardInstance, *SpellCast) (string, int)
 }
 
 type decisionHitChoiceObserver interface {
@@ -66,7 +66,7 @@ func (e *Engine) decisionIncomingImpacts(spell *SpellCast, defender int, units [
 		if !ok {
 			continue
 		}
-		status, amount := behavior.previewObservedHitStatus(source, spell)
+		status, amount := behavior.previewObservedHitStatus(e.State.Players[spell.AttackerID], source, spell)
 		for unit, impact := range byUnit {
 			if impact.Damage < unit.CurrentLife {
 				e.addDecisionStatus(unit, impact, status, amount)
@@ -94,7 +94,7 @@ func (e *Engine) decisionIncomingImpacts(spell *SpellCast, defender int, units [
 	return impacts
 }
 
-func (Card3121008FireBarrier) previewObservedHitStatus(source *CardInstance, spell *SpellCast) (string, int) {
+func (Card3121008FireBarrier) previewObservedHitStatus(_ *PlayerState, source *CardInstance, spell *SpellCast) (string, int) {
 	if !abilityDurationActive(source) {
 		return "", 0
 	}
@@ -109,15 +109,15 @@ func (Card3121008FireBarrier) previewObservedHitStatus(source *CardInstance, spe
 	return "", 0
 }
 
-func (Card3221015Blizzard) previewObservedHitStatus(source *CardInstance, spell *SpellCast) (string, int) {
+func (Card3221015Blizzard) previewObservedHitStatus(_ *PlayerState, source *CardInstance, spell *SpellCast) (string, int) {
 	if abilityDurationActive(source) && (spell.Skill.Card.Category == "水" || spell.Skill.Card.Category == "气") {
 		return StatusFreeze, 1
 	}
 	return "", 0
 }
 
-func (Card4211003CrystalHeart) previewObservedHitStatus(source *CardInstance, _ *SpellCast) (string, int) {
-	if source.Statuses["水晶心冻结法术"] > 0 {
+func (Card4211003CrystalHeart) previewObservedHitStatus(ps *PlayerState, source *CardInstance, spell *SpellCast) (string, int) {
+	if crystalHeartFreezes(ps, source, spell.Skill) {
 		return StatusFreeze, 1
 	}
 	return "", 0

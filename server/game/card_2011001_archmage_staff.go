@@ -10,7 +10,7 @@ func (Card2011001ArchmageStaff) OnEnter(ctx *EffectContext) error {
 	staffPlayer := ctx.Engine.State.Players[ctx.PlayerID]
 	candidates := make([]map[string]any, 0, len(staffPlayer.SkillPool))
 	for _, skill := range staffPlayer.SkillPool {
-		if skill == nil || !isSpellLikeCard(skill.Card) {
+		if skill == nil || !isCombatSpellCard(skill.Card) {
 			continue
 		}
 		candidates = append(candidates, candidateInfo(skill, "skill_pool", "own"))
@@ -22,7 +22,7 @@ func (Card2011001ArchmageStaff) OnEnter(ctx *EffectContext) error {
 	ctx.Engine.SetPendingAction(ctx.PlayerID, "archmage_staff_store_skill", "大法师之杖:选择技能池中的1个法术置于此卡上", candidates, 1, 1, func(selected []string) {
 		selectedID := firstSelected(selected)
 		for i, skill := range staffPlayer.SkillPool {
-			if skill == nil || skill.InstanceID != selectedID || !isSpellLikeCard(skill.Card) {
+			if skill == nil || skill.InstanceID != selectedID || !isCombatSpellCard(skill.Card) {
 				continue
 			}
 			staffPlayer.SkillPool = append(staffPlayer.SkillPool[:i], staffPlayer.SkillPool[i+1:]...)

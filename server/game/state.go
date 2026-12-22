@@ -189,10 +189,13 @@ type PlayerState struct {
 
 	// Includes damage to friendly units that have since left the battlefield.
 	friendlyUnitDamageThisTurn int
+	lastFriendlyDeathTurn      int
 
 	dreamWaterChallenge    bool
 	botEnhancement         BotEnhancement
 	mindSeaOpeningCastUsed bool
+	redrawsRemaining       int
+	lastRedrawRevision     uint64
 
 	// Legacy charge pool. Do not use this for 精通; mastery is a per-card
 	// instance mark stored in CardInstance.Statuses[StatusMastery].
@@ -422,6 +425,7 @@ func (p GamePhase) String() string {
 // PendingAction represents a player choice that must be resolved
 type PendingAction struct {
 	effectSource    *fieldLifetime
+	incomingDamage  *DamageEvent
 	AllocationTotal int                                                `json:"allocation_total,omitempty"`
 	DecisionID      uint64                                             `json:"decision_id"`
 	Type            string                                             `json:"type"`       // "select_target", "select_card", "discard", "select_position"

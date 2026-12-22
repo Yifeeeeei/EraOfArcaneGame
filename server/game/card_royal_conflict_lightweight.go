@@ -616,7 +616,7 @@ func (Card2121101LavafortAshes) OnUseItem(ctx *EffectContext) error {
 }
 
 func isFireSpellInstance(card *CardInstance) bool {
-	return card != nil && card.Card != nil && card.Card.Category == model.ElementFire && isSpellLikeCard(card.Card)
+	return card != nil && card.Card != nil && card.Card.Category == model.ElementFire && isCombatSpellCard(card.Card) && !cardImmuneToOtherEffects(card)
 }
 
 func isFireLearnableSkillInstance(card *CardInstance) bool {
