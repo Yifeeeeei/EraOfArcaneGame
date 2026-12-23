@@ -180,7 +180,7 @@ func traitsForCardNumber(number string) cardTraits {
 	case "3001001", "3111102":
 		t.noBoost = true
 		t.noBoosted = true
-	case "3421103":
+	case "3421103", "3601101":
 		t.noBoost = true
 	}
 	switch number {
@@ -188,7 +188,7 @@ func traitsForCardNumber(number string) cardTraits {
 		t.noAttack = true
 	}
 	switch number {
-	case "3121105":
+	case "3121105", "3601101":
 		t.noDefend = true
 	}
 
