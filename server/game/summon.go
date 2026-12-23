@@ -155,6 +155,26 @@ func (e *Engine) enterCompanion(playerID int, card *CardInstance, pos Position, 
 	e.ApplySummonModifiersOnEnter(card)
 	e.emitCompanionSummon(card, extra)
 
+	// A continuous limit applies as soon as the companion is on the field,
+	// even if its on-enter abilities are suppressed. Finish the discard before
+	// reactions to entry can change the hand or disable the aura.
+	if rule, ok := cardBehavior(card).(HandLimitEnforcementBehavior); ok {
+		var steps []func()
+		for _, seat := range e.enemySeats(playerID) {
+			steps = append(steps, func() {
+				if e.unitInOwnerGrid(card, playerID) && !e.hasEffectiveStatus(card, StatusPetrify) && rule.EnforcesHandLimit(card, seat) {
+					e.promptDiscardToHandLimit(seat, nil)
+				}
+			})
+		}
+		steps = append(steps, func() { e.resolveCompanionEntry(playerID, card, triggerEnter, fromHand, devoured) })
+		e.runResolution("companion hand limit", steps...)
+		return
+	}
+	e.resolveCompanionEntry(playerID, card, triggerEnter, fromHand, devoured)
+}
+
+func (e *Engine) resolveCompanionEntry(playerID int, card *CardInstance, triggerEnter, fromHand bool, devoured []pendingDeathTrigger) {
 	if e.manualTriggerOrder() {
 		e.orderCompanionEntry(playerID, card, triggerEnter, fromHand, devoured)
 		return
