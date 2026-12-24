@@ -5150,27 +5150,40 @@ func TestWindriderDiscardsAnyNumberForAir(t *testing.T) {
 	}
 }
 
-func TestSunwheelMageResetsLightSkill(t *testing.T) {
-	engine := setupReportedBugEngine(t)
-	p0 := engine.State.Players[0]
-	mage := placeUnit(baseCard(t, "1521011"), 0, 0, 0, engine)
-	lightSkill := readySkill(baseCard(t, "3521001"), 0)
-	lightSkill.IsHorizontal = true
-	p0.Skills[0] = lightSkill
+func TestSunwheelMageResetsOnlyLightSpells(t *testing.T) {
+	e := setupReportedBugEngine(t)
+	p := e.State.Players[0]
+	mage := placeUnit(baseCard(t, "1521011"), 0, 0, 0, e)
+	heal := readySkill(baseCard(t, "3521001"), 0)
+	fireball := readySkill(baseCard(t, "3121001"), 0)
+	upright := readySkill(baseCard(t, "3511010"), 0)
+	heal.IsHorizontal, fireball.IsHorizontal = true, true
+	p.Skills[0], p.Skills[1], p.Skills[2] = heal, fireball, upright
+	use := ActionMessage{Action: "use_ability", Data: map[string]any{
+		"instance_id": mage.InstanceID, "ability_type": "ultimate",
+	}}
+	if err := e.HandleAction(0, use); err == nil || mage.UltimateUsed || e.State.PendingAction != nil {
+		t.Fatal("no eligible spell should leave the ultimate unused")
+	}
 
-	if err := engine.HandleAction(0, ActionMessage{Action: "use_ability", Data: map[string]any{
-		"instance_id":  mage.InstanceID,
-		"ability_type": "ultimate",
-	}}); err != nil {
-		t.Fatalf("use sunwheel mage: %v", err)
+	bound := readySkill(baseCard(t, "3521103"), 0)
+	bound.IsHorizontal = true
+	mage.BoundSkills = []*CardInstance{bound}
+	if err := e.HandleAction(0, use); err != nil {
+		t.Fatal(err)
 	}
-	if err := engine.HandleAction(0, ActionMessage{Action: "resolve_action", Data: map[string]any{
-		"selected": []any{lightSkill.InstanceID},
-	}}); err != nil {
-		t.Fatalf("resolve sunwheel mage: %v", err)
+	choice := e.State.PendingAction
+	if choice == nil || choice.Type != "reset_skill" || len(choice.Candidates) != 1 || choice.Candidates[0]["instance_id"] != bound.InstanceID {
+		t.Fatal("only the exhausted bound light spell should be offered")
 	}
-	if lightSkill.IsHorizontal {
-		t.Fatalf("light skill should be reset")
+	if err := e.HandleAction(0, ActionMessage{Action: "resolve_action", Data: map[string]any{
+		"selected": []any{heal.InstanceID},
+	}}); err == nil || e.State.PendingAction != choice || !heal.IsHorizontal {
+		t.Fatal("selecting Healing must fail and keep the original choice pending")
+	}
+	resolvePendingSelection(t, e, 0, bound.InstanceID)
+	if bound.IsHorizontal || !heal.IsHorizontal || !fireball.IsHorizontal || !mage.UltimateUsed {
+		t.Fatal("the ultimate should reset only the selected light spell")
 	}
 }
 
