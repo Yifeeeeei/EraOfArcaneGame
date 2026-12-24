@@ -144,6 +144,7 @@ func (e *Engine) commitCompanionEntry(playerID int, card *CardInstance, pos Posi
 // Callers validate the destination and detach the card from its old zone.
 // Paid, free, copied and revived companions all begin the same field visit.
 func (e *Engine) enterCompanion(playerID int, card *CardInstance, pos Position, triggerEnter, fromHand bool, extra map[string]any, devoured ...pendingDeathTrigger) {
+	auras := e.arrivingHandLimitAuras(playerID, card)
 	card.OwnerID = playerID
 	card.Position = &pos
 	card.EnterTurn = e.State.TurnNumber
@@ -155,23 +156,10 @@ func (e *Engine) enterCompanion(playerID int, card *CardInstance, pos Position, 
 	e.ApplySummonModifiersOnEnter(card)
 	e.emitCompanionSummon(card, extra)
 
-	// A continuous limit applies as soon as the companion is on the field,
-	// even if its on-enter abilities are suppressed. Finish the discard before
-	// reactions to entry can change the hand or disable the aura.
-	if rule, ok := cardBehavior(card).(HandLimitEnforcementBehavior); ok {
-		var steps []func()
-		for _, seat := range e.enemySeats(playerID) {
-			steps = append(steps, func() {
-				if e.unitInOwnerGrid(card, playerID) && !e.hasEffectiveStatus(card, StatusPetrify) && rule.EnforcesHandLimit(card, seat) {
-					e.promptDiscardToHandLimit(seat, nil)
-				}
-			})
-		}
-		steps = append(steps, func() { e.resolveCompanionEntry(playerID, card, triggerEnter, fromHand, devoured) })
-		e.runResolution("companion hand limit", steps...)
-		return
-	}
-	e.resolveCompanionEntry(playerID, card, triggerEnter, fromHand, devoured)
+	// Finish the discard before entry reactions can disable the aura.
+	e.applyHandLimitAuras(playerID, auras, func() {
+		e.resolveCompanionEntry(playerID, card, triggerEnter, fromHand, devoured)
+	})
 }
 
 func (e *Engine) resolveCompanionEntry(playerID int, card *CardInstance, triggerEnter, fromHand bool, devoured []pendingDeathTrigger) {

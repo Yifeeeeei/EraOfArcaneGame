@@ -66,7 +66,7 @@ func (Card2521003PurificationScroll) OnUseItem(ctx *EffectContext) error {
 						if target == nil || zone != "unit" {
 							return
 						}
-						clearNegativeStatuses(target)
+						ctx.Engine.clearNegativeStatuses(target)
 						ctx.Engine.emit(GameEvent{Type: "effect_trigger", Player: ctx.PlayerID, Data: map[string]any{
 							"source": cardToInfo(ctx.Source),
 							"target": cardToInfo(target),
@@ -104,12 +104,16 @@ func hasAnyNegativeStatus(card *CardInstance) bool {
 	return false
 }
 
-func clearNegativeStatuses(card *CardInstance) {
+func (e *Engine) clearNegativeStatuses(card *CardInstance) {
 	if card == nil {
 		return
 	}
+	petrify := card.Statuses[StatusPetrify]
 	for _, status := range negativeStatuses {
 		delete(card.Statuses, status)
+	}
+	if petrify > 0 {
+		e.notifyCardStateChanges(CardStateChange{Card: card, Status: StatusPetrify, Before: petrify, After: 0})
 	}
 }
 

@@ -26,7 +26,7 @@ func (Card1021109ChurchEnvoy) OnUltimate(ctx *EffectContext) error {
 			if !allowed[id] {
 				return
 			}
-			clearNegativeStatuses(ctx.Engine.findFriendlyCardIncludingBound(ctx.PlayerID, id))
+			ctx.Engine.clearNegativeStatuses(ctx.Engine.findFriendlyCardIncludingBound(ctx.PlayerID, id))
 		})
 	return nil
 }

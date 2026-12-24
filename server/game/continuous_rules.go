@@ -53,6 +53,59 @@ func (e *Engine) handLimitForPlayer(ps *PlayerState) int {
 	return max(0, limit)
 }
 
+// An aura can start affecting an existing hand without a draw or an entry
+// trigger. Check each opponent against the live board after prior choices.
+func (e *Engine) applyHandLimitAuras(playerID int, sources []*CardInstance, after func()) {
+	for _, source := range sources {
+		if !e.hasEffectiveStatus(source, StatusPetrify) {
+			var steps []func()
+			for _, seat := range e.enemySeats(playerID) {
+				steps = append(steps, func() {
+					if e.liveSeat(seat) {
+						e.enforceImmediateHandLimitAfterHandGain(seat)
+					}
+				})
+			}
+			e.runResolution("hand limit aura", append(steps, after)...)
+			return // A single check includes all simultaneously active auras.
+		}
+	}
+	if after != nil {
+		after()
+	}
+}
+
+// Snapshot only inactive auras before movement or protection. If a card
+// already ignored petrification, an unrelated move must not interrupt a draw.
+func (e *Engine) suspendedHandLimitAuras(playerID int) []*CardInstance {
+	return e.petrifiedHandLimitAuras(playerID, true)
+}
+
+func (e *Engine) petrifiedHandLimitAuras(playerID int, activePetrifyOnly bool) []*CardInstance {
+	var sources []*CardInstance
+	for _, column := range e.State.Players[playerID].Units {
+		for _, card := range column {
+			if card == nil || card.Statuses[StatusPetrify] == 0 {
+				continue
+			}
+			if _, ok := cardBehavior(card).(HandLimitEnforcementBehavior); ok && (!activePetrifyOnly || e.hasEffectiveStatus(card, StatusPetrify)) {
+				sources = append(sources, card)
+			}
+		}
+	}
+	return sources
+}
+
+func (e *Engine) arrivingHandLimitAuras(playerID int, card *CardInstance) []*CardInstance {
+	switch cardBehavior(card).(type) {
+	case HandLimitEnforcementBehavior:
+		return []*CardInstance{card}
+	case AdjacentNegativeStatusProtectionBehavior:
+		return e.suspendedHandLimitAuras(playerID)
+	}
+	return nil
+}
+
 func (e *Engine) spellPowerScales(playerID int, skill *CardInstance) []SpellPowerScale {
 	if cardImmuneToOtherEffects(skill) {
 		return nil

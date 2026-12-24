@@ -104,8 +104,18 @@ type Card2411101EmeraldImmortality struct{ AlwaysActive }
 func (Card2411101EmeraldImmortality) ID() string   { return "2411101" }
 func (Card2411101EmeraldImmortality) Name() string { return "翡翠永生" }
 func (Card2411101EmeraldImmortality) OnEnter(ctx *EffectContext) error {
+	hadShield := ctx.Engine.State.Players[ctx.PlayerID].Shield > 0
 	ctx.Engine.gainPlayerShield(ctx.PlayerID, 2)
+	if hadShield {
+		ctx.Engine.applyHandLimitAuras(ctx.PlayerID, ctx.Engine.petrifiedHandLimitAuras(ctx.PlayerID, false), nil)
+	}
 	return nil
+}
+
+func (Card2411101EmeraldImmortality) OnCardStateChange(ctx *EffectContext, change CardStateChange) {
+	if change.Status == StatusPetrify && change.Before > 0 && change.After == 0 && ctx.Engine.State.Players[ctx.PlayerID].Shield > 0 {
+		ctx.Engine.applyHandLimitAuras(ctx.PlayerID, ctx.Engine.petrifiedHandLimitAuras(ctx.PlayerID, false), nil)
+	}
 }
 func (Card2411101EmeraldImmortality) PreventsFieldDamage(ctx *EffectContext) bool {
 	ps := ctx.Engine.State.Players[ctx.PlayerID]

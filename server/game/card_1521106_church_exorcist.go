@@ -25,7 +25,7 @@ func (Card1521106ChurchExorcist) OnEnter(ctx *EffectContext) error {
 			if removed <= 0 {
 				return
 			}
-			clearNegativeStatuses(target)
+			ctx.Engine.clearNegativeStatuses(target)
 			ctx.Engine.State.Players[ctx.PlayerID].GainElements(map[string]int{model.ElementLight: removed})
 		})
 	return nil
