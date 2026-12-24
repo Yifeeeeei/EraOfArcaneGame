@@ -1,6 +1,7 @@
 package match
 
 import (
+	"encoding/json"
 	"eraofarcane/game"
 	"errors"
 	"log"
@@ -14,8 +15,9 @@ type JournalSeat struct {
 
 type Journal interface {
 	Interrupt(id string) error
-	Begin(room string, mode game.MatchMode, seats []JournalSeat) (string, error)
-	Record(id string, seq uint64, slot int, action game.ActionMessage, revision uint64, result *game.GameEvent) error
+	Begin(room string, mode game.MatchMode, seats []JournalSeat, start *ReplayStart) (string, error)
+	Record(id string, seq uint64, slot int, command json.RawMessage, requestID string, revision uint64, result *game.GameEvent, check *ReplayCheck) error
+	LoadDuel(id string, seq uint64) (*DuelHistory, error)
 }
 
 func (rm *RoomManager) SetJournal(j Journal) { rm.journal = j }
@@ -44,7 +46,7 @@ func (r *Room) AccountPlayer(user string, spectator bool) (string, error) {
 	return "user:" + user, nil
 }
 
-func (r *Room) saveStart() error {
+func (r *Room) saveStart(start *ReplayStart) error {
 	seats := make([]JournalSeat, 0, r.Capacity())
 	for i, p := range r.Players[:r.Capacity()] {
 		seat := JournalSeat{Slot: i, PlayerID: p.ID, Name: p.Name}
@@ -59,12 +61,18 @@ func (r *Room) saveStart() error {
 		}
 		seats = append(seats, seat)
 	}
-	id, err := r.journal.Begin(r.ID, r.Mode, seats)
+	id, err := r.journal.Begin(r.ID, r.Mode, seats, start)
 	if err != nil {
 		return err
 	}
 	r.matchID = id
-	r.receipts = make(map[requestKey]receipt)
+	r.replayable = start != nil
+	if start != nil {
+		r.sequence = start.SourceSeq
+	}
+	if r.receipts == nil {
+		r.receipts = make(map[requestKey]receipt)
+	}
 	return nil
 }
 
@@ -87,6 +95,11 @@ func (r *Room) recordAction(engine *game.Engine, slot int, action game.ActionMes
 	if previous, ok := r.receipts[key]; ok {
 		return previous.revision, false, previous.err
 	}
+	// Handlers can enrich Data during resolution. Persist the incoming command.
+	command, err := json.Marshal(action)
+	if err != nil {
+		return 0, false, err
+	}
 	rev, executed, err := engine.HandleActionWithRevision(slot, action)
 	if !executed && err != nil {
 		return rev, false, err
@@ -96,7 +109,15 @@ func (r *Room) recordAction(engine *game.Engine, slot int, action game.ActionMes
 	r.result = nil
 	r.mu.Unlock()
 	r.sequence++
-	if saveErr := r.journal.Record(r.matchID, r.sequence, slot, action, rev, result); saveErr != nil {
+	var check *ReplayCheck
+	if r.replayable {
+		digest, digestErr := engine.AdventureReplayDigest()
+		if digestErr != nil {
+			log.Fatal("match replay digest failed: ", digestErr)
+		}
+		check = &ReplayCheck{Digest: digest, Rejected: err != nil}
+	}
+	if saveErr := r.journal.Record(r.matchID, r.sequence, slot, command, key.id, rev, result, check); saveErr != nil {
 		// An in-memory action cannot be rolled back. Fail closed and let startup
 		// mark unfinished matches interrupted rather than continuing a divergent game.
 		log.Fatal("match journal failed: ", saveErr)

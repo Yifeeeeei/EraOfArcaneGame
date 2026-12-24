@@ -23,14 +23,19 @@ type duelJournal struct {
 	disabled bool
 }
 
-func (s *duelStore) start(roomID string, options RoomOptions, first int, engine *game.Engine, seats [2]game.MatchSeat) (*duelJournal, error) {
-	setup := duelSetup{Version: duelVersion, GameID: roomID, Options: options, Seed: engine.ReplaySeed(), First: first}
+func newDuelSetup(roomID string, options RoomOptions, first int, engine *game.Engine, seats [2]game.MatchSeat) DuelSetup {
+	setup := DuelSetup{Version: duelVersion, GameID: roomID, Options: options, Seed: engine.ReplaySeed(), First: first}
 	for i, seat := range seats {
 		setup.Names[i] = seat.Name
 		d := *seat.Deck
 		d.MainDeck, d.SkillPool, d.ExtraDeck = slices.Clone(d.MainDeck), slices.Clone(d.SkillPool), slices.Clone(d.ExtraDeck)
 		setup.Decks[i] = d
 	}
+	return setup
+}
+
+func (s *duelStore) start(roomID string, options RoomOptions, first int, engine *game.Engine, seats [2]game.MatchSeat) (*duelJournal, error) {
+	setup := newDuelSetup(roomID, options, first, engine, seats)
 	id, err := s.reserve(roomID)
 	if err != nil {
 		return nil, err
@@ -88,7 +93,7 @@ func (j *duelJournal) checkpoint(e *game.Engine, state game.ClockState) error {
 	return j.store.write(s)
 }
 
-func duelCheck(e *game.Engine, setup duelSetup) (string, error) {
+func duelCheck(e *game.Engine, setup DuelSetup) (string, error) {
 	digest, err := e.AdventureReplayDigest()
 	if err != nil {
 		return "", err
@@ -151,15 +156,8 @@ func (r *Room) replayDuel(seats [2]game.MatchSeat) (replayErr error) {
 			replayErr = errors.New("重放遇到异常，请选择更早的回合或检查服务端版本")
 		}
 	}()
-	live := false
-	// Preserve the original internal game ID: card instance IDs in the
-	// recorded decisions reference it. Clients receive the new room number.
-	e := game.NewEngineWithSeed(s.Setup.GameID, func(event game.GameEvent, slot int) {
-		if live {
-			r.sendGameEvent(event, slot)
-		}
-	}, s.Setup.Seed)
-	if err := e.SetupDuelGame(seats, s.Setup.First); err != nil {
+	e, err := r.replayEngine(s.Setup, seats)
+	if err != nil {
 		return err
 	}
 	next := 0
@@ -187,7 +185,6 @@ func (r *Room) replayDuel(seats [2]game.MatchSeat) (replayErr error) {
 	if next != len(s.Points) {
 		return errors.New("对局存档的回合记录不完整")
 	}
-	live = true
 	r.Engine = e
 	return nil
 }

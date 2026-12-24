@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 	"time"
 )
@@ -23,7 +24,15 @@ func main() {
 	roomLogLimit := flag.Int("room-log-limit", 100, "most recent closed room logs to keep (0 disables logging without deleting existing files)")
 	duelDir := flag.String("duel-dir", "saves/duels", "private 1v1 turn saves and local operator mailbox")
 	duelLimit := flag.Int("duel-limit", 100, "closed human 1v1 saves to keep (0 disables saving and recovery)")
+	forkID := flag.String("fork", "", "fork a cloud 1v1 by match UUID inside the API container")
+	seq := flag.Uint64("seq", 0, "last action sequence included in the fork")
 	flag.Parse()
+	if *forkID != "" || *seq != 0 {
+		if err := runFork(forkRequest{MatchID: *forkID, Seq: *seq}); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *roomLogLimit < 0 {
 		log.Fatal("-room-log-limit must be nonnegative")
 	}
@@ -83,6 +92,11 @@ func main() {
 		defer cloud.Close()
 		go cloud.Monitor(ctx)
 		handler = cloud.Handler(rm, *adventureDir)
+		if runtime.GOOS == "linux" {
+			if err := serveForks(ctx, rm); err != nil {
+				log.Printf("local fork command unavailable: %v", err)
+			}
+		}
 	} else {
 		api.SetupRoutesWithOptions(mux, rm, api.RouteOptions{TestRooms: *testRooms, AdventureDir: *adventureDir})
 	}

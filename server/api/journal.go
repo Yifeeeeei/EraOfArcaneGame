@@ -15,7 +15,7 @@ func (c *Cloud) Interrupt(id string) error {
 	return err
 }
 
-func (c *Cloud) Begin(room string, mode game.MatchMode, seats []match.JournalSeat) (string, error) {
+func (c *Cloud) Begin(room string, mode game.MatchMode, seats []match.JournalSeat, start *match.ReplayStart) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	tx, err := c.db.BeginTx(ctx, nil)
@@ -34,10 +34,15 @@ func (c *Cloud) Begin(room string, mode game.MatchMode, seats []match.JournalSea
 			return "", err
 		}
 	}
+	if start != nil {
+		if err := c.saveReplay(ctx, tx, id, start); err != nil {
+			return "", err
+		}
+	}
 	return id, tx.Commit()
 }
 
-func (c *Cloud) Record(id string, seq uint64, slot int, action game.ActionMessage, revision uint64, result *game.GameEvent) error {
+func (c *Cloud) Record(id string, seq uint64, slot int, command json.RawMessage, requestID string, revision uint64, result *game.GameEvent, check *match.ReplayCheck) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	tx, err := c.db.BeginTx(ctx, nil)
@@ -45,16 +50,17 @@ func (c *Cloud) Record(id string, seq uint64, slot int, action game.ActionMessag
 		return err
 	}
 	defer tx.Rollback()
-	raw, err := json.Marshal(action)
-	if err != nil {
-		return err
+	var digest, rejected any
+	if check != nil {
+		digest, rejected = check.Digest[:], check.Rejected
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO actions VALUES ($1,$2,$3,NULLIF($4,''),$5,$6)", id, seq, slot, action.RequestID, raw, revision)
+	_, err = tx.ExecContext(ctx, `INSERT INTO actions(match_id,seq,slot,request_id,command,revision,replay_digest,rejected)
+		VALUES ($1,$2,$3,NULLIF($4,''),$5,$6,$7,$8)`, id, seq, slot, requestID, command, revision, digest, rejected)
 	if err != nil {
 		return err
 	}
 	if result != nil {
-		raw, err = json.Marshal(result.Data)
+		raw, err := json.Marshal(result.Data)
 		if err != nil {
 			return err
 		}

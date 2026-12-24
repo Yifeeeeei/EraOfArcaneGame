@@ -20,11 +20,12 @@ import (
 )
 
 type Cloud struct {
-	db     *sql.DB
-	lock   *sql.Conn
-	origin string
-	secure bool
-	hashes chan struct{}
+	buildID string
+	db      *sql.DB
+	lock    *sql.Conn
+	origin  string
+	secure  bool
+	hashes  chan struct{}
 }
 
 type identityKey struct{}
@@ -38,12 +39,16 @@ func OpenCloud(ctx context.Context, dsn, origin string) (*Cloud, error) {
 	if !strings.HasPrefix(origin, "https://") && origin != "http://localhost:8080" && origin != "http://127.0.0.1:8080" {
 		return nil, errors.New("PUBLIC_ORIGIN must be HTTPS or local port 8080")
 	}
+	buildID, err := executableDigest()
+	if err != nil {
+		return nil, err
+	}
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(12)
-	c := &Cloud{db: db, origin: origin, secure: strings.HasPrefix(origin, "https://"), hashes: make(chan struct{}, 2)}
+	c := &Cloud{buildID: buildID, db: db, origin: origin, secure: strings.HasPrefix(origin, "https://"), hashes: make(chan struct{}, 2)}
 	c.lock, err = db.Conn(ctx)
 	if err != nil {
 		db.Close()
@@ -82,6 +87,12 @@ func OpenCloud(ctx context.Context, dsn, origin string) (*Cloud, error) {
  CREATE TABLE IF NOT EXISTS actions (
  match_id uuid REFERENCES matches, seq bigint, slot int, request_id text, command jsonb NOT NULL,
  revision bigint NOT NULL, PRIMARY KEY(match_id,seq), UNIQUE(match_id,slot,request_id)
+ );
+ ALTER TABLE actions ADD COLUMN IF NOT EXISTS replay_digest bytea;
+ ALTER TABLE actions ADD COLUMN IF NOT EXISTS rejected boolean;
+ CREATE TABLE IF NOT EXISTS duel_replays (
+ match_id uuid PRIMARY KEY REFERENCES matches, build_id text NOT NULL, setup jsonb NOT NULL,
+ source_id uuid REFERENCES matches, source_seq bigint
  );
  DELETE FROM sessions WHERE expires <= now();
  DELETE FROM devices WHERE expires <= now();
