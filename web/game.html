@@ -66,7 +66,7 @@
             <span v-else-if="riverSeat" class="match-room">冒险模式</span>
             <span v-else class="match-room">房间 {{ roomID }}<template v-if="gameState"> · <template v-if="gameState.phase === 'mulligan'">起手准备</template><template v-else>第 {{ gameState.turn_number }} 回合</template></template></span>
             <span class="match-turn" v-if="gameState && gameState.phase !== 'game_over' && gameState.phase !== 'mulligan'">{{ isTeamMatch ? (gameState.active_team === 0 ? '甲队回合' : '乙队回合') : '回合：' + (isSpectator ? '玩家' + ((gameState.current_turn || 0) + 1) : isMyTurn ? '己方' : '对方') }}</span>
-            <strong aria-live="polite"><template v-if="gameState">决策：</template>{{ decisionOwnerLabel }}</strong>
+            <strong aria-live="polite" :class="{'decision-attention': !!decisionCue}"><template v-if="decisionCue">{{ decisionCue === '可响应' ? '响应机会' : '待你操作' }}：{{ decisionCue }}</template><template v-else><template v-if="gameState">决策：</template>{{ decisionOwnerLabel }}</template></strong>
             <span v-if="clockItems.length && gameState?.phase!=='game_over'" class="room-clocks">
                 <span v-for="timer in clockItems" :key="timer.key" :class="{urgent:timer.urgent}">{{timer.text}}</span>
             </span>
@@ -348,7 +348,7 @@
             <a v-if="!publicOnly" href="#hand" :aria-current="mobileSection === 'hand' ? 'location' : null" @click.prevent="openMobileSection('hand', 'hand')">手牌</a>
             <a v-if="isSpectator" href="#battle-log" :aria-current="mobileSection === 'battle-log' ? 'location' : null" @click.prevent="openMobileSection('battle-log')">记录</a>
             <a v-else href="#match-dock" :aria-current="mobileSection === 'match-dock' ? 'location' : null" @click.prevent="openMobileSection('match-dock', 'skills')">技能池</a>
-            <a v-if="!isSpectator" href="#decision" :aria-current="mobileSection === 'decision' ? 'location' : null" :class="{ 'decision-needed': !!decisionCue }" @click.prevent="openMobileSection('decision')">决策</a>
+            <a v-if="!isSpectator" href="#decision" :aria-current="mobileSection === 'decision' ? 'location' : null" :class="{ 'decision-needed': !!decisionCue }" @click.prevent="openMobileSection('decision')">{{ decisionCue ? '待操作' : '决策' }}</a>
             <button v-if="adventure?.next && gameState.phase !== 'game_over'" type="button"
                     class="journey-quick" :disabled="!powerReady || !connected" @click="invokePower">
                 {{ adventure.journey === 'crown' ? '擂鼓' : '借月' }}
@@ -991,7 +991,14 @@
                 <button v-if="isTestRoom && !isSpectator" data-inspect @click="railTab = 'tools'" :aria-pressed="railTab === 'tools'">测试</button>
             </nav>
             <aside id="decision" v-show="!showInspector" class="decision-workspace" :class="{'decision-needed': !!decisionCue}" aria-label="决策工作区">
-                <header class="workspace-heading"><span role="status" aria-atomic="true"><strong v-if="decisionCue" :key="decisionCue" data-decision-cue>{{ decisionCue }}</strong><template v-else>当前决策</template></span><button v-if="activePreviewCard" class="mini-btn" data-inspect @click="showCardDetail(activePreviewCard)">查看卡牌</button><small>{{ decisionOwnerLabel }}</small></header>
+                <header class="workspace-heading">
+                    <span role="status" aria-atomic="true" class="workspace-status">
+                        <template v-if="decisionCue"><span class="decision-callout">{{ decisionCue === '可响应' ? '响应机会' : '待你操作' }}</span><strong :key="decisionCue" data-decision-cue>{{ decisionCue }}</strong></template>
+                        <template v-else>当前决策</template>
+                    </span>
+                    <button v-if="activePreviewCard" class="mini-btn" data-inspect @click="showCardDetail(activePreviewCard)">查看卡牌</button>
+                    <small v-if="!decisionCue">{{ decisionOwnerLabel }}</small>
+                </header>
                 <div v-if="attackPowerPreview" class="attack-power" data-attack-summary="power" role="status" aria-atomic="true"
                      title="按已选法术和当前场面预估，选定目标或触发其他效果后威力可能变化。">
                     <span>{{ attackPowerPreview.pending ? '已知威力' : '预计总威力' }} <strong>{{ attackPowerPreview.total }}</strong></span>

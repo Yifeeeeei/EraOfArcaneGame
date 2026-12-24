@@ -2846,40 +2846,72 @@
   cursor: default;
 }
 
-/* Keep layout and click targets still while a new decision arrives. */
+/* A real input window is prominent even after the arrival animation ends.
+   Use only the existing decision cue, not the turn owner: opponents,
+   spectators and teammates merely previewing a defense stay quiet. */
 .decision-workspace.decision-needed {
-  border-color: #e0b569;
-  box-shadow: inset 0 0 0 3px #34231499, inset 0 0 24px #be81331c, 0 0 14px #e49c3930;
+  border-color: #ffd17d;
+  box-shadow: inset 0 0 0 2px #dba658, inset 0 0 30px #e7a34320, 0 0 18px #e7a34345;
 }
 .decision-needed .workspace-heading {
-  border-bottom-color: #c49352aa;
+  background: linear-gradient(100deg, #714718, #3c2817);
+  border-bottom-color: #ffd17d;
+  box-shadow: inset 4px 0 #ffd17d;
+  padding: 7px 9px 7px 13px;
+  color: #fff2d6;
+}
+.decision-needed .workspace-status {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.decision-callout {
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff2d6;
 }
 [data-decision-cue] {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  white-space: nowrap;
-  color: #ffda8f;
+  font-size: 16px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  color: #fff0bc;
 }
 [data-decision-cue]::before,
 .mobile-jump .decision-needed::before {
   content: "";
   display: inline-block;
+  flex: none;
   width: 7px;
   height: 7px;
-  background: #ffd886;
+  background: #ffe0a1;
   box-shadow: 0 0 7px #e8ab55;
   transform: rotate(45deg);
 }
-.mobile-jump a.decision-needed { display: flex; align-items: center; justify-content: center; gap: 5px; }
+.match-status > strong.decision-attention {
+  color: #261708;
+  background: #ffd17d;
+  border-color: #ffd17d;
+  box-shadow: 0 0 10px #e7a34345;
+  font-weight: 700;
+}
+.mobile-jump a.decision-needed {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
 @media (prefers-reduced-motion: no-preference) {
   html:not(.reduce-motion) .decision-workspace.decision-needed {
-    animation: decision-arrival 1.1s ease-out;
+    animation: decision-arrival 1.25s ease-in-out 2;
   }
 }
 @keyframes decision-arrival {
-  22% {
-    border-color: #ffe4ac;
-    box-shadow: inset 0 0 0 3px #82561e66, inset 0 0 32px #dd9c443b, 0 0 22px #e8ac5959;
+  50% {
+    border-color: #fff0bc;
+    box-shadow: inset 0 0 0 2px #ffe1a0, inset 0 0 36px #e7a34340, 0 0 22px #ffbe6570;
   }
 }
