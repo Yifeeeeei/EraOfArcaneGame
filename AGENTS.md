@@ -4,14 +4,14 @@ This file is for future coding agents working on EraOfArcaneGame. Treat it as th
 
 ## What This Project Is
 
-EraOfArcaneGame is a browser-playable prototype for the tabletop/card game "奥术纪元 / Era of Arcane".
+EraOfArcaneGame is a browser and Electron game for the tabletop/card game "奥术纪元 / Era of Arcane". The repository includes a local playtest server and a single-instance cloud deployment. Read [cloud deployment](docs/cloud-deployment.md) and [desktop release notes](desktop/README.md) before changing either.
 
 The current product goal is narrow: make the released card packs playable and testable in a real two-player frontend match. Two packs ship today (`基础包` and `王权纷争`). Do not assume any other expansion is supported.
 
 ## Current Scope
 
 - Two card packs are supported for live games: `基础包` (base set) and `王权纷争` (Royal Conflict). The authoritative list is `cards.SupportedVersionNames` in `server/cards/loader.go`; treat that constant as the source of truth, not this document.
-- `server/cards/definitions_gen.go` is the compiled Go definition file for all 732 playable cards (393 `基础包` + 339 `王权纷争`).
+- `server/cards/definitions_gen.go` is the compiled Go definition file for all 738 playable cards (393 `基础包` + 345 `王权纷争`).
 - `cards.PlayableCardDB` is the active pool for deck validation and matches. `cards.BaseCardDB` holds only `基础包` and exists for release comparison, not for gameplay.
 - `data/supported_card_infos.json` is the snapshot of both supported packs, used for balance review and regeneration of compiled definitions.
 - Cards from unsupported versions are intentionally absent from the runtime card pool.
@@ -23,16 +23,15 @@ Backend:
 - Go.
 - Standard `net/http` server.
 - `github.com/gorilla/websocket` for realtime matches.
-- In-memory room and game state. There is no database.
+- One Go process owns live rooms and engines. Cloud mode uses PostgreSQL via pgx for accounts, sessions and match records.
 
 Frontend:
 - Static HTML/CSS/JS.
-- Vue 3 loaded from CDN in each page.
-- No npm frontend build step.
-- Card images prefer `https://raw.githubusercontent.com/Yifeeeeei/ArcaneImages/main/`. Keep WebP fallbacks in the Git-ignored `web/assets/card-previews/` on the host. See `docs/frontend-design.md` for initial generation.
+- Vue 3 is vendored in `web/vendor/`. The browser frontend is static. Electron packaging uses npm in `desktop/`.
+- `web/js/arcane-ui.js` reads `window.ArcaneArtBase` from `assets/art-release.js`. A release uses a pinned asset prefix for originals and WebP previews. Standalone playtests fall back to GitHub Raw and local previews.
 
 Serving:
-- The Go server serves API routes, WebSocket, and static frontend files from one process.
+- `server/main.go` selects cloud mode when `DATABASE_URL` is set. The API image requires it via `ARCANE_CLOUD=1`. With no database configured, the local playtest server serves the API, WebSocket and static files together.
 - Main routes:
   - `/`
   - `/game.html`
@@ -51,8 +50,8 @@ Serving:
   - `/api/test-room/state`
   - `/ws`
 
-- The `/api/test-room/*` routes mutate live engine state and only work on rooms created with `test-room/create` (`Room.TestMode`). They back `card-test.html`; do not call them against a normal match.
-- `/ws` accepts `room`, `player_id`, `player_name`, and `deck_code`. Passing `role=spectator` opens a read-only connection that receives the public spectator view and needs no deck.
+- `/api/test-room/*` is for local playtests only. Cloud mode disables it. Keep test-room mutations confined to `Room.TestMode`.
+- Cloud WebSockets use `/ws?room=...&join=frame` and a JSON join frame. The server derives the player identity from the authenticated session. The local server also supports legacy query joins. Spectators receive only the public view.
 
 ## Important Files
 
@@ -81,7 +80,7 @@ Serving:
 - `server/game/rules.go`: focused rules helpers.
 - `server/game/payment.go`: element payment logic.
 - `server/game/base_cards_smoke_test.go`: smoke coverage for all currently supported cards.
-- `server/logs/rooms/*.jsonl`: ignored local room replay/debug logs written at runtime; inspect these first when reproducing a live-game bug.
+- `server/logs/rooms/*.jsonl`: ignored local replay/debug logs. Cloud mode disables these logs and the local duel save/admin service.
 - `web/index.html`: lobby.
 - `web/game.html`: actual match UI.
 - `web/card-test.html`: card testing workbench; drives the `/api/test-room/*` endpoints.
@@ -91,7 +90,7 @@ Serving:
 
 ## Running Locally
 
-Run from the `server` directory because paths are currently relative:
+For local playtests, run from the `server` directory with `DATABASE_URL` unset:
 
 ```bash
 cd server
@@ -105,6 +104,8 @@ http://localhost:9090/
 ```
 
 The server currently assumes `../web` is available relative to the `server` directory. Card data is compiled into Go and is not read from JSON at startup.
+
+For cloud behavior, run `docker compose up -d --build` from the repository root and open `http://localhost:8080/`. Use that exact origin for login and WebSocket requests. Compose runs Nginx, Go and PostgreSQL separately, with persistent database and adventure volumes. Use separate browser profiles for two players. See [local verification](docs/cloud-deployment.md#复测) for opt-in integration tests. The headless agent CLI and card workbench use the standalone server.
 
 ## Headless Codex-Agent Matches
 
@@ -210,7 +211,7 @@ Use `go run ./cmd/card-impact --card <number>` from `server/` for a conservative
 ### Card numbers already encode collection metadata
 
 A 7-digit card number is self-describing, so per-card filenames lose no grouping information.
-Verified against all 732 supported cards:
+Verified against all 738 supported cards:
 
 | Position | Meaning | Values |
 | --- | --- | --- |
@@ -274,9 +275,7 @@ Also run the race detector when touching `server/api`, `server/match`, or engine
 go test -race ./...
 ```
 
-`go test ./...` and `go vet ./...` are clean as of 2026-08-26. `go test -race ./...` currently
-FAILS in `eraofarcane/api` with pre-existing data races on `Room` fields (see Known Constraints
-And Risks). Do not treat a race failure there as caused by your change without checking first.
+For session or deployment changes, also run `node --test web/js/*.test.js` and the opt-in Compose test in `server/api/cloud_test.go`. Run `node --test desktop/session.test.cjs` with `ARCANE_TEST_ORIGIN=http://localhost:8080` to exercise device login. The Electron `--smoke` test creates real test accounts and a room on the configured server. Use an isolated environment for destructive restart tests.
 
 For frontend/gameplay changes, backend tests are not enough. The project has already found issues that only appear when operating the UI. Do a browser-level check when changing `web/game.html`, `web/css/game.css`, WebSocket state shape, targeting, pending actions, or turn flow.
 
@@ -336,31 +335,26 @@ Current direction:
 
 Avoid introducing generic modern SaaS styling, bright blue panels, purple gradients, large rounded cards, or marketing landing-page sections.
 
-## Deployment Notes
+## Cloud Architecture and Deployment
 
-The current app is easiest to deploy as one Go service behind a reverse proxy:
+Read [docs/cloud-deployment.md](docs/cloud-deployment.md) for the current AWS topology, release commands and certificate renewal. The live deployment uses one Lightsail VM, a private PostgreSQL RDS database and a private S3 bucket served through CloudFront. Caddy terminates HTTPS on a static IP. Nginx serves the browser UI, limits request rates and proxies `/api/*`, `/ws` and `/healthz` to Go. Only the HTTPS entry point and HTTP certificate challenge/redirect need public web access.
 
-```text
-Nginx/Caddy HTTPS
-  -> http://127.0.0.1:9090
-      Go server
-        /api/*
-        /ws
-        static web/*
-```
+- **Single owner.** `server/api/cloud.go` takes a PostgreSQL advisory lock on a dedicated connection and checks it periodically. One API instance owns the in-memory room directory. Multiple replicas cannot share a match. Do not start a second instance against the production database.
+- **Persistence.** Cloud startup initializes the schema and marks leftover active matches `interrupted` without a winner. `server/match/journal.go` and `server/api/journal.go` record ordinary matches, seats, decks, ordered actions and results. Request IDs deduplicate retries within a seat. The journal does not reconstruct the engine after a restart. Adventure saves use the persistent `/data` volume and are scoped to the account. Keep both stores when moving hosts.
+- **Lifecycle.** `server/match/room_lifecycle.go` expires idle cloud lobbies after 15 minutes, games after 30 minutes without valid human actions and finished rooms after 5 minutes. Heartbeats and spectators do not extend these deadlines. Disconnect forfeits follow the room's separate grace period. SIGTERM blocks new rooms and starts, allows existing matches and reconnects for up to 10 minutes, then shuts down. Preserve the Compose stop grace period of 10 minutes 15 seconds.
+- **Sessions.** `server/api/cloud.go` checks the configured `PUBLIC_ORIGIN` on WebSockets and mutating requests. Browser account cookies last 7 days. Guests last 24 hours and do not transfer to registered accounts. Cards and room options are public. Cloud deck backup and restore are explicit user actions. Never trust a client-provided player ID to authorize a seat.
+- **Transport.** `server/api/ws.go` uses a bounded event queue, a separate writer, deadlines and ping/pong. Keep blocking I/O out of engine callbacks. Preserve seat replacement, private views, action revisions and the reconnect state sync. Use relative API URLs and `web/js/match-sessions.js` for browser and desktop socket selection.
+- **Releases.** The current IP deployment uses both `deploy/compose.aws.yaml` and `deploy/compose.ip.yaml`. Keep the live environment file, RDS CA and certificate state private. `scripts/prepare-art-release.py` resolves an ArcaneImages revision, validates the art index and builds WebP previews. Upload the immutable versioned prefix before switching `art-release.js`. `scripts/package-aws-release.py` prepares the deploy bundle in ignored `agent-data/`. Do not deploy to AWS or change paid resources without user authorization.
 
-Do not hardcode frontend API calls to `localhost`; in the browser, localhost means the player's machine. Use relative paths and `location.host` for WebSocket, as `web/game.html` currently does.
+## Electron Desktop
+
+- `desktop/main.cjs` serves the bundled frontend under `arcane://client/` and forwards API requests. Keep the renderer sandboxed and isolated. `desktop/preload.cjs` exposes only the account name and socket endpoint. `desktop/session.cjs` keeps credentials in the main process and uses Electron safeStorage. Desktop decks and saved matches are account-specific.
+- `server/api/device.go` exchanges a device token for a 24-hour session. Device tokens expire after 90 days of inactivity and are revoked on logout. Keep tokens out of logs, URL parameters, renderer storage and test output.
+- `desktop/endpoint.cjs` verifies the signed endpoint from `Yifeeeeei/EraOfArcaneEndpoints` and falls back to the last verified or bundled configuration. Change the server address with a higher signed version. Keep the private key outside Git. Only the public key and signed JSON belong in the client.
+- Build with `npm --prefix desktop run build` for Windows x64 or `npm --prefix desktop run build:mac` for Apple silicon. Preserve Mac symlinks and executable permissions. The first desktop release is a prerelease. The Mac build still needs hardware validation. Put ZIPs and checksums in GitHub Releases, never in the source tree.
 
 ## Known Constraints And Risks
 
-- Room/game state is in memory. Restarting the server drops rooms.
-- No authentication or rate limiting exists yet. This includes `/api/test-room/*`, which any caller can reach.
-- `go test -race ./...` reports real data races in `eraofarcane/api`, found 2026-08-26:
-  - `Room.IsFull()` (`server/match/room.go`) reads `r.Players` with no lock while `Room.JoinRoom()` writes it under `r.mu`. Two players connecting at the same instant race here.
-  - `server/api/ws.go` reads `room.IsStarted` and `room.Engine` directly, unlocked, while `Room.StartGame()` writes both under `r.mu`.
-  These are latent today because matches are small and local, but they are genuine races, not test artifacts.
-- Engine WebSocket writes happen while `Engine.mu` is held (`HandleAction` -> `emit` -> room callback -> `conn.WriteJSON`), and no write deadline or keepalive is set. One stalled client can block the whole match.
-- Not ready for multi-instance deployment.
 - Many older root docs were written by a previous agent and may be stale. Prefer code, tests, this file, and recent git history over old status docs.
 - Be careful with existing dirty worktrees. Do not revert user changes unless explicitly asked.
 
@@ -370,6 +364,7 @@ Do not hardcode frontend API calls to `localhost`; in the browser, localhost mea
 - Keep commits small and descriptive.
 - Keep open rulings, review sheets, and other files the author works with in Git-ignored `docs/project/`. Link current items from `docs/project/README.md` and keep past reviews in `docs/project/历史记录/`. Leave scripts, test outputs, and agent working files in `agent-data/`. Publish only confirmed rules.
 - Do not commit generated binaries.
+- Use a feature branch and pull request for changes to `main`. Do not bypass branch protection. Keep release artifacts, credentials and local deployment state out of Git.
 - Do not commit stale progress notes unless they are updated to current facts.
 - If adding a new playable card behavior, add or update tests.
 
