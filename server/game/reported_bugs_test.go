@@ -9883,8 +9883,12 @@ func TestEnemyAndGlobalSpellDamageReducers(t *testing.T) {
 		wallKeeper := placeUnit(baseCard(t, "1221010"), 0, 0, 0, engine)
 		engine.triggerEffects(TriggerOnEnter, wallKeeper, nil, nil)
 
-		p0Skill := readySkill(baseCard(t, "3021005"), 0)
-		p1Skill := readySkill(baseCard(t, "3021005"), 1)
+		p0Skill := readySkill(baseCard(t, "3121001"), 0)
+		p1Skill := readySkill(baseCard(t, "3121001"), 1)
+		arrow := readySkill(baseCard(t, "3021005"), 0)
+		if damage := engine.spellHitAttack(0, 1, arrow, SpellTarget{}, nil, nil); damage != 1 {
+			t.Fatalf("wall keeper should not cancel a sorcery's fixed damage, damage=%d", damage)
+		}
 
 		if damage := engine.effectiveSpellDamage(0, p0Skill, 1, nil); damage != 0 {
 			t.Fatalf("wall keeper should reduce friendly spell damage to 0 too, damage=%d", damage)

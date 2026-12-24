@@ -116,7 +116,7 @@ func (e *Engine) triggerMagicMothAfterFocusSpellCast(playerID int, skill *CardIn
 }
 
 func addSoulMarkerToSpell(skill *CardInstance) {
-	if skill == nil || skill.Card == nil || !isSpellLikeCard(skill.Card) {
+	if !canReceiveSpellModifier(skill) {
 		return
 	}
 	skill.Statuses[soulMarkerStatus]++

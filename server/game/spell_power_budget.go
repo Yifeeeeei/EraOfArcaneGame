@@ -14,7 +14,7 @@ func (e *Engine) allocateSpellPowerBonuses(playerID int, mains, boosts []*CardIn
 	allocated := make(spellPowerBonuses)
 	assign := func(cards []*CardInstance, purpose skillPurpose) {
 		for _, card := range cards {
-			if card == nil || card.Card == nil || cardImmuneToOtherEffects(card) {
+			if !canReceiveSpellModifier(card) {
 				continue
 			}
 			for i, modifier := range ps.TempModifiers {
@@ -74,7 +74,7 @@ func nextPowerBonusApplies(modifier TemporaryModifier, skill *CardInstance, purp
 // Only show charges reserved for this instance on an idle card. Shared
 // charges are allocated in declaration order once the player picks a spell.
 func scopedNextPower(ps *PlayerState, skill *CardInstance) (attackOnly bool, useBonus int) {
-	if cardImmuneToOtherEffects(skill) {
+	if !canReceiveSpellModifier(skill) {
 		return false, 0
 	}
 	for _, modifier := range ps.TempModifiers {

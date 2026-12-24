@@ -131,7 +131,12 @@ func cardToInfo(ci *CardInstance) map[string]any {
 	// Mark spell-like skills and spell scrolls.
 	if isSpellLikeCard(ci.Card) {
 		info["is_defense_only"] = isDefenseOnlySkill(ci.Card)
-		info["is_sorcery"] = isSorcerySkill(ci.Card)
+		sorcery := isSorcerySkill(ci.Card)
+		info["is_sorcery"] = sorcery
+		if sorcery {
+			// Older matches may carry a spell bonus on a skill with no power.
+			info["power"] = ci.Card.Power
+		}
 		info["needs_target"] = skillNeedsTargetInstance(ci)
 		if skillTargetsOnlyCompanions(ci) {
 			info["companion_target_only"] = true

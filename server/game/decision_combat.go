@@ -46,7 +46,7 @@ func (e *Engine) decisionSpellTargetsInArea(ps *PlayerState, skill *CardInstance
 				base := DecisionTarget{
 					Type: "unit", Position: variant.Position, Area: variant.Area, AreaOrigin: variant.AreaOrigin, InstanceID: instanceID, Cost: cost,
 					Power:  e.effectiveSpellPower(player, skill, nil, variant),
-					Damage: e.effectiveSpellDamage(player, skill, max(0, attack), nil, affected),
+					Damage: e.spellHitAttack(player, owner, skill, variant, nil, affected),
 				}
 				base.Impacts = e.decisionSpellImpacts(player, skill, base.Damage, affected)
 				if considerBuff {
@@ -69,7 +69,7 @@ func (e *Engine) decisionSpellTargetsInArea(ps *PlayerState, skill *CardInstance
 					expanded.ExtraTarget = extra.Position
 					expanded.Power = e.effectiveSpellPower(player, skill, nil, variant, t)
 					group := e.spellHitUnits(player, owner, skill, variant, []SpellTarget{t})
-					expanded.Damage = e.effectiveSpellDamage(player, skill, max(0, attack), nil, group)
+					expanded.Damage = e.spellHitAttack(player, owner, skill, variant, nil, group)
 					expanded.Impacts = e.decisionSpellImpacts(player, skill, expanded.Damage, group)
 					if considerBuff {
 						damage := e.effectiveSpellDamage(player, skill, max(0, attack+1), nil, group)

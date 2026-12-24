@@ -92,6 +92,12 @@ func isCombatSpellCard(card *model.Card) bool {
 	return isSpellLikeCard(card) && !isSorcerySkill(card)
 }
 
+// Use the same eligibility for selecting a spell, previewing its modifiers
+// and spending them. A printed power of zero is still a valid spell stat.
+func canReceiveSpellModifier(skill *CardInstance) bool {
+	return skill != nil && isCombatSpellCard(skill.Card) && !cardImmuneToOtherEffects(skill)
+}
+
 func spellSuppressesOpponentResponses(card *CardInstance) bool {
 	return card != nil && card.Card != nil && card.Card.Number == "2121111"
 }

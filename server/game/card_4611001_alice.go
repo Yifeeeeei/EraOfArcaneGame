@@ -8,16 +8,12 @@ func (Card4611001Alice) ID() string { return "4611001" }
 
 func (Card4611001Alice) Name() string { return "暗影学者 爱莉斯" }
 
-func (Card4611001Alice) canTarget(skill *CardInstance) bool {
-	return skill != nil && isCombatSpellCard(skill.Card) && !cardImmuneToOtherEffects(skill)
-}
-
-func (b Card4611001Alice) targets(ctx *EffectContext) []map[string]any {
+func (Card4611001Alice) targets(ctx *EffectContext) []map[string]any {
 	if ctx == nil || ctx.Engine == nil || !triggeredTurnAvailable(ctx.Source) ||
 		ctx.Target == nil || ctx.Target.Card == nil || !ctx.Target.Card.IsCompanion() || ctx.Target.Card.IsHero() {
 		return nil
 	}
-	return ctx.Engine.friendlySkillsIncludingBound(ctx.PlayerID, b.canTarget)
+	return ctx.Engine.friendlySkillsIncludingBound(ctx.PlayerID, canReceiveSpellModifier)
 }
 
 func (b Card4611001Alice) MatchesFriendlyDeath(ctx *EffectContext) bool {
@@ -41,7 +37,7 @@ func (b Card4611001Alice) OnFriendlyDeath(ctx *EffectContext) error {
 				return
 			}
 			skill := ctx.Engine.findSkill(ctx.Engine.State.Players[ctx.PlayerID], selected[0])
-			if !b.canTarget(skill) {
+			if !canReceiveSpellModifier(skill) {
 				return
 			}
 			skill.PowerBonus++

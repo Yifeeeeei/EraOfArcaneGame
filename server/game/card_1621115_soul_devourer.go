@@ -97,7 +97,7 @@ func removeSoulMarkerFromCard(card *CardInstance) {
 		return
 	}
 	card.Statuses[soulMarkerStatus]--
-	if card.Card != nil && isSpellLikeCard(card.Card) {
+	if isCombatSpellCard(card.Card) {
 		card.PowerBonus -= 2
 	}
 	if card.Statuses[soulMarkerStatus] <= 0 {

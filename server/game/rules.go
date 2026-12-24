@@ -743,6 +743,9 @@ func (e *Engine) effectiveSkillPowerForPurposeWithData(playerID int, skill *Card
 }
 
 func (e *Engine) applySpellPowerModifiers(playerID int, skill *CardInstance, power int, purpose skillPurpose, extra map[string]any, allocated ...spellPowerBonuses) int {
+	if !isCombatSpellCard(skill.Card) {
+		return 0
+	}
 	power = e.spellPowerBeforeScaling(playerID, skill, power, purpose, extra, allocated...)
 	for _, scale := range e.spellPowerScales(playerID, skill) {
 		power = (power*scale.Numerator + scale.Denominator - 1) / scale.Denominator
@@ -784,7 +787,7 @@ func (e *Engine) spellStatBonuses(playerID int, skill *CardInstance, purpose ski
 
 func (e *Engine) spellStatBonusesWithData(playerID int, skill *CardInstance, purpose skillPurpose, extra map[string]any) SpellStats {
 	stats := SpellStats{}
-	if cardImmuneToOtherEffects(skill) {
+	if !canReceiveSpellModifier(skill) {
 		return stats
 	}
 	ps := e.State.Players[playerID]

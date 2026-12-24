@@ -11,15 +11,15 @@ func (Card1521015EmberWitch) OnEnter(ctx *EffectContext) error {
 }
 
 func (Card1521015EmberWitch) OnDeath(ctx *EffectContext) error {
-	spells := ctx.Engine.friendlySkills(ctx.PlayerID, func(skill *CardInstance) bool {
-		return isCombatSpellCard(skill.Card)
-	})
+	spells := ctx.Engine.friendlySkillsIncludingBound(ctx.PlayerID, canReceiveSpellModifier)
 	if len(spells) == 0 {
 		return nil
 	}
 	ctx.Engine.SetPendingAction(ctx.PlayerID, "ember_witch_power", "选择1个你的法术永久获得+2威", spells, 1, 1, func(selected []string) {
-		if skill := findSkillSlotCard(ctx.Engine.State.Players[ctx.PlayerID], firstSelected(selected)); skill != nil {
+		skill := ctx.Engine.findSkill(ctx.Engine.State.Players[ctx.PlayerID], firstSelected(selected))
+		if canReceiveSpellModifier(skill) {
 			skill.PowerBonus += 2
+			ctx.Engine.refreshPendingSpellPowerForModifiedSkill(ctx.PlayerID, skill)
 		}
 	})
 	return nil

@@ -450,7 +450,7 @@ func (e *Engine) temporarySpellPowerBonus(playerID int, skill *CardInstance) int
 }
 
 func (e *Engine) temporarySpellPowerBonusForPurpose(playerID int, skill *CardInstance, purpose skillPurpose, allocated ...spellPowerBonuses) int {
-	if cardImmuneToOtherEffects(skill) {
+	if !canReceiveSpellModifier(skill) {
 		return 0
 	}
 	total := 0
@@ -478,7 +478,7 @@ func (e *Engine) temporarySpellPowerBonusForPurpose(playerID int, skill *CardIns
 }
 
 func (e *Engine) temporarySpellDamageBonus(playerID int, skill *CardInstance) int {
-	if cardImmuneToOtherEffects(skill) {
+	if !canReceiveSpellModifier(skill) {
 		return 0
 	}
 	total := 0
@@ -522,7 +522,7 @@ func (e *Engine) temporarySpellDamageBonus(playerID int, skill *CardInstance) in
 }
 
 func (e *Engine) consumeNextSpellAttackBonuses(ps *PlayerState, skill *CardInstance) {
-	if cardImmuneToOtherEffects(skill) {
+	if !canReceiveSpellModifier(skill) {
 		return
 	}
 	for _, modifier := range append([]TemporaryModifier(nil), ps.TempModifiers...) {
@@ -543,7 +543,7 @@ func (e *Engine) consumeNextSpellAttackBonuses(ps *PlayerState, skill *CardInsta
 }
 
 func (e *Engine) consumeNextElementSpellDamageBonus(ps *PlayerState, skill *CardInstance) {
-	if cardImmuneToOtherEffects(skill) {
+	if !canReceiveSpellModifier(skill) {
 		return
 	}
 	for _, modifier := range append([]TemporaryModifier(nil), ps.TempModifiers...) {
@@ -653,7 +653,7 @@ func (e *Engine) consumeSkillLearnCostModifiers(ps *PlayerState, ids []string) {
 // the next-hit enchantment. Resolution uses the same eligibility rules.
 func (e *Engine) temporarySpellHitModifiers(playerID int, skill *CardInstance) []TemporaryModifier {
 	var result []TemporaryModifier
-	if skill == nil || skill.Card == nil {
+	if !canReceiveSpellModifier(skill) {
 		return result
 	}
 	ps := e.State.Players[playerID]

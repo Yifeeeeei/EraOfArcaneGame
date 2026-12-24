@@ -3691,8 +3691,10 @@ func TestRoyalConflictRedMoonMarkersAndSevianaTransform(t *testing.T) {
 	if got := engine.effectiveSpellPower(0, willErosion, nil); got != willErosion.Card.Power+5 {
 		t.Fatalf("two red moon markers should add +2 to other shadow spell during red moon, got %d", got)
 	}
-	if got := engine.effectiveSpellPower(0, redMoon, nil); got != 2 {
-		t.Fatalf("red moon markers should not buff red moon itself, got %d", got)
+	for _, sorcery := range []*CardInstance{redMoon, readySkill(baseCard(t, "3621015"), 0)} {
+		if got := engine.effectiveSpellPower(0, sorcery, nil); got != 0 {
+			t.Fatalf("red moon and its markers must not buff %s, got %d", sorcery.Card.Name, got)
+		}
 	}
 
 	engine.processAbilityDurations(p0)
@@ -6775,9 +6777,14 @@ func TestRoyalConflictResetAndTemporaryAbilityEffects(t *testing.T) {
 		if !ranger.IsHorizontal {
 			t.Fatal("silverleaf ranger should consume itself")
 		}
-		spell := readySkill(baseCard(t, "3021005"), 0)
+		sorcery := readySkill(baseCard(t, "3021005"), 0)
+		if got := engine.temporarySpellDamageBonus(0, sorcery); got != 0 {
+			t.Fatalf("silverleaf ranger should not buff sorceries, bonus=%d", got)
+		}
+		engine.consumeNextSpellAttackBonuses(p0, sorcery)
+		spell := readySkill(baseCard(t, "3121001"), 0)
 		damage := engine.effectiveSpellDamage(0, spell, max(spell.Card.Attack+spell.AttackBonus, 0), nil)
-		if damage != 1 {
+		if damage != spell.Card.Attack+1 {
 			t.Fatalf("silverleaf ranger should add +1 attack to next spell, damage=%d modifiers=%v", damage, p0.TempModifiers)
 		}
 		engine.consumeNextSpellAttackBonuses(p0, spell)
@@ -7200,8 +7207,19 @@ func TestRoyalConflictTriggeredPerTurnEffects(t *testing.T) {
 	t.Run("soul hunter marks friendly spell once after it hits", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
 		hunter := placeUnit(baseCard(t, "1621106"), 0, 0, 0, engine)
-		skill := readySkill(baseCard(t, "3021005"), 0)
+		skill := readySkill(baseCard(t, "3121001"), 0)
 		behavior := Card1621106SoulHunter{}
+
+		sorcery := readySkill(baseCard(t, "3021005"), 0)
+		if err := behavior.OnSpellHit(&EffectContext{
+			Engine: engine, Source: hunter, Target: sorcery, PlayerID: 0, OpponentID: 1,
+			ExtraData: map[string]any{"attacker": 0, "spell_source": sorcery},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if sorcery.Statuses[soulMarkerStatus] != 0 || sorcery.PowerBonus != 0 || hunter.UsedThisTurn != 0 {
+			t.Fatal("a sorcery should neither gain a soul marker nor use the hunter's trigger")
+		}
 
 		if err := behavior.OnSpellHit(&EffectContext{
 			Engine:     engine,
@@ -7233,7 +7251,7 @@ func TestRoyalConflictTriggeredPerTurnEffects(t *testing.T) {
 
 		enemyEngine := setupReportedBugEngine(t)
 		enemyHunter := placeUnit(baseCard(t, "1621106"), 0, 0, 0, enemyEngine)
-		enemySkill := readySkill(baseCard(t, "3021005"), 1)
+		enemySkill := readySkill(baseCard(t, "3121001"), 1)
 		if err := behavior.OnSpellHit(&EffectContext{
 			Engine:     enemyEngine,
 			Source:     enemyHunter,
@@ -7265,7 +7283,7 @@ func TestRoyalConflictTriggeredPerTurnEffects(t *testing.T) {
 
 		fieldEngine := setupReportedBugEngine(t)
 		fieldHunter := placeUnit(baseCard(t, "1621106"), 0, 0, 0, fieldEngine)
-		fieldSkill := readySkill(baseCard(t, "3021005"), 0)
+		fieldSkill := readySkill(baseCard(t, "3121001"), 0)
 		fieldEngine.triggerFieldEffectsWithData(TriggerOnSpellHit, 0, fieldSkill, map[string]any{"attacker": 0, "spell_source": fieldSkill})
 		if fieldSkill.Statuses[soulMarkerStatus] != 1 || fieldSkill.PowerBonus != 2 || fieldHunter.UsedThisTurn != 1 {
 			t.Fatalf("1621106 should trigger through field spell-hit plumbing, statuses=%v power=%d used=%d", fieldSkill.Statuses, fieldSkill.PowerBonus, fieldHunter.UsedThisTurn)
