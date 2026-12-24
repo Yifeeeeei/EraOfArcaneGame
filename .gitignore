@@ -18,6 +18,8 @@ agent-data/
 /deploy/.env
 /deploy/rds-ca.pem
 /deploy/assets/
+/deploy/.release.lock
+/deploy/release-history.jsonl
 
 # Local preview tools. Keep raw recordings, intermediate renders and captures private.
 !/tools/vfx-preview/

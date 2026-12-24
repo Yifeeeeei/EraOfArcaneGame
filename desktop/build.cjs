@@ -13,6 +13,6 @@ if (!process.argv.includes('--prepare')) {
     appBundleId:'com.yifeeeeei.eraofarcane',
     electronZipDir:process.env.ARCANE_ELECTRON_ZIPS,
     electronVersion:require('electron/package.json').version,overwrite:true,
-    ignore:[/^\/dist($|\/)/,/^\/sign\./,/^\/sign-endpoint/,/^\/build\.cjs$/, /^\/.*\.test\.cjs$/, /^\/electron-smoke\.cjs$/, /^\/node_modules($|\/)/, /^\/mac-archive\.py$/]
+    ignore:[/^\/dist($|\/)/,/^\/sign\./,/^\/sign-endpoint/,/^\/build\.cjs$/, /^\/.*\.test\.cjs$/, /^\/electron-smoke\.cjs$/, /^\/node_modules($|\/)/, /^\/mac-archive\.py$/, /^\/check-compat\.cjs$/]
   }).then(console.log).catch(err=>{console.error(err);process.exitCode=1});
 }

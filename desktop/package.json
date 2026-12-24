@@ -10,7 +10,8 @@
     "build:mac": "node build.cjs --mac"
   },
   "devDependencies": {
+    "@electron/packager": "^19.0.0",
     "electron": "45.8.2",
-    "@electron/packager": "^19.0.0"
+    "ws": "^8.23.4"
   }
 }
