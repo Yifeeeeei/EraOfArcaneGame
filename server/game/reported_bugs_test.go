@@ -5558,7 +5558,7 @@ func TestIssue27DarkPlaytestRegressions(t *testing.T) {
 		alice := NewCardInstance(baseCard(t, "4611001"), 0, 1)
 		p0.Hero = alice
 		ally := placeUnit(baseCard(t, "1021001"), 0, 1, 0, engine)
-		p0.Skills[0] = readySkill(baseCard(t, "3021005"), 0)
+		p0.Skills[0] = readySkill(baseCard(t, "3121001"), 0)
 
 		engine.destroyUnit(ally, 0)
 		if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "alice_boost_spell" {

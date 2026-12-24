@@ -1,8 +1,6 @@
 package game
 
-import (
-	"fmt"
-)
+import "fmt"
 
 type Card4611001Alice struct{ AlwaysActive }
 
@@ -10,22 +8,25 @@ func (Card4611001Alice) ID() string { return "4611001" }
 
 func (Card4611001Alice) Name() string { return "暗影学者 爱莉斯" }
 
-func (Card4611001Alice) MatchesFriendlyDeath(ctx *EffectContext) bool {
-	return ctx.Target != nil && ctx.Target.Card.IsCompanion() && triggeredTurnAvailable(ctx.Source)
+func (Card4611001Alice) canTarget(skill *CardInstance) bool {
+	return skill != nil && isCombatSpellCard(skill.Card) && !cardImmuneToOtherEffects(skill)
 }
 
-func (Card4611001Alice) OnFriendlyDeath(ctx *EffectContext) error {
-	if ctx == nil || ctx.Source == nil || ctx.Target == nil || ctx.Target.Card == nil {
+func (b Card4611001Alice) targets(ctx *EffectContext) []map[string]any {
+	if ctx == nil || ctx.Engine == nil || !triggeredTurnAvailable(ctx.Source) ||
+		ctx.Target == nil || ctx.Target.Card == nil || !ctx.Target.Card.IsCompanion() || ctx.Target.Card.IsHero() {
 		return nil
 	}
-	if !triggeredTurnAvailable(ctx.Source) || !ctx.Target.Card.IsCompanion() || ctx.Target.Card.IsHero() {
-		return nil
-	}
-	candidates := friendlySkillCandidates(ctx.Engine.State.Players[ctx.PlayerID])
-	if len(candidates) == 0 {
-		return nil
-	}
-	if !useTriggeredTurn(ctx.Source) {
+	return ctx.Engine.friendlySkillsIncludingBound(ctx.PlayerID, b.canTarget)
+}
+
+func (b Card4611001Alice) MatchesFriendlyDeath(ctx *EffectContext) bool {
+	return len(b.targets(ctx)) > 0
+}
+
+func (b Card4611001Alice) OnFriendlyDeath(ctx *EffectContext) error {
+	candidates := b.targets(ctx)
+	if len(candidates) == 0 || !useTriggeredTurn(ctx.Source) {
 		return nil
 	}
 	sourceID := ctx.Source.InstanceID
@@ -40,10 +41,11 @@ func (Card4611001Alice) OnFriendlyDeath(ctx *EffectContext) error {
 				return
 			}
 			skill := ctx.Engine.findSkill(ctx.Engine.State.Players[ctx.PlayerID], selected[0])
-			if skill == nil {
+			if !b.canTarget(skill) {
 				return
 			}
 			skill.PowerBonus++
+			ctx.Engine.refreshPendingSpellPowerForModifiedSkill(ctx.PlayerID, skill)
 			ctx.Engine.emit(GameEvent{Type: "effect_trigger", Player: ctx.PlayerID, Data: map[string]any{
 				"source": cardToInfo(source),
 				"target": cardToInfo(skill),
@@ -52,15 +54,4 @@ func (Card4611001Alice) OnFriendlyDeath(ctx *EffectContext) error {
 			}})
 		})
 	return nil
-}
-
-func friendlySkillCandidates(ps *PlayerState) []map[string]any {
-	candidates := make([]map[string]any, 0, len(ps.Skills))
-	for _, skill := range ps.Skills {
-		if skill == nil || skill.Card == nil {
-			continue
-		}
-		candidates = append(candidates, cardToInfo(skill))
-	}
-	return candidates
 }
