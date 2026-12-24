@@ -1,0 +1,16 @@
+{
+  "name": "eraofarcane-desktop",
+  "productName": "EraOfArcane",
+  "version": "1.0.0",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "node build.cjs --prepare && electron .",
+    "build": "node build.cjs",
+    "build:mac": "node build.cjs --mac"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "@electron/packager": "^19.0.0"
+  }
+}
