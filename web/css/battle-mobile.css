@@ -88,7 +88,9 @@
     text-align: center;
   }
   .mobile-jump a[aria-current] { color: var(--arcane-gold-bright); box-shadow: inset 0 2px var(--arcane-gold); }
-  .mobile-jump .decision-needed { color: #ffdb9f; background: #392b20; }
+  .mobile-jump a.decision-needed { color: #261708; background: #ffd17d; font-weight: 700; }
+  .mobile-jump a.decision-needed::before { background: #714718; box-shadow: none; }
+  .match-status > strong.decision-attention { padding: 2px 4px; overflow-wrap: anywhere; }
 
   .match-page .game-layout {
     display: flex;

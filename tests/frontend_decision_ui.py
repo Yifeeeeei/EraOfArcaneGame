@@ -87,7 +87,7 @@ async def check(browser):
     await watcher.locator(".slot.occupied", has_text="冰锥术").click(button="right")
     await watcher.locator(".card-detail-modal").wait_for()
     assert not await watcher.locator(".context-menu,.decision-needed").count()
-    await watcher.close()
+    await watcher.keyboard.press("Escape")
 
     await a.evaluate("window.__sent=[]")
     await main.click(button="right")
@@ -104,8 +104,6 @@ async def check(browser):
     await a.keyboard.press("Escape")
     assert await total.inner_text() == "8"
     assert not await a.evaluate("window.__sent.some(m => m.action === 'cast_spell')")
-    await b.set_viewport_size({"width": 390, "height": 844})
-    await b.emulate_media(reduced_motion="reduce")
     await enemy.click()
     if await a.evaluate("!!window.__arcaneDebug.paymentRequest.value"):
         assert await cue.inner_text() == "支付费用"
@@ -113,11 +111,32 @@ async def check(browser):
     await commit(a)
 
     await b.wait_for_function("window.__arcaneDebug.showDefenseWindow.value")
-    await b.locator('.mobile-jump .decision-needed[href="#decision"]').wait_for()
     panel = b.locator("#decision.decision-needed")
+    await panel.wait_for()
     assert await panel.locator("[data-decision-cue]").inner_text() == "选择防御"
+    assert await panel.locator(".decision-callout").inner_text() == "待你操作"
+    assert await b.locator(".match-status > .decision-attention").inner_text() == "待你操作：选择防御"
+    # The border and banner must stay prominent after the arrival animation
+    # finishes, even when the player takes time to examine their cards.
+    await panel.evaluate("el => Promise.all(el.getAnimations().map(animation => animation.finished))")
+    assert await panel.evaluate("el => getComputedStyle(el).borderTopColor") == "rgb(255, 209, 125)"
+    assert await panel.locator(".workspace-heading").evaluate(
+        "el => getComputedStyle(el).backgroundImage !== 'none'")
+    await a.wait_for_function("!window.__arcaneDebug.actionBusy.value")
+    assert not await a.locator(".decision-needed,.decision-attention").count()
+    await watcher.wait_for_function("window.__arcaneDebug.gameState.value.phase === 'defense_window'")
+    assert not await watcher.locator(".decision-needed,.decision-attention").count()
+    await watcher.close()
+
+    await b.set_viewport_size({"width": 390, "height": 844})
+    await b.emulate_media(reduced_motion="reduce")
+    mobile_cue = b.locator('.mobile-jump .decision-needed[href="#decision"]')
+    await mobile_cue.wait_for()
+    assert await mobile_cue.inner_text() == "待操作"
+    assert await mobile_cue.evaluate("el => getComputedStyle(el).backgroundColor") == "rgb(255, 209, 125)"
     assert await panel.evaluate("el => getComputedStyle(el).animationName === 'none'")
-    assert not await a.locator(".decision-needed").count()
+    assert await panel.evaluate("el => getComputedStyle(el).borderTopColor") == "rgb(255, 209, 125)"
+    assert not await a.locator(".decision-needed,.decision-attention").count()
     defense = b.locator(".my-board .slot.occupied").first
     await defense.click(button="right")
     assert await b.get_by_role("menuitem").all_text_contents() == ["放大查看"]
@@ -125,6 +144,8 @@ async def check(browser):
     assert not await b.evaluate("window.__arcaneDebug.defenseSelected.value.length")
     await b.get_by_role("button", name="不防御", exact=True).click()
     await b.locator(".decision-needed").first.wait_for(state="hidden")
+    assert not await b.locator(".decision-attention").count()
+    assert await b.locator('.mobile-jump a[href="#decision"]').inner_text() == "决策"
     assert not errors, errors
     print("PASS menu parity, binding, hidden cards, spectator, boosts, targeting and mobile defense")
 
