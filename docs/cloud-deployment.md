@@ -43,7 +43,48 @@ docker compose exec -T db psql -U arcane -d arcane -c "SELECT room,status,result
 
 服务器目录为 `/opt/arcane`。IP 证书由 Certbot 5.12.1 签发。首次签发时用 standalone，启用 Caddy 后切换到 webroot，目录为 `/opt/arcane/acme`。系统定时器 `arcane-renew.timer` 每天检查两次，续期成功后重新加载 Caddy。证书文件保存在服务器的 `/etc/letsencrypt`。
 
-后续发布在服务器目录同时加载两个 Compose 文件。先将新版本卡图上传到 S3，再替换 assets/art-release.js 和镜像，保留现有 .env 与 rds-ca.pem。
+### 独立发布与版本记录
+
+API、网页、桌面客户端和卡图各自发布。仅修改对战规则、伤害结算或机器人策略时，优先只发布 API。若旧客户端无法处理新选择、状态字段或动作参数，先部署兼容新旧协议的 API，再更新网页和桌面客户端。
+
+| 组件 | 版本示例 | 发布方式 |
+| --- | --- | --- |
+| API | `api-v1.0.1` | 仅构建 `server/`，保留网页、卡图和桌面版 |
+| 网页 | `web-v1.0.1` | 仅构建 `web/`，保留 API 和卡图配置 |
+| 桌面 | `desktop-v1.0.0` | 见 [客户端构建说明](../desktop/README.md)，独立发布 GitHub Release |
+| 卡图 | ArcaneImages 完整提交号 | 先上传新版本到 S3，再切换前端配置 |
+
+在仓库根目录执行。版本号是示例，每次对外发布使用新版本。建议从已提交的源码构建，工作区中对应组件有改动时，清单会标记 `-dirty`。每个目录包含独立的 `images.tar`、`apply-release.py` 和 `release.json`。单组件打包不依赖卡图下载。
+
+```powershell
+python scripts/package-aws-release.py --api-only --version api-v1.0.1
+python scripts/package-aws-release.py --web-only --version web-v1.0.1
+```
+
+先在本地 Compose 测试。只执行要更新的组件命令。API 发布前使用已发布桌面版本的会话和 WebSocket 代码验证登录、入座、起手操作、断线重连、状态同步和结算。该测试只连接本地测试服，使用随机账号和游客。先在 `desktop/` 安装 npm 依赖。
+
+```powershell
+docker compose up -d --build
+git fetch origin tag desktop-v1.0.0
+npm --prefix desktop ci
+python agent-data/aws-release/api-v1.0.1/apply-release.py --local --check
+python agent-data/aws-release/api-v1.0.1/apply-release.py --local
+node desktop/check-compat.cjs desktop-v1.0.0
+```
+
+生产环境只上传需要更新的版本目录到 `/opt/arcane/releases/`。保留环境文件、证书、卡图配置和数据库。先运行 `--check` 预览校验结果和当前版本，再执行发布。只有在完成兼容验证后才填写 `--desktop-version`。网页发布同样使用这个流程，替换目录即可。
+
+```sh
+cd /opt/arcane
+sudo python3 releases/api-v1.0.1/apply-release.py --check
+sudo python3 releases/api-v1.0.1/apply-release.py --desktop-version desktop-v1.0.0
+```
+
+脚本核对 SHA-256 和 Docker 镜像 ID，使用两个 Compose 文件，仅重建指定服务。API 退出时保留原有的 10 分钟等待期。发布后检查健康状态、另一个服务的容器 ID 和卡图版本。如果验证失败，尝试恢复原镜像并再次检查健康状态。镜像回滚无法撤销数据库迁移。成功时向 `release-history.jsonl` 追加时间、发布前后的运行版本、镜像 ID、卡图提交号和已验证的桌面版本。旧镜像如果没有版本标签，以镜像 ID 为准。本地记录放在 `agent-data/`。
+
+仅更新卡图时，使用 `scripts/prepare-art-release.py` 和 `scripts/package-aws-release.py --config-only https://dtiy3vyx7mglh.cloudfront.net`。先上传新版本前缀，确认 CDN 可以读取，再替换服务器的 `assets/art-release.js`。已发布的桌面包仍使用构建时选定的卡图版本，保留其 CDN 路径。
+
+### 完整部署
 
 ```sh
 cd /opt/arcane
