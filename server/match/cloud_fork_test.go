@@ -1,0 +1,102 @@
+package match
+
+import (
+	"encoding/json"
+	"testing"
+
+	"eraofarcane/bot"
+	"eraofarcane/game"
+)
+
+type forkJournal struct {
+	Journal
+	history DuelHistory
+	branch  *ReplayStart
+}
+
+func (j *forkJournal) Begin(room string, _ game.MatchMode, seats []JournalSeat, start *ReplayStart) (string, error) {
+	if start.SourceID != "" {
+		j.branch = start
+		return "branch", nil
+	}
+	j.history.Room, j.history.Setup = room, start.Setup
+	copy(j.history.Seats[:], seats)
+	return "source", nil
+}
+
+func (j *forkJournal) Record(id string, _ uint64, slot int, cmd json.RawMessage, _ string, rev uint64, _ *game.GameEvent, check *ReplayCheck) error {
+	if id == "source" {
+		j.history.Steps = append(j.history.Steps, ReplayStep{Slot: slot, Command: cmd, Revision: rev, Check: *check})
+	}
+	return nil
+}
+
+func (j *forkJournal) LoadDuel(_ string, seq uint64) (*DuelHistory, error) {
+	h := j.history
+	h.Steps = h.Steps[:seq]
+	return &h, nil
+}
+
+func TestCloudForkAtAction(t *testing.T) {
+	rm := duelTestServer(t, t.TempDir(), 0)
+	j := &forkJournal{}
+	rm.SetJournal(j)
+	source := rm.CreateRoom()
+	var players [2]PlayerSeat
+	for i, id := range []string{"user:alice", "user:bob"} {
+		deck, err := bot.Deck()
+		if err != nil {
+			t.Fatal(err)
+		}
+		players[i], err = source.JoinRoom(id, id, deck, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := players[i].SetReady(true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := source.StartGame(); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range players {
+		clockAction(t, p, "mulligan", map[string]any{"keep": true})
+	}
+	turn := source.Engine.ClockState().Turn
+	cmd := game.ActionMessage{Action: "consume", RequestID: "retry"}
+	if _, executed, err := players[turn].HandleAction(cmd); !executed || err == nil {
+		t.Fatal("expected a recorded rejection")
+	}
+	digest := duelDigest(t, source)
+	clockAction(t, players[turn], "surrender", nil)
+	if _, err := rm.ForkDuel("source", 4); err == nil {
+		t.Fatal("forked a completed state")
+	}
+	j.history.Steps[1].Check.Digest[0] ^= 1
+	if _, err := rm.ForkDuel("source", 3); err == nil || j.branch != nil {
+		t.Fatal("published a mismatched replay")
+	}
+	j.history.Steps[1].Check.Digest[0] ^= 1
+	result, err := rm.ForkDuel("source", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	room := rm.GetRoom(result.Room)
+	if room == nil || room == source || room.sequence != 3 || duelDigest(t, room) != digest || j.branch.SourceSeq != 3 {
+		t.Fatal("wrong branch")
+	}
+	for i, p := range room.Players[:2] {
+		players[i], err = room.JoinRoom(p.ID, p.Name, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		players[i].FinishRestoreJoin()
+	}
+	if _, executed, err := players[turn].HandleAction(cmd); executed || err == nil || room.sequence != 3 {
+		t.Fatal("inherited request executed twice")
+	}
+	clockAction(t, players[1-turn], "surrender", nil)
+	if room.sequence != 4 || len(j.history.Steps) != 4 || !source.isFinished {
+		t.Fatal("branch did not continue independently")
+	}
+}

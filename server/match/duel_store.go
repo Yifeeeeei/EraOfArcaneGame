@@ -31,7 +31,7 @@ type DuelSaveInfo struct {
 	Second  bool
 }
 
-type duelSetup struct {
+type DuelSetup struct {
 	Version int
 	GameID  string // original engine identity, including for a resumed branch
 	Names   [2]string
@@ -57,7 +57,7 @@ type duelPoint struct {
 type duelSave struct {
 	ID      string
 	SavedAt time.Time
-	Setup   duelSetup
+	Setup   DuelSetup
 	Steps   []duelStep
 	Points  []duelPoint
 }

@@ -18,6 +18,7 @@ import (
 type Room struct {
 	owner           string
 	journal         Journal
+	replayable      bool
 	matchID         string
 	sequence        uint64
 	receipts        map[requestKey]receipt
@@ -157,6 +158,10 @@ func (rm *RoomManager) reserveRoom(mode game.MatchMode, testMode bool, tutorial 
 
 // The number check and registration must be atomic across all room types.
 func (rm *RoomManager) registerRoom(room *Room) (*Room, error) {
+	return rm.registerBranch(room, nil)
+}
+
+func (rm *RoomManager) registerBranch(room *Room, branch *ReplayStart) (*Room, error) {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
 
@@ -174,7 +179,13 @@ func (rm *RoomManager) registerRoom(room *Room) (*Room, error) {
 	if room.ID == "" {
 		start := rand.Intn(roomNumbers)
 		room.ID = fmt.Sprintf("%04d", start)
-		for i := 1; rm.rooms[room.ID] != nil || (room.restoreWaiting && room.ID == room.duel.save.ID[:4]); i++ {
+		var original string
+		if room.duel != nil {
+			original = room.duel.save.ID[:4]
+		} else if branch != nil {
+			original = branch.SourceRoom
+		}
+		for i := 1; rm.rooms[room.ID] != nil || room.ID == original; i++ {
 			if i >= roomNumbers {
 				return nil, ErrRoomCapacity
 			}
@@ -183,13 +194,18 @@ func (rm *RoomManager) registerRoom(room *Room) (*Room, error) {
 	}
 
 	id, testMode := room.ID, room.TestMode
-	if room.restoreWaiting {
+	if room.restoreWaiting && room.duel != nil {
 		if err := room.duel.fork(id); err != nil {
 			return nil, err
 		}
 	}
 	room.manager = rm
 	room.journal = rm.journal
+	if branch != nil {
+		if err := room.saveStart(branch); err != nil {
+			return nil, err
+		}
+	}
 	room.Spectators = make(map[string]*RoomSpectator)
 	logger, err := rm.roomLogs.open(id, testMode)
 	if err != nil {
@@ -700,8 +716,8 @@ func (r *Room) StartGame() error {
 		r.mu.Unlock()
 		return fmt.Errorf("room has closed")
 	}
-	if r.manager != nil && r.manager.duels != nil && r.Mode == game.ModeDuel && !r.TestMode &&
-		tutorial == nil && r.adventure == nil && !seats[0].IsBot && !seats[1].IsBot {
+	humanDuel := r.Mode == game.ModeDuel && !r.TestMode && tutorial == nil && r.adventure == nil && !seats[0].IsBot && !seats[1].IsBot
+	if r.manager != nil && r.manager.duels != nil && humanDuel {
 		journal, err := r.manager.duels.start(r.ID, r.Options, firstPlayer, engine, [2]game.MatchSeat(seats[:2]))
 		if err != nil {
 			log.Printf("[DuelSave %s] cannot create journal: %v", r.ID, err)
@@ -709,7 +725,11 @@ func (r *Room) StartGame() error {
 		r.duel = journal
 	}
 	if r.journal != nil && r.adventure == nil {
-		if err := r.saveStart(); err != nil {
+		var start *ReplayStart
+		if humanDuel {
+			start = &ReplayStart{Setup: newDuelSetup(r.ID, r.Options, firstPlayer, engine, [2]game.MatchSeat(seats[:2]))}
+		}
+		if err := r.saveStart(start); err != nil {
 			r.isStarting = false
 			r.mu.Unlock()
 			return err

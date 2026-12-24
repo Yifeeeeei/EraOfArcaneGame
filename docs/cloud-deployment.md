@@ -31,9 +31,30 @@ docker compose start api
 docker compose exec -T db psql -U arcane -d arcane -c "SELECT room,status,result FROM matches ORDER BY started DESC LIMIT 1"
 ```
 
-预期状态为 `interrupted`，结果为空。普通对局在开局时写入席位和卡组，每次有效操作写入序号、请求 ID 和引擎版本。进程存活时可重连，重启时中断未结束的对局。冒险沿用原有文件存档，按账号隔离。
+预期状态为 `interrupted`，结果为空。普通对局在开局时写入席位和卡组。操作流水包含序号、请求 ID 和状态版本，也包括执行后被规则拒绝的操作。进程存活时可重连，重启时中断未结束的对局。冒险沿用原有文件存档，按账号隔离。
 
 云模式按玩家操作回收房间。未开局 15 分钟、开局后 30 分钟无有效操作即关闭，进行中的普通对局记为中断。结算页最多保留 5 分钟。心跳、观战和重连本身不延长时限。
+
+### 管理员从指定操作分叉 1v1
+
+仅支持启用此功能后开局的双人 1v1。服务端启动时自动更新数据库结构。私有表 `duel_replays` 保存开局参数、牌组顺序、先手、随机种子和 API 可执行文件的 SHA-256。不要导出种子或开局数据给玩家。每条操作在 `actions` 中保存 `rejected` 和 `replay_digest`。旧局和其他模式的这两列为空。
+
+先用只读查询定位操作。将 `<match_id>` 换成对局 UUID，按 `seq` 定位，注意 `revision` 可能重复。
+
+```sql
+SELECT seq, slot, command->>'action' AS action, rejected, revision
+FROM actions WHERE match_id = '<match_id>' ORDER BY seq;
+```
+
+若第 53 步有问题，在服务器上执行以下命令，保留第 1 至 52 步。命令通过容器内的 Unix socket 联系唯一的 API 进程。每次成功执行都会新建一局，重试前先确认大厅是否已出现新房间。
+
+```sh
+sudo docker exec eraofarcane-api-1 arcane -fork <match_id> -seq 52
+```
+
+命令返回新房间号、对局 UUID 和状态版本。新局复制操作前缀，在 `duel_replays.source_id` 和 `source_seq` 记录来源。原局保留。请双方用原账号刷新大厅，点击新房间的「返回对局」。游客需要原会话仍有效。双方到齐后，当前决策重新计时。新房间遵循正常的 30 分钟无有效操作回收规则。
+
+仅允许同一 API 二进制版本。跨版本、旧局缺少开局信息、序号越界、已结算的目标步骤或任何一步校验失败都会拒绝创建。已结算或中断的原局可以选择结算前的步骤。
 
 ## AWS 部署
 
