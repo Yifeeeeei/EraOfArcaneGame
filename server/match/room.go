@@ -10,11 +10,18 @@ import (
 	"log"
 	"math/rand"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 // Room represents a game room
 type Room struct {
+	owner           string
+	journal         Journal
+	matchID         string
+	sequence        uint64
+	receipts        map[requestKey]receipt
+	result          *game.GameEvent
 	ID              string                    `json:"id"`
 	Players         [4]*RoomPlayer            `json:"players"`
 	Mode            game.MatchMode            `json:"mode"`
@@ -96,6 +103,8 @@ type SpectatorSeat struct {
 
 // RoomManager manages all game rooms
 type RoomManager struct {
+	draining atomic.Bool
+	journal  Journal
 	rooms    map[string]*Room
 	roomLogs *roomLogStore
 	duels    *duelStore
@@ -111,6 +120,7 @@ func NewRoomManager() *RoomManager {
 }
 
 var ErrRoomCapacity = errors.New("暂无可用房间号，请稍后重试")
+var ErrDraining = errors.New("服务器正在更新，暂时无法创建房间或开始新对局。进行中的对局可以重连。")
 var ErrSeatExpired = errors.New("原席位已过期，请返回大厅重新加入。")
 
 // CreateRoom returns nil when all four-digit room numbers are in use.
@@ -151,6 +161,9 @@ func (rm *RoomManager) registerRoom(room *Room) (*Room, error) {
 	defer rm.mu.Unlock()
 
 	const roomNumbers = 10000
+	if rm.draining.Load() {
+		return nil, ErrDraining
+	}
 	if room.ID != "" && rm.rooms[room.ID] != nil {
 		return nil, ErrRoomNumberTaken
 	}
@@ -176,6 +189,7 @@ func (rm *RoomManager) registerRoom(room *Room) (*Room, error) {
 		}
 	}
 	room.manager = rm
+	room.journal = rm.journal
 	room.Spectators = make(map[string]*RoomSpectator)
 	logger, err := rm.roomLogs.open(id, testMode)
 	if err != nil {
@@ -259,6 +273,7 @@ func (rm *RoomManager) removeRoom(room *Room) {
 	}
 	room.mu.Lock()
 	room.closed = true
+	interrupted := room.matchID != "" && !room.isFinished
 	room.updateIdleTimerLocked()
 	for _, player := range room.Players {
 		if player != nil {
@@ -268,7 +283,7 @@ func (rm *RoomManager) removeRoom(room *Room) {
 	// A disconnected team can lose to a timer. In that case removal runs
 	// inside game_over, before the caller broadcasts the final spectator
 	// snapshot. Keep existing viewers attached through the result screen.
-	if !room.isFinished {
+	if !room.isFinished || room.journal != nil {
 		for _, spectator := range room.Spectators {
 			if spectator != nil {
 				endConnection(&spectator.done)
@@ -281,6 +296,11 @@ func (rm *RoomManager) removeRoom(room *Room) {
 
 	room.stopBot()
 	room.stopMatchTimers()
+	if interrupted {
+		if err := room.journal.Interrupt(room.matchID); err != nil {
+			log.Printf("mark interrupted: %v", err)
+		}
+	}
 	room.duel.release()
 	// An engine game_over callback can be removing the last disconnected
 	// player. Taking a state snapshot here would re-enter the engine lock.
@@ -385,6 +405,7 @@ func (r *Room) JoinRoomAt(playerID, name string, deck *model.Deck, requested int
 		IsConnected: true,
 	}
 	r.LogPlayerEvent("player_joined", slot, playerID, map[string]any{"name": name})
+	r.refreshDeadlineLocked()
 
 	return r.playerSeatLocked(slot, false), nil
 }
@@ -621,6 +642,10 @@ func (r *Room) StartedEngine() (*game.Engine, bool) {
 // StartGame initializes and starts the game
 func (r *Room) StartGame() error {
 	r.mu.Lock()
+	if r.manager != nil && r.manager.draining.Load() {
+		r.mu.Unlock()
+		return ErrDraining
+	}
 
 	if !r.isFullLocked() {
 		r.mu.Unlock()
@@ -683,8 +708,16 @@ func (r *Room) StartGame() error {
 		}
 		r.duel = journal
 	}
+	if r.journal != nil && r.adventure == nil {
+		if err := r.saveStart(); err != nil {
+			r.isStarting = false
+			r.mu.Unlock()
+			return err
+		}
+	}
 	r.Engine = engine
 	r.IsStarted = true
+	r.refreshDeadlineLocked()
 	r.isStarting = false
 	for i, player := range r.Players[:r.Capacity()] {
 		if !player.IsConnected {
@@ -708,7 +741,11 @@ func (r *Room) sendGameEvent(event game.GameEvent, targetPlayer int) {
 	var cancelBot func()
 	gameOver := event.Type == "game_over"
 	if gameOver {
+		if r.matchID != "" {
+			r.result = &event
+		}
 		r.isFinished = true
+		r.refreshDeadlineLocked()
 		cancelBot = r.botCancel
 		r.botCancel = nil
 	}
@@ -863,6 +900,9 @@ func (r *Room) RoomInfo() map[string]any {
 		"disconnect_seconds": r.Options.DisconnectSeconds,
 		"capacity":           r.Capacity(),
 		"requires_ready":     r.requiresReadyLocked(),
+	}
+	if r.matchID != "" {
+		info["match_id"] = r.matchID
 	}
 
 	players := make([]any, 0)

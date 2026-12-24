@@ -14,6 +14,9 @@ func (r *Room) setReady(player *RoomPlayer, ready bool) error {
 	}
 	for _, existing := range r.Players[:r.Capacity()] {
 		if existing == player && player.IsConnected && !player.IsBot {
+			if player.Ready != ready {
+				r.refreshDeadlineLocked()
+			}
 			player.Ready = ready
 			return nil
 		}
@@ -34,6 +37,7 @@ func (r *Room) moveTeamSeat(player *RoomPlayer, destination int) error {
 		if existing == player && player.IsConnected {
 			player.Ready = false
 			r.Players[i], r.Players[destination] = nil, player
+			r.refreshDeadlineLocked()
 			return nil
 		}
 	}
@@ -74,6 +78,7 @@ func (r *Room) setTeamBot(player *RoomPlayer, slot int, replacement *RoomPlayer)
 			return fmt.Errorf("该 AI 的卡组不适用。%w", err)
 		}
 		r.Players[slot] = replacement
+		r.refreshDeadlineLocked()
 		ai := replacement
 		if ai == nil {
 			ai = current

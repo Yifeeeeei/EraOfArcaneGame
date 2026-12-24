@@ -189,7 +189,7 @@ func (j *adventureJournal) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "请输入有效的旅程恢复码", 400)
 		return
 	}
-	key := sha256.Sum256([]byte(req.Code))
+	key := sha256.Sum256([]byte(identity(r) + req.Code))
 	defer j.lock(key)()
 	s := new(adventure.Save)
 	var err error
@@ -228,7 +228,7 @@ func (j *adventureJournal) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.Run.Revision++
 		}
 		if action == "enter" {
-			_, result, createErr := j.rooms.CreateAdventureRoom(s, match.AdventureHooks{
+			room, result, createErr := j.rooms.CreateAdventureRoom(s, match.AdventureHooks{
 				Record:   func(owner string, step adventure.BattleStep) error { return j.record(key, owner, step) },
 				Complete: func(owner string, result adventure.Result) { j.finish(key, owner, result) },
 			})
@@ -242,6 +242,9 @@ func (j *adventureJournal) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					roomCreationError(w, createErr)
 				}
 				return
+			}
+			if room != nil {
+				room.BindOwner(identity(r))
 			}
 			if result != nil {
 				s.Finish(*result)

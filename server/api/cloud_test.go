@@ -1,0 +1,144 @@
+package api
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"github.com/gorilla/websocket"
+	"net/http"
+	"os"
+	"testing"
+)
+
+// Opt-in integration test against the local Compose stack.
+func TestCloudMatch(t *testing.T) {
+	if os.Getenv("ARCANE_SMOKE") != "1" {
+		t.Skip("set ARCANE_SMOKE=1 to test Compose")
+	}
+	const base = "http://localhost:8080"
+	call := func(path string, body string, cookie *http.Cookie, status int) (*http.Cookie, map[string]any) {
+		t.Helper()
+		method := "POST"
+		if body == "" {
+			method = "GET"
+		}
+		req, _ := http.NewRequest(method, base+path, bytes.NewBufferString(body))
+		req.Header.Set("Origin", base)
+		req.Header.Set("Content-Type", "application/json")
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var data map[string]any
+		json.NewDecoder(resp.Body).Decode(&data)
+		if resp.StatusCode != status {
+			t.Fatalf("%s: %d %v", path, resp.StatusCode, data)
+		}
+		if len(resp.Cookies()) > 0 {
+			return resp.Cookies()[0], data
+		}
+		return nil, data
+	}
+	call("/api/room/create", "{}", nil, 401)
+	register := func() *http.Cookie {
+		body := fmt.Sprintf(`{"username":"smoke_%x","password":"%x"}`, rand.Text()[:5], rand.Text())
+		cookie, _ := call("/api/account/register", body, nil, 200)
+		call("/api/account/register", body, nil, 409)
+		login, _ := call("/api/account/login", body, nil, 200)
+		if !cookie.HttpOnly {
+			t.Fatal("missing HttpOnly")
+		}
+		return login
+	}
+	first, second := register(), register()
+	if os.Getenv("ARCANE_GUEST") == "1" {
+		var guest map[string]any
+		second, guest = call("/api/account/guest", "{}", nil, 200)
+		if guest["guest"] != true || second.MaxAge != 86400 {
+			t.Fatal("invalid guest session")
+		}
+		_, me := call("/api/account/me", "", second, 200)
+		if me["username"] != guest["username"] || me["guest"] != true {
+			t.Fatal(me)
+		}
+	}
+	call("/api/account/decks", "", second, 404)
+	req, _ := http.NewRequest("PUT", base+"/api/account/decks", bytes.NewBufferString(`{"version":1,"decks":[{"id":"sample","name":"sample","code":"demo"}]}`))
+	req.AddCookie(first)
+	req.Header.Set("Origin", base)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatal(resp.Status)
+	}
+	call("/api/account/decks", "", second, 404)
+	_, backup := call("/api/account/decks", "", first, 200)
+	if len(backup["decks"].([]any)) != 1 {
+		t.Fatal(backup)
+	}
+	call("/api/test-room/create", "{}", first, 403)
+	_, room := call("/api/room/create", `{"disconnect_seconds":90}`, first, 200)
+	id := room["room_id"].(string)
+	join := func(cookie *http.Cookie, resume bool, slot int) *websocket.Conn {
+		t.Helper()
+		header := http.Header{"Origin": {base}, "Cookie": {cookie.String()}}
+		ws, _, err := websocket.DefaultDialer.Dial("ws://localhost:8080/ws?join=frame&room="+id, header)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ws.Close() })
+		err = ws.WriteJSON(map[string]any{"type": "join", "player_id": "same_untrusted_id", "player_name": "test", "deck_code": testDeckCode, "resume": resume})
+		if err != nil {
+			t.Fatal(err)
+		}
+		msg := readMessage(t, ws)
+		if slot < 0 {
+			if msg["code"] != "seat_expired" {
+				t.Fatal(msg)
+			}
+			return ws
+		}
+		if msg["type"] != "joined" || msg["data"].(map[string]any)["slot"] != float64(slot) {
+			t.Fatal(msg)
+		}
+		return ws
+	}
+	a, b := join(first, false, 0), join(second, false, 1)
+	sendAction(t, a, "room_ready", map[string]any{"ready": true})
+	sendAction(t, b, "room_ready", map[string]any{"ready": true})
+	pr163ReadStateSync(t, b)
+	sendAction(t, b, "mulligan", map[string]any{"keep": true})
+	pr163ReadStateSync(t, b)
+	b.Close()
+	join(register(), true, -1)
+	resumed := join(second, true, 1)
+	pr163ReadStateSync(t, resumed)
+	for _, user := range []*http.Cookie{first, second} {
+		_, data := call("/api/account/me", "", user, 200)
+		if data["matches"].([]any)[0].(map[string]any)["status"] != "active" {
+			t.Fatal(data)
+		}
+	}
+	if os.Getenv("ARCANE_INTERRUPT") == "1" {
+		return
+	}
+	if err := resumed.WriteJSON(map[string]any{"action": "surrender", "request_id": "finish"}); err != nil {
+		t.Fatal(err)
+	}
+	result := readMatchingMessage(t, resumed, func(m map[string]any) bool { return m["type"] == "action_result" })
+	if result["ok"] != true {
+		t.Fatal(result)
+	}
+	_, data := call("/api/account/me", "", first, 200)
+	if data["matches"].([]any)[0].(map[string]any)["status"] != "finished" {
+		t.Fatal(data)
+	}
+}

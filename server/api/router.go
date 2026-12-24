@@ -24,6 +24,7 @@ func SetupRoutes(mux *http.ServeMux, rm *match.RoomManager) {
 }
 
 type RouteOptions struct {
+	APIOnly      bool
 	TestRooms    bool
 	AdventureDir string
 }
@@ -56,7 +57,9 @@ func SetupRoutesWithOptions(mux *http.ServeMux, rm *match.RoomManager, opts Rout
 
 	// Serve static files (last, as "/" catches everything). Browser caching can
 	// hide frontend fixes during rapid local playtests, so keep these fresh.
-	mux.Handle("/", noCacheStatic(http.FileServer(http.Dir("../web"))))
+	if !opts.APIOnly {
+		mux.Handle("/", noCacheStatic(http.FileServer(http.Dir("../web"))))
+	}
 }
 
 func noCacheStatic(next http.Handler) http.Handler {
@@ -219,7 +222,7 @@ func handleCreateRoom(rm *match.RoomManager, testMode bool) http.HandlerFunc {
 		room, err := rm.CreateMultiplayerRoom(req, testMode)
 		if err != nil {
 			switch err {
-			case match.ErrRoomCapacity:
+			case match.ErrRoomCapacity, match.ErrDraining:
 				roomCreationError(w, err)
 			case match.ErrRoomNumberTaken:
 				jsonError(w, err.Error(), http.StatusConflict)
@@ -240,7 +243,7 @@ func handleCreateRoom(rm *match.RoomManager, testMode bool) http.HandlerFunc {
 
 func roomCreationError(w http.ResponseWriter, err error) {
 	code := http.StatusInternalServerError
-	if err == match.ErrRoomCapacity {
+	if err == match.ErrRoomCapacity || err == match.ErrDraining {
 		code = http.StatusServiceUnavailable
 	}
 	jsonError(w, err.Error(), code)

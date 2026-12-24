@@ -28,6 +28,7 @@ func handleCreateTutorialRoom(rm *match.RoomManager) http.HandlerFunc {
 			roomCreationError(w, err)
 			return
 		}
+		room.BindOwner(identity(r))
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{"room_id": room.ID, "player_id": owner, "deck_code": code, "lesson_id": lesson})

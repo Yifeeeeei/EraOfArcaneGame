@@ -171,6 +171,7 @@ type wsJoin struct {
 	Role       string `json:"role"`
 	Seat       string `json:"seat"`
 	Resume     bool   `json:"resume"`
+	MatchID    string `json:"match_id"`
 
 	requestedSeat int
 	deck          *model.Deck
@@ -282,6 +283,14 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 		wsc := &WSConnection{conn: conn}
 		if frameJoin {
 			err := join.readFrame(conn)
+			if user := identity(r); err == nil && user != "" {
+				if room := rm.GetRoom(roomID); room != nil {
+					join.PlayerID, err = room.AccountPlayer(user, join.Role == "spectator")
+					if join.Resume && join.MatchID != "" && room.RoomInfo()["match_id"] != join.MatchID {
+						err = match.ErrSeatExpired
+					}
+				}
+			}
 			if err == nil {
 				_, err = join.validate(rm, roomID)
 			}
@@ -496,8 +505,12 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 				sendActionResult(wsc, action.RequestID, err)
 				if err == nil {
 					room.BroadcastLobby()
-					if room.ShouldStart() && room.StartGame() == nil {
-						room.BroadcastState()
+					if room.ShouldStart() {
+						if err := room.StartGame(); err == nil {
+							room.BroadcastState()
+						} else if errors.Is(err, match.ErrDraining) {
+							wsc.queueJSON(map[string]any{"type": "error", "message": err.Error()})
+						}
 					}
 				}
 				continue

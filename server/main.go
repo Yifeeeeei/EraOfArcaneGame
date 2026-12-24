@@ -10,6 +10,9 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 )
 
@@ -43,6 +46,13 @@ func main() {
 		log.Fatalf("Server failed to listen: %v", err)
 	}
 	rm := match.NewRoomManager()
+	dsn := os.Getenv("DATABASE_URL")
+	if os.Getenv("ARCANE_CLOUD") == "1" && dsn == "" {
+		log.Fatal("DATABASE_URL is required")
+	}
+	if dsn != "" {
+		*duelLimit, *roomLogLimit = 0, 0
+	}
 	if err := rm.ConfigureDuelSaves(*duelDir, *duelLimit); err != nil {
 		log.Fatalf("[DuelSave] initialization failed: %v", err)
 	}
@@ -60,17 +70,46 @@ func main() {
 
 	// Setup routes
 	mux := http.NewServeMux()
-	api.SetupRoutesWithOptions(mux, rm, api.RouteOptions{TestRooms: *testRooms, AdventureDir: *adventureDir})
+	var handler http.Handler = mux
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if dsn != "" {
+		startup, cancel := context.WithTimeout(ctx, 20*time.Second)
+		cloud, err := api.OpenCloud(startup, dsn, os.Getenv("PUBLIC_ORIGIN"))
+		cancel()
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer cloud.Close()
+		go cloud.Monitor(ctx)
+		handler = cloud.Handler(rm, *adventureDir)
+	} else {
+		api.SetupRoutesWithOptions(mux, rm, api.RouteOptions{TestRooms: *testRooms, AdventureDir: *adventureDir})
+	}
 
 	server := &http.Server{
 		Addr:              *addr,
-		Handler:           mux,
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       90 * time.Second,
 	}
 	log.Printf("Server listening on %s", listener.Addr())
-	if err := server.Serve(listener); err != nil {
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		<-ctx.Done()
+		if dsn != "" {
+			drain, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			rm.Drain(drain)
+			cancel()
+		}
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		server.Shutdown(shutdown)
+	}()
+	if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
 		log.Fatalf("Server failed: %v", err)
 	}
+	<-stopped
 }

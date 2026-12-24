@@ -1,0 +1,108 @@
+package match
+
+import (
+	"eraofarcane/game"
+	"errors"
+	"log"
+	"strings"
+)
+
+type JournalSeat struct {
+	Slot                       int
+	User, PlayerID, Name, Deck string
+}
+
+type Journal interface {
+	Interrupt(id string) error
+	Begin(room string, mode game.MatchMode, seats []JournalSeat) (string, error)
+	Record(id string, seq uint64, slot int, action game.ActionMessage, revision uint64, result *game.GameEvent) error
+}
+
+func (rm *RoomManager) SetJournal(j Journal) { rm.journal = j }
+
+func (r *Room) BindOwner(user string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.owner = user
+}
+
+func (r *Room) AccountPlayer(user string, spectator bool) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.tutorial != nil || r.adventure != nil {
+		if r.owner != user || spectator {
+			return "", ErrSeatExpired
+		}
+		if r.tutorial != nil {
+			return r.tutorial.owner, nil
+		}
+		return r.adventure.owner, nil
+	}
+	if spectator {
+		return "viewer:" + user, nil
+	}
+	return "user:" + user, nil
+}
+
+func (r *Room) saveStart() error {
+	seats := make([]JournalSeat, 0, r.Capacity())
+	for i, p := range r.Players[:r.Capacity()] {
+		seat := JournalSeat{Slot: i, PlayerID: p.ID, Name: p.Name}
+		if p.Deck != nil {
+			seat.Deck = p.Deck.ToDeckCode()
+		}
+		if !p.IsBot {
+			seat.User = r.owner
+			if seat.User == "" {
+				seat.User = strings.TrimPrefix(p.ID, "user:")
+			}
+		}
+		seats = append(seats, seat)
+	}
+	id, err := r.journal.Begin(r.ID, r.Mode, seats)
+	if err != nil {
+		return err
+	}
+	r.matchID = id
+	r.receipts = make(map[requestKey]receipt)
+	return nil
+}
+
+type requestKey struct {
+	slot int
+	id   string
+}
+type receipt struct {
+	revision uint64
+	err      error
+}
+
+// seatMu serializes commands, including clock expirations. Record the outcome
+// and the command together before acknowledging the request.
+func (r *Room) recordAction(engine *game.Engine, slot int, action game.ActionMessage) (uint64, bool, error) {
+	key := requestKey{slot, action.RequestID}
+	if len(key.id) > 128 {
+		return 0, false, errors.New("操作编号过长")
+	}
+	if previous, ok := r.receipts[key]; ok {
+		return previous.revision, false, previous.err
+	}
+	rev, executed, err := engine.HandleActionWithRevision(slot, action)
+	if !executed && err != nil {
+		return rev, false, err
+	}
+	r.mu.Lock()
+	result := r.result
+	r.result = nil
+	r.mu.Unlock()
+	r.sequence++
+	if saveErr := r.journal.Record(r.matchID, r.sequence, slot, action, rev, result); saveErr != nil {
+		// An in-memory action cannot be rolled back. Fail closed and let startup
+		// mark unfinished matches interrupted rather than continuing a divergent game.
+		log.Fatal("match journal failed: ", saveErr)
+	}
+	if key.id != "" {
+		r.receipts[key] = receipt{rev, err}
+	}
+	return rev, executed, err
+}

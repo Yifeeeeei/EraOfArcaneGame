@@ -2,6 +2,7 @@ package match
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"eraofarcane/bot"
 	"eraofarcane/cards"
@@ -332,6 +333,102 @@ func TestCustomLobbyReleasesAfterLastHumanLeaves(t *testing.T) {
 		wait(31)
 		if manager.GetRoom(req.RoomID) != next {
 			t.Fatal("reused number inherited an old timer or expired before the first join")
+		}
+	})
+}
+
+type deadlineJournal struct {
+	Journal
+	interrupted string
+}
+
+func (j *deadlineJournal) Interrupt(id string) error {
+	j.interrupted = id
+	return nil
+}
+
+func TestCloudRoomDeadlines(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rm := NewRoomManager()
+		j := &deadlineJournal{}
+		rm.SetJournal(j)
+		lobby := rm.CreateRoom()
+		if err := lobby.JoinSpectator("viewer", "V", nil); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(cloudLobbyTimeout)
+		synctest.Wait()
+		if rm.GetRoom(lobby.ID) != nil {
+			t.Fatal("spectator retained lobby")
+		}
+		room := rm.CreateRoom()
+		room.mu.Lock()
+		room.IsStarted = true
+		room.matchID = "ongoing"
+		room.Players[0] = &RoomPlayer{ID: "player"}
+		room.refreshDeadlineLocked()
+		room.mu.Unlock()
+		time.Sleep(cloudMatchTimeout - time.Minute)
+		seat, err := room.ResumePlayer("player", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if rm.GetRoom(room.ID) != nil || j.interrupted != "ongoing" {
+			t.Fatal("stale game retained")
+		}
+		select {
+		case <-seat.Done:
+		default:
+			t.Fatal("stale connection retained")
+		}
+		result := rm.CreateRoom()
+		result.mu.Lock()
+		result.IsStarted = true
+		result.Players[0] = &RoomPlayer{ID: "player", IsConnected: true}
+		result.mu.Unlock()
+		result.sendGameEvent(game.GameEvent{Type: "game_over"}, -1)
+		time.Sleep(cloudResultTimeout)
+		synctest.Wait()
+		if rm.GetRoom(result.ID) != nil {
+			t.Fatal("result retained")
+		}
+	})
+}
+
+func TestDrainAllowsResumeUntilDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rm := NewRoomManager()
+		room := rm.CreateRoom()
+		defer rm.RemoveRoom(room.ID)
+		room.mu.Lock()
+		room.IsStarted = true
+		room.Players[0] = &RoomPlayer{ID: "returning"}
+		room.mu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		stopped := make(chan struct{})
+		go func() { rm.Drain(ctx); close(stopped) }()
+		synctest.Wait()
+		if _, err := rm.CreateMultiplayerRoom(RoomRequest{}, false); err != ErrDraining {
+			t.Fatal(err)
+		}
+		time.Sleep(9 * time.Minute)
+		if _, err := room.ResumePlayer("returning", nil); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-stopped:
+			t.Fatal("early shutdown")
+		default:
+		}
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		select {
+		case <-stopped:
+		default:
+			t.Fatal("shutdown deadline missed")
 		}
 	})
 }

@@ -25,8 +25,16 @@ func (r *Room) hasMatchClock() bool {
 // playSeatAction and the two expiry callbacks hold seatMu across the command.
 // Engine callbacks can acquire Room.mu, so never enter the engine with it held.
 func (r *Room) playSeatAction(engine *game.Engine, seat int, action game.ActionMessage) (uint64, bool, error) {
+	if r.journal != nil {
+		r.mu.Lock()
+		closed := r.closed
+		r.mu.Unlock()
+		if closed {
+			return 0, false, ErrSeatExpired
+		}
+	}
 	if !r.hasMatchClock() {
-		return r.handleMatchAction(engine, seat, action)
+		return r.playAndRefresh(engine, seat, action)
 	}
 	r.mu.Lock()
 	clock := r.clock
@@ -34,9 +42,21 @@ func (r *Room) playSeatAction(engine *game.Engine, seat int, action game.ActionM
 	if clock.timer != nil && !time.Now().Before(clock.deadline) {
 		return clock.state.Revision, false, fmt.Errorf("操作时间已到，请等待结算")
 	}
-	rev, executed, err := r.handleMatchAction(engine, seat, action)
+	rev, executed, err := r.playAndRefresh(engine, seat, action)
 	if executed {
 		r.syncMatchClock(engine)
+	}
+	return rev, executed, err
+}
+
+func (r *Room) playAndRefresh(engine *game.Engine, seat int, action game.ActionMessage) (uint64, bool, error) {
+	rev, executed, err := r.handleMatchAction(engine, seat, action)
+	if r.journal != nil && executed && err == nil {
+		r.mu.Lock()
+		if !r.isFinished && !r.Players[seat].IsBot {
+			r.refreshDeadlineLocked()
+		}
+		r.mu.Unlock()
 	}
 	return rev, executed, err
 }

@@ -12,6 +12,12 @@ docs/project/
 agent-data/
 /web/assets/card-previews/
 /node_modules/
+/desktop/node_modules/
+/desktop/dist/
+/desktop/web/
+/deploy/.env
+/deploy/rds-ca.pem
+/deploy/assets/
 
 # Local preview tools. Keep raw recordings, intermediate renders and captures private.
 !/tools/vfx-preview/

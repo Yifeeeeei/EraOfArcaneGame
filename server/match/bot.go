@@ -205,11 +205,11 @@ func (r *Room) playBotAction(engine *game.Engine, ai roomBot) bool {
 	r.LogClientAction(ai.slot, ai.id, decision.Action)
 	// Teams share an action clock. Serialize only the actual command with
 	// human actions and timeout callbacks, not bot deliberation.
-	if r.Mode == game.ModeTeams {
+	if r.Mode == game.ModeTeams || r.matchID != "" {
 		r.seatMu.Lock()
 	}
 	_, executed, err := r.playSeatAction(engine, ai.slot, decision.Action)
-	if r.Mode == game.ModeTeams {
+	if r.Mode == game.ModeTeams || r.matchID != "" {
 		r.seatMu.Unlock()
 	}
 	if a != nil && err == errBattleWrite {
