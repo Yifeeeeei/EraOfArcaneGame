@@ -41,7 +41,14 @@ func TestDawnResetSourcesRespectFreezeAndCooldown(t *testing.T) {
 				p.Skills[0] = dawn
 				if source == "sunwheel" {
 					mage := placeUnit(baseCard(t, "1521011"), 0, 0, 0, e)
-					if err := e.HandleAction(0, ActionMessage{Action: "use_ability", Data: map[string]any{"ability_type": "ultimate", "instance_id": mage.InstanceID}}); err != nil {
+					err := e.HandleAction(0, ActionMessage{Action: "use_ability", Data: map[string]any{"ability_type": "ultimate", "instance_id": mage.InstanceID}})
+					if mark != "" {
+						if err == nil || mage.UltimateUsed || e.State.PendingAction != nil || !dawn.IsHorizontal {
+							t.Fatalf("Dawn with %s should not be offered or consume the ultimate", mark)
+						}
+						return
+					}
+					if err != nil {
 						t.Fatal(err)
 					}
 				} else {

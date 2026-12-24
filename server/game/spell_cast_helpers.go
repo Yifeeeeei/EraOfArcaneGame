@@ -13,10 +13,6 @@ func isSpellBeingCast(ctx *EffectContext) bool         { return ctx != nil && ct
 func spellUsePurpose(ctx *EffectContext) skillPurpose  { return ctx.SpellEvent().Purpose }
 func spellCastSourceElement(ctx *EffectContext) string { return ctx.SpellEvent().Element }
 func isFriendlySpellHit(ctx *EffectContext) bool       { return isFriendlySpellCast(ctx) }
-func spellCasterFromData(ctx *EffectContext) (int, bool) {
-	event := ctx.SpellEvent()
-	return event.Caster, event.CasterKnown
-}
 func isOwnSpellHit(ctx *EffectContext) bool {
 	return ctx != nil && ctx.SpellEvent().Spell != nil && ctx.SpellEvent().Spell == ctx.Source
 }

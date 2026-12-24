@@ -233,10 +233,12 @@ func resolveWhiteRobeSageControl(ctx *EffectContext, target *CardInstance, pos P
 	if !ctx.Engine.payCostForAction(ps, cost, ActionMessage{Data: data}) {
 		return fmt.Errorf("invalid payment")
 	}
+	auras := ctx.Engine.arrivingHandLimitAuras(ctx.PlayerID, target)
 	op.Units[target.Position.Col][target.Position.Row] = nil
 	ctx.Engine.transferCardControl(target, ctx.PlayerID)
 	target.Position = &Position{Col: pos.Col, Row: pos.Row}
 	ps.Units[pos.Col][pos.Row] = target
+	ctx.Engine.applyHandLimitAuras(ctx.PlayerID, auras, nil)
 	return nil
 }
 

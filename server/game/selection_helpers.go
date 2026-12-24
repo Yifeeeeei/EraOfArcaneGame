@@ -297,12 +297,10 @@ func (e *Engine) searchDeckCardToHandThen(playerID int, instanceID string, after
 			ps.Deck = append(ps.Deck[:i], ps.Deck[i+1:]...)
 			e.appendCardsToHand(playerID, []*CardInstance{card})
 			e.shuffleDeck(playerID)
-			e.emit(GameEvent{Type: "search_card", Player: playerID, Data: map[string]any{"card": cardToInfo(card)}})
 			e.notifyCardSearchedThen(playerID, card, func() {
 				if afterSearch != nil {
 					afterSearch(card)
 				}
-				e.enforceImmediateHandLimitAfterHandGain(playerID)
 			})
 			return card
 		}
@@ -369,22 +367,6 @@ func canFlipOrSearchCard(card *CardInstance) bool {
 		return b.CanBeFlippedOrSearched(card)
 	}
 	return true
-}
-
-func (e *Engine) drawFirstDeckMatch(playerID int, predicate func(*CardInstance) bool) *CardInstance {
-	ps := e.State.Players[playerID]
-	for i, card := range ps.Deck {
-		if card == nil || !canFlipOrSearchCard(card) || (predicate != nil && !predicate(card)) {
-			continue
-		}
-		ps.Deck = append(ps.Deck[:i], ps.Deck[i+1:]...)
-		e.appendCardsToHand(playerID, []*CardInstance{card})
-		e.emit(GameEvent{Type: "search_card", Player: playerID, Data: map[string]any{"card": cardToInfo(card)}})
-		e.notifyCardSearched(playerID, card)
-		e.enforceImmediateHandLimitAfterHandGain(playerID)
-		return card
-	}
-	return nil
 }
 
 func (e *Engine) moveGraveyardCardToDeckTop(playerID int, instanceID string) bool {

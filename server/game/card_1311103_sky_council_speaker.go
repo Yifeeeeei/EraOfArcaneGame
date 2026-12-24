@@ -14,3 +14,9 @@ func (Card1311103SkyCouncilSpeaker) HandLimitGrant(source *CardInstance, playerI
 	}
 	return HandLimitGrant{Delta: -1}
 }
+
+func (Card1311103SkyCouncilSpeaker) OnCardStateChange(ctx *EffectContext, change CardStateChange) {
+	if change.Status == StatusPetrify && change.Before > 0 && change.After == 0 {
+		ctx.Engine.applyHandLimitAuras(ctx.PlayerID, []*CardInstance{change.Card}, nil)
+	}
+}

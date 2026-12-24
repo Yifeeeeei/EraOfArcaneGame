@@ -314,22 +314,12 @@ func (e *Engine) findRandomUnit(ps *PlayerState) *CardInstance {
 	return units[e.randomIntn(len(units))]
 }
 
-// SearchDeckAndDraw 检索卡组拿取符合条件的卡（简化版：自动拿取）
-// 完整版应该让玩家选择，这里先实现自动拿第一张匹配
+// SearchDeckAndDraw automatically selects the first eligible match.
 func SearchDeckAndDraw(predicate func(*model.Card) bool) EffectHandler {
 	return func(ctx *EffectContext) error {
-		ps := ctx.Engine.State.Players[ctx.PlayerID]
-		for _, c := range ps.Deck {
-			if predicate(c.Card) {
-				// 从卡组移除
-				ps.Deck = removeCardFromDeck(ps.Deck, c.InstanceID)
-				// 加入手牌
-				ctx.Engine.appendCardsToHand(ctx.PlayerID, []*CardInstance{c})
-				ctx.Engine.emit(GameEvent{
-					Type: "search_draw", Player: ctx.PlayerID,
-					Data: map[string]any{"card": cardToInfo(c)},
-				})
-				ctx.Engine.enforceImmediateHandLimitAfterHandGain(ctx.PlayerID)
+		for _, c := range ctx.Engine.State.Players[ctx.PlayerID].Deck {
+			if canFlipOrSearchCard(c) && predicate(c.Card) {
+				ctx.Engine.searchDeckToHand(ctx.PlayerID, c.InstanceID)
 				return nil
 			}
 		}
@@ -413,13 +403,4 @@ func SacrificeTarget() EffectHandler {
 		ctx.DealDamage(ctx.Target, damage)
 		return nil
 	}
-}
-
-func removeCardFromDeck(deck []*CardInstance, instanceID string) []*CardInstance {
-	for i, c := range deck {
-		if c.InstanceID == instanceID {
-			return append(deck[:i], deck[i+1:]...)
-		}
-	}
-	return deck
 }

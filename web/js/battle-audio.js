@@ -23,7 +23,7 @@
     "3611101": "legend-moon", "3211102": "legend-snowfield", "3411101": "legend-time",
   };
   const table = {
-    draw_card: "draw", discard: "discard", turn_start: "turn", consume: "consume",
+    draw_card: "draw", search_card: "draw", discard: "discard", turn_start: "turn", consume: "consume",
     learn_skill: "learn", equip: "equip", summon: "summon", unit_destroyed: "depart",
     counter_revealed: "counter", spell_reaction: "sorcery",
   };

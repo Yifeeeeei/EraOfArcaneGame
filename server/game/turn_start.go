@@ -82,6 +82,15 @@ func (e *Engine) startGame() {
 func (e *Engine) startTurn() {
 	e.clearDamageTakenThisTurn()
 	for _, owner := range e.State.Players {
+		if owner == nil {
+			continue
+		}
+		// Both sides can draw on either turn. TurnNumber alone only counts
+		// rounds, so the second player's turn must start a fresh count too.
+		owner.archiveTurnDraws(e.isOwnTurn(owner.PlayerID))
+		owner.DrawCountThisTurn = 0
+		clear(owner.DrawnTurn)
+		owner.drewAtTurnStart = false
 		for _, card := range e.getAllFieldCards(owner) {
 			if seat := card.Statuses[scatterAwayUntilPlayerStartStatus]; seat > 0 && e.isOwnTurn(seat-1) {
 				delete(card.Statuses, scatterAwayUntilPlayerStartStatus)
@@ -100,7 +109,6 @@ func (e *Engine) startTurn() {
 	ps := e.State.Players[e.State.CurrentTurn]
 	clearSpellCastTracking(ps)
 	e.clearGraveyardTurnTracking()
-	ps.DrawCountThisTurn = 0
 	ps.DiscardedHandCountThisTurn = 0
 
 	// Elements are cleared at the end of their owner's turn. Start turn should
@@ -174,6 +182,7 @@ func (e *Engine) continueStartTurnAfterPreDraw(ps *PlayerState) {
 	} else {
 		e.drawCardsThen(ps.PlayerID, 1, func(drawn []*CardInstance) {
 			if len(drawn) > 0 {
+				ps.drewAtTurnStart = true
 				// Notify opponent about the draw (without card info)
 				e.emit(GameEvent{
 					Type:   "opponent_draw",

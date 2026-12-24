@@ -13,12 +13,14 @@ func (Card3021105ArcanePurification) OnSpellCast(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil {
 		return nil
 	}
+	auras := ctx.Engine.suspendedHandLimitAuras(ctx.PlayerID)
 	ctx.Engine.addTemporaryModifier(ctx.PlayerID, TemporaryModifier{
 		Type:             TempModFriendlyNegativeStatusIgnore,
 		SourceCardNumber: "3021105",
 		SourceName:       "奥能净化",
 		ExpiresTurn:      ctx.Engine.State.TurnNumber,
 	})
+	ctx.Engine.applyHandLimitAuras(ctx.PlayerID, auras, nil)
 	return nil
 }
 

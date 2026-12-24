@@ -23,7 +23,7 @@ func (b Card1621106SoulHunter) OnSpellHit(ctx *EffectContext) error {
 			skill = source
 		}
 	}
-	if skill == nil || skill.Card == nil || !isSpellLikeCard(skill.Card) {
+	if !canReceiveSpellModifier(skill) {
 		return nil
 	}
 	if useTriggeredTurn(ctx.Source) {

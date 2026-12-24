@@ -129,6 +129,7 @@ func (e *Engine) moveOrSwapUnitToPosition(playerID int, instanceID string, pos P
 	if unit == nil || unit.Position == nil {
 		return false
 	}
+	auras := e.suspendedHandLimitAuras(playerID)
 	from := *unit.Position
 	other := ps.Units[pos.Col][pos.Row]
 	ps.Units[pos.Col][pos.Row] = unit
@@ -137,6 +138,7 @@ func (e *Engine) moveOrSwapUnitToPosition(playerID int, instanceID string, pos P
 	if other != nil {
 		other.Position = &Position{Col: from.Col, Row: from.Row}
 	}
+	e.applyHandLimitAuras(playerID, auras, nil)
 	return true
 }
 

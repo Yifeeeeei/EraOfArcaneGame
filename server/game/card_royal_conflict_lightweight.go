@@ -164,7 +164,8 @@ func (Card3321107HeldBreath) ModifySpellStats(ctx *EffectContext, stats *SpellSt
 		return
 	}
 	ps := ctx.Engine.State.Players[ctx.PlayerID]
-	if ps == nil || ps.DrawCountThisTurn > 1 {
+	// A skipped or empty draw step does not exempt a later draw.
+	if ps == nil || ps.DrawCountThisTurn > 1 || (ps.DrawCountThisTurn == 1 && !ps.drewAtTurnStart) {
 		return
 	}
 	stats.PowerBonus++

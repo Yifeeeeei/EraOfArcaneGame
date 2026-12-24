@@ -17,6 +17,7 @@ func (e *Engine) drawCardsThen(playerID int, n int, complete func([]*CardInstanc
 		return
 	}
 	ps := e.State.Players[playerID]
+	parent := e.triggerBatch
 	drawn := ps.DrawCards(n)
 	for _, card := range drawn {
 		e.notifyCardDrawn(playerID, card)
@@ -27,9 +28,14 @@ func (e *Engine) drawCardsThen(playerID int, n int, complete func([]*CardInstanc
 		}
 		drawn = append(drawn, extra...)
 		if e.shouldImmediatelyEnforceHandLimit(playerID) {
-			// Reveal and mandatory discard effects may change the hand before
-			// an overflow choice is due. Build the candidates only afterwards.
-			e.runResolution("draw hand limit", func() { e.enforceImmediateHandLimitAfterHandGain(playerID) })
+			// Wait for all draws in this group. Only the enclosing batch can
+			// defer them; a new batch opened by a draw owns its own follow-ups.
+			check := func() { e.enforceImmediateHandLimitAfterHandGain(playerID) }
+			if parent != nil && parent == e.triggerBatch && parent.spell == e.State.PendingSpell && len(parent.later) > 0 {
+				parent.later = append(parent.later, check)
+			} else {
+				e.runResolution("draw hand limit", check)
+			}
 		}
 		if complete != nil {
 			complete(drawn)
@@ -108,6 +114,12 @@ func (e *Engine) millTopDeckCards(playerID int, n int) []*CardInstance {
 }
 
 func (e *Engine) notifyCardDrawn(playerID int, card *CardInstance) {
+	e.recordDraw(playerID, card, false)
+}
+
+// Search is a draw with a specific private log entry. All observers see the
+// same draw, so the player can order search and draw effects together.
+func (e *Engine) recordDraw(playerID int, card *CardInstance, searched bool, after ...func()) {
 	if card == nil {
 		return
 	}
@@ -128,25 +140,34 @@ func (e *Engine) notifyCardDrawn(playerID int, card *CardInstance) {
 			}
 		}
 	}
+	eventType := "draw_card"
+	if searched {
+		eventType = "search_card"
+	}
 	e.emit(GameEvent{
-		Type:   "draw_card",
+		Type:   eventType,
 		Player: playerID,
 		Data:   map[string]any{"card": cardToInfo(card)},
 	})
 	data := map[string]any{
 		"drawn_card":           card,
 		"drawn_player":         playerID,
+		"searched":             searched,
 		"draw_count_this_turn": ps.DrawCountThisTurn,
 		"initial_hand":         e.State.Phase == PhaseWaitingPlayers || e.State.Phase == PhaseMulligan,
 	}
-	e.triggerAllFields(TriggerOnDraw, playerID, card, data)
 	if h, ok := cardBehavior(card).(OnSelfDrawBehavior); ok && h.HasActiveDraw(card) {
-		_ = h.OnSelfDraw(&EffectContext{
-			Engine:     e,
-			Source:     card,
-			PlayerID:   playerID,
-			OpponentID: e.opponentID(playerID),
-			ExtraData:  data,
-		})
+		// A reveal must see the drawn card before its own effect can discard it.
+		selfDraw := func() {
+			_ = h.OnSelfDraw(&EffectContext{
+				Engine:     e,
+				Source:     card,
+				PlayerID:   playerID,
+				OpponentID: e.opponentID(playerID),
+				ExtraData:  data,
+			})
+		}
+		after = append([]func(){selfDraw}, after...)
 	}
+	e.triggerAllFields(TriggerOnDraw, playerID, card, data, after...)
 }

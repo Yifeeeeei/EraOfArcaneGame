@@ -144,6 +144,7 @@ func (e *Engine) commitCompanionEntry(playerID int, card *CardInstance, pos Posi
 // Callers validate the destination and detach the card from its old zone.
 // Paid, free, copied and revived companions all begin the same field visit.
 func (e *Engine) enterCompanion(playerID int, card *CardInstance, pos Position, triggerEnter, fromHand bool, extra map[string]any, devoured ...pendingDeathTrigger) {
+	auras := e.arrivingHandLimitAuras(playerID, card)
 	card.OwnerID = playerID
 	card.Position = &pos
 	card.EnterTurn = e.State.TurnNumber
@@ -155,6 +156,13 @@ func (e *Engine) enterCompanion(playerID int, card *CardInstance, pos Position, 
 	e.ApplySummonModifiersOnEnter(card)
 	e.emitCompanionSummon(card, extra)
 
+	// Finish the discard before entry reactions can disable the aura.
+	e.applyHandLimitAuras(playerID, auras, func() {
+		e.resolveCompanionEntry(playerID, card, triggerEnter, fromHand, devoured)
+	})
+}
+
+func (e *Engine) resolveCompanionEntry(playerID int, card *CardInstance, triggerEnter, fromHand bool, devoured []pendingDeathTrigger) {
 	if e.manualTriggerOrder() {
 		e.orderCompanionEntry(playerID, card, triggerEnter, fromHand, devoured)
 		return

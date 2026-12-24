@@ -190,6 +190,8 @@ type PlayerState struct {
 	// Includes damage to friendly units that have since left the battlefield.
 	friendlyUnitDamageThisTurn int
 	lastFriendlyDeathTurn      int
+	drewAtTurnStart            bool
+	priorDraws                 replayDrawHistory
 
 	dreamWaterChallenge    bool
 	botEnhancement         BotEnhancement

@@ -239,12 +239,14 @@ func (e *Engine) gainPlayerShield(playerID int, amount int) {
 	if amount <= 0 {
 		return
 	}
+	auras := e.suspendedHandLimitAuras(playerID)
 	ps.Shield += amount
 	e.emit(GameEvent{Type: "effect_trigger", Player: playerID, Data: map[string]any{
 		"effect": "gain_shield",
 		"amount": amount,
 		"shield": ps.Shield,
 	}})
+	e.applyHandLimitAuras(playerID, auras, nil)
 }
 
 func (e *Engine) losePlayerShield(playerID int, amount int) {

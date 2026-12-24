@@ -5150,27 +5150,40 @@ func TestWindriderDiscardsAnyNumberForAir(t *testing.T) {
 	}
 }
 
-func TestSunwheelMageResetsLightSkill(t *testing.T) {
-	engine := setupReportedBugEngine(t)
-	p0 := engine.State.Players[0]
-	mage := placeUnit(baseCard(t, "1521011"), 0, 0, 0, engine)
-	lightSkill := readySkill(baseCard(t, "3521001"), 0)
-	lightSkill.IsHorizontal = true
-	p0.Skills[0] = lightSkill
+func TestSunwheelMageResetsOnlyLightSpells(t *testing.T) {
+	e := setupReportedBugEngine(t)
+	p := e.State.Players[0]
+	mage := placeUnit(baseCard(t, "1521011"), 0, 0, 0, e)
+	heal := readySkill(baseCard(t, "3521001"), 0)
+	fireball := readySkill(baseCard(t, "3121001"), 0)
+	upright := readySkill(baseCard(t, "3511010"), 0)
+	heal.IsHorizontal, fireball.IsHorizontal = true, true
+	p.Skills[0], p.Skills[1], p.Skills[2] = heal, fireball, upright
+	use := ActionMessage{Action: "use_ability", Data: map[string]any{
+		"instance_id": mage.InstanceID, "ability_type": "ultimate",
+	}}
+	if err := e.HandleAction(0, use); err == nil || mage.UltimateUsed || e.State.PendingAction != nil {
+		t.Fatal("no eligible spell should leave the ultimate unused")
+	}
 
-	if err := engine.HandleAction(0, ActionMessage{Action: "use_ability", Data: map[string]any{
-		"instance_id":  mage.InstanceID,
-		"ability_type": "ultimate",
-	}}); err != nil {
-		t.Fatalf("use sunwheel mage: %v", err)
+	bound := readySkill(baseCard(t, "3521103"), 0)
+	bound.IsHorizontal = true
+	mage.BoundSkills = []*CardInstance{bound}
+	if err := e.HandleAction(0, use); err != nil {
+		t.Fatal(err)
 	}
-	if err := engine.HandleAction(0, ActionMessage{Action: "resolve_action", Data: map[string]any{
-		"selected": []any{lightSkill.InstanceID},
-	}}); err != nil {
-		t.Fatalf("resolve sunwheel mage: %v", err)
+	choice := e.State.PendingAction
+	if choice == nil || choice.Type != "reset_skill" || len(choice.Candidates) != 1 || choice.Candidates[0]["instance_id"] != bound.InstanceID {
+		t.Fatal("only the exhausted bound light spell should be offered")
 	}
-	if lightSkill.IsHorizontal {
-		t.Fatalf("light skill should be reset")
+	if err := e.HandleAction(0, ActionMessage{Action: "resolve_action", Data: map[string]any{
+		"selected": []any{heal.InstanceID},
+	}}); err == nil || e.State.PendingAction != choice || !heal.IsHorizontal {
+		t.Fatal("selecting Healing must fail and keep the original choice pending")
+	}
+	resolvePendingSelection(t, e, 0, bound.InstanceID)
+	if bound.IsHorizontal || !heal.IsHorizontal || !fireball.IsHorizontal || !mage.UltimateUsed {
+		t.Fatal("the ultimate should reset only the selected light spell")
 	}
 }
 
@@ -5558,7 +5571,7 @@ func TestIssue27DarkPlaytestRegressions(t *testing.T) {
 		alice := NewCardInstance(baseCard(t, "4611001"), 0, 1)
 		p0.Hero = alice
 		ally := placeUnit(baseCard(t, "1021001"), 0, 1, 0, engine)
-		p0.Skills[0] = readySkill(baseCard(t, "3021005"), 0)
+		p0.Skills[0] = readySkill(baseCard(t, "3121001"), 0)
 
 		engine.destroyUnit(ally, 0)
 		if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "alice_boost_spell" {
@@ -9883,8 +9896,12 @@ func TestEnemyAndGlobalSpellDamageReducers(t *testing.T) {
 		wallKeeper := placeUnit(baseCard(t, "1221010"), 0, 0, 0, engine)
 		engine.triggerEffects(TriggerOnEnter, wallKeeper, nil, nil)
 
-		p0Skill := readySkill(baseCard(t, "3021005"), 0)
-		p1Skill := readySkill(baseCard(t, "3021005"), 1)
+		p0Skill := readySkill(baseCard(t, "3121001"), 0)
+		p1Skill := readySkill(baseCard(t, "3121001"), 1)
+		arrow := readySkill(baseCard(t, "3021005"), 0)
+		if damage := engine.spellHitAttack(0, 1, arrow, SpellTarget{}, nil, nil); damage != 1 {
+			t.Fatalf("wall keeper should not cancel a sorcery's fixed damage, damage=%d", damage)
+		}
 
 		if damage := engine.effectiveSpellDamage(0, p0Skill, 1, nil); damage != 0 {
 			t.Fatalf("wall keeper should reduce friendly spell damage to 0 too, damage=%d", damage)

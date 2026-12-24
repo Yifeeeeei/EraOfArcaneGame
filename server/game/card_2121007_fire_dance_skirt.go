@@ -23,9 +23,7 @@ func (Card2121007FireDanceSkirt) OnUltimate(ctx *EffectContext) error {
 			if target == nil || zone != "unit" {
 				return
 			}
-			for _, status := range negativeStatuses {
-				delete(target.Statuses, status)
-			}
+			ctx.Engine.clearNegativeStatuses(target)
 			ctx.Engine.emit(GameEvent{Type: "effect_trigger", Player: ctx.PlayerID, Data: map[string]any{
 				"source": cardToInfo(ctx.Source),
 				"target": cardToInfo(target),

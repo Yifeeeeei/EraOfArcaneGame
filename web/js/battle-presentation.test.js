@@ -307,6 +307,13 @@ test("combat stats show the current value, including zero and decreases", () => 
   assert.deepEqual(P.combatStats({ ...card, is_hidden: true }), []);
 });
 
+test("old sorcery snapshots have no power stat, while zero-power spells do", () => {
+  const sorcery = { is_sorcery: true, base_power: -1, power: 0 };
+  assert.deepEqual(P.combatStats(sorcery), []);
+  assert.deepEqual(P.combatStats({ ...sorcery, power: 1 }), []);
+  assert.deepEqual(P.combatStats({ is_sorcery: false, base_power: 0, power: 0 }).map(s => s.title), ["威力 0"]);
+});
+
 test("a card's next main attack preview yields to a declared spell contribution", () => {
   const card = { base_attack: 1, current_attack: 2, base_power: 2, power: 2, next_attack_power: 4 };
   assert.deepEqual(P.combatStats(card).map(stat => stat.title), ["攻击 2（+1）", "下次主攻威力 4（+2）"]);

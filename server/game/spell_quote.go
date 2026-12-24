@@ -5,6 +5,9 @@ import "fmt"
 // Quote each role separately. A card's idle state, its next declaration,
 // and its already committed contribution are three distinct values.
 func (e *Engine) projectSpellQuotes(info map[string]any, ps *PlayerState, card *CardInstance, owner bool) {
+	if !isCombatSpellCard(card.Card) {
+		return
+	}
 	attacking := owner && e.State.Phase == PhaseMain && e.mayPlay(ps.PlayerID)
 	defending := owner && e.State.Phase == PhaseDefenseWindow && e.State.PendingSpell != nil &&
 		e.defenseSeat(e.State.PendingSpell) == ps.PlayerID
@@ -21,7 +24,7 @@ func (e *Engine) projectSpellQuotes(info map[string]any, ps *PlayerState, card *
 		key := "effective_" + side.name
 		info[key+"_power"] = e.effectiveSkillPowerForPurposeWithData(ps.PlayerID, main, main, side.main, map[string]any{"stat": "power"})
 		info[key+"_boost_power"] = e.effectiveSkillPowerForPurpose(ps.PlayerID, boost, side.boost)
-		if !side.active || !isCombatSpellCard(card.Card) {
+		if !side.active {
 			continue
 		}
 		plan := e.declarationPowerPlan(ps, main, boost, side.main, side.boost)

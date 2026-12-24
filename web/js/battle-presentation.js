@@ -183,6 +183,8 @@
       ["power", powerLabel, "威", power],
     ].flatMap(([key, label, short, value]) => {
       const base = card[`base_${key}`] ?? card[key];
+      // Older match snapshots could add a bonus to a sorcery's absent power.
+      if (key === "power" && card.is_sorcery && base < 0) return [];
       if (!Number.isFinite(value) || value < 0 || (!(base >= 0) && value === 0 && key === "attack")) return [];
       const change = Number.isFinite(base) ? value - Math.max(base, 0) : 0;
       return [{ key, label, short, value, change, title: `${label} ${value}${change ? `（${change > 0 ? "+" : ""}${change}）` : ""}` }];
