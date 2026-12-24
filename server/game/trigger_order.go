@@ -44,20 +44,22 @@ func (e *Engine) runTriggerGroup(label string, entries []orderedTrigger) {
 
 // A prayer is a complete turn-start step. Its own draw, damage and death
 // checks must finish before the next prayer may heal a surviving hero.
-func (e *Engine) orderTriggerSteps(label string, entries []orderedTrigger, separateSteps bool) {
-	if len(entries) == 0 || e.State.Phase == PhaseGameOver {
+// Follow-up steps belong to the event, even when its group has to wait
+// behind siblings and has not opened a choice yet.
+func (e *Engine) orderTriggerSteps(label string, entries []orderedTrigger, separateSteps bool, after ...func()) {
+	if e.State.Phase == PhaseGameOver {
 		return
 	}
 	// A triggered spell must go through its own cast, defense and before-hit
 	// windows while the outer group waits for that spell to finish.
 	parent := e.triggerBatch
-	if parent != nil && parent.spell == e.State.PendingSpell {
-		parent.later = append(parent.later, func() { e.orderTriggerSteps(label, entries, separateSteps) })
+	if len(entries) > 0 && parent != nil && parent.spell == e.State.PendingSpell {
+		parent.later = append(parent.later, func() { e.orderTriggerSteps(label, entries, separateSteps, after...) })
 		return
 	}
 	// A group may be produced while an earlier, unrelated choice is open.
-	if e.State.PendingAction != nil {
-		e.continueAfterPendingAction(func() { e.orderTriggerSteps(label, entries, separateSteps) })
+	if len(entries) > 0 && e.State.PendingAction != nil {
+		e.continueAfterPendingAction(func() { e.orderTriggerSteps(label, entries, separateSteps, after...) })
 		return
 	}
 	var visible, private []orderedTrigger
@@ -72,6 +74,9 @@ func (e *Engine) orderTriggerSteps(label string, entries []orderedTrigger, separ
 		}
 	}
 	if len(visible)+len(private) == 0 {
+		if len(after) > 0 {
+			e.runResolution("after triggers", after...)
+		}
 		return
 	}
 	batch := &triggerBatch{spell: e.State.PendingSpell}
@@ -133,7 +138,7 @@ func (e *Engine) orderTriggerSteps(label string, entries []orderedTrigger, separ
 			e.runResolution("subsequent triggers", batch.later...)
 		}
 	})
-	e.runResolution("trigger group", steps...)
+	e.runResolution("trigger group", append(steps, after...)...)
 }
 
 // Distinguish copies without giving out stable card identifiers.

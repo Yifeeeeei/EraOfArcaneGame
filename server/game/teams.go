@@ -225,9 +225,9 @@ func (e *Engine) spellTargetsOnBoard(player int, main SpellTarget, extra []Spell
 
 // Field observers receive an event at most once. Put the acting or affected
 // seat first when the resolution already uses it as the ordering anchor.
-func (e *Engine) triggerAllFields(trigger EffectTrigger, first int, source *CardInstance, data map[string]any) {
+func (e *Engine) triggerAllFields(trigger EffectTrigger, first int, source *CardInstance, data map[string]any, after ...func()) {
 	if e.manualTriggerOrder() {
-		e.runTriggerGroup(triggerLabel(trigger), e.allFieldTriggers(trigger, first, source, data))
+		e.orderTriggerSteps(triggerLabel(trigger), e.allFieldTriggers(trigger, first, source, data), false, after...)
 		return
 	}
 	if e.liveSeat(first) {
@@ -242,6 +242,9 @@ func (e *Engine) triggerAllFields(trigger EffectTrigger, first int, source *Card
 		for _, entry := range e.adventureTriggers(trigger, source, data) {
 			entry.run()
 		}
+	}
+	if len(after) > 0 {
+		e.runResolution("after triggers", after...)
 	}
 }
 
