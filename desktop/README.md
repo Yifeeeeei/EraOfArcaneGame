@@ -4,14 +4,28 @@
 
 ## Apple 芯片测试版
 
-在 macOS 或 Linux 上运行 `npm --prefix desktop run build:mac`，生成 `desktop/dist/EraOfArcane-darwin-arm64/EraOfArcane.app`。跨平台压缩时需要保留框架符号链接和执行权限。可在仓库根目录使用以下命令。
+在 macOS 上安装 Xcode Command Line Tools，运行 `npm --prefix desktop ci`，再运行 `npm --prefix desktop run build:mac`，生成 `desktop/dist/EraOfArcane-darwin-arm64/EraOfArcane.app`。构建自动为应用及嵌套框架做免费临时签名（ad-hoc），并检查完整签名；不需要付费开发者账号。Mac 发布包必须在 macOS 上完成签名，不能直接分发 Windows/Linux 跨平台打包的未签名产物。
+
+签名后不要修改 App 内的文件。用 macOS 自带的 `ditto` 压缩以保留框架符号链接和执行权限：
 
 ```sh
-tar -C desktop/dist/EraOfArcane-darwin-arm64 -cf desktop/dist/arcane-mac.tar EraOfArcane.app
-python3 desktop/mac-archive.py desktop/dist/arcane-mac.tar desktop/dist/EraOfArcane-macOS-arm64.zip
+codesign --verify --deep --strict desktop/dist/EraOfArcane-darwin-arm64/EraOfArcane.app
+ditto -c -k --sequesterRsrc --keepParent desktop/dist/EraOfArcane-darwin-arm64/EraOfArcane.app desktop/dist/EraOfArcane-macOS-arm64.zip
+shasum -a 256 desktop/dist/EraOfArcane-macOS-arm64.zip
 ```
 
-测试版没有 Developer ID 签名和公证。请在 Apple 芯片 Mac 上验证应用启动、钥匙串凭证保存、重启自动登录、卡图显示和联机。
+测试版没有 Developer ID 签名和公证，首次运行仍需用户批准。下载后核对发布的 SHA256，解压并将 App 拖到「应用程序」。尝试打开后，在「系统设置 → 隐私与安全性」中选择「仍要打开」。
+
+如果系统仍显示「已损坏」且没有批准入口，确认文件来自本项目 Release 且校验和一致后，可以在终端执行以下命令，仅移除此 App 的下载隔离标记，然后重新打开：
+
+```sh
+xattr -dr com.apple.quarantine /Applications/EraOfArcane.app
+open /Applications/EraOfArcane.app
+```
+
+此命令不会修复无效签名。如果 `codesign --verify --deep --strict /Applications/EraOfArcane.app` 失败，应使用修复后的发布包。不要关闭系统全局 Gatekeeper。
+
+请在 Apple 芯片 Mac 上验证应用启动、钥匙串凭证保存、重启自动登录、卡图显示和联机。临时签名的应用更新后可能重新请求钥匙串授权。
 
 ## 构建与验证
 
