@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="css/lobby.css" />
     <script src="vendor/vue.global.prod.js"></script>
     <script src="assets/card-art-index.js"></script>
+    <script src="assets/art-release.js"></script>
     <script src="js/arcane-ui.js"></script>
     <script src="js/arcane-audio.js" data-music="throne"></script>
     <script src="js/tutorial.js"></script>
@@ -26,7 +27,8 @@
         >
         <nav class="site-nav">
           <a href="/" class="active">大厅</a><a href="/decks.html">卡组与图鉴</a
-          ><a href="/replays.html">战斗记录</a><a href="https://yifeeeeei.github.io/EraOfArcane/world/" target="_blank" rel="noopener">设定集 ↗</a><a href="/card-test.html">测试台</a
+          ><a href="/replays.html">战斗记录</a><a href="https://yifeeeeei.github.io/EraOfArcane/world/" target="_blank" rel="noopener">设定集 ↗</a><a v-if="!cloud" href="/card-test.html">测试台</a
+          ><button v-if="account" class="btn" @click="logout">{{ account }} · 退出</button
           ><button
             class="btn icon-btn"
             data-open-settings
@@ -40,10 +42,11 @@
         <header class="hall-title">
           <div class="eyebrow">ERA OF ARCANE</div>
           <h1>奥术纪元</h1>
+          <p v-if="interrupted">房间 {{ interrupted }} · 服务器中断，双方均不判负。</p>
           <div v-if="savedMatches.length" class="hall-resume">
             <span>房间 {{ savedMatches[0].room }} · {{ savedMatches[0].player_name }}</span>
             <button class="btn btn-primary" @click="resumeMatch(savedMatches[0])">返回对局</button>
-            <button class="mini-btn" @click="forgetMatch(savedMatches[0])" aria-label="移除对局记录">×</button>
+            <button v-if="!cloud" class="mini-btn" @click="forgetMatch(savedMatches[0])" aria-label="移除对局记录">×</button>
           </div>
           <p v-else class="release-label">基础包 · 王权纷争</p>
           <div v-if="error" class="notice-error" role="alert">{{ error }}</div>
@@ -79,12 +82,13 @@
           <div class="welcome-rule"></div>
           <p class="release-label">基础包 · 王权纷争</p>
           <div v-if="mode!=='tutorial'" class="entry-surface surface">
+            <p v-if="interrupted">房间 {{ interrupted }} · 服务器中断，双方均不判负。</p>
             <div v-if="savedMatches.length" class="saved-matches">
               <div class="section-title"><h2>继续对局</h2></div>
               <div v-for="seat in savedMatches" :key="seat.room+seat.player_id" class="saved-match">
                 <span>房间 {{ seat.room }} · {{ seat.player_name }}</span>
                 <button class="btn" @click="resumeMatch(seat)">返回对局</button>
-                <button class="mini-btn" @click="forgetMatch(seat)" aria-label="移除对局记录">×</button>
+                <button v-if="!cloud" class="mini-btn" @click="forgetMatch(seat)" aria-label="移除对局记录">×</button>
               </div>
             </div>
             <label class="field-label" for="player-name">玩家名称</label

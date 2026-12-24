@@ -1,0 +1,84 @@
+# 单实例部署
+
+## 本地测试
+
+在仓库根目录启动 Docker Desktop 和 Compose。
+
+```powershell
+docker compose up -d --build
+docker compose ps
+curl.exe http://localhost:8080/healthz
+```
+
+浏览器打开 http://localhost:8080/ 。登录页支持注册和游客进入。游客身份保留 24 小时，注册会话保留 7 天。对战双方使用独立浏览器配置或普通窗口和隐私窗口，避免共享 Cookie。卡组默认保存在浏览器，卡组页可手动备份到账号和追加恢复。
+
+本地入口只监听 127.0.0.1:8080。PostgreSQL 与 API 使用 Compose 内网。运行 `docker compose down` 后，数据库卷和冒险存档卷仍会保留。测试用的数据库密码仅用于本地。
+
+## 复测
+
+```powershell
+$env:ARCANE_SMOKE="1"
+go -C server test ./api -run '^TestCloudMatch$' -count=1 -v
+$env:ARCANE_GUEST="1"
+go -C server test ./api -run '^TestCloudMatch$' -count=1 -v
+```
+
+每次测试会创建独立账号和对局，验证注册、登录、卡组隔离、入座、重连及结算。设置 `ARCANE_INTERRUPT=1` 可在开局后保留对局，随后在专用测试环境中强制终止 API 并重启。
+
+```powershell
+docker compose kill api
+docker compose start api
+docker compose exec -T db psql -U arcane -d arcane -c "SELECT room,status,result FROM matches ORDER BY started DESC LIMIT 1"
+```
+
+预期状态为 `interrupted`，结果为空。普通对局在开局时写入席位和卡组，每次有效操作写入序号、请求 ID 和引擎版本。进程存活时可重连，重启时中断未结束的对局。冒险沿用原有文件存档，按账号隔离。
+
+云模式按玩家操作回收房间。未开局 15 分钟、开局后 30 分钟无有效操作即关闭，进行中的普通对局记为中断。结算页最多保留 5 分钟。心跳、观战和重连本身不延长时限。
+
+## AWS 部署
+
+### 当前公网 IP 部署
+
+当前使用 https://44.215.189.253/ ，卡图由 https://dtiy3vyx7mglh.cloudfront.net/ 分发。使用 CloudFront 按量计费的免费额度，超过额度后按量收费。S3 为私有桶，授权仅限该分发读取 cards/。数据库在默认 VPC 内，安全组仅允许 Lightsail 私网 IP 的 TCP 5432。
+
+服务器目录为 `/opt/arcane`。IP 证书由 Certbot 5.12.1 签发。首次签发时用 standalone，启用 Caddy 后切换到 webroot，目录为 `/opt/arcane/acme`。系统定时器 `arcane-renew.timer` 每天检查两次，续期成功后重新加载 Caddy。证书文件保存在服务器的 `/etc/letsencrypt`。
+
+后续发布在服务器目录同时加载两个 Compose 文件。先将新版本卡图上传到 S3，再替换 assets/art-release.js 和镜像，保留现有 .env 与 rds-ca.pem。
+
+```sh
+cd /opt/arcane
+sudo docker load -i images.tar
+sudo docker compose -f compose.aws.yaml -f compose.ip.yaml up -d
+sudo docker compose -f compose.aws.yaml -f compose.ip.yaml ps
+sudo systemctl list-timers arcane-renew.timer
+```
+
+首选美国东部弗吉尼亚北部（us-east-1），月预算约 30 美元。按低流量配置一台 2 GB Lightsail 和同区域单可用区 PostgreSQL RDS，静态资源独立发布。上线前从美国和中国大陆分别验证站点加载、登录、WebSocket 入座和重连。游客与正式账号独立，注册时不迁移游客数据。
+
+- 构建 `server/` 下的镜像，运行一个 API 实例。设置 `DATABASE_URL` 指向私网 PostgreSQL RDS，使用 TLS 校验及 RDS CA 证书。数据库用户首次启动需要建表权限。持久化挂载 `/data`，确保容器的 nobody 用户可写。
+- 设置 `PUBLIC_ORIGIN` 为实际 HTTPS 站点源，例如 `https://game.example.com`。入口转发原始 Host、Origin、Cookie 和 WebSocket Upgrade，禁用 API 缓存。只向公网开放 HTTPS。
+- 默认在同一台 Lightsail 上运行独立的前端和 API 容器。Caddy 负责 HTTPS，Nginx 将 `/api/*`、`/ws`、`/healthz` 转给 API。卡图由 CloudFront 直接提供。
+- 同一数据库的第二个实例会被 PostgreSQL advisory lock 拒绝。更新时先停止旧实例，等待退出后启动新版。收到 SIGTERM 后停止新建房间和开局，现有对局可以重连，最多等待 10 分钟。全部结束后提前退出，超时的对局在下次启动时标记中断。容器停止宽限期设置为 10 分 15 秒。
+
+### 使用自有域名时的首次上线流程
+
+1. 在 us-east-1 创建 2 GB 的 x86_64 Linux Lightsail 实例，绑定静态 IP，开放 TCP 80 和 443。将游戏域名的 A 记录指向该 IP。安装 Docker Engine 和 Compose 插件。
+2. 在同区域默认 VPC 创建私有 PostgreSQL 17 RDS、单可用区、db.t4g.micro、20 GB 存储，创建 arcane 数据库。启用 Lightsail 与默认 VPC 的对等连接，只允许 Lightsail 私网访问 RDS 的 TCP 5432。参考 [AWS 对等连接说明](https://docs.aws.amazon.com/en_en/lightsail/latest/userguide/lightsail-how-to-set-up-vpc-peering-with-aws-resources.html)。
+3. 创建私有 S3 桶和 CloudFront 分发，使用 OAC 授予该分发读取桶内 cards/ 的权限。记录 CloudFront 的 HTTPS 域名。应用和卡图使用不同域名，游戏会话仍由游戏域名管理。
+4. 在本地仓库根目录准备素材和镜像。已有素材时可跳过第一条命令。首次安装 Pillow 后运行下列命令，替换示例域名。发布脚本支持分支名或完整提交号，校验通过后才切换版本。上传前先配置 AWS CLI，执行打包脚本打印的 S3 同步命令，替换桶名。
+
+```powershell
+python -m pip install Pillow
+python scripts/prepare-art-release.py main
+python scripts/package-aws-release.py https://d123example.cloudfront.net
+```
+
+5. 将 `agent-data/aws-release/` 传到 Lightsail。复制 `.env.example` 为 `.env`，填入游戏域名、RDS 地址及 URL 编码后的密码。限制文件读取权限。下载 [RDS CA 证书包](https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem) 保存为同目录的 `rds-ca.pem`。在该目录启动服务。
+
+```sh
+docker load -i images.tar
+docker compose -f compose.aws.yaml up -d
+docker compose -f compose.aws.yaml ps
+```
+
+6. 访问游戏域名的 `/healthz` 和 `/assets/art-release.js`，核对当前提交号。用两个浏览器验证登录、高清图、断线重连和结算。另从国内网络检查游戏域名及 CloudFront 域名。发布新卡图时先上传新版本，再更新前端配置。保留上一版目录供回滚。

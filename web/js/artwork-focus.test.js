@@ -133,6 +133,18 @@ test("hidden and adventure cards never request indexed or printed assets", () =>
   assert.equal(ui.artwork({ ...card, number: "adventure-bridge" }), "/assets/adventure/shadow.webp");
 });
 
+test("a release uses the same pinned base for originals and both fallback images", () => {
+  const base = "/cards/" + "a".repeat(40) + "/";
+  const { ArcaneUI: ui } = loadUI({ ArcaneArtBase: base });
+  assert.equal(ui.image(card), base + face);
+  const img = imageNode(ui.artAttrs(card));
+  assert.equal(img.src, base + drawing);
+  ui.imageError({target:img});
+  assert.equal(img.src, base + "previews/drawings/1021001.webp");
+  ui.imageError({target:img});
+  assert.equal(img.src, base + "previews/output/1021001.webp");
+});
+
 test("prefer GitHub art, keep local drawing focused, then crop only the local print", () => {
   const { ArcaneUI: ui, observed } = loadUI();
   const attrs = ui.artAttrs(card);

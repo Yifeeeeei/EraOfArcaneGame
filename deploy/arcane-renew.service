@@ -1,0 +1,8 @@
+[Unit]
+Description=Renew Era of Arcane IP certificate
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/arcane
+ExecStart=/opt/arcane-certbot/bin/certbot renew --quiet --deploy-hook "docker compose -f compose.aws.yaml -f compose.ip.yaml exec -T tls caddy reload --config /etc/caddy/Caddyfile --force"

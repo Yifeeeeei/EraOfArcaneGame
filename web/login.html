@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>奥术纪元 · 登录</title>
+<link rel="stylesheet" href="/css/main.css">
+<link rel="stylesheet" href="/css/lobby.css">
+<style>
+  form.entry-surface { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  form.entry-surface > :not(button) { grid-column:1 / -1; }
+  form.entry-surface input { width:100%; min-width:0; }
+  form.entry-surface p { margin:0; }
+  form.entry-surface .guest { grid-column:1 / -1; }
+</style>
+</head>
+<body class="lobby-page">
+<main style="max-width:420px;margin:12vh auto;padding:24px">
+<form class="entry-surface surface">
+<h1>奥术纪元</h1>
+<label class="field-label" for="user">用户名</label>
+<input id="user" name="username" class="input-field" autocomplete="username" pattern="[a-zA-Z0-9_]{3,32}" placeholder="3–32 位字母、数字或下划线" required>
+<label class="field-label" for="password">密码</label>
+<input id="password" name="password" class="input-field" type="password" autocomplete="current-password" minlength="8" maxlength="128" required>
+<p role="alert"></p>
+<button class="btn" value="login">登录</button>
+<button class="btn" value="register">注册并登录</button>
+<button class="btn guest" value="guest" formnovalidate>游客进入</button>
+<small>游客可在当前浏览器重连，身份有效期为 24 小时。</small>
+</form>
+</main>
+<script>
+const form = document.querySelector('form');
+form.addEventListener('submit',async event => {
+  event.preventDefault();
+  const buttons = form.querySelectorAll('button');
+  buttons.forEach(button => button.disabled = true);
+  try {
+    const response = await fetch('/api/account/' + event.submitter.value, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:event.submitter.value === 'guest' ? '{}' : JSON.stringify(Object.fromEntries(new FormData(form)))
+    });
+    if (!response.ok) throw Error((await response.json()).error);
+    location.replace('/' + location.search);
+  } catch (error) {
+    form.querySelector('p').textContent = error.message;
+    buttons.forEach(button => button.disabled = false);
+  }
+});
+</script>
+</body>
+</html>

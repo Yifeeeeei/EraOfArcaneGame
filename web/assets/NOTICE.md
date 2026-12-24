@@ -51,9 +51,9 @@ as WebP. The four silhouettes in `types/` come from the corresponding
 `*_logo.png` files in `arcane_go/card_maker/resources/general/`.
 No new ownership or licence is assigned to these project images.
 
-Players load artwork from the raw files on the public ArcaneImages `main`
-branch. The game server does not read or serve an adjacent image checkout,
-and players need no local image repository.
+The release configuration points to a pinned ArcaneImages commit on the
+static host. Local playtests without a release use the public `main` branch.
+Players need no local image repository.
 
 ## Adventure
 

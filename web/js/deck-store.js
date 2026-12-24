@@ -1,7 +1,7 @@
 /* Local deck files contain construction data only, never live match state. */
 (function (root) {
   "use strict";
-  const KEY = "eraofarcane.decks.v1";
+  const KEY = "eraofarcane.decks.v1" + (root.ArcaneDesktop ? "." + root.ArcaneDesktop.username : "");
   function parse(code) {
     const parts = String(code || "")
       .split("//")

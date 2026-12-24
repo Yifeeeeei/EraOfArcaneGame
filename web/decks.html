@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="css/decks.css" />
     <script src="vendor/vue.global.prod.js"></script>
     <script src="assets/card-art-index.js"></script>
+    <script src="assets/art-release.js"></script>
     <script src="js/arcane-ui.js"></script>
     <script src="js/arcane-audio.js" data-music="silver"></script>
     <script src="js/deck-store.js"></script>
@@ -90,6 +91,8 @@
                 accept=".json,application/json"
                 @change="restoreBackup" /></label
             ><small>保存在当前浏览器</small>
+            <button v-if="cloud" class="mini-btn" :disabled="!decks.length" @click="backupCloud">备份到账号</button>
+            <button v-if="cloud" class="mini-btn" @click="restoreCloud">从账号追加恢复</button>
           </footer>
         </aside>
         <section id="card-catalog" class="catalog">

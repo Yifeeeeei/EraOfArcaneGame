@@ -1,0 +1,38 @@
+name: eraofarcane
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: arcane
+      POSTGRES_USER: arcane
+      POSTGRES_PASSWORD: local-test-only
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U arcane -d arcane"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  api:
+    build: ./server
+    environment:
+      DATABASE_URL: postgres://arcane:local-test-only@db:5432/arcane?sslmode=disable
+      PUBLIC_ORIGIN: http://localhost:8080
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - adventure:/data
+    stop_grace_period: 10m15s
+  web:
+    build: ./web
+    volumes:
+      - ./agent-data/art-release/cards:/usr/share/nginx/html/cards:ro
+      - ./agent-data/art-release/assets:/usr/share/nginx/html/assets/release:ro
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:8080:80"
+volumes:
+  db:
+  adventure:

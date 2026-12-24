@@ -1,7 +1,7 @@
 /* Browser-local seats retain the original player ID when returning to a room. */
 (function (root) {
   "use strict";
-  const KEY = "eraofarcane.matches.v1", TTL = 24 * 60 * 60 * 1000;
+  const KEY = "eraofarcane.matches.v1" + (root.ArcaneDesktop ? "." + root.ArcaneDesktop.username : ""), TTL = 24 * 60 * 60 * 1000;
   // A reserved seat can only reconnect. Its deck stays on the server.
   function hasSeatData(seat) {
     return seat?.resume === true || (typeof seat?.deck_code === "string" && !!seat.deck_code);
@@ -57,6 +57,7 @@
     });
     if (seat.deck_code) privateFields.set("deck_code", seat.deck_code);
     if (seat.resume) privateFields.set("resume", "1");
+    if (seat.match_id) privateFields.set("match_id", seat.match_id);
     try {
       // Back/forward must distinguish visits to the same room, even in the same role.
       // This public identifier is independent of the server's player credentials.
@@ -101,7 +102,7 @@
       }
       catch { return params; }
     }
-    for (const key of ["player_id", "player_name", "deck_code", "resume"]) {
+    for (const key of ["player_id", "player_name", "deck_code", "resume", "match_id"]) {
       if (fields.has(key)) params.set(key, fields.get(key));
     }
     return params;
@@ -117,7 +118,8 @@
   function openSocket(params) {
     const protocol = root.location.protocol === "https:" ? "wss:" : "ws:";
     const route = new URLSearchParams({room: params.get("room"), join: "frame"});
-    const socket = new root.WebSocket(protocol + "//" + root.location.host + "/ws?" + route);
+    const server = root.ArcaneDesktop?.socket || protocol + "//" + root.location.host;
+    const socket = new root.WebSocket(server + "/ws?" + route);
     const join = {
       type: "join",
       player_id: params.get("player_id"),
@@ -127,6 +129,7 @@
       join.role = "spectator";
     } else if (params.get("resume") === "1" || root.history?.state?.arcaneStarted) {
       join.resume = true;
+      if (params.has("match_id")) join.match_id = params.get("match_id");
     } else {
       join.deck_code = params.get("deck_code");
       if (params.has("seat")) join.seat = params.get("seat");

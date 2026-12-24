@@ -1,0 +1,35 @@
+name: eraofarcane
+services:
+  api:
+    image: eraofarcane-api:release
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set the RDS connection URL}
+      PUBLIC_ORIGIN: https://${GAME_DOMAIN:?Set the public domain}
+    volumes:
+      - adventure:/data
+      - ./rds-ca.pem:/etc/arcane/rds-ca.pem:ro
+    stop_grace_period: 10m15s
+  web:
+    image: eraofarcane-web:release
+    restart: unless-stopped
+    volumes:
+      - ./assets:/usr/share/nginx/html/assets/release:ro
+    depends_on:
+      - api
+  tls:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      GAME_DOMAIN: ${GAME_DOMAIN:?Set the public domain}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certs:/data
+    depends_on:
+      - web
+volumes:
+  adventure:
+  certs:

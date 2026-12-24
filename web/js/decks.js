@@ -318,32 +318,48 @@
           error.value = e.message;
         }
       }
+      const cloud = ref(false);
+      async function backupCloud() {
+        if (!confirm("用当前浏览器的卡组替换此账号的云端备份？")) return;
+        try {
+          await UI.request("/api/account/decks", {method:"PUT", body:JSON.stringify(DS.load())});
+          UI.toast("已备份到账号");
+        } catch (err) { error.value = err.message; }
+      }
+      async function restoreCloud() {
+        try {
+          const data = await UI.request("/api/account/decks");
+          appendBackup(JSON.stringify(data));
+        } catch (err) { error.value = err.message; }
+      }
       async function restoreBackup(e) {
         const file = e.target.files?.[0];
         if (!file) return;
         try {
-          const raw = await file.text();
-          const restored = DS.load({ getItem: () => raw });
-          restored.decks.forEach((d) => DS.parse(d.code));
-          if (storageError.value)
-            throw Error("请先保留原始备份，修复本地存储后重试");
-          const current = DS.load();
-          for (const d of restored.decks)
-            current.decks.push({
-              ...d,
-              id:
-                "d_" +
-                Date.now().toString(36) +
-                "_" +
-                Math.random().toString(36).slice(2, 10),
-            });
-          DS.write(current);
-          reloadStore();
-          UI.toast("已追加恢复 " + restored.decks.length + " 套卡组");
+          appendBackup(await file.text());
         } catch (err) {
           error.value = "备份恢复失败：" + err.message;
         }
         e.target.value = "";
+      }
+      function appendBackup(raw) {
+        const restored = DS.load({ getItem: () => raw });
+        restored.decks.forEach((d) => DS.parse(d.code));
+        if (storageError.value)
+          throw Error("请先保留原始备份，修复本地存储后重试");
+        const current = DS.load();
+        for (const d of restored.decks)
+          current.decks.push({
+            ...d,
+            id:
+              "d_" +
+              Date.now().toString(36) +
+              "_" +
+              Math.random().toString(36).slice(2, 10),
+          });
+        DS.write(current);
+        reloadStore();
+        UI.toast("已追加恢复 " + restored.decks.length + " 套卡组");
       }
       async function loadCards() {
         loading.value = true;
@@ -370,6 +386,7 @@
         }
       }
       onMounted(() => {
+        UI.request("/api/account/config").then(config => { cloud.value = config.enabled; }).catch(() => {});
         reloadStore();
         const data = (() => {
           try {
@@ -460,6 +477,7 @@
         deleteDeck,
         exportCode,
         backupAll,
+        cloud, backupCloud, restoreCloud,
         backupRaw,
         restoreBackup,
         loadCards,

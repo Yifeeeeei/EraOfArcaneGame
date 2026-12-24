@@ -393,7 +393,8 @@
                 return `${winner?.player_name || '玩家' + (s.winner + 1)}赢得了这场对决。`;
             });
             async function copyRoomLink() {
-                const invite = location.origin + '/?room=' + encodeURIComponent(roomID);
+                const origin = window.ArcaneDesktop?.socket.replace('wss:', 'https:') || location.origin;
+                const invite = origin + '/?room=' + encodeURIComponent(roomID);
                 try { await navigator.clipboard.writeText(invite); ArcaneUI.toast('邀请链接已复制'); }
                 catch { ArcaneUI.toast('请手动发送房间号：' + roomID); }
             }
@@ -3989,6 +3990,7 @@
                     sendClientLog('info', 'websocket_open');
                     mySlot.value = msg.data.slot;
                     roomInfo.value = msg.data.room;
+                    if (msg.data.room?.match_id) params.set("match_id", msg.data.room.match_id);
                     if (msg.data.reconnected || msg.data.room?.is_started) ArcaneMatchSessions.markStarted(params);
                     seatPresence.value = [];
                     isTestRoom.value = !!msg.data.room?.test_mode;
@@ -4028,6 +4030,7 @@
                 const d = evt.data || {};
                 if (evt.type === 'room_update') {
                     roomInfo.value = d;
+                    if (d.match_id) params.set("match_id", d.match_id);
                     if (d.is_started) ArcaneMatchSessions.markStarted(params);
                     return;
                 }

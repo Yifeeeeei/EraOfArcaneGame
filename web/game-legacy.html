@@ -6,6 +6,7 @@
     <title>奥术纪元 — 对战</title>
     <link rel="icon" href="/favicon.ico">
     <script src="vendor/vue.global.prod.js"></script>
+    <script src="assets/art-release.js"></script>
     <script src="js/match-sessions.js"></script>
     <script src="js/battle-presentation.js"></script>
     <link rel="stylesheet" href="css/game.css?v=20260703-interaction-card-meta">
@@ -1213,7 +1214,7 @@
             const testElementAmount = ref(10);
 
             const CLIENT_BUILD = 'issue133-royal-feedback-20260810-1';
-            const IMAGE_BASE = 'https://raw.githubusercontent.com/Yifeeeeei/ArcaneImages/main/';
+            const IMAGE_BASE = window.ArcaneArtBase || 'https://raw.githubusercontent.com/Yifeeeeei/ArcaneImages/main/';
             const ELEMENT_ICON_BASE = 'https://yifeeeeei.github.io/ArcaneComposer/resources/placeholders/';
 
             function getCardImage(card) {

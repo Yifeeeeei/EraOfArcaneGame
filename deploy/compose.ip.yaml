@@ -1,0 +1,6 @@
+services:
+  tls:
+    volumes:
+      - ./Caddyfile.ip:/etc/caddy/Caddyfile:ro
+      - /etc/letsencrypt:/certs:ro
+      - ./acme:/var/www/acme:ro

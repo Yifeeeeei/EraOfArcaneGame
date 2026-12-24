@@ -2,8 +2,8 @@
 (function (root) {
   "use strict";
   const KEY = "eraofarcane.preferences.v1";
-  const PREVIEWS = "/assets/card-previews/";
-  const REMOTE_ART =
+  const PREVIEWS = root.ArcaneArtBase ? root.ArcaneArtBase + "previews/" : "/assets/card-previews/";
+  const REMOTE_ART = root.ArcaneArtBase ||
     "https://raw.githubusercontent.com/Yifeeeeei/ArcaneImages/main/";
   const MISSING_CARD = "/images/card-back.svg";
   const defaults = {

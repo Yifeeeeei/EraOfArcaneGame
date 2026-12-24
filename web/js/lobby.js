@@ -12,13 +12,35 @@
       }
       const mode = ref(modeFromURL());
       const savedMatches = ref(ArcaneMatchSessions.list());
+      const cloud = ref(false), account = ref(""), interrupted = ref("");
+      async function loadAccount() {
+        const config = await fetch("/api/account/config");
+        if (!config.ok || !config.headers.get("content-type")?.includes("application/json")) return;
+        cloud.value = true;
+        const response = await fetch("/api/account/me");
+        if (response.status === 401) {
+          location.replace("/login.html" + location.search);
+          return;
+        }
+        if (!response.ok) throw Error("读取账号失败");
+        const data = await response.json();
+        account.value = data.guest ? "游客 " + data.username.slice(-4) : data.username;
+        if (data.guest && !playerName.value) playerName.value = account.value;
+        savedMatches.value = data.matches.filter(m => m.status === "active");
+        interrupted.value = data.matches.find(m => m.status === "interrupted")?.room || "";
+      }
+      async function logout() {
+        await UI.request("/api/account/logout", {method:"POST"});
+        location.replace("/login.html");
+      }
       const lessons = ArcaneTutorial.lessons;
       const completedLessons = ref([]);
       const lessonIndex = ref(0);
       const lesson = computed(() => lessons[lessonIndex.value]);
       function onPageShow(event) {
         if (!event.persisted) return;
-        savedMatches.value = ArcaneMatchSessions.list();
+        if (cloud.value) loadAccount();
+        else savedMatches.value = ArcaneMatchSessions.list();
         refreshLessons();
       }
       function refreshLessons() {
@@ -286,7 +308,7 @@
         if (e.key === "Escape") inspect.value = null;
       }
       function onStorage(e) {
-        if (e.key === ArcaneMatchSessions.KEY) savedMatches.value = ArcaneMatchSessions.list();
+        if (!cloud.value && e.key === ArcaneMatchSessions.KEY) savedMatches.value = ArcaneMatchSessions.list();
         if (e.key === DS.KEY) {
           try {
             store = DS.load();
@@ -298,6 +320,7 @@
         }
       }
       onMounted(async () => {
+        await loadAccount();
         window.addEventListener('pageshow', onPageShow);
         if (mode.value === 'multiplayer') { loadOptions(); refreshRooms(); }
         timer = setInterval(() => {
@@ -326,6 +349,7 @@
       return {
         mode, modeTitle, openMode, lessons, lesson, lessonIndex, chooseLesson, completedLessons,
         savedMatches, resumeMatch, forgetMatch,
+        cloud, account, interrupted, logout,
         crest: UI.crest,
         image: UI.image,
         artAttrs: UI.artAttrs,
