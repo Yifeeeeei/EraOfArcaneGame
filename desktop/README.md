@@ -26,6 +26,8 @@ node desktop/node_modules/electron/cli.js desktop --smoke
 
 Electron 冒烟测试在真实服务器上创建随机测试账号和房间，验证凭据加密、续期、WebSocket 入座及退出。设置 `ARCANE_TEST_ORIGIN=http://localhost:8080` 后可用 Node 测试本地 Compose 登录接口。
 
+API 发布前，先启动本地 Compose 测试服，执行 `git fetch origin tag desktop-v1.0.0` 和 `node desktop/check-compat.cjs desktop-v1.0.0`。脚本从指定发布标签加载客户端会话和 WebSocket 代码，检查登录、入座、起手、重连和结算。只使用可信的项目发布标签。此测试覆盖协议兼容性，桌面界面和系统凭证存储仍需 Electron 测试。参见[独立发布流程](../docs/cloud-deployment.md#独立发布与版本记录)。
+
 ## 更换地址
 
 先部署新服务器，保留 PostgreSQL 账号和设备数据，确认 HTTPS 证书正常。用原签名电脑运行以下命令，替换域名并使用比当前版本更大的整数。
