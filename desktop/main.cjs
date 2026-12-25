@@ -55,6 +55,7 @@ async function start() {
     done({requestHeaders:headers});
   });
   const win = new BrowserWindow({
+    icon: path.join(__dirname, 'app-icon.png'),
     width:1440,height:920,minWidth:960,minHeight:620,backgroundColor:'#161719',title:'奥术纪元',
     show:!smoke, autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'), sandbox:true,contextIsolation:true,nodeIntegration:false}
   });
