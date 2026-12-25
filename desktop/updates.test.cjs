@@ -6,6 +6,25 @@ const path = require('node:path');
 const os = require('node:os');
 const {payload,verifiedUpdate,download} = require('./updates.cjs');
 
+test('Mac and Windows update feeds use independent trusted keys',t=>{
+  const mac = generateKeyPairSync('ed25519');
+  const windows = generateKeyPairSync('ed25519');
+  const read = fs.readFileSync;
+  t.mock.method(fs,'readFileSync',(file,...args)=>{
+    if (path.basename(file) === 'update-mac-public.pem') return mac.publicKey.export({format:'pem',type:'spki'});
+    if (path.basename(file) === 'endpoint-public.pem') return windows.publicKey.export({format:'pem',type:'spki'});
+    return read(file,...args);
+  });
+  function manifest(target,key) {
+    const data = payload(target,'1.0.5','a'.repeat(64));
+    return JSON.stringify({...data,signature:sign(null,Buffer.from(JSON.stringify(data)),key).toString('base64')});
+  }
+  assert.equal(verifiedUpdate(manifest('darwin-arm64',mac.privateKey),'1.0.4','darwin-arm64').version,'1.0.5');
+  assert.equal(verifiedUpdate(manifest('win32-x64',windows.privateKey),'1.0.3','win32-x64').version,'1.0.5');
+  assert.throws(()=>verifiedUpdate(manifest('darwin-arm64',windows.privateKey),'1.0.4','darwin-arm64'),/签名无效/);
+  assert.throws(()=>verifiedUpdate(manifest('win32-x64',mac.privateKey),'1.0.3','win32-x64'),/签名无效/);
+});
+
 test('only newer, signed releases for the current platform are accepted',()=>{
   const {publicKey,privateKey} = generateKeyPairSync('ed25519');
   const target = 'darwin-arm64';

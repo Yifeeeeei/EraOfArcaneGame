@@ -10,16 +10,27 @@
 
 更新器只接受高于当前版本的签名清单。下载后核对 SHA-256，安装前重新核对。Mac 还会验证应用签名。Windows 启动失败时会尝试恢复旧版。Mac 的临时签名可能导致系统重新要求授权。
 
+从 1.0.4 起，Mac 更新使用独立密钥，由签名 Mac 负责。Mac 私钥保存在本机钥匙串，不进入仓库、安装包或发布资产；客户端内置 `update-mac-public.pem`。Windows 更新和服务器地址继续使用原有公钥及原签名电脑。1.0.3 的 Mac 客户端只信任旧公钥，迁移时须手动安装一次 1.0.4；此后 Mac 发布无需 Windows 签名电脑参与。
+
 ### 发布更新
 
-先将对应平台的 ZIP 上传到 GitHub Release `desktop-vX.Y.Z`。在原签名电脑用已上传的同一份 ZIP 签发清单。下面以 1.0.4 为例：
+先将对应平台的 ZIP 上传到 GitHub Release `desktop-vX.Y.Z`。在各平台的原签名电脑用已上传的同一份 ZIP 签发清单。下面以 1.0.5 为例。
+
+Windows 继续使用原签名电脑：
 
 ```powershell
-./desktop/sign-update.ps1 -Platform win32-x64 -Version 1.0.4 -Archive desktop/dist/EraOfArcane-Windows-x64.zip | Set-Content agent-data/EraOfArcaneEndpoints/desktop-win32-x64.json -Encoding utf8
-./desktop/sign-update.ps1 -Platform darwin-arm64 -Version 1.0.4 -Archive desktop/dist/EraOfArcane-macOS-arm64.zip | Set-Content agent-data/EraOfArcaneEndpoints/desktop-darwin-arm64.json -Encoding utf8
+./desktop/sign-update.ps1 -Platform win32-x64 -Version 1.0.5 -Archive desktop/dist/EraOfArcane-Windows-x64.zip | Set-Content agent-data/EraOfArcaneEndpoints/desktop-win32-x64.json -Encoding utf8
 ```
 
-确认对应的下载链接和哈希后，将该平台的 JSON 发布到 EraOfArcaneEndpoints 的 main 分支。两平台可分别发布。更新清单使用与服务器地址相同的签名密钥，签名内容包含用途、平台、版本、下载地址和校验值。切换服务器地址仍使用 `server.json`。
+Mac 在原签名 Mac 上运行：
+
+```sh
+node desktop/sign-update-mac.cjs 1.0.5 desktop/dist/EraOfArcane-macOS-arm64.zip > agent-data/EraOfArcaneEndpoints/desktop-darwin-arm64.json
+```
+
+首次建立 Mac 签名身份时运行 `node desktop/sign-update-mac.cjs init`，它通过系统钥匙串保存私钥，仅将公钥写入 `desktop/update-mac-public.pem`。已存在公钥而本机缺少配对私钥时会拒绝生成新身份，防止意外轮换。钥匙串条目为服务 `com.yifeeeeei.eraofarcane.mac-update-signing`、账号 `release-v1`，仅限本机解锁后使用。后续在同一台 Mac 上签发，不要删除该条目或将私钥提交到 Git。更换签名 Mac 前须安排安全的密钥恢复或公钥迁移。
+
+确认对应的下载链接和哈希后，将该平台的 JSON 发布到 EraOfArcaneEndpoints 的 main 分支。两平台可分别发布。签名内容包含用途、平台、版本、下载地址和校验值。切换服务器地址仍使用 `server.json` 和原签名密钥，独立 Mac 更新密钥不会改变服务器地址信任。
 
 ## Apple 芯片测试版
 
