@@ -43,7 +43,7 @@ if (!process.argv.includes('--prepare')) {
     } : undefined,
     electronZipDir:process.env.ARCANE_ELECTRON_ZIPS,
     electronVersion:require('electron/package.json').version,overwrite:true,
-    ignore:[/^\/dist($|\/)/,/^\/sign\./,/^\/sign-endpoint/,/^\/build\.cjs$/, /^\/.*\.test\.cjs$/, /^\/electron-smoke\.cjs$/, /^\/node_modules($|\/)/, /^\/mac-archive\.py$/, /^\/check-compat\.cjs$/]
+    ignore:[/^\/dist($|\/)/,/^\/sign[.-]/,/^\/build\.cjs$/, /^\/.*\.test\.cjs$/, /^\/electron-smoke\.cjs$/, /^\/node_modules($|\/)/, /^\/mac-archive\.py$/, /^\/check-compat\.cjs$/]
   }).then(paths=>{
     if (mac) for (const output of paths) {
       execFileSync('codesign',['--verify','--deep','--strict',path.join(output,'EraOfArcane.app')],{stdio:'inherit'});

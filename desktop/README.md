@@ -2,6 +2,25 @@
 
 解压发布包，Windows 启动 EraOfArcane.exe，Apple 芯片 Mac 启动 EraOfArcane.app。正式账号首次登录后由系统安全存储保护设备令牌，90 天未使用后失效。退出会撤销设备和关联会话。游客会话仍为 24 小时。卡组和对局列表按账号隔离。
 
+## 客户端更新
+
+从 1.0.3 起，正式打包的客户端启动后会在后台检查本平台的更新，下载完成后在大厅或登录页提示「重启并更新」。对局中不会弹出安装提示。选择「稍后」后，可以通过「更新 → 检查更新」或 Ctrl+Shift+U（Mac 为 Command+Shift+U）再次打开。Windows 可按 Alt 显示菜单。
+
+1.0.2 及更早版本需要手动安装一次带更新器的版本。Windows 请将压缩包解压到单独的可写文件夹，Mac 请将 App 拖到「应用程序」。更新时需要在同一目录旁临时解压新版，保留原安装路径。登录凭证和卡组保存在用户数据目录。
+
+更新器只接受高于当前版本的签名清单。下载后核对 SHA-256，安装前重新核对。Mac 还会验证应用签名。Windows 启动失败时会尝试恢复旧版。Mac 的临时签名可能导致系统重新要求授权。
+
+### 发布更新
+
+先将对应平台的 ZIP 上传到 GitHub Release `desktop-vX.Y.Z`。在原签名电脑用已上传的同一份 ZIP 签发清单。下面以 1.0.4 为例：
+
+```powershell
+./desktop/sign-update.ps1 -Platform win32-x64 -Version 1.0.4 -Archive desktop/dist/EraOfArcane-Windows-x64.zip | Set-Content agent-data/EraOfArcaneEndpoints/desktop-win32-x64.json -Encoding utf8
+./desktop/sign-update.ps1 -Platform darwin-arm64 -Version 1.0.4 -Archive desktop/dist/EraOfArcane-macOS-arm64.zip | Set-Content agent-data/EraOfArcaneEndpoints/desktop-darwin-arm64.json -Encoding utf8
+```
+
+确认对应的下载链接和哈希后，将该平台的 JSON 发布到 EraOfArcaneEndpoints 的 main 分支。两平台可分别发布。更新清单使用与服务器地址相同的签名密钥，签名内容包含用途、平台、版本、下载地址和校验值。切换服务器地址仍使用 `server.json`。
+
 ## Apple 芯片测试版
 
 在 macOS 上安装 Xcode Command Line Tools，运行 `npm --prefix desktop ci`，再运行 `npm --prefix desktop run build:mac`，生成 `desktop/dist/EraOfArcane-darwin-arm64/EraOfArcane.app`。构建自动为应用及嵌套框架做免费临时签名（ad-hoc），并检查完整签名；不需要付费开发者账号。Mac 发布包必须在 macOS 上完成签名，不能直接分发 Windows/Linux 跨平台打包的未签名产物。

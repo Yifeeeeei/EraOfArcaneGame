@@ -65,6 +65,7 @@ async function start() {
     return {action:'deny'};
   });
   await win.loadURL(base+(account.current?'':'login.html'));
+  if (app.isPackaged) require('./updater.cjs').startUpdates(win);
   if(smoke) {
     await require('./electron-smoke.cjs')(win,account);
     app.exit(0);
