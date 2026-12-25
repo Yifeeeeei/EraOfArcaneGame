@@ -85,6 +85,45 @@ func (e *Engine) advanceMastery(card *CardInstance, playerID int, amount int) {
 	}
 }
 
+// Keep the pre-use stats on the resolving spell. The field card gains
+// mastery immediately, and both still share live statuses (e.g. weaken).
+func spellBeforeMastery(card *CardInstance) *CardInstance {
+	if _, ok := masteryBehavior(card); !ok || card.copySource != nil || !card.Card.IsSkill() {
+		return card
+	}
+	form := *card
+	form.fieldLife = nil // Manual triggers must retain the resolving form.
+	form.masterySource = card
+	form.castMastery = card.Statuses[StatusMastery]
+	return &form
+}
+
+// Read non-mastery buffs live, including changes from sacrifices and counter
+// windows before the spell is pending. Only newly earned mastery is excluded.
+func (form *CardInstance) spellBonuses() SpellStats {
+	source := form.masterySource
+	if source == nil {
+		return SpellStats{PowerBonus: form.PowerBonus, DamageBonus: form.AttackBonus}
+	}
+	stats := SpellStats{PowerBonus: source.PowerBonus, DamageBonus: source.AttackBonus}
+	if b, ok := cardBehavior(source).(interface{ ApplyMasteryStats(*CardInstance, int) }); ok {
+		var gained CardInstance
+		for level := form.castMastery + 1; level <= source.Statuses[StatusMastery]; level++ {
+			b.ApplyMasteryStats(&gained, level)
+		}
+		stats.PowerBonus -= gained.PowerBonus
+		stats.DamageBonus -= gained.AttackBonus
+	}
+	return stats
+}
+
+func spellMasteryLevel(card *CardInstance) int {
+	if card.masterySource != nil {
+		return card.castMastery
+	}
+	return card.Statuses[StatusMastery]
+}
+
 func (e *Engine) advanceMasteryForUsedSkills(playerID int, skills ...*CardInstance) {
 	for _, skill := range skills {
 		if skill == nil || skill.Card == nil || !skill.Card.IsSkill() {

@@ -216,7 +216,7 @@ func (e *Engine) addCurrentSpellAttack(info map[string]any, spell *CardInstance)
 	if isDefenseOnlySkill(spell.Card) && spell.Card.Attack < 0 {
 		return
 	}
-	attack := e.spellAttackWithModifiers(spell.OwnerID, spell, max(spell.Card.Attack+spell.AttackBonus, 0), nil, skillPurposeCurrent, map[string]any{"stat": "damage", "final_power": info["power"]})
+	attack := e.spellAttackWithModifiers(spell.OwnerID, spell, max(spell.Card.Attack+spell.spellBonuses().DamageBonus, 0), nil, skillPurposeCurrent, map[string]any{"stat": "damage", "final_power": info["power"]})
 	info["current_attack"] = attack
 	if spell.Card.Attack >= 0 || attack > 0 {
 		info["attack"] = attack
@@ -560,6 +560,9 @@ func (e *Engine) projectCardForPlayer(ps *PlayerState, card *CardInstance, isOwn
 			e.addCurrentSpellAttack(info, card)
 		}
 		info["requires_extra_target"] = spellOffersExtraTarget(card)
+		if b, ok := cardBehavior(card).(interface{ ExtraSplashLimit(*CardInstance) int }); ok {
+			info["extra_splash_limit"] = b.ExtraSplashLimit(card)
+		}
 		info["extra_target_can_repeat"] = e.allowsSameSpellExtraTarget(ps, card)
 		if info["can_attack"] == true && e.validateSkillUsePermissionModifiers(card, skillPurposeAttack) != nil {
 			info["can_attack"] = false
@@ -644,10 +647,10 @@ func (e *Engine) refreshPendingSpellPowerForModifiedSkill(playerID int, skill *C
 	if spell.AttackerID != playerID {
 		return
 	}
-	if spell.Skill != skill {
+	if spell.Skill != skill && spell.Skill.masterySource != skill {
 		foundBoost := false
 		for _, boost := range spell.BoostSkills {
-			if boost == skill {
+			if boost == skill || boost.masterySource == skill {
 				foundBoost = true
 				break
 			}

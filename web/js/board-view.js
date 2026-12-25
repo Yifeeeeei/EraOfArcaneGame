@@ -88,7 +88,7 @@
     const tagPierce = spell.pierce_companion_tag && unit?.is_companion && unit.tag?.includes(spell.pierce_companion_tag);
     return !!(spell.has_pierce || boostPierce || tagPierce) && !fieldHas(board, "has_shielding");
   }
-  function spellTarget(board, col, row, spell, {side = "enemy", caster, choice, boostPierce, extra} = {}) {
+  function spellTarget(board, col, row, spell, {side = "enemy", caster, choice, boostPierce, extra, extraSplash} = {}) {
     if (!board || board.defeated || !spell?.needs_target || !Number.isInteger(col) || !Number.isInteger(row) ||
         col < 0 || col > 2 || row < 0 || row > 2) return false;
     const unit = board.units?.[col]?.[row];
@@ -97,8 +97,7 @@
     if (spell.friendly_target_only && (!own || !unit)) return false;
     if (spell.companion_target_only && !unit?.is_companion) return false;
     if (spell.requires_unstealthed_target && stealthed(unit)) return false;
-    // Each additional selection names a unit. Its reach never turns it into an area.
-    const area = extra ? "single" : spellArea(spell, choice);
+    const area = extra ? (extraSplash ? "splash_cross" : "single") : spellArea(spell, choice);
     if (area === "front_row") return enemy && row === frontRow(board);
     const terrain = spell.is_sorcery ? null : board.terrain;
     if (area === "single") {
@@ -109,7 +108,7 @@
     } else if (!areaCells(board, area, col, row).some(p => occupied(board.units, terrain, p))) {
       return false;
     }
-    return !enemy || !!(extra && spell.extra_target_ignore_range) || inRange(board, col, row, spell, caster, boostPierce);
+    return !enemy || !!(extra && (spell.extra_target_ignore_range || extraSplash)) || inRange(board, col, row, spell, caster, boostPierce);
   }
   function coordinate(col, row) {
     return `${Number(col) + 1}列${Number(row) + 1}排`;

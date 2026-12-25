@@ -371,7 +371,7 @@ func (e *Engine) triggerFieldEffectsWithData(trigger EffectTrigger, playerID int
 		skipCounters, _ = extraData["skip_counter_traps"].(bool)
 	}
 	for _, card := range allCards {
-		if card == eventSource {
+		if card == eventSource || (eventSource != nil && card == eventSource.masterySource) {
 			continue // skip the source itself to avoid loops
 		}
 		if card.IsSetCounter {

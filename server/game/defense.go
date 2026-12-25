@@ -161,6 +161,12 @@ func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
 			e.consumeNextSkillUseModifiersForPurpose(ps, boostSkill, skillPurposeDefenseBoost)
 		}
 		e.moveHandSpellScrollsToGraveyard(ps, boostScrolls, "defense")
+		for i, skill := range defenseSkills {
+			defenseSkills[i] = spellBeforeMastery(skill)
+		}
+		for i, boost := range boostSkills {
+			boostSkills[i] = spellBeforeMastery(boost)
+		}
 		e.advanceMasteryForUsedSkills(playerID, usedSkills...)
 	}
 

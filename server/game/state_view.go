@@ -23,7 +23,7 @@ func (e *Engine) pendingSpellAffectedPositions(spell *SpellCast) []map[string]in
 		addPosition(defenderID, pos.Col, pos.Row)
 	}
 
-	for _, extraTarget := range e.spellTargetsOnBoard(spell.AttackerID, spell.Target, spell.ExtraTargets) {
+	for _, extraTarget := range e.extraHitCells(spell.AttackerID, spell.Skill, spell.Target, spell.ExtraTargets) {
 		if extraTarget.Type != "unit" || !extraTarget.Position.Valid() {
 			continue
 		}

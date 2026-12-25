@@ -15,7 +15,7 @@ func (Card3421003EarthCrack) OnMastery(ctx *EffectContext, level int) error {
 }
 
 func (Card3421003EarthCrack) ModifyIntrinsicSpellStats(ctx *EffectContext, stats *SpellStats) {
-	mastery := ctx.Source.Statuses[StatusMastery]
+	mastery := spellMasteryLevel(ctx.Source)
 	if mastery >= 1 {
 		stats.PowerBonus++
 		stats.DamageBonus++

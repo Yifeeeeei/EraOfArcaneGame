@@ -33,6 +33,9 @@ func (e *Engine) validateCopiedOrLearnedSpell(spell, handSource *CardInstance, p
 }
 
 func physicalSpellSource(card *CardInstance) *CardInstance {
+	if card != nil && card.masterySource != nil {
+		return card.masterySource
+	}
 	if card != nil && card.copySource != nil {
 		return card.copySource
 	}

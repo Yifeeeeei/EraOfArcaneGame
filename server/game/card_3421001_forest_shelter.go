@@ -15,7 +15,7 @@ func (Card3421001ForestShelter) OnMastery(ctx *EffectContext, level int) error {
 }
 
 func (Card3421001ForestShelter) ModifyIntrinsicSpellStats(ctx *EffectContext, stats *SpellStats) {
-	switch mastery := ctx.Source.Statuses[StatusMastery]; {
+	switch mastery := spellMasteryLevel(ctx.Source); {
 	case mastery >= 3:
 		stats.PowerBonus += 6 - ctx.Source.Card.Power
 	case mastery >= 1:

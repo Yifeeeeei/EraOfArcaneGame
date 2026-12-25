@@ -12,14 +12,33 @@ func (e *Engine) spellHitTargetUnit(defenderID int, target SpellTarget, units []
 	return nil
 }
 
+// Only explicit extra areas expand. Ordinary extra targets remain single
+// even when the main spell has an area of effect.
+func (e *Engine) extraHitCells(attacker int, skill *CardInstance, main SpellTarget, extras []SpellTarget) []SpellTarget {
+	var cells []SpellTarget
+	for _, extra := range e.spellTargetsOnBoard(attacker, main, extras) {
+		if extra.Area != SpellAreaSplashCross {
+			cells = append(cells, extra)
+			continue
+		}
+		for _, pos := range e.spellAffectedPositions(e.targetBoard(attacker, extra), skill, extra) {
+			cell := extra
+			cell.Position = pos
+			cells = append(cells, cell)
+		}
+	}
+	return cells
+}
+
 func (e *Engine) spellHitUnits(attackerID, defenderID int, skill *CardInstance, target SpellTarget, extraTargets []SpellTarget) []*CardInstance {
 	units := e.spellAffectedUnits(defenderID, skill, target)
-	for _, extra := range e.spellTargetsOnBoard(attackerID, target, extraTargets) {
+	for _, extra := range e.extraHitCells(attackerID, skill, target, extraTargets) {
 		unit := e.spellTargetUnitForCaster(attackerID, extra)
 		if unit == nil {
 			continue
 		}
-		if (target.Type == "unit" && extra.Position == target.Position) || !slices.Contains(units, unit) {
+		// Each splash is a separate hit even on an already covered unit.
+		if extra.Area == SpellAreaSplashCross || (target.Type == "unit" && extra.Position == target.Position) || !slices.Contains(units, unit) {
 			units = append(units, unit)
 		}
 	}

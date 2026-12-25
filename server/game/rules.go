@@ -625,7 +625,7 @@ func (e *Engine) spellHitAttack(attackerID, defenderID int, skill *CardInstance,
 	if replacesSpellDamage(ctx) {
 		return 0
 	}
-	baseAttack := max(skill.Card.Attack+skill.AttackBonus, 0)
+	baseAttack := max(skill.Card.Attack+skill.spellBonuses().DamageBonus, 0)
 	if override, ok := globalRegistry.SpellDamage(skill.Card.Number, ctx); ok {
 		baseAttack = max(override, 0)
 	}
@@ -720,7 +720,7 @@ func (e *Engine) skillContributionStatsWithData(playerID int, skill *CardInstanc
 }
 
 func (e *Engine) intrinsicSpellStats(playerID int, skill *CardInstance) SpellStats {
-	stats := SpellStats{PowerBonus: max(skill.Card.Power+skill.PowerBonus, 0)}
+	stats := SpellStats{PowerBonus: max(skill.Card.Power+skill.spellBonuses().PowerBonus, 0)}
 	if modifier, ok := cardBehavior(skill).(IntrinsicSpellStatModifier); ok &&
 		modifier.HasActiveIntrinsicSpellStatModifier(skill) && !e.hasEffectiveStatus(skill, StatusPetrify) {
 		modifier.ModifyIntrinsicSpellStats(e.skillContext(playerID, skill), &stats)

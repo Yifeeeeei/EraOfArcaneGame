@@ -257,7 +257,7 @@ func (e *Engine) fieldTriggers(t EffectTrigger, playerID int, source *CardInstan
 	var out []orderedTrigger
 	var counters []*CardInstance
 	for _, observer := range e.ruleSources(e.State.Players[playerID]) {
-		if observer == source {
+		if observer == source || (source != nil && observer == source.masterySource) {
 			continue
 		}
 		if observer.IsSetCounter {

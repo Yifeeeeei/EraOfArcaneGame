@@ -164,7 +164,7 @@ func (e *Engine) spellTerrainImpacts(attacker, defender int, skill *CardInstance
 	for _, pos := range e.spellAffectedPositions(defender, skill, target) {
 		add(defender, pos)
 	}
-	for _, extra := range e.spellTargetsOnBoard(attacker, target, extras) {
+	for _, extra := range e.extraHitCells(attacker, skill, target, extras) {
 		if extra.Type == "unit" {
 			add(e.targetBoard(attacker, extra), extra.Position)
 		}

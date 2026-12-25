@@ -25,6 +25,8 @@ type CardInstance struct {
 	printedCard            *model.Card
 	fieldLife              *fieldLifetime
 	copySource             *CardInstance
+	masterySource          *CardInstance
+	castMastery            int
 	publicCopyDonorID      string
 	learnPayment           map[string]int
 	usePayment             map[string]int
