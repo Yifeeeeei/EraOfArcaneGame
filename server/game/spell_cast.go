@@ -288,6 +288,10 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 		e.consumeNextSkillUseModifiersForPurpose(ps, boostSkill, skillPurposeAttackBoost)
 	}
 	e.moveHandSpellScrollsToGraveyard(ps, boostScrolls, "attack_boost")
+	skill = spellBeforeMastery(skill)
+	for i, boost := range boostSources {
+		boostSources[i] = spellBeforeMastery(boost)
+	}
 	e.advanceMasteryForUsedSkills(playerID, usedSkills...)
 
 	if options.ResolveInstead != nil {
@@ -418,6 +422,7 @@ func (e *Engine) startFreeSpellCastNoBoost(playerID int, skill *CardInstance, ta
 	e.applyMainSpellKeywords(ps, skill)
 	e.applySkillUseCooldownModifiers(ps, skill)
 	e.notifySkillUseCommitted(playerID, skill)
+	skill = spellBeforeMastery(skill)
 	e.advanceMasteryForUsedSkills(playerID, skill)
 
 	e.applyCoralBellyFirstSpellAttackBonus(playerID, skill)

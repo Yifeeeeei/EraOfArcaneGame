@@ -16,6 +16,10 @@ func (Card3421107Burrow) OnMastery(*EffectContext, int) error { return nil }
 
 var _ MasteryBehavior = Card3421107Burrow{}
 
+func (Card3421107Burrow) ExtraSplashLimit(card *CardInstance) int {
+	return min(spellMasteryLevel(card), 2)
+}
+
 func (Card3421107Burrow) PrepareSpellCast(ctx *EffectContext, target SpellTarget, action ActionMessage) (SpellCastOptions, error) {
 	return SpellCastOptions{ExtraTargets: func(bool) ([]SpellTarget, error) {
 		return ctx.Engine.burrowExtraTargetsFromAction(ctx.PlayerID, ctx.Source, target, action)
@@ -30,10 +34,7 @@ func (e *Engine) burrowExtraTargetsFromAction(playerID int, skill *CardInstance,
 	if !ok || len(raw) == 0 {
 		return nil, nil
 	}
-	maxTargets := skill.Statuses[StatusMastery]
-	if maxTargets > 2 {
-		maxTargets = 2
-	}
+	maxTargets := (Card3421107Burrow{}).ExtraSplashLimit(skill)
 	if maxTargets <= 0 {
 		return nil, fmt.Errorf("burrow extra targets require mastery")
 	}
@@ -51,12 +52,10 @@ func (e *Engine) burrowExtraTargetsFromAction(playerID int, skill *CardInstance,
 		if err != nil {
 			return nil, fmt.Errorf("invalid burrow extra target")
 		}
-		extra := SpellTarget{Type: "unit", Position: pos, OwnerID: mainTarget.OwnerID}
-		if err := e.validateSpellExtraTarget(playerID, extra); err != nil {
-			return nil, err
-		}
-		if e.hasStealthFromOpponent(playerID, e.spellTargetUnitForCaster(playerID, extra)) {
-			return nil, fmt.Errorf("extra target cannot select a stealthed enemy")
+		extra := SpellTarget{Type: "unit", Position: pos, OwnerID: mainTarget.OwnerID, Area: SpellAreaSplashCross}
+		owner := e.targetBoard(playerID, extra)
+		if !e.liveSeat(owner) || !e.isEnemy(playerID, owner) || !e.spellAreaHasTargets(owner, skill, extra) {
+			return nil, fmt.Errorf("burrow extra splash must cover an enemy unit or destructible terrain")
 		}
 		if seen[extra.Position] {
 			return nil, fmt.Errorf("duplicate burrow extra target")

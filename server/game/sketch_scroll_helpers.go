@@ -163,7 +163,7 @@ func (e *Engine) payAndCastSketchSpell(playerID int, skill *CardInstance, target
 	}
 	e.applySkillUseCooldownModifiers(ps, skill)
 	e.consumeNextSkillUseModifiers(ps, skill)
-	e.advanceMasteryForUsedSkills(playerID, skill)
+	// Sketch Scroll casts without consuming the skill, so it gains no use mastery.
 	e.notifySkillUseCommitted(playerID, skill)
 	e.applyCoralBellyFirstSpellAttackBonus(playerID, skill)
 	totalPower, powerSources, powerBonuses := e.commitAttackSpellPower(playerID, skill, nil, target)

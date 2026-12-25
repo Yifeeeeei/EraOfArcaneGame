@@ -108,7 +108,7 @@ func (Card3421106RottingErosion) OnSpellHit(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || !isOwnSpellHit(ctx) {
 		return nil
 	}
-	amount := max(ctx.Source.Card.Attack+ctx.Source.AttackBonus, 0)
+	amount := max(ctx.Source.Card.Attack+ctx.Source.spellBonuses().DamageBonus, 0)
 	if amount > 0 {
 		for _, skill := range enemySpellInstancesIncludingBound(ctx.Engine, ctx.PlayerID) {
 			if canInstanceBeWeakened(skill) {
@@ -116,7 +116,11 @@ func (Card3421106RottingErosion) OnSpellHit(ctx *EffectContext) error {
 			}
 		}
 	}
-	ctx.Engine.advanceToNextMastery(ctx.Source, ctx.PlayerID)
+	source := ctx.Source
+	if source.masterySource != nil {
+		source = source.masterySource
+	}
+	ctx.Engine.advanceToNextMastery(source, ctx.PlayerID)
 	return nil
 }
 

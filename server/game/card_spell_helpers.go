@@ -147,6 +147,9 @@ func (e *Engine) applyCoralBellyFirstSpellAttackBonus(playerID int, skill *CardI
 			continue
 		}
 		skill.PowerBonus += coralBellyFirstAttackPower
+		if skill.masterySource != nil {
+			skill.masterySource.PowerBonus += coralBellyFirstAttackPower
+		}
 		e.emit(GameEvent{Type: "effect_trigger", Player: playerID, Data: map[string]any{
 			"source": cardToInfo(card),
 			"target": cardToInfo(skill),

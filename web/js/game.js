@@ -2279,7 +2279,9 @@
             }
             const spellAreaChoice = ref('');
             const spellAreaLabels = { front_row: '前排', column: '纵列', square: '方阵', splash_cross: '溅射', all: '全场' };
-            const activeSpellArea = computed(() => pendingExtraTargetCast.value ? 'single' :
+            const pickingExtraSplash = computed(() => pendingExtraTargetCast.value &&
+                (pendingExtraTargetCast.value.extra_targets?.length || 0) < (activeTargetSpell()?.extra_splash_limit || 0));
+            const activeSpellArea = computed(() => pendingExtraTargetCast.value ? (pickingExtraSplash.value ? 'splash_cross' : 'single') :
                 ArcaneBoardView.spellArea(activeTargetSpell(), spellAreaChoice.value));
             function targetBoard(owner) {
                 if (isTeamMatch.value) return teamPlayer(owner);
@@ -2296,10 +2298,10 @@
                     if (extra.target_owner !== owner) return false;
                     if (extra.extra_targets?.some(t => t.col === col && t.row === row)) return false;
                     const repeat = extra.target_col === col && extra.target_row === row;
-                    if (repeat ? !extraTargetCanRepeatMain(spell) : side !== 'enemy') return false;
+                    if (repeat ? pickingExtraSplash.value || !extraTargetCanRepeatMain(spell) : side !== 'enemy') return false;
                 }
                 return ArcaneBoardView.spellTarget(board, col, row, spell, {
-                    side, caster: myState.value, choice: spellAreaChoice.value, extra: !!extra,
+                    side, caster: myState.value, choice: spellAreaChoice.value, extra: !!extra, extraSplash: !!pickingExtraSplash.value,
                     boostPierce: (spell.rainbow && rainbowMarkers.value.气 > 0) || attackBoostCards.value.some(card => card.boost_grants_pierce),
                 });
             }
@@ -2403,7 +2405,11 @@
                 const origin = locked?.area_col == null ? null : {col:locked.area_col, row:locked.area_row};
                 const cells = key ? ArcaneBoardView.areaCells(board, area, col, row, origin) : preview.cells;
                 const hits = cells.filter(p => board.units?.[p.col]?.[p.row]);
-                if (locked?.extra_targets) hits.push(...locked.extra_targets);
+                for (const point of locked?.extra_targets || []) {
+                    if (main.extra_splash_limit > 0) {
+                        hits.push(...ArcaneBoardView.areaCells(board, 'splash_cross', point.col, point.row).filter(p => board.units?.[p.col]?.[p.row]));
+                    } else hits.push(point);
+                }
                 if (locked?.extra_target_row != null) hits.push({row:locked.extra_target_row});
                 else if (pendingExtraTargetCast.value && preview) hits.push(...preview.cells.filter(p => board.units?.[p.col]?.[p.row]));
                 const front = teamFrontRow(board);
@@ -2472,7 +2478,7 @@
             function selectedSkillNeedsExtraTarget(skill) {
                 if (!skill) return false;
                 if (skill.rainbow && rainbowMarkers.value.水 > 0) return true;
-                if (skill.requires_extra_target) return true;
+                if (skill.requires_extra_target || skill.extra_splash_limit > 0) return true;
                 return !!matchingExtraTargetModifier(skill);
             }
             function extraTargetCanRepeatMain(skill) {
@@ -2561,10 +2567,10 @@
                     const data = { ...pendingExtraTargetCast.value, boost_ids: [...selectedBoostSkills.value] };
                     setOptionalSpellConsume(data, selectedSkillPowerConsumeSource(), selectedSpellPowerConsumeId.value);
                     if (col != null && row != null && (extraTargetCanRepeatMain(selectedSkill.value) || data.target_col !== col || data.target_row !== row)) {
-                        const water = data.rainbow_markers?.水 || 0;
-                        if ((data.extra_targets?.length || 0) < water) {
+                        const limit = selectedSkill.value.extra_splash_limit || data.rainbow_markers?.水 || 0;
+                        if ((data.extra_targets?.length || 0) < limit) {
                             data.extra_targets = [...(data.extra_targets || []), {col, row}];
-                            if (data.extra_targets.length < water || matchingExtraTargetModifier(selectedSkill.value)) {
+                            if (data.extra_targets.length < limit || matchingExtraTargetModifier(selectedSkill.value)) {
                                 pendingExtraTargetCast.value = data;
                                 return;
                             }
@@ -2868,6 +2874,7 @@
                 return [
                     ...allMySkills.value,
                     ...(myState.value.equipment || []),
+                    ...(myState.value.units || []).flat(),
                 ].filter(Boolean).filter(canUseSkillAsReaction);
             });
 

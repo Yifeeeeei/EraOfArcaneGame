@@ -281,6 +281,7 @@ func (w *iceBoostWindow) use(e *Engine, card *CardInstance, action ActionMessage
 		e.notifySkillUseCommitted(w.player, card)
 		e.applySkillUseCooldownModifiers(ps, card)
 		e.consumeNextSkillUseModifiersForPurpose(ps, card, w.purpose())
+		card = spellBeforeMastery(card)
 		e.advanceMasteryForUsedSkills(w.player, card)
 	} else {
 		use := "attack_boost"
