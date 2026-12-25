@@ -1,5 +1,5 @@
 param(
-  [Parameter(Mandatory=$true)][ValidateSet('win32-x64','darwin-arm64')][string]$Platform,
+  [Parameter(Mandatory=$true)][ValidateSet('win32-x64')][string]$Platform,
   [Parameter(Mandatory=$true)][string]$Version,
   [Parameter(Mandatory=$true)][string]$Archive
 )

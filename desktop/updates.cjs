@@ -10,7 +10,10 @@ const files = {
 };
 const platform = process.platform + '-' + process.arch;
 const source = 'https://raw.githubusercontent.com/Yifeeeeei/EraOfArcaneEndpoints/main/';
-const publicKey = fs.readFileSync(path.join(__dirname, 'endpoint-public.pem'));
+function updatePublicKey(target) {
+  const file = target === 'darwin-arm64' ? 'update-mac-public.pem' : 'endpoint-public.pem';
+  return fs.readFileSync(path.join(__dirname, file));
+}
 
 function parts(version) {
   if (typeof version !== 'string' || !/^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/.test(version))
@@ -25,7 +28,7 @@ function payload(target, version, sha256) {
   return {type:'desktop-update-v1', platform:target, version, url, sha256};
 }
 
-function verifiedUpdate(raw, current, target = platform, key = publicKey) {
+function verifiedUpdate(raw, current, target = platform, key = updatePublicKey(target)) {
   const release = JSON.parse(raw);
   const data = payload(target, release.version, release.sha256);
   if (release.type !== data.type || release.platform !== target || release.url !== data.url ||
