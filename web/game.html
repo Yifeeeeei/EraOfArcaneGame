@@ -371,7 +371,11 @@
 
             <!-- ── LEFT SIDEBAR ── -->
             <div class="sidebar-left" id="players">
-                <tutorial-guide v-if="tutorial && gameState.phase !== 'game_over'" :course="tutorial" :defense="tutorialDefenseHint" :busy="actionBusy || openingLesson" :error="lessonError" @continue="continueTutorial" @locate="locateTutorial" @restart="restartTutorial" @exit="returnToLobby"></tutorial-guide>
+                <section v-if="tutorial && gameState.phase !== 'game_over'" class="tutorial-tools" data-inspect>
+                    <strong>{{ currentLesson?.numeral }}　{{ currentLesson?.title }}</strong>
+                    <button class="mini-btn" @click="restartTutorial" :disabled="openingLesson">从头开始</button>
+                    <button class="mini-btn" @click="returnToLobby">退出教程</button>
+                </section>
 
                 <!-- Opponent Panel -->
                 <div v-if="!isTeamMatch" class="player-panel is-opponent">
@@ -744,7 +748,8 @@
 
                     <!-- Divider -->
                     <div class="battlefield-divider vfx-moon-anchor">
-                        <span v-if="adventure?.next" class="journey-tools">
+                        <tutorial-guide v-if="tutorial && gameState.phase !== 'game_over'" :course="tutorial" :defense="tutorialDefenseHint" :busy="actionBusy || openingLesson" :error="lessonError" @continue="continueTutorial" @locate="locateTutorial"></tutorial-guide>
+                        <span v-else-if="adventure?.next" class="journey-tools">
                             <span class="journey-turn">{{ gameState.turn_number }} · {{ isMyTurn ? '你的回合' : '对手回合' }}</span>
                             <button type="button" class="journey-forecast" @click="$refs.riverNotes.showModal()"
                                     :class="{imminent:adventure.next === adventure.enemy_turn + 1}"

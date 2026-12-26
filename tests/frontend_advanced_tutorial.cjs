@@ -66,10 +66,14 @@ fs.mkdirSync(out, { recursive: true });
         await page.locator('.tutorial-dialogue img').waitFor();
         await page.waitForFunction(() => document.querySelector('.tutorial-dialogue img')?.naturalWidth > 0);
         const portrait = await page.locator('.tutorial-dialogue img').boundingBox();
-        assert(portrait.width <= 70 && portrait.height <= 160, 'portrait overflow');
+        assert(portrait.width <= 440 && portrait.height <= 600, 'portrait overflow');
+        const next = page.locator('[data-story-next]');
+        await next.click();
+        await page.getByRole('button', {name:'上一句'}).click();
+        while (await next.isVisible()) await next.click();
         if (c.lesson_id === 'fire-union') {
           assert.equal((await state()).opponent.hero.number, 'tutorial-six');
-          await page.locator('.opponent-board img[src$="tutorial-six.svg"]').first().waitFor();
+          await page.locator('.opponent-board img[src$="tutorial-six.png"]').first().waitFor();
         }
         await shot(c.lesson_id + '-intro');
         return page.locator('[data-tutorial-continue]').click();
@@ -144,6 +148,18 @@ fs.mkdirSync(out, { recursive: true });
         if (c.allowed.action === 'cast_spell' && c.allowed.data.boost_ids?.length) seen.add('boost');
         if (c.focus === 'finish') assert.equal(await page.locator('.tutorial-focus').count(), 0);
         if (c.allowed.action === "summon") Object.assign(c.allowed.data, {instance_id:c.summon_ids[1], col:2, row:0});
+        if (c.lesson_id === 'fire-union' && c.index === 1) {
+          const art = page.locator('.opponent-board .unit-img[src$="tutorial-six.png"]');
+          await art.waitFor();
+          assert(await art.evaluate(img => img.naturalWidth > 0));
+          await shot('six-board');
+          if (!mobile) {
+            await art.click({button:'right'});
+            await page.locator('.card-detail-modal .card-img-large[src$="tutorial-six.png"]').waitFor();
+            await shot('six-detail');
+            await page.locator('.card-detail-modal .close-btn').click();
+          }
+        }
         await act(c);
       }
       await page.waitForFunction(i => window.__arcaneDebug.gameState.value.tutorial.index > i, c.index);

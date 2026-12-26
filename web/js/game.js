@@ -518,7 +518,8 @@
                 if (section === 'decision' && !target?.getClientRects().length) {
                     target = document.getElementById('turn-actions');
                 }
-                target?.scrollIntoView({ block: 'start', inline: 'nearest' });
+                const aiming = section === 'tutorial-guide' && tutorial.value?.allowed?.action === 'cast_spell';
+                target?.scrollIntoView({ block: aiming ? 'center' : 'start', inline: 'nearest' });
             }
             const fanPage = ref(0);
             const poolPage = ref(0);
@@ -4801,7 +4802,7 @@
                     return;
                 }
                 await locateTutorial(innerWidth >= 1100);
-                if (tutorial.value?.reading && mobileViewport.matches) openMobileSection('tutorial-guide');
+                if (mobileViewport.matches && !tutorial.value?.reading && !tutorial.value?.waiting && !tutorialDefenseHint.value) openMobileSection('tutorial-guide');
             });
             watch([workspaceMode, () => pendingAction.value?.decision_id], ([mode]) => {
                 if (!mobileViewport.matches || isSpectator) return;
