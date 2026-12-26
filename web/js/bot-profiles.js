@@ -70,13 +70,13 @@ const ArcaneBotProfiles = Object.freeze([
   },
   {
     id: "royal-piercing-storm-v1",
-    name: "穿云雷 · 索兰德（推演）",
+    name: "穿云气 · 索兰德（推演）",
     heroNumber: "4311101",
     description: "用穿透法术越过前排，很早就能直击人物。每步都会推演后续几个回合，没有额外强化。",
   },
   {
     id: "royal-chain-storm-v1",
-    name: "连环雷 · 肃（推演）",
+    name: "连环气 · 肃（推演）",
     heroNumber: "4311001",
     description: "每回合用低费法术连续进攻，逐张消耗对手的防御。每步都会推演后续几个回合，没有额外强化。",
   },
