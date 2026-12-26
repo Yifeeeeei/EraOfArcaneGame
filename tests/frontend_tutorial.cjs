@@ -80,24 +80,24 @@ const assert = (ok, why) => { if (!ok) throw Error(why); };
         await page.waitForFunction(() => window.__arcaneDebug?.gameState.value?.tutorial?.index === 1);
         refreshedOpening = true;
       }
-      if (!refreshedCombat && c.title === '透支的卡还没有重置') {
+      if (!refreshedCombat && c.allowed.action === 'defend') {
         await page.reload();
         await page.waitForFunction(index => window.__arcaneDebug?.gameState.value?.tutorial?.index === index, c.index);
         refreshedCombat = true;
       }
-      if (!checkedEmpty && c.title === '读懂一张伙伴牌') {
+      if (!checkedEmpty && c.allowed.action === 'summon') {
         await page.waitForTimeout(80);
-        assert(await page.locator('.fixed-inspector .keyword-notes').count() === 0, 'blank apprentice gained help terms');
+        assert(await page.locator('.fixed-inspector .keyword-notes').count() === 0, 'blank sprite gained help terms');
         checkedEmpty = true;
       }
-      if (!checkedHelp && c.title === '用奥术学习防御法术') {
+      if (!checkedHelp && c.allowed.action === 'defend') {
         await page.waitForTimeout(100);
         const notes = page.locator('.fixed-inspector .keyword-notes');
         assert((await notes.innerText()).includes('只能作为主防或强化防御'), 'missing hover help');
         const style = await notes.evaluate(el => ({margin: parseFloat(getComputedStyle(el).marginTop), border: parseFloat(getComputedStyle(el).borderLeftWidth)}));
         assert(style.margin >= 16 && style.border >= 2, 'help lacks visual separation');
         const ids = await notes.locator('dt').allTextContents();
-        await page.locator('.fixed-inspector button').filter({hasText:'原卡'}).click();
+        await page.getByRole('button',{name:'查看卡牌',exact:true}).click();
         assert(JSON.stringify(ids) === JSON.stringify(await page.locator('.card-detail-modal .keyword-notes dt').allTextContents()), 'hover/detail terms differ');
         await page.screenshot({path:path.join(out,'keyword-detail.png'),fullPage:true});
         await page.locator('.card-detail-modal .close-btn').click();
@@ -136,7 +136,7 @@ const assert = (ok, why) => { if (!ok) throw Error(why); };
         const focusCard = id => page.locator(`.my-board .tutorial-focus[data-instance-id="${id}"]`).first();
         assert((await coach.innerText()).includes('① 防御'), 'missing main-defense guidance');
         assert(await focusCard(d.skill_ids[0]).count(), 'main defense card not highlighted');
-        await page.getByRole('button',{name:'选择烈焰护体',exact:true}).click();
+        await page.getByRole('button',{name:'选择涡旋屏障',exact:true}).click();
         await coach.getByRole('heading', {name:'② 强化：本次跳过',exact:true}).waitFor();
         assert((await coach.innerText()).includes('② 强化'), 'missing skip-boost guidance');
         await page.screenshot({path:path.join(out,'defense-boost-guide.png')});
@@ -145,8 +145,8 @@ const assert = (ok, why) => { if (!ok) throw Error(why); };
         assert(await page.locator('[data-defense-action="submit"]').isDisabled(), 'payment can advance before choosing tap source');
         assert(await focusCard(d.overexert_ids[0]).count(), 'tap source not highlighted');
         await page.screenshot({path:path.join(out,'defense-overexert-guide.png')});
-        await page.getByRole('button',{name:'透支火焰面甲',exact:true}).click();
-        assert((await coach.innerText()).includes('面甲已选中'), 'tap selection not acknowledged');
+        await page.locator('.tutorial-defense-choice').click();
+        assert((await coach.innerText()).includes('穆伶已选中'), 'tap selection not acknowledged');
         assert((await coach.innerText()).includes('③ 透支 · 确认防御'), 'missing final payment guidance');
         await page.locator('[data-defense-action="submit"]').click();
         await page.setViewportSize({width:1920,height:1080});
@@ -161,7 +161,7 @@ const assert = (ok, why) => { if (!ok) throw Error(why); };
     }
     const final = await state();
     assert(final.tutorial.completed && final.phase === 'game_over' && final.winner === 0, 'lesson did not finish with a real win');
-    assert(final.you.hero.current_life === 5 && final.opponent.hero.current_life === 0, 'wrong final life');
+    assert(final.you.hero.current_life === 6 && final.opponent.hero.current_life === 0, 'wrong final life');
     assert(refreshedOpening && refreshedCombat && checkedHelp && checkedEmpty, 'missing reload/help checks');
     assert(errors.length === 0 && wireErrors.length === 0, JSON.stringify({errors,wireErrors}));
     await page.screenshot({path:path.join(out,'completed.png'),fullPage:true});

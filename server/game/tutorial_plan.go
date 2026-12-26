@@ -13,6 +13,7 @@ var ErrUnknownLesson = errors.New("找不到这堂课，请从教程目录重新
 // rebuilt per room, with card roles bound only after the initial deal.
 type lessonPlan struct {
 	id, chapter     string
+	opening         func(*Engine) error
 	human, opponent *model.Deck
 	steps           []tutorialStep
 	bindings        []lessonBinding
@@ -24,10 +25,12 @@ type lessonBinding struct {
 }
 
 func makeLesson(id string) (*lessonPlan, error) {
-	human, opponent := TutorialDecks()
-	l := &lessonPlan{id: id, human: human, opponent: opponent}
+	l := &lessonPlan{id: id}
 	switch id {
-	case TutorialLessonID:
+	case TutorialLessonID, "fire-union", "fire-night":
+		fireStory(l)
+	case "first-duel-v1":
+		l.human, l.opponent = legacyTutorialDecks()
 		firstLesson(l)
 	case "power-v1":
 		l.Chapter("突破防线")
@@ -36,6 +39,7 @@ func makeLesson(id string) (*lessonPlan, error) {
 		l.Chapter("穿越前排")
 		linesLesson(l)
 	case "timing-v1":
+		_, l.opponent = legacyTutorialDecks()
 		l.Chapter("回合之间")
 		timingLesson(l)
 	default:
@@ -82,6 +86,9 @@ func (l *lessonPlan) bind(e *Engine) error {
 		}
 	}
 	e.tutorial = t
+	if l.opening != nil {
+		return l.opening(e)
+	}
 	return nil
 }
 
@@ -126,7 +133,7 @@ func (l *lessonPlan) play(player int, title, hint, focus, role, action string, d
 	l.Move(title, "", hint, focus, role, action, data)
 }
 func (l *lessonPlan) Consume(player int, role, name string) {
-	l.play(player, "消耗"+name, "点击高亮卡牌，选择「消耗」。", "card", role, "consume", lessonCard(role, nil))
+	l.play(player, "消耗"+name, "点击高亮卡牌以消耗。", "card", role, "consume", lessonCard(role, nil))
 }
 func (l *lessonPlan) Learn(player int, role, name string, pay map[string]int) {
 	l.play(player, "学习"+name, "点选技能池中高亮的法术，牌上出现「学习」后再点一次。", "skills", role, "learn_skill", lessonCard(role, pay))

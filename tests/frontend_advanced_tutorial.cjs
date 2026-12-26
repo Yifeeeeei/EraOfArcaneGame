@@ -1,4 +1,4 @@
-/* Exercise the lobby, all three advanced duels and lesson transitions through
+/* Exercise the lobby, the three fire story chapters and lesson transitions through
  * visible controls. Use the same ARCANE_URL / ARCANE_CHROME as frontend_tutorial.cjs. */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -42,29 +42,12 @@ fs.mkdirSync(out, { recursive: true });
     const submit = page.getByRole('button', {name: '确认行动', exact: true});
     if (await submit.isVisible()) await submit.click();
   }
-  async function answer(c) {
-    const correct = c.question.correct;
-    const wrong = correct === 0 ? 1 : 0;
-    const option = i => page.locator(`[data-tutorial-answer="${i}"]`);
-    await option(wrong).click();
-    assert.equal(await option(wrong).getAttribute('aria-pressed'), 'true');
-    assert.equal((await state()).tutorial.index, c.index, 'wrong answer advanced the lesson');
-    assert(await page.locator('[data-tutorial-continue]').isDisabled());
-    await option(correct).click();
-    await page.locator('[data-tutorial-continue]:enabled').waitFor();
-    assert.equal(await page.locator('.tutorial-question [role=status]').innerText(), c.question.explanation);
-    await shot(c.lesson_id + '-question');
-  }
   async function defend(d) {
     const choose = page.locator('.tutorial-defense-choice');
     const advance = page.locator('.defense-step-actions .step-advance');
     assert.equal(d.skill_ids.length, 1);
-    assert.equal(d.boost_ids.length, 1);
-    assert.equal(d.overexert_ids.length, 3);
     await choose.click();
-    await choose.click();
-    assert.match(await page.locator('[data-defense-summary="main"]').innerText(), /烈焰反噬/);
-    assert.match(await page.locator('[data-defense-summary="boost"]').innerText(), /烈焰护体/);
+    for (const id of d.boost_ids || []) await choose.click();
     await advance.click();
     for (const _ of d.overexert_ids) {
       assert(await page.locator('[data-defense-action="submit"]').isDisabled(), 'payment unlocked before enough sources were tapped');
@@ -79,7 +62,16 @@ fs.mkdirSync(out, { recursive: true });
     switch (action) {
       case 'mulligan': return page.locator('[data-tutorial-keep]').click();
       case 'tutorial_continue':
-        if (c.question) await answer(c);
+        assert(!c.question);
+        await page.locator('.tutorial-dialogue img').waitFor();
+        await page.waitForFunction(() => document.querySelector('.tutorial-dialogue img')?.naturalWidth > 0);
+        const portrait = await page.locator('.tutorial-dialogue img').boundingBox();
+        assert(portrait.width <= 70 && portrait.height <= 160, 'portrait overflow');
+        if (c.lesson_id === 'fire-union') {
+          assert.equal((await state()).opponent.hero.number, 'tutorial-six');
+          await page.locator('.opponent-board img[src$="tutorial-six.svg"]').first().waitFor();
+        }
+        await shot(c.lesson_id + '-intro');
         return page.locator('[data-tutorial-continue]').click();
       case 'consume': return playCard(d.instance_id);
       case 'summon':
@@ -90,6 +82,7 @@ fs.mkdirSync(out, { recursive: true });
         await playCard(d.instance_id, '.hand-cards');
         break;
       case 'learn_skill': {
+        await page.getByRole('button', {name:'技能池',exact:true}).click();
         const skill = page.locator('.sp-card' + byID(d.instance_id));
         await skill.click();
         assert.equal(await skill.locator('.card-confirm').innerText(), '学习');
@@ -123,7 +116,7 @@ fs.mkdirSync(out, { recursive: true });
   async function play(id) {
     await waitLesson(id, 0);
     const seen = new Set();
-    let questions = 0;
+    let restored = false;
     for (;;) {
       const s = await state(), c = s.tutorial;
       assert.equal(c.lesson_id, id);
@@ -132,23 +125,25 @@ fs.mkdirSync(out, { recursive: true });
         assert.equal(s.phase, 'game_over');
         assert.equal(s.winner, 0);
         assert.equal(s.opponent.hero.current_life, 0);
-        assert.equal(questions, 1);
-        if (id === 'power-v1') assert(seen.has('boost') && seen.has('defend'));
-        if (id === 'lines-v1') assert(seen.has('splash'));
-        if (id === 'timing-v1') assert(seen.has('use_ability') && seen.has('resolve_action'));
+        assert(restored);
+        if (id === 'fire-wind') assert(seen.has('summon') && seen.has('learn_skill'));
+        if (id === 'fire-union') assert(seen.has('boost'));
+        if (id === 'fire-night') assert(seen.has('use_ability') && seen.has('equip') && seen.has('defend'));
         assert(await page.evaluate(id => ArcaneTutorial.completed(id), id));
         break;
       }
       if (!c.waiting) {
-        if (c.question) {
-          questions++;
+        if (!restored && (c.allowed.action === 'defend' || c.alternative)) {
+          restored = true;
           await page.reload();
           await waitLesson(id, c.index);
-          assert.deepEqual((await state()).tutorial.question, c.question, 'reload lost the question');
+          assert.deepEqual((await state()).tutorial.allowed, c.allowed);
         }
+        if (c.alternative) c.allowed = c.alternative;
         seen.add(c.allowed.action);
         if (c.allowed.action === 'cast_spell' && c.allowed.data.boost_ids?.length) seen.add('boost');
-        if (c.allowed.action === 'cast_spell' && c.allowed.data.target_row === 0) seen.add('splash');
+        if (c.focus === 'finish') assert.equal(await page.locator('.tutorial-focus').count(), 0);
+        if (c.allowed.action === "summon") Object.assign(c.allowed.data, {instance_id:c.summon_ids[1], col:2, row:0});
         await act(c);
       }
       await page.waitForFunction(i => window.__arcaneDebug.gameState.value.tutorial.index > i, c.index);
@@ -162,22 +157,22 @@ fs.mkdirSync(out, { recursive: true });
       ['multiplayer', 'solo', 'adventure', 'tutorial']);
     assert.deepEqual(await modes.locator('.mode-number').allTextContents(), ['I', 'II', 'III', 'IV']);
     await page.locator('[data-mode=tutorial]').click();
-    await page.locator('[data-tutorial-lesson="power-v1"]').click();
+    await page.locator('[data-tutorial-lesson="fire-wind"]').click();
     await shot('catalog');
     await page.locator('[data-tutorial-start]').click();
-    for (const id of ['power-v1', 'lines-v1', 'timing-v1']) {
+    for (const id of ['fire-wind', 'fire-union', 'fire-night']) {
       await play(id);
-      if (id !== 'timing-v1') await page.locator('[data-tutorial-next]').click();
+      if (id !== 'fire-night') await page.locator('[data-tutorial-next]').click();
     }
     await page.getByRole('link', {name:'课程目录'}).click();
     await page.locator('[data-tutorial-menu]').waitFor();
     assert.equal(await page.locator('.lesson-mark').count(), 3);
-    assert.equal(await page.locator('[data-tutorial-lesson][aria-pressed=true]').getAttribute('data-tutorial-lesson'), 'first-duel-v1');
+    assert.equal(await page.locator('[data-tutorial-lesson][aria-pressed=true]').getAttribute('data-tutorial-lesson'), 'fire-wind');
     assert.deepEqual(errors, []);
-    console.log('PASS advanced tutorial: mode order, three victories, question retries, reloads and lesson transitions');
+    console.log('PASS advanced tutorial: mode order, three victories, alternate choices, reloads and lesson transitions');
   } catch (error) {
     await shot('failure').catch(() => {});
-    console.error(errors, error);
+    console.error(errors, error, (await state())?.tutorial);
     process.exitCode = 1;
   } finally {
     await browser.close();

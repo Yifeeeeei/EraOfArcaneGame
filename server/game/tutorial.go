@@ -8,7 +8,7 @@ import (
 	"slices"
 )
 
-const TutorialLessonID = "first-duel-v1"
+const TutorialLessonID = "fire-wind"
 
 type tutorialQuestion struct {
 	Options     []string `json:"options"`
@@ -17,6 +17,8 @@ type tutorialQuestion struct {
 }
 
 type tutorialStep struct {
+	alternative                                        int // forward offset to an interchangeable action
+	freeSummon                                         bool
 	question                                           *tutorialQuestion
 	id, chapter, title, text, instruction, focus, card string
 	player                                             int
@@ -53,6 +55,11 @@ func lessonDeck(hero string, types, opening, skills []string) *model.Deck {
 // TutorialDecks returns fresh, legal decks. Its declared order is private to the
 // authored scenario; it never changes normal-game shuffling or deck visibility.
 func TutorialDecks() (*model.Deck, *model.Deck) {
+	return storyDeck("4311003", "1321011 1321011 1321009 1321009 1321014"), teacherDeck()
+}
+
+// Keep published clients on their original scripts until they upgrade.
+func legacyTutorialDecks() (*model.Deck, *model.Deck) {
 	human := lessonDeck("4111003", []string{
 		"1021001", "1021002", "1021003", "1021004", "1021005", "1021013", "1121005", "1121006", "1121007", "1121015", "1121105", "2021001", "2021008", "2121006", "2121103",
 	}, []string{"1021001", "2121006", "1021001", "2121006", "2021001", "2021001", "1121006", "1121006", "1121007"}, []string{
@@ -77,8 +84,7 @@ func arrangeScenarioDeck(ps *PlayerState) {
 	ps.Deck = ordered
 }
 
-// SetupTutorialGame uses the real setup/turn/action rules and only fixes decks,
-// first player and initial draw order. No gameplay state is patched mid-lesson.
+// SetupTutorialGame starts the first chapter at its authored opening.
 func (e *Engine) SetupTutorialGame(name string) error {
 	return e.SetupTutorialLesson(name, TutorialLessonID)
 }
@@ -99,10 +105,18 @@ func (e *Engine) SetupTutorialLesson(name, id string) error {
 			return err
 		}
 	}
-	if err := e.setupGameWithOrder(name, p1, "教学对手 · "+getCardDB()[p2.HeroID].Name, p2, 0, true); err != nil {
+	opponentName := TutorialOpponentName(id, getCardDB()[p2.HeroID].Name)
+	if err := e.setupGameWithOrder(name, p1, opponentName, p2, 0, true); err != nil {
 		return err
 	}
 	return l.bind(e)
+}
+
+func TutorialOpponentName(id, hero string) string {
+	if id == "fire-union" {
+		return "地脉掌门 六枝"
+	}
+	return "教学对手 · " + hero
 }
 
 func copyTutorialData(data map[string]any) map[string]any {
@@ -174,6 +188,14 @@ func (e *Engine) tutorialStepAction(step tutorialStep) ActionMessage {
 	return ActionMessage{Action: action, Data: data, ExpectedRevision: &revision}
 }
 
+func (t *tutorialSession) isAlternative(step tutorialStep, action ActionMessage) bool {
+	if step.alternative == 0 {
+		return false
+	}
+	alt := t.steps[t.index+step.alternative]
+	return action.Action == alt.action && action.Data["instance_id"] == t.roles[alt.card]
+}
+
 func (e *Engine) validateTutorialAction(player int, action *ActionMessage) error {
 	t := e.tutorial
 	if t == nil {
@@ -193,6 +215,9 @@ func (e *Engine) validateTutorialAction(player int, action *ActionMessage) error
 	}
 	step := t.steps[t.index]
 	expected := e.tutorialStepAction(step)
+	if t.isAlternative(step, *action) {
+		expected = e.tutorialStepAction(t.steps[t.index+step.alternative])
+	}
 	if player != step.player || action.Action != expected.Action {
 		return fmt.Errorf("请按当前教学提示操作：%s", step.title)
 	}
@@ -204,6 +229,17 @@ func (e *Engine) validateTutorialAction(player int, action *ActionMessage) error
 	}
 	if decisionID, ok := expected.Data["decision_id"]; ok && data["decision_id"] == nil {
 		data["decision_id"] = decisionID // Existing UI binds pending choices by revision.
+	}
+	if step.freeSummon && action.Action == "summon" {
+		id, _ := data["instance_id"].(string)
+		card, _ := e.State.Players[0].FindHandCard(id)
+		original, _ := e.State.Players[0].FindHandCard(t.roles[step.card])
+		if card != nil && original != nil && card.Card.Number == original.Card.Number {
+			// The ordinary summon handler checks bounds, vacancy and payment.
+			for _, k := range []string{"instance_id", "col", "row"} {
+				expected.Data[k] = data[k]
+			}
+		}
 	}
 	if !reflect.DeepEqual(normalizedTutorialData(data), normalizedTutorialData(expected.Data)) {
 		return fmt.Errorf("本步已限定卡牌、目标和支付方案，请按提示选择")
@@ -219,6 +255,16 @@ func (e *Engine) completeTutorialStep(player int, action ActionMessage) {
 	}
 	step := t.steps[t.index]
 	if player == step.player {
+		if step.freeSummon && action.Action == "summon" {
+			t.roles[step.card] = action.Data["instance_id"].(string)
+		}
+		if t.isAlternative(step, action) {
+			// Defer the original action only after a successful alternative.
+			// Preserve its bindings and hints, but keep progress IDs monotonic.
+			next := &t.steps[t.index+step.alternative]
+			step.id, step.alternative = next.id, 0
+			*next = step
+		}
 		t.index++
 	}
 	if e.State.Phase == PhaseGameOver && (e.State.Winner != 0 || t.index != len(t.steps)) {
@@ -273,6 +319,23 @@ func (e *Engine) tutorialInfo(player int) any {
 	if step.player == 0 {
 		info["card_id"] = t.roles[step.card]
 		info["allowed"] = e.tutorialStepAction(step)
+		if step.freeSummon {
+			var ids []string
+			ps := e.State.Players[0]
+			base, _ := ps.FindHandCard(t.roles[step.card])
+			for _, c := range ps.Hand {
+				if base != nil && c.Card.Number == base.Card.Number {
+					ids = append(ids, c.InstanceID)
+				}
+			}
+			info["summon_ids"] = ids
+		}
+		if step.alternative > 0 {
+			info["alternative"] = e.tutorialStepAction(t.steps[t.index+step.alternative])
+		}
+		if step.focus == "finish" {
+			info["card_id"] = ""
+		}
 	}
 	return info
 }

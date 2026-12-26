@@ -1571,7 +1571,7 @@
             }
 
             function canAddPayment(elem) {
-                if (tutorial.value && Number(paymentSelection.value[elem] || 0) >= Number(tutorial.value.allowed?.data?.payment?.[elem] || 0)) return false;
+                if (tutorial.value && !tutorial.value.alternative && Number(paymentSelection.value[elem] || 0) >= Number(tutorial.value.allowed?.data?.payment?.[elem] || 0)) return false;
                 if (!paymentRequest.value) return false;
                 if (selectedPaymentTotal() >= totalCost(paymentRequest.value.cost)) return false;
                 return Number(paymentSelection.value[elem] || 0) < Number(paymentAvailable()[elem] || 0);
@@ -1972,7 +1972,11 @@
             }
 
             function canSummonAt(col, row, card = selectedHandCard.value) {
-                if (tutorial.value && (!tutorialAllows('summon', card) || col !== tutorial.value.allowed?.data?.col || row !== tutorial.value.allowed?.data?.row)) return false;
+                if (!tutorialAllows('summon', card)) return false;
+                if (tutorial.value && !tutorial.value.summon_ids) {
+                    const cell = tutorial.value.allowed?.data;
+                    if (col !== cell?.col || row !== cell?.row) return false;
+                }
                 if (!isHandCompanionCard(card)) return false;
                 const unit = getMyUnit(col, row);
                 if (!unit) return true;

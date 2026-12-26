@@ -200,7 +200,7 @@
                     <nav>
                         <a class="btn" href="/?mode=tutorial">课程目录</a>
                         <button class="btn" :disabled="openingLesson" @click="restartTutorial">再练一次</button>
-                        <button v-if="nextLesson" data-tutorial-next class="btn btn-primary" :disabled="openingLesson" @click="openLesson(nextLesson.id)">下一课 · {{ nextLesson.title }}</button>
+                        <button v-if="nextLesson" data-tutorial-next class="btn btn-primary" :disabled="openingLesson" @click="openLesson(nextLesson.id)">下一章 · {{ nextLesson.title }}</button>
                         <a v-else class="btn btn-primary" href="/?mode=solo">单人练习</a>
                     </nav>
                 </div>
@@ -1578,7 +1578,7 @@
                             <small v-if="markerChoices.length === 5 && markerChoices.every(m => m.selected)">五色齐发 · 本体威力翻倍</small>
                         </div>
                         <button v-if="tutorialBoost" class="btn btn-primary tutorial-add-boost" @click="toggleBoostSkill(tutorialBoost)">强化 · {{ tutorialBoost.name }}</button>
-                        <p v-else-if="tutorial && !attackBoostCards.length">单独施放，点击战场上的高亮落点。</p>
+                        <p v-else-if="tutorial && tutorial.focus !== 'finish' && !attackBoostCards.length">单独施放，点击战场上的高亮落点。</p>
                         <template v-else-if="selectedMainSpell.can_be_boosted">
                             <div class="attack-boost-list" aria-live="polite">
                                 <span>强化 · {{ attackBoostCards.length }} 张</span>

@@ -45,3 +45,8 @@
 .tutorial-mode .card-rack .tutorial-focus { z-index: 8; opacity: 1; filter: none; }
 .tutorial-mode .card-rack .tutorial-focus :is(.fan-face,.sp-face) { box-shadow: 0 0 0 2px #f7da94, 0 0 17px #f2c26980; }
 .tutorial-guide { scroll-margin-top: 58px; }
+
+.tutorial-dialogue { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.tutorial-portrait { position: relative; overflow: hidden; flex: 0 0 58px; height: 70px; border: 1px solid #927744; }
+.tutorial-dialogue h2 { margin: 0; }
+.tutorial-dialogue + p { color: #eddbb9; font-size: 15px; }

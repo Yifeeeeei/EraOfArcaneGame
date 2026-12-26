@@ -218,6 +218,7 @@
   }
   function image(card) {
     if (card?.hidden || card?.is_hidden) return "/assets/card-back.png";
+    if (card?.number === "tutorial-six") return "/assets/tutorial-six.svg";
     const portrait = /^adventure-([a-z][a-z0-9_]*)$/.exec(card?.number)?.[1];
     if (portrait) return "/assets/adventure/" + adventureScene(portrait) + ".webp";
     const path = card?.output_path?.replace(/\\/g, "/").replace(/\/{2,}/g, "/");

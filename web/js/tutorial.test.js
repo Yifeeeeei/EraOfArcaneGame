@@ -53,16 +53,26 @@ test('progress is per lesson, preserves the original key, and tolerates blocked 
     Object.defineProperty(globalThis, 'localStorage', { configurable:true, value:{
       getItem: id => store.get(id), setItem: (id, value) => store.set(id, value),
     } });
-    assert.deepEqual(lessons.map(l => completed(l.id)), [true,false,false,false]);
-    finish('timing-v1');
+    assert.deepEqual(lessons.map(l => completed(l.id)), [false,false,false]);
+    finish('fire-night');
     finish('invalid');
     assert.equal(store.size, 2);
-    assert.deepEqual(lessons.map(l => completed(l.id)), [true,false,false,true]);
+    assert.deepEqual(lessons.map(l => completed(l.id)), [false,false,true]);
     Object.defineProperty(globalThis, 'localStorage', { configurable:true, get() {throw Error('blocked');} });
-    assert.doesNotThrow(() => finish('power-v1'));
-    assert.equal(completed('power-v1'),false);
+    assert.doesNotThrow(() => finish('fire-union'));
+    assert.equal(completed('fire-union'),false);
   } finally {
     if (original) Object.defineProperty(globalThis, 'localStorage', original);
     else delete globalThis.localStorage;
   }
+});
+
+test('only the taught actions accept alternative cards', () => {
+  const step = {allowed:{action:'summon',data:{instance_id:'left'}}, summon_ids:['left','right'],
+    alternative:{action:'learn_skill',data:{instance_id:'bolt'}}};
+  assert(permits(step,'summon','right'));
+  assert(permits(step,'learn_skill','bolt'));
+  assert(!permits(step,'learn_skill','right'));
+  assert(!permits(step,'summon','bolt'));
+  assert(!permits(step,'end_turn'));
 });

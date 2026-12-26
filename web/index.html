@@ -70,7 +70,7 @@
           <button class="mode-choice" data-mode="tutorial" @click="openMode('tutorial')">
             <img class="mode-art" src="assets/hall/4511103.webp" alt="" fetchpriority="high">
             <span class="mode-number" aria-hidden="true">IV</span>
-            <span class="mode-copy"><small>FIRST STEPS</small><strong>新手教程</strong><span>四堂实战课 · 从入门到进阶</span></span>
+            <span class="mode-copy"><small>FIRST STEPS</small><strong>新手教程</strong><span>烈火之门派 · 三章学会对战</span></span>
           </button>
         </nav>
       </main>
@@ -204,7 +204,7 @@
           </div>
           <section v-else class="tutorial-entry surface" data-tutorial-menu>
             <div class="lesson-list">
-              <div class="lesson-heading">实战课程 <span>已完成 {{ completedLessons.length }} / {{ lessons.length }}</span></div>
+              <div class="lesson-heading">烈火之门派 <span>已完成 {{ completedLessons.length }} / {{ lessons.length }}</span></div>
               <button v-for="(item,index) in lessons" :key="item.id" class="lesson-row" :disabled="busy"
                 :data-tutorial-lesson="item.id" :aria-pressed="lesson.id===item.id" @click="chooseLesson(index)">
                 <span class="lesson-number">{{ item.numeral }}</span>
@@ -215,12 +215,12 @@
             <article class="lesson-preview" :key="lesson.id">
               <div class="lesson-scene">
                 <img v-if="cards[lesson.art]" v-bind="artAttrs(cards[lesson.art])" alt="" @error="imageError">
-                <div><small>第{{ ['一','二','三','四'][lessonIndex] }}课　·　{{ lesson.hero }}</small>
+                <div><small>第{{ ['一','二','三'][lessonIndex] }}章　·　{{ lesson.hero }}</small>
                   <h2>{{ lesson.title }}</h2></div>
               </div>
               <p>{{ lesson.intro }}</p>
               <div v-if="error" class="notice-error" role="alert">{{ error }}</div>
-              <footer><span>使用教学牌组</span>
+              <footer><span>基础包 · 预设战局</span>
                 <button class="btn btn-primary" data-tutorial-start @click="startTutorial" :disabled="busy">{{ busy ? '正在准备…' : completedLessons.includes(lesson.id) ? '再练一次' : '开始练习' }}</button>
               </footer>
             </article>
