@@ -161,6 +161,13 @@ func (e *Engine) applyCoralBellyFirstSpellAttackBonus(playerID int, skill *CardI
 }
 
 func selectedSpellTargetFromCandidates(e *Engine, playerID int, skill *CardInstance, instanceID string, candidates []map[string]any) *SpellTarget {
+	if e == nil || skill == nil {
+		return nil
+	}
+	return selectedSpellTargetWithPierce(e, playerID, skill, instanceID, candidates, e.skillHasPierce(playerID, skill))
+}
+
+func selectedSpellTargetWithPierce(e *Engine, playerID int, skill *CardInstance, instanceID string, candidates []map[string]any, hasPierce bool) *SpellTarget {
 	if e == nil || skill == nil || instanceID == "" {
 		return nil
 	}
@@ -191,7 +198,7 @@ func selectedSpellTargetFromCandidates(e *Engine, playerID int, skill *CardInsta
 				target.OwnerID = &owner
 			}
 		}
-		if err := e.validateSpellTarget(playerID, skill, target); err != nil {
+		if err := e.validateSpellTargetWithPierce(playerID, skill, target, hasPierce); err != nil {
 			return nil
 		}
 		return &target

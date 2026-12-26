@@ -564,7 +564,7 @@ func (Card2121110OfferingTorch) OnUseItem(ctx *EffectContext) error {
 				return
 			}
 			powerBonus := ctx.Engine.currentSpellPower(exiledSkill)
-			attackBonus := max(exiledSkill.Card.Attack+exiledSkill.AttackBonus, 0)
+			attackBonus := ctx.Engine.currentSpellAttack(exiledSkill, powerBonus, false)
 			if !ctx.Engine.exileCard(ctx.PlayerID, exiledSkill) {
 				return
 			}

@@ -394,14 +394,7 @@ func (e *Engine) cancelBoostSpellWithIceSoulSeal(boost *CardInstance, extraData 
 	if cancelled, ok := extraData["cancel_boost"].(*bool); ok && cancelled != nil {
 		*cancelled = true
 	}
-	if spell := e.State.PendingSpell; spell != nil && cardInstanceInSlice(spell.BoostSkills, boost) {
-		// The counter queue is still iterating the original slice. Removing a
-		// boost in place would skip its successor and lose the paid use.
-		if spell.usedAttackBoosts == nil {
-			spell.usedAttackBoosts = spell.BoostSkills
-		}
-		spell.BoostSkills = withoutCardInstance(spell.BoostSkills, boost)
-		e.refreshPendingSpellPowerForModifiedSkill(spell.AttackerID, spell.Skill)
+	if e.cancelAttackBoost(boost) {
 		return
 	}
 	// Defense filters its own sources when resolving the defense.
@@ -409,6 +402,20 @@ func (e *Engine) cancelBoostSpellWithIceSoulSeal(boost *CardInstance, extraData 
 		boost.Statuses = map[string]int{}
 	}
 	boost.Statuses[iceSoulSealCancelledBoostStatus] = 1
+}
+
+func (e *Engine) cancelAttackBoost(boost *CardInstance) bool {
+	spell := e.State.PendingSpell
+	if spell == nil || !cardInstanceInSlice(spell.BoostSkills, boost) {
+		return false
+	}
+	// Keep the paid uses for cleanup and leave any counter queue intact.
+	if spell.usedAttackBoosts == nil {
+		spell.usedAttackBoosts = spell.BoostSkills
+	}
+	spell.BoostSkills = withoutCardInstance(spell.BoostSkills, boost)
+	e.refreshPendingSpellPowerForModifiedSkill(spell.AttackerID, spell.Skill)
+	return true
 }
 
 func (e *Engine) promptOpponentCounterTrap(playerID int, trigger EffectTrigger, eventSource *CardInstance, extraData map[string]any, afterDecline func()) bool {

@@ -575,17 +575,17 @@ func (e *Engine) promptDispelDefenseSpellIfEligible(attackerID, defenderID int, 
 	if len(defenseSkills) != 1 || e.State.PendingSpell == nil {
 		return false
 	}
-	dispel, nullify := e.findReadyDispelSkill(attackerID, defenseSkills)
-	if dispel == nil {
-		return false
-	}
 	sources := append(append([]*CardInstance{}, defenseSkills...), boostSkills...)
-	candidates := make([]map[string]any, 0, len(sources))
-	byID := map[string]*CardInstance{}
 	totalPower := 0
 	for _, source := range sources {
 		totalPower += e.defenseSourcePower(defenderID, source, defenseSkills)
 	}
+	dispel, nullify := e.findReadyDispelSkill(attackerID, sources, totalPower > 0)
+	if dispel == nil {
+		return false
+	}
+	candidates := make([]map[string]any, 0, len(sources))
+	byID := map[string]*CardInstance{}
 	spell := e.State.PendingSpell
 	required := e.requiredDefensePowerForSpell(spell.Skill, spell.TotalPower)
 	for _, source := range sources {
@@ -594,13 +594,13 @@ func (e *Engine) promptDispelDefenseSpellIfEligible(attackerID, defenderID int, 
 		}
 		power := e.defenseSourcePower(defenderID, source, defenseSkills)
 		isMain := cardInstanceInSlice(defenseSkills, source)
-		if nullify && power <= 0 || !nullify && (!isMain || !isDefenseOnlySkill(source.Card)) {
+		if nullify && power <= 0 || !nullify && !isDefenseOnlySkill(source.Card) {
 			continue
 		}
 		candidate := candidateInfo(source, "skill", "enemy")
 		candidate["power"] = power
 		candidate["is_main"] = isMain
-		candidate["opens_hit"] = totalPower >= required && (totalPower-power < required || !nullify && len(defenseSkills) == 1)
+		candidate["opens_hit"] = totalPower >= required && (totalPower-power < required || !nullify && isMain)
 		candidates = append(candidates, candidate)
 		byID[source.InstanceID] = source
 	}
@@ -612,54 +612,113 @@ func (e *Engine) promptDispelDefenseSpellIfEligible(attackerID, defenderID int, 
 	if nullify {
 		prompt, effect = "冰封消解 · 选择一个防御威力来源归零，对方仍可强化", "ice_dissolve"
 	}
-	e.setPendingPayment(attackerID, "dispel_defense_spell", prompt, candidates, 0, 1, costs, true, nil,
+	e.promptDispelChoice(attackerID, dispel, costs, prompt, candidates, byID, func(source *CardInstance) {
+		if source == nil {
+			e.finishDefenseResolution(defenderID, defenseSkills, boostSkills, overexerted)
+			return
+		}
+		e.emit(GameEvent{Type: "spell_reaction", Player: -1, Data: map[string]any{
+			"player": attackerID, "card": cardToInfo(dispel), "effect": effect, "cancelled": cardToInfo(source),
+			"power": totalPower - e.defenseSourcePower(defenderID, source, defenseSkills), "defense_use": true,
+		}})
+		if nullify {
+			spell.dissolvePower(source.InstanceID)
+		}
+		e.finishSkillReaction(dispel, func() {
+			if e.State.PendingSpell != spell {
+				return
+			}
+			if nullify {
+				window := &iceBoostWindow{spell: spell, player: defenderID, main: defenseSkills[0], defending: true, defenseBoosts: boostSkills, overexerted: overexerted}
+				window.prompt(e)
+			} else {
+				e.finishDefenseResolution(defenderID, withoutCardInstance(defenseSkills, source), withoutCardInstance(boostSkills, source), overexerted)
+			}
+		})
+	})
+	return e.State.PendingAction != nil && e.State.PendingAction.Type == "dispel_defense_spell"
+}
+
+func (e *Engine) promptDispelChoice(playerID int, dispel *CardInstance, costs costOptions, prompt string, candidates []map[string]any, byID map[string]*CardInstance, resolve func(*CardInstance)) {
+	e.setPendingPayment(playerID, "dispel_defense_spell", prompt, candidates, 0, 1, costs, true, nil,
 		func(selected []string, data map[string]any) error {
 			if len(selected) == 0 {
-				e.finishDefenseResolution(defenderID, defenseSkills, boostSkills, overexerted)
+				resolve(nil)
 				return nil
 			}
 			source := byID[selected[0]]
 			if source == nil {
-				return fmt.Errorf("invalid defense spell selection")
+				return fmt.Errorf("invalid dispel selection")
 			}
-			if err := e.payAndUseDispel(attackerID, dispel, costs, data); err != nil {
+			if err := e.payAndUseDispel(playerID, dispel, costs, data); err != nil {
 				return err
 			}
-			e.emit(GameEvent{Type: "spell_reaction", Player: -1, Data: map[string]any{
-				"player": attackerID, "card": cardToInfo(dispel), "effect": effect, "cancelled": cardToInfo(source),
-				"power": totalPower - e.defenseSourcePower(defenderID, source, defenseSkills), "defense_use": true,
-			}})
-			if nullify {
-				spell.dissolvePower(source.InstanceID)
-			}
-			e.finishSkillReaction(dispel, func() {
-				if e.State.PendingSpell != spell {
-					return
-				}
-				if nullify {
-					window := &iceBoostWindow{spell: spell, player: defenderID, main: defenseSkills[0], defending: true, defenseBoosts: boostSkills, overexerted: overexerted}
-					window.prompt(e)
-				} else {
-					e.finishDefenseResolution(defenderID, withoutCardInstance(defenseSkills, source), boostSkills, overexerted)
-				}
-			})
+			resolve(source)
 			return nil
 		})
-	return e.State.PendingAction != nil && e.State.PendingAction.Type == "dispel_defense_spell"
 }
 
-func (e *Engine) findReadyDispelSkill(playerID int, mains []*CardInstance) (*CardInstance, bool) {
+func (e *Engine) promptDispelAttackBoost(spell *SpellCast, boosts []*CardInstance, resume func()) bool {
+	if len(boosts) == 0 || spellSuppressesOpponentResponses(spell.Skill) || !e.spellAllowsDefense(spell.AttackerID, spell.Target) {
+		return false
+	}
+	playerID := e.defenseSeat(spell)
+	dispel, _ := e.findReadyDispelSkill(playerID, boosts, false)
+	if dispel == nil {
+		return false
+	}
+	var candidates []map[string]any
+	byID := map[string]*CardInstance{}
+	for _, source := range boosts {
+		if source == nil || !isDefenseOnlySkill(source.Card) || !cardInstanceInSlice(spell.BoostSkills, source) {
+			continue
+		}
+		candidate := candidateInfo(source, "skill", "enemy")
+		candidate["is_main"] = false
+		for _, power := range spell.PowerSources {
+			if power.InstanceID == source.InstanceID {
+				candidate["power"] = power.Power
+				break
+			}
+		}
+		candidates = append(candidates, candidate)
+		byID[source.InstanceID] = source
+	}
+	if len(candidates) == 0 {
+		return false
+	}
+	costs := e.skillUseCostOptions(e.State.Players[playerID], dispel, skillPurposeReaction, nil, 0)
+	e.promptDispelChoice(playerID, dispel, costs, "解咒:选择1个仅防御强化无效", candidates, byID, func(source *CardInstance) {
+		if source == nil {
+			resume()
+			return
+		}
+		e.cancelAttackBoost(source)
+		e.emit(GameEvent{Type: "spell_reaction", Player: -1, Data: map[string]any{
+			"player": playerID, "card": cardToInfo(dispel), "effect": "cancel_defense_spell",
+			"cancelled": cardToInfo(source), "power": spell.TotalPower, "attack_boost": true,
+		}})
+		e.finishSkillReaction(dispel, func() {
+			if e.State.PendingSpell == spell {
+				resume()
+			}
+		})
+	})
+	return true
+}
+
+func (e *Engine) findReadyDispelSkill(playerID int, sources []*CardInstance, canNullifyPower bool) (*CardInstance, bool) {
 	ps := e.State.Players[playerID]
 	for _, skill := range ps.Skills {
 		if skill == nil || skill.Card == nil || e.validateReadySkill(skill) != nil {
 			continue
 		}
-		if b, ok := cardBehavior(skill).(defensePowerNullifier); ok && b.CanNullifyDefensePower(skill) {
+		if b, ok := cardBehavior(skill).(defensePowerNullifier); canNullifyPower && ok && b.CanNullifyDefensePower(skill) {
 			return skill, true
 		}
 		if b, ok := cardBehavior(skill).(DefenseSpellCancellationBehavior); ok && b.CanCancelDefenseSpell(skill) {
-			for _, main := range mains {
-				if main != nil && main.Card != nil && isDefenseOnlySkill(main.Card) {
+			for _, source := range sources {
+				if source != nil && source.Card != nil && source.Statuses[iceSoulSealCancelledBoostStatus] == 0 && isDefenseOnlySkill(source.Card) {
 					return skill, false
 				}
 			}

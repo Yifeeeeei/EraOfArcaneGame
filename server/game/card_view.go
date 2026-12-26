@@ -186,8 +186,9 @@ func (e *Engine) cardToInfo(ci *CardInstance) map[string]any {
 	}
 	if isCombatSpellCard(ci.Card) && ci.OwnerID >= 0 && ci.OwnerID < len(e.State.Players) {
 		if owner := e.State.Players[ci.OwnerID]; owner != nil && e.findSkill(owner, ci.InstanceID) == ci {
-			info["power"] = e.currentSpellPower(ci)
-			e.addCurrentSpellAttack(info, ci)
+			power := e.currentSpellPower(ci)
+			info["power"] = power
+			e.addCurrentSpellAttack(info, ci, power)
 			attackOnly, useBonus := scopedNextPower(owner, ci)
 			if useBonus != 0 {
 				// Apply the reserved amount before scaling and weakening.
@@ -212,15 +213,24 @@ func (e *Engine) cardToInfo(ci *CardInstance) map[string]any {
 	return info
 }
 
-func (e *Engine) addCurrentSpellAttack(info map[string]any, spell *CardInstance) {
+func (e *Engine) addCurrentSpellAttack(info map[string]any, spell *CardInstance, power int) {
 	if isDefenseOnlySkill(spell.Card) && spell.Card.Attack < 0 {
 		return
 	}
-	attack := e.spellAttackWithModifiers(spell.OwnerID, spell, max(spell.Card.Attack+spell.spellBonuses().DamageBonus, 0), nil, skillPurposeCurrent, map[string]any{"stat": "damage", "final_power": info["power"]})
+	attack := e.currentSpellAttack(spell, power, true)
 	info["current_attack"] = attack
 	if spell.Card.Attack >= 0 || attack > 0 {
 		info["attack"] = attack
 	}
+}
+
+// The displayed attack previews the next use. A transfer only takes bonuses
+// already active on the field, before the source leaves play.
+func (e *Engine) currentSpellAttack(spell *CardInstance, power int, includeNextUse bool) int {
+	base := max(spell.Card.Attack+spell.spellBonuses().DamageBonus, 0)
+	attack := e.spellAttackWithoutTemporaryBonuses(spell.OwnerID, spell, base, nil, skillPurposeCurrent,
+		map[string]any{"stat": "damage", "final_power": power})
+	return max(attack+e.spellDamageBonus(spell.OwnerID, spell, includeNextUse), 0)
 }
 
 func (e *Engine) cardsToInfo(cards []*CardInstance) []map[string]any {
@@ -556,8 +566,9 @@ func (e *Engine) projectCardForPlayer(ps *PlayerState, card *CardInstance, isOwn
 	if isSpellLikeCard(card.Card) {
 		if isSpellScrollCard(card.Card) {
 			// Hand scrolls can have a live use contribution (e.g. prior water spells).
-			info["power"] = e.effectiveSkillPowerForPurpose(ps.PlayerID, card, skillPurposeCurrent)
-			e.addCurrentSpellAttack(info, card)
+			power := e.effectiveSkillPowerForPurpose(ps.PlayerID, card, skillPurposeCurrent)
+			info["power"] = power
+			e.addCurrentSpellAttack(info, card, power)
 		}
 		info["requires_extra_target"] = spellOffersExtraTarget(card)
 		if b, ok := cardBehavior(card).(interface{ ExtraSplashLimit(*CardInstance) int }); ok {

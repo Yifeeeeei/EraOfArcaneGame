@@ -68,10 +68,10 @@ func (e *Engine) resolveSketchScrollSkill(playerID int, skillID string) error {
 }
 
 func (e *Engine) spellTargetCandidates(playerID int, skill *CardInstance) []map[string]any {
-	return e.spellTargetCandidatesInArea(playerID, skill, "")
+	return e.spellTargetCandidatesInArea(playerID, skill, "", e.skillHasPierce(playerID, skill))
 }
 
-func (e *Engine) spellTargetCandidatesInArea(playerID int, skill *CardInstance, declaredArea SpellArea) []map[string]any {
+func (e *Engine) spellTargetCandidatesInArea(playerID int, skill *CardInstance, declaredArea SpellArea, hasPierce bool) []map[string]any {
 	candidates := make([]map[string]any, 0)
 	for _, enemy := range e.enemySeats(playerID) {
 		ps := e.State.Players[enemy]
@@ -85,7 +85,7 @@ func (e *Engine) spellTargetCandidatesInArea(playerID int, skill *CardInstance, 
 				if unit == nil && area == SpellAreaSingle && e.destructibleTerrainAt(enemy, target.Position) == nil {
 					continue
 				}
-				if err := e.validateSpellTarget(playerID, skill, target); err != nil {
+				if err := e.validateSpellTargetWithPierce(playerID, skill, target, hasPierce); err != nil {
 					continue
 				}
 				if unit == nil && area == SpellAreaSquare {

@@ -478,6 +478,10 @@ func (e *Engine) temporarySpellPowerBonusForPurpose(playerID int, skill *CardIns
 }
 
 func (e *Engine) temporarySpellDamageBonus(playerID int, skill *CardInstance) int {
+	return e.spellDamageBonus(playerID, skill, true)
+}
+
+func (e *Engine) spellDamageBonus(playerID int, skill *CardInstance, includeNextUse bool) int {
 	if !canReceiveSpellModifier(skill) {
 		return 0
 	}
@@ -497,7 +501,7 @@ func (e *Engine) temporarySpellDamageBonus(playerID int, skill *CardInstance) in
 			continue
 		}
 		if modifier.Type == TempModNextSkillUseAttackBonus {
-			if modifier.RemainingUses != 0 && modifier.matchesSpellInstance(skill) {
+			if includeNextUse && modifier.RemainingUses != 0 && modifier.matchesSpellInstance(skill) {
 				total += modifier.Amount
 			}
 			continue
@@ -513,7 +517,7 @@ func (e *Engine) temporarySpellDamageBonus(playerID int, skill *CardInstance) in
 		if modifier.Type == TempModCurrentTurnElementDamage && modifier.Element != skill.Card.Category {
 			continue
 		}
-		if modifier.Type == TempModNextElementSpellDamageBonus && modifier.RemainingUses == 0 {
+		if modifier.Type == TempModNextElementSpellDamageBonus && (!includeNextUse || modifier.RemainingUses == 0) {
 			continue
 		}
 		total += modifier.Amount
