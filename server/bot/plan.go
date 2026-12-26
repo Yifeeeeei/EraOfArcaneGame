@@ -20,6 +20,8 @@ type Plan struct {
 	Base    string         `json:"base,omitempty"`    // profile to build on; empty means generic
 	Extra   bool           `json:"extra,omitempty"`   // value cards the base earth deck does not hold; see corrosion_extra.go
 	Storm   bool           `json:"storm,omitempty"`   // chain cheap attacks and quick spells; see storm.go
+	Sword   int            `json:"sword,omitempty"`   // price of defending with a spell that could attack next turn; see tempo.go
+	Drive   bool           `json:"drive,omitempty"`   // never end the turn while a learned spell can still attack; see tempo.go
 	Purpose int            `json:"purpose,omitempty"` // learn to close a gap in defence against quick decks; see learn_purpose.go
 	Patient map[string]int `json:"patient,omitempty"` // per enemy hero: attack this much later than developing
 	Press   int            `json:"press,omitempty"`   // cast 破晓 into a defence at this score; see dawn_press.go

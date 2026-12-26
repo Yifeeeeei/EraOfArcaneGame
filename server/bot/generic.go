@@ -311,6 +311,7 @@ func (p *Policy) genericMain(s state, opts map[string]game.DecisionCard) Decisio
 		return kill
 	}
 	var moves dawnMoves
+	var drives dawnMoves            // attacks with learned spells
 	var windup []game.ActionMessage // ultimates that only pay off when a spell of the hero's element hits this turn
 	var stores []income             // energy kept as counters: drawn only when a play needs it
 	renewable := maps.Clone(opts)   // what can pay without using those counters up
@@ -380,6 +381,9 @@ func (p *Policy) genericMain(s state, opts map[string]game.DecisionCard) Decisio
 					strikes[Fingerprint(move)] = t.Power > d.enemyDefense || len(boosts) > 0
 				}
 				moves.add(move, cost, score, reason)
+				if !c.Scroll {
+					drives.add(move, cost, score, reason)
+				}
 			}
 			if t.Power > d.enemyDefense {
 				send([]string{}, t.Cost, priority(v)-4*sum(t.Cost), "进攻："+c.Name)
@@ -573,6 +577,11 @@ func (p *Policy) genericMain(s state, opts map[string]game.DecisionCard) Decisio
 					return Decision{move, m.reason}
 				}
 			}
+			if m.move.Action == "end_turn" {
+				if d, ok := p.drive(s, renewable, drives); ok {
+					return d
+				}
+			}
 			if move, ok := p.fund(s, renewable, m.move, m.cost); ok {
 				if strike {
 					for _, u := range windup {
@@ -591,6 +600,9 @@ func (p *Policy) genericMain(s state, opts map[string]game.DecisionCard) Decisio
 				}
 			}
 		}
+	}
+	if d, ok := p.drive(s, renewable, drives); ok && p.steps < 90 {
+		return d
 	}
 	return Decision{action("end_turn", nil), "结束回合"}
 }

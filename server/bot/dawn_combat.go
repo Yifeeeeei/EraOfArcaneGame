@@ -650,18 +650,15 @@ func (p *Policy) dawnDefend(s state, opts map[string]game.DecisionCard) Decision
 func (p *Policy) singleMainDefense(s state, opts map[string]game.DecisionCard, risk int, decline Decision) Decision {
 	best, chosen := 10000, decline
 	eachDefense(availableDefenseSources(s, opts), func(main *card, boosts []string, cost map[string]int, power int) {
-		effect := 0
-		if p.refined {
-			effect = guardEffect[main.Number]
-		}
-		if power < s.defensePower() || 4*sum(cost)+8*len(boosts)-effect >= best {
+		extra := p.defensePrice(s, main, boosts)
+		if power < s.defensePower() || 4*sum(cost)+8*len(boosts)+extra >= best {
 			return
 		}
 		pay, sources, ok := defensivePayment(s, opts, cost, true)
 		if !ok {
 			return
 		}
-		penalty := 4*sum(cost) + 6*len(sources) + 8*len(boosts) - effect
+		penalty := 4*sum(cost) + 6*len(sources) + 8*len(boosts) + extra
 		if main.Number == dawnSpell {
 			penalty += 12
 		}

@@ -63,6 +63,12 @@ const ArcaneBotProfiles = Object.freeze([
     description: "中速发展，用炎者的追加伤害补足最后几点，完成斩杀。每步都会推演后续几个回合，没有额外强化。",
   },
   {
+    id: "royal-inferno-fire-v1",
+    name: "炎狱火 · 炎者（推演）",
+    heroNumber: "4111103",
+    description: "前期积攒负载，用炎狱大将军压制对手铺场，后期每回合用火焰法术重击。每步都会推演后续几个回合，没有额外强化。",
+  },
+  {
     id: "royal-piercing-storm-v1",
     name: "穿云雷 · 索兰德（推演）",
     heroNumber: "4311101",
@@ -78,7 +84,7 @@ const ArcaneBotProfiles = Object.freeze([
     id: "royal-tidal-midrange-v1",
     name: "潮汐水 · 贝莉（推演）",
     heroNumber: "4211101",
-    description: "中速节奏，控制场面的同时用水法术压低血量。每步都会推演后续几个回合，没有额外强化。",
+    description: "先铺水纹伙伴，中期用海啸清场，后期靠大型伙伴收尾。每步都会推演后续几个回合，没有额外强化。",
   },
   {
     id: "royal-warding-water-v1",
@@ -108,7 +114,7 @@ const ArcaneBotProfiles = Object.freeze([
     id: "royal-radiant-legion-v1",
     name: "军团光 · 蕾曦娅（推演）",
     heroNumber: "4511003",
-    description: "召唤整排伙伴积累破晓，再清理对手的场面。每步都会推演后续几个回合，没有额外强化。",
+    description: "铺满光辉伙伴积攒负载，再用光辉斩裂和统御者的制裁终结。每步都会推演后续几个回合，没有额外强化。",
   },
   {
     id: "royal-blood-moon-v1",

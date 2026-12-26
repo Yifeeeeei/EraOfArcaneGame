@@ -21,6 +21,7 @@ const soloProfiles = {
   'royal-burst-fire-v1': { label: '爆燃火', hero: '4111103', lookahead: true },
   'royal-heavy-fire-v1': { label: '重炎火', hero: '4111003', lookahead: true },
   'royal-finisher-fire-v1': { label: '追猎火', hero: '4111103', lookahead: true },
+  'royal-inferno-fire-v1': { label: '炎狱火', hero: '4111103', lookahead: true },
   'royal-piercing-storm-v1': { label: '穿云雷', hero: '4311101', lookahead: true },
   'royal-chain-storm-v1': { label: '连环雷', hero: '4311001', lookahead: true },
   'royal-tidal-midrange-v1': { label: '潮汐水', hero: '4211101', lookahead: true },
