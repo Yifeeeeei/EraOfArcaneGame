@@ -11,6 +11,7 @@ import (
 // receive neither engine pointers nor the other player's hidden zones.
 type DecisionObservation struct {
 	State                json.RawMessage             `json:"state"`
+	Live                 map[string]any              `json:"-"` // replaces State in look-ahead engines
 	Cards                map[string]DecisionCard     `json:"cards"`
 	IncomingBurn         int                         `json:"incoming_burn,omitempty"`
 	OffenseSuppressed    bool                        `json:"offense_suppressed"`
@@ -89,6 +90,8 @@ type DecisionImpact struct {
 func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.planning.begin()
+	defer e.planning.end()
 	if e.State == nil || !e.validSeat(player) || e.State.Players[player] == nil {
 		return DecisionObservation{}, fmt.Errorf("game not started")
 	}
@@ -103,7 +106,11 @@ func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 		state["opponent"] = e.playerStateToInfo(e.State.Players[opponent], false)
 		delete(state, "players")
 	}
-	view, err := json.Marshal(state)
+	var view []byte
+	var err error
+	if !e.planning.fast {
+		view, err = json.Marshal(state)
+	}
 	if err != nil {
 		return DecisionObservation{}, err
 	}
@@ -239,7 +246,7 @@ func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 				opt.Targets = append(opt.Targets, DecisionTarget{Type: "none", Cost: opt.UseCost})
 			} else {
 				opt.Targets = e.decisionSpellTargets(ps, card, opponent, opt.UseCost, considerBuff && onField && isCombatSpellCard(card.Card))
-				if onField && e.isOwnTurn(player) {
+				if onField && e.isOwnTurn(player) && e.planningWantsFriendly(ps) {
 					opt.FriendlyTargets = e.decisionSpellTargets(ps, card, player, opt.UseCost, false)
 				}
 			}
@@ -281,6 +288,10 @@ func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 			opt.Incoming = &copy
 			result.Cards[impact.InstanceID] = opt
 		}
+	}
+	if e.planning.fast { // the controller runs before the engine moves on
+		result.Live = state
+		return result, nil
 	}
 	// No rule-owned map or slice escapes the lock.
 	encoded, err := json.Marshal(result)

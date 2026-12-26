@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"sync"
+	"sync/atomic"
 )
 
 // EffectTrigger represents when an effect fires
@@ -92,6 +93,7 @@ type lazyCardBehavior struct {
 type EffectRegistry struct {
 	registrationOnce     sync.Once // built-in factories are installed once per registry
 	mu                   sync.RWMutex
+	frozen               atomic.Pointer[behaviorTable]             // set by Freeze
 	effects              map[string][]*CardEffect                  // cardNumber -> effects list
 	conditionalAbilities map[string][]*CardAbilityWithPrecondition // cardNumber -> conditional abilities
 	behaviorFactories    map[string]*lazyCardBehavior              // immutable factory entries, constructed once
@@ -126,10 +128,14 @@ func NewEffectRegistry() *EffectRegistry {
 func (r *EffectRegistry) RegisterBehaviorFactory(cardNumber string, factory func() CardBehavior) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.frozen.Store(nil)
 	r.behaviorFactories[cardNumber] = &lazyCardBehavior{factory: factory}
 }
 
 func (r *EffectRegistry) ensureBehaviorLoaded(cardNumber string) CardBehavior {
+	if t := r.frozen.Load(); t != nil {
+		return t.lookup(cardNumber)
+	}
 	r.mu.RLock()
 	entry := r.behaviorFactories[cardNumber]
 	r.mu.RUnlock()
@@ -267,16 +273,20 @@ func (r *EffectRegistry) CheckPreconditions(
 // GetConditionalAbilities 获取卡牌的所有条件能力
 func (r *EffectRegistry) GetConditionalAbilities(cardNumber string) []*CardAbilityWithPrecondition {
 	r.ensureBehaviorLoaded(cardNumber)
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+	if r.frozen.Load() == nil {
+		r.mu.RLock()
+		defer r.mu.RUnlock()
+	}
 	return append([]*CardAbilityWithPrecondition(nil), r.conditionalAbilities[cardNumber]...)
 }
 
 // GetEffects returns all effects for a card number and trigger type
 func (r *EffectRegistry) GetEffects(cardNumber string, trigger EffectTrigger) []*CardEffect {
 	r.ensureBehaviorLoaded(cardNumber)
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+	if r.frozen.Load() == nil {
+		r.mu.RLock()
+		defer r.mu.RUnlock()
+	}
 	var result []*CardEffect
 	for _, eff := range r.effects[cardNumber] {
 		if eff.Trigger == trigger {
@@ -289,8 +299,10 @@ func (r *EffectRegistry) GetEffects(cardNumber string, trigger EffectTrigger) []
 // HasEffect checks if a card has any registered effect for a trigger
 func (r *EffectRegistry) HasEffect(cardNumber string, trigger EffectTrigger) bool {
 	r.ensureBehaviorLoaded(cardNumber)
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+	if r.frozen.Load() == nil {
+		r.mu.RLock()
+		defer r.mu.RUnlock()
+	}
 	for _, eff := range r.effects[cardNumber] {
 		if eff.Trigger == trigger {
 			return true
@@ -302,8 +314,10 @@ func (r *EffectRegistry) HasEffect(cardNumber string, trigger EffectTrigger) boo
 // GetAllEffects returns all effects for a card number
 func (r *EffectRegistry) GetAllEffects(cardNumber string) []*CardEffect {
 	r.ensureBehaviorLoaded(cardNumber)
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+	if r.frozen.Load() == nil {
+		r.mu.RLock()
+		defer r.mu.RUnlock()
+	}
 	return append([]*CardEffect(nil), r.effects[cardNumber]...)
 }
 

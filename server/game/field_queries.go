@@ -90,11 +90,11 @@ func (e *Engine) findReactionCard(ps *PlayerState, instanceID string) *CardInsta
 	return nil
 }
 
-func (e *Engine) getAllFieldCards(ps *PlayerState) []*CardInstance {
+func (e *Engine) planningFieldCards(ps *PlayerState) []*CardInstance {
 	if ps == nil || ps.Defeated {
 		return nil
 	}
-	var cards []*CardInstance
+	cards := make([]*CardInstance, 0, 20)
 	if ps.Hero != nil {
 		cards = append(cards, ps.Hero)
 	}
@@ -127,7 +127,7 @@ func (e *Engine) getAllFieldCards(ps *PlayerState) []*CardInstance {
 
 // Rule sources include attached skills without treating them as independent
 // battlefield slots. Zone/placement queries continue using field cards.
-func (e *Engine) ruleSources(ps *PlayerState) []*CardInstance {
+func (e *Engine) planningRuleSources(ps *PlayerState) []*CardInstance {
 	sources := e.getAllFieldCards(ps)
 	seen := make(map[*CardInstance]bool, len(sources))
 	for _, card := range sources {

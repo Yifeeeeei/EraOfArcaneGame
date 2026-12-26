@@ -9,6 +9,7 @@ import (
 
 // Engine manages a single game instance
 type Engine struct {
+	planning         planningMemo
 	manualOrder      [2]bool
 	triggerBatch     *triggerBatch
 	triggerSequence  uint64
@@ -145,7 +146,9 @@ func (e *Engine) HandleActionWithRevision(playerID int, action ActionMessage) (r
 		e.traceResolution(kind, action.Action, nil)
 	}()
 
-	log.Printf("[Game %s] Player %d action: %s", e.State.GameID, playerID, action.Action)
+	if !e.planning.fast {
+		log.Printf("[Game %s] Player %d action: %s", e.State.GameID, playerID, action.Action)
+	}
 
 	e.beginResolution()
 	if e.isTeamGame() {
