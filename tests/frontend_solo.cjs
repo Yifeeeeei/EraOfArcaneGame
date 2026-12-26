@@ -17,6 +17,19 @@ const soloProfiles = {
   'royal-dream-water-v1': { label: '幻梦水', hero: '4211002', enhanced: '心海迷离' },
   'royal-corrosion-earth-v1': { label: '腐蚀地', hero: '4411101', enhanced: '蔽天阵 血沙' },
   'royal-red-moon-v1': { label: '红月暗', hero: '4611101', enhanced: '冷却减少 1' },
+  'royal-kindling-rush-v1': { label: '燎原火', hero: '4111103', lookahead: true },
+  'royal-burst-fire-v1': { label: '爆燃火', hero: '4111103', lookahead: true },
+  'royal-heavy-fire-v1': { label: '重炎火', hero: '4111003', lookahead: true },
+  'royal-finisher-fire-v1': { label: '追猎火', hero: '4111103', lookahead: true },
+  'royal-piercing-storm-v1': { label: '穿云雷', hero: '4311101', lookahead: true },
+  'royal-chain-storm-v1': { label: '连环雷', hero: '4311001', lookahead: true },
+  'royal-tidal-midrange-v1': { label: '潮汐水', hero: '4211101', lookahead: true },
+  'royal-warding-water-v1': { label: '镜壁水', hero: '4211002', lookahead: true },
+  'royal-bulwark-earth-v1': { label: '壁垒地', hero: '4411101', lookahead: true },
+  'royal-colossus-earth-v1': { label: '巨像地', hero: '4411003', lookahead: true },
+  'royal-daybreak-pressure-v1': { label: '逐日光', hero: '4511003', lookahead: true },
+  'royal-radiant-legion-v1': { label: '军团光', hero: '4511003', lookahead: true },
+  'royal-blood-moon-v1': { label: '血契暗', hero: '4611001', lookahead: true },
 };
 async function api(route, data) {
   const response = await fetch(base + route, data === undefined ? {} : {
@@ -587,7 +600,9 @@ async function scrollTapBatch(browser) {
   const browser = await chromium.launch({ headless: true, ...(process.env.ARCANE_CHROME ? { executablePath: process.env.ARCANE_CHROME } : {}) });
   try {
     const rooms = [];
-    for (const profile of Object.keys(soloProfiles)) rooms.push(await solo(browser, profile));
+    // Every opponent is checked in the menu. One look-ahead match covers the rest of them.
+    const played = Object.keys(soloProfiles).filter(id => !soloProfiles[id].lookahead || id === 'royal-heavy-fire-v1');
+    for (const profile of played) rooms.push(await solo(browser, profile));
     rooms.push(await multiplayer(browser), await scrolls(browser), await scrollTapBatch(browser));
     assert(errors.length === 0, errors.join('\n'));
     fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify({ passed: true, rooms, page_errors: errors }, null, 2));

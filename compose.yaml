@@ -18,6 +18,11 @@ services:
     environment:
       DATABASE_URL: postgres://arcane:local-test-only@db:5432/arcane?sslmode=disable
       PUBLIC_ORIGIN: http://localhost:8080
+      # 推演 AI 的算力上限，留空使用默认值。见 docs/ai-opponents.md
+      ARCANE_AI_WORKERS: ${ARCANE_AI_WORKERS:-}
+      ARCANE_AI_SAMPLES: ${ARCANE_AI_SAMPLES:-}
+      ARCANE_AI_TURNS: ${ARCANE_AI_TURNS:-}
+      ARCANE_AI_LIMIT_MS: ${ARCANE_AI_LIMIT_MS:-}
     depends_on:
       db:
         condition: service_healthy

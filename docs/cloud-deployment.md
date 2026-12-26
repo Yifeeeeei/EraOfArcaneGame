@@ -64,6 +64,10 @@ sudo docker exec eraofarcane-api-1 arcane -fork <match_id> -seq 52
 
 服务器目录为 `/opt/arcane`。IP 证书由 Certbot 5.12.1 签发。首次签发时用 standalone，启用 Caddy 后切换到 webroot，目录为 `/opt/arcane/acme`。系统定时器 `arcane-renew.timer` 每天检查两次，续期成功后重新加载 Caddy。证书文件保存在服务器的 `/etc/letsencrypt`。
 
+### 推演 AI 的算力
+
+名称带「推演」的单人对手会占用较多 CPU。部署前在 `.env` 中设置 `ARCANE_AI_WORKERS`，`0` 表示关闭推演。各变量见 [AI 对手](ai-opponents.md#限制算力)。
+
 ### 独立发布与版本记录
 
 API、网页、桌面客户端和卡图各自发布。仅修改对战规则、伤害结算或机器人策略时，优先只发布 API。若旧客户端无法处理新选择、状态字段或动作参数，先部署兼容新旧协议的 API，再更新网页和桌面客户端。
