@@ -3,13 +3,22 @@ from frontend_match import start, state, add, api, commit, async_playwright, os,
 
 async def pending(page, name):
     await page.wait_for_function("name => window.__arcaneDebug.gameState.value.pending_action?.type === name",arg=name)
+    await check_highlights(page)
+
+async def check_highlights(page):
+    # A target keeps its accessible action name but puts no text on the artwork.
+    picks = page.locator('#arena .field-picks :is([data-pick], [data-expand]):visible')
+    await picks.first.wait_for()
+    assert await picks.evaluate_all("""items => items.length && items.every(item =>
+        item.getAttribute('aria-label')?.trim() && !item.innerText.trim())""")
+    assert not await page.locator('#arena .choice-submit, #arena .target-options').count()
 
 async def send(page, action, data):
     await page.evaluate("([a,d])=>window.__arcaneDebug.sendAction(a,d)",[action,data])
     await commit(page)
 
 async def confirm(page):
-    await page.locator(".choice-submit").click()
+    await page.locator("#decision .choice-submit").click()
     await commit(page)
 
 async def pair(browser):
@@ -36,7 +45,7 @@ async def run():
         await a.get_by_role('button',name='从列表选择').click()
         assert await a.locator('.pending-card').count()>0
         await a.get_by_role('button',name='收起列表').click()
-        await a.locator('.choice-guide').get_by_text('取消发动').click()
+        await a.locator('#decision').get_by_role('button', name='取消发动', exact=True).click()
         await commit(a)
         assert not (await state(a))['you']['units'][0][0]['is_horizontal']
         await begin()
@@ -69,10 +78,15 @@ async def run():
         await pending(b,'blood_sand_array_payment')
         await b.screenshot(path=str(OUT/'blood-sand.png'))
         assert not await a.locator('.field-picks').count()
-        load=b.locator('.my-board [data-pick]').filter(has_text='负载').first
-        await load.click()
+        cell=b.locator('.my-board .unit-cell[data-col="0"][data-row="0"]')
+        await cell.locator('[data-expand]').click()
+        options=b.locator('#decision .target-options button')
+        assert await options.filter(has_text='血').count()==1
+        await options.filter(has_text='负载').click()
         await confirm(b)
         assert not (await state(b)).get('pending_action')
+        paid=(await state(b))['you']['units'][0][0]
+        assert paid['current_life']==2 and paid['elements_gain']['地']==1
         assert not errors,errors
         print('PASS blood sand')
         room,n,a,b,errors=await pair(browser)
@@ -81,6 +95,7 @@ async def run():
         await a.wait_for_function('!!window.__arcaneDebug.gameState.value.you.skills[0]')
         spell=(await state(a))['you']['skills'][0]
         await send(a,'cast_spell',dict(instance_id=spell['instance_id'],target_type='unit',target_col=0,target_row=0))
+        await check_highlights(b)
         await b.locator('.my-board .react').click()
         await b.locator('[data-defense-action="submit"]').click()
         await commit(b)

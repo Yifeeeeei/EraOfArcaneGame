@@ -184,3 +184,26 @@ func TestRejectedBloodSandPaymentPreservesResourcesAndVersionsAttempt(t *testing
 		}
 	}
 }
+
+func TestSingleEffectChoicePresentation(t *testing.T) {
+	source := &CardInstance{InstanceID: "source", OwnerID: 0}
+	p := &PendingAction{Type: "life_flower_buff", PlayerID: 0, MinSelect: 1, MaxSelect: 1, effectSource: fieldVisit(source)}
+	if ui := pendingActionUI(p); ui["immediate"] != true || ui["source_id"] != source.InstanceID {
+		t.Fatalf("mandatory friendly buff: %#v", ui)
+	}
+	p.PlayerID = 1
+	if _, exposed := pendingActionUI(p)["source_id"]; exposed {
+		t.Fatal("exposed the opponent's source")
+	}
+	p.MinSelect = 0
+	if pendingActionUI(p)["immediate"] == true {
+		t.Fatal("optional picks must keep their skip action")
+	}
+	p.MinSelect = 1
+	for _, kind := range []string{"discard", "sacrifice_unit", "blood_sand_array_payment", "unknown"} {
+		p.Type = kind
+		if pendingActionUI(p)["immediate"] == true {
+			t.Fatalf("unexpected one-click action %s", kind)
+		}
+	}
+}

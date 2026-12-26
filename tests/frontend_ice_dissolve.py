@@ -86,7 +86,7 @@ async def battle(browser, extra_count, *, initial=False, defend=True):
     await select_cast(a, '火球术')
     if initial:
         ice = a.locator('.my-board .slot').filter(has=a.get_by_text('冰锥术', exact=True))
-        await ice.locator('.boost-btn').click()
+        await ice.click()
     await a.locator('.opponent-board .unit-cell[data-col="1"][data-row="1"]').click()
     await payment(a)
     await commit(a)

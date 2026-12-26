@@ -25,7 +25,7 @@ test('horizontal units keep non-tap abilities, used or blocked commands stay vis
 test('spectators see effective load only, not actions or face-down cards', () => {
     const unit = {name:'测试',elements_gain:{火:0,水:2,光:1},has_per_turn:true,current_attack:1};
     const passive = actions.controls(unit,'unit',{...view,show:false});
-    assert.equal(passive.tap,false);
+    assert.match(passive.loadTitle,/负载 水2、光1/);
     assert.deepEqual(passive.load.map(i=>i.value),[2,1]);
     assert.deepEqual(passive.actions,[]);
     for (const key of ['hidden','is_hidden','is_set_counter']) {
@@ -34,11 +34,9 @@ test('spectators see effective load only, not actions or face-down cards', () =>
     assert.equal(actions.controls({name:'仅防御',can_attack:false},'skill',view),null);
 });
 
-test('cast action remains visible for temporarily restricted skills and copies without targets', () => {
-    for (const props of [{supports_attack:true,unavailable_reason:'缺少支援'}, {copies_spell:true}]) {
-        const card = {name:'测试',can_attack:false,...props};
-        const v = actions.controls(card,'skill',{...view,reason:(c,k)=>actions.unavailable(c,k,ready)});
-        assert.equal(v.actions[0].key,'cast');
-        assert.equal(v.actions[0].reason,props.unavailable_reason || '没有可复制的进攻法术');
-    }
+test('clickable spells have no separate cast button, abilities stay accessible', () => {
+    const spell = {name:'测试',can_attack:true,has_per_turn:true};
+    assert.deepEqual(actions.controls(spell,'skill',view).actions.map(a=>a.key),['per_turn']);
+    assert.equal(actions.controls({...spell,has_per_turn:false},'skill',view),null);
+    assert.equal(actions.unavailable({...spell,can_attack:false,copies_spell:true},'cast',ready),'没有可复制的进攻法术');
 });

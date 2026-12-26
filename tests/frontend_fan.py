@@ -6,7 +6,7 @@ import asyncio
 import os
 from playwright.async_api import async_playwright
 from frontend_card_visibility import VISUAL, assert_faces, visible_in_viewport
-from frontend_match import add, api, select_cast, start, state
+from frontend_match import add, api, start, state
 
 async def check_spread(page):
  settings=page.locator('[data-open-settings]')
@@ -101,9 +101,9 @@ async def run():
     reached.append(await a.evaluate('document.activeElement.dataset.instanceId'))
     if i+1<len(ids): await a.keyboard.press('ArrowRight')
    assert reached==ids
-   await a.keyboard.press('Enter')
-   await a.get_by_role('menuitem',name='放大查看',exact=True).wait_for()
-   assert await a.locator('.context-menu [role=menuitem]').count()==1
+   await a.locator('.hand-card').last.click(button='right')
+   await a.get_by_role('dialog',name=names[ids[-1]],exact=True).wait_for()
+   assert not await a.locator('.context-menu').count()
    assert await a.locator('.hand-card[aria-pressed=true]').count()==0 # unplayable skill
    await a.keyboard.press('Escape')
    await a.keyboard.press('Home'); await a.keyboard.press('End')
@@ -120,16 +120,22 @@ async def run():
   for _ in range(opening): await a.keyboard.press('ArrowRight')
   assert await a.evaluate('document.activeElement.dataset.instanceId')==ids[opening]
   await a.keyboard.press('Enter')
-  await a.get_by_role('menuitem',name='选择召唤位置',exact=True).click()
+  assert not await a.locator('.context-menu').count()
   assert await a.locator('.hand-card[aria-pressed=true]').count()==1
   assert not await a.locator('.fixed-inspector').is_visible() # does not displace active targeting
+  await a.locator('.my-board .unit-img').first.click(button='right')
+  await a.locator('.card-detail-modal').wait_for()
+  await a.keyboard.press('Escape')
+  assert await a.locator('.hand-card[aria-pressed=true]').count()==1
+  assert await a.locator('.summon-target').count()
   await a.locator('#decision').get_by_role('button',name='取消选择',exact=True).click()
+  assert not await a.locator('.card-detail-modal,.context-menu,.summon-target,.hand-card[aria-pressed=true]').count()
   assert await a.evaluate('window.__sent.filter(m=>m.action!=="client_log").length')==0
   # The former per-card scroll boost remains available in the shared hand control.
   await add(room,actor,'3321002','skill_slot')
   await add(room,actor,'2121003','hand')
   await a.wait_for_function('window.__arcaneDebug.myHand.value.some(c=>c.number==="2121003")')
-  await select_cast(a,'雷击')
+  await a.locator('.my-board .slot',has_text='雷击').click()
   await a.locator('.hand-card').first.focus(); await a.keyboard.press('End')
   await a.locator('.fan-boost').click()
   assert '取消强化' in await a.locator('.fan-boost').inner_text()

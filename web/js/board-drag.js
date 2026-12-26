@@ -2,11 +2,13 @@
 // summon, learn and equip actions as the corresponding card menu items.
 (function (root) {
     'use strict';
+    // On team boards the list inside an empty rack has zero height.
+    const equipment = '.slot-lane[data-slot-lane="my-equipment"], .my-board .team-rack[data-rack="equipment"]';
     const destinations = {
         summon: ['.my-board .unit-cell[data-col][data-row]', '拖到己方空位', '召唤'],
-        learn: ['[data-slot-lane="my-skills"]', '拖到己方技能区', '学习'],
-        equip: ['[data-slot-lane="my-equipment"]', '拖到己方装备区', '装备'],
-        set: ['[data-slot-lane="my-equipment"]', '拖到己方装备区', '盖放'],
+        learn: ['.slot-lane[data-slot-lane="my-skills"], .my-board .team-rack[data-rack="skills"]', '拖到己方技能区', '学习'],
+        equip: [equipment, '拖到己方装备区', '装备'],
+        set: [equipment, '拖到己方装备区', '盖放'],
     };
     let cancel = null;
 
@@ -25,47 +27,69 @@
         setTimeout(() => guard.abort(), 500);
     }
 
-    function start(down, action, name, valid, allowed, drop) {
+    function start(down, {action, name, valid, allowed, blocked, replacements}, drop) {
         if (!action || cancel || !down.isPrimary || down.button !== 0 ||
             down.target.closest('button, a, [data-inspect], .field-picks')) return;
         const [selector, hint, verb] = destinations[action];
         const source = down.currentTarget;
         const id = down.pointerId;
+        const gap = down.pointerType === 'touch' ? 34 : 18;
         const gesture = new AbortController();
         const opts = {capture:true, signal:gesture.signal};
-        let ghost, label, targets, current;
+        let ghost, label, targets, current, hovered, width, height;
+        const choices = [];
         function stop() {
             gesture.abort();
             cancel = null;
-            if (!ghost) return;
+            if (!ghost) return false;
             suppressClick();
             if (source.hasPointerCapture(id)) source.releasePointerCapture(id);
             delete document.body.dataset.carryingCard;
             delete source.dataset.carrySource;
             for (const target of targets) delete target.dataset.dropHere;
+            for (const slot of choices) delete slot.dataset.dropReplacement;
             ghost.remove();
+            return true;
         }
         function lift() {
             source.setPointerCapture(id);
+            const face = source.querySelector('.fan-face, .sp-face');
+            // The rack's hit strip can be narrower than its art, especially
+            // in a full hand. Measure the visible face including table zoom.
+            const bounds = face.getBoundingClientRect();
+            width = Math.round(Math.min(Math.max(98, bounds.width), innerHeight * .18, 210));
+            height = Math.round(width * 1.34);
             source.dataset.carrySource = '';
             document.body.dataset.carryingCard = action;
             targets = [...document.querySelectorAll(selector)].filter(allowed);
-            for (const target of targets) target.dataset.dropHere = 'open';
+            if (!blocked) for (const target of targets) {
+                target.dataset.dropHere = 'open';
+                if (!replacements.length) continue;
+                for (const slot of target.querySelectorAll('.slot[data-instance-id]')) {
+                    if (!replacements.includes(slot.dataset.instanceId)) continue;
+                    slot.dataset.dropReplacement = 'open';
+                    choices.push(slot);
+                }
+            }
             ghost = document.createElement('div');
             ghost.className = 'board-carry';
             ghost.setAttribute('aria-hidden','true');
-            const art = source.querySelector('.fan-art img, .sp-art img');
-            if (art?.naturalWidth) {
-                const image = new Image();
-                image.alt = '';
-                image.src = art.currentSrc || art.src;
-                ghost.append(image);
-            }
-            const title = document.createElement('strong');
-            title.textContent = name;
-            label = document.createElement('small');
-            label.textContent = targets.length ? hint : '没有可放置的位置';
-            ghost.append(title, label);
+            ghost.classList.toggle('blocked', !!blocked || !targets.length);
+            ghost.style.width = width + 'px';
+            ghost.style.height = height + 'px';
+            ghost.style.setProperty('--lift-x', (bounds.left - down.clientX + width + gap) + 'px');
+            ghost.style.setProperty('--lift-y', (bounds.top - down.clientY + height * .88) + 'px');
+            const copy = face.cloneNode(true);
+            copy.querySelector('.fan-card-status > span, .sp-name').textContent = name;
+            // cloneNode copies the image's current source but not Vue's
+            // listeners. Retain preview fallback if a request is in flight.
+            const art = copy.querySelector('.fan-art img, .sp-art img');
+            art.addEventListener('error', root.ArcaneUI.imageError, opts);
+            art.addEventListener('load', event => root.ArcaneUI.artworkLoaded(event, false), opts);
+            label = document.createElement('div');
+            label.className = 'carry-hint';
+            label.textContent = blocked || (targets.length ? hint : '没有可放置的位置');
+            ghost.append(copy, label);
             document.body.append(ghost);
         }
         function hit(event) {
@@ -86,16 +110,25 @@
                 lift();
             }
             event.preventDefault();
-            const x = Math.min(innerWidth - 184, event.clientX + 14);
-            const y = Math.max(4, event.clientY - (down.pointerType === 'touch' ? 102 : 76));
+            // Keep the cursor and landing slot clear, including on touch.
+            const x = Math.max(6, event.clientX - width - gap);
+            const y = Math.max(6, Math.min(innerHeight - height - 8, event.clientY - height * .88));
             ghost.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)';
-            const target = hit(event)?.closest(selector);
-            if (target === current) return;
+            if (blocked || !targets.length) return;
+            const node = hit(event);
+            const target = node?.closest(selector);
+            const slot = node?.closest('[data-drop-replacement]');
+            if (target === current && slot === hovered) return;
             if (current) current.dataset.dropHere = 'open';
+            if (hovered) hovered.dataset.dropReplacement = 'open';
             current = target;
+            hovered = slot;
             if (current) current.dataset.dropHere = 'active';
+            if (hovered) hovered.dataset.dropReplacement = 'active';
             ghost.classList.toggle('ready', !!target);
-            label.textContent = target ? '松手' + verb + (target.dataset.coordinate ? ' · ' + target.dataset.coordinate : '') : hint;
+            if (!target) label.textContent = hint;
+            else if (replacements.length) label.textContent = slot ? '松手后确认替换' : '松手选择替换';
+            else label.textContent = '松手' + verb + (target.dataset.coordinate ? ' · ' + target.dataset.coordinate : '');
         }
         cancel = stop;
         window.addEventListener('pointermove', move, opts);

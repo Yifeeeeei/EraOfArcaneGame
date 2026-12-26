@@ -19,7 +19,6 @@ async def exercise(browser):
 
     async def select(number, requirement, count):
         await page.locator(f'.hand-card[data-card-number="{number}"]').click()
-        await page.get_by_role("menuitem", name="选择召唤位置", exact=True).click()
         await panel.wait_for()
         assert await panel.locator(".payment-cost").inner_text() == requirement
         assert await panel.locator(".pending-card").count() == count
@@ -101,8 +100,7 @@ async def exercise_entry(browser):
     await add(room, owner, "2321013", "equipment")
     await add(room, owner, "1321010", "graveyard")
     await add(room, owner, "2211001", "equipment")
-    await page.locator('[data-slot-lane="my-equipment"] .slot.occupied', has_text="人鱼之泪").click()
-    await page.get_by_role("menuitem", name=re.compile("绝技")).click()
+    await page.locator('[data-slot-lane="my-equipment"] .slot.occupied', has_text="人鱼之泪").locator('[data-command=ultimate]').click()
     await commit(page)
     await panel.locator(".pending-card", has_text="风暴奇美拉").click()
     await confirm.click()

@@ -57,7 +57,6 @@ async def check(browser):
 
     skill = page.locator(".my-board .slot", has_text="光之祝福")
     await skill.click(button="right")
-    await page.get_by_role("menuitem", name="放大查看").click()
     await page.wait_for_function("""() => {
         const img = document.querySelector('.card-detail-modal .card-img-large');
         return img?.naturalWidth && img.src.endsWith('/card-previews/output/3521014.webp') &&

@@ -36,10 +36,11 @@ const assert = (ok, why) => { if (!ok) throw Error(why); };
       await page.getByRole('button', {name:'确认行动',exact:true}).click();
     }
   }
-  async function menu(cardID, label, scope = '.my-board') {
+  async function playCard(cardID, scope = '.my-board') {
     const card = page.locator(`${scope} [data-instance-id="${cardID}"]`).first();
     await card.click();
-    await page.getByRole('menuitem', {name:label,exact:true}).click();
+    if (await page.locator('[data-placing-equipment]').count()) await page.locator('[data-placing-equipment]').click();
+    if (await page.locator('.sorcery-confirm').count()) await page.locator('.slot:has(.sorcery-confirm)').click();
   }
   try {
     await page.goto(base + '/');
@@ -111,19 +112,19 @@ const assert = (ok, why) => { if (!ok) throw Error(why); };
         await page.locator('[data-tutorial-continue]').click();
       }
       else if (a.action === 'mulligan') await page.locator('[data-tutorial-keep]').click();
-      else if (a.action === 'consume') await menu(d.instance_id,'消耗');
+      else if (a.action === 'consume') await playCard(d.instance_id);
       else if (a.action === 'summon') {
-        await menu(d.instance_id,'选择召唤位置','.hand-cards');
+        await playCard(d.instance_id,'.hand-cards');
         await page.locator(`.my-board .unit-cell[data-col="${d.col}"][data-row="${d.row}"]`).click();
         await reviewAndPay(d);
       } else if (a.action === 'equip') {
-        await menu(d.instance_id,'使用 / 装备','.hand-cards');
+        await playCard(d.instance_id,'.hand-cards');
         await reviewAndPay(d);
       } else if (a.action === 'learn_skill') {
         await page.locator(`.sp-card[data-instance-id="${d.instance_id}"]`).getByRole('button',{name:'学习',exact:true}).click();
         await reviewAndPay(d);
       } else if (a.action === 'cast_spell') {
-        await menu(d.instance_id,'施放');
+        await playCard(d.instance_id);
         await page.locator(`.opponent-board .unit-cell[data-col="${d.target_col}"][data-row="${d.target_row}"]`).click();
         await reviewAndPay(d);
       } else if (a.action === 'defend') {

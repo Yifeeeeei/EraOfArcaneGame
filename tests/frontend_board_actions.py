@@ -14,28 +14,39 @@ async def run():
         await add(room, seat, '2521007', 'equipment')
         await a.wait_for_function('window.__arcaneDebug.gameState.value.you.equipment[0]?.number==="2521007"')
         lion = a.locator('.my-board .unit-cell[data-col="0"][data-row="0"]')
-        consume = lion.locator('[data-command="consume"]')
+        assert not await a.locator('[data-command="consume"]').count()
         assert await lion.locator('.has-aura .field-load').count() == 2
-        assert await b.locator('.opponent-board .has-aura .field-load').count() == 2
+        enemy_lion = b.locator('.opponent-board .unit-cell[data-col="0"][data-row="0"]')
+        await enemy_lion.locator('.has-aura .field-load').nth(1).wait_for()
+        assert await enemy_lion.locator('.has-aura .field-load').count() == 2
         assert not await b.locator('.opponent-board [data-command]').count()
-        cast = a.locator('.my-board [data-command="cast"]')
-        assert await cast.is_disabled() and '缺' in await cast.get_attribute('title')
+        assert not await a.locator('[data-command="cast"]').count()
+        reserve = lion.locator('.field-reserve')
+        assert await reserve.locator('.field-load').count() == 2
+        cast = a.locator('[data-slot-lane="my-skills"] .slot.occupied').first
+        assert '缺' in await cast.get_attribute('title')
         for w, h in [(920, 760), (1366, 768), (1920, 1080)]:
             await a.set_viewport_size(dict(width=w, height=h))
             assert await a.locator('.my-board :is(.unit-cell,.slot).occupied').evaluate_all("""nodes=>nodes.every(node=>{
                 const r=node.getBoundingClientRect();
                 return !document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('[data-command]');
             })""")
-        await consume.click()
+        before = await reserve.bounding_box()
+        await lion.hover()
+        assert '消耗' in await lion.locator('.unit-img').get_attribute('title')
+        assert await reserve.bounding_box() == before
+        await lion.click()
         await commit(a)
         await a.wait_for_function('window.__arcaneDebug.gameState.value.you.units[0][0].is_horizontal')
-        assert await consume.is_disabled() and '横置' in await consume.get_attribute('title')
+        assert not await lion.locator('.unit-img').get_attribute('title')
+        assert await reserve.bounding_box() == before
         api('/api/test-room/elements', dict(room_id=room, player=seat, mode='set', elements={'光':5, '气':5, '无':5}))
         await a.wait_for_function('window.__arcaneDebug.gameState.value.you.elements["光"]===5')
         await cast.click()
         await a.locator('.opponent-board .spell-target').first.wait_for()
         assert not await a.locator('.my-board [data-command]').count()
-        await a.keyboard.press('Escape')
+        await a.locator('#decision').get_by_role('button',name='取消选择',exact=True).click()
+        assert not await a.locator('.spell-target, .context-menu, .card-detail-modal').count()
         ultimate = a.locator('[data-slot-lane="my-equipment"] [data-command="ultimate"]')
         await ultimate.click()
         await a.locator('.payment-token').first.wait_for()

@@ -38,7 +38,6 @@
             actions.push({ key, label, reason, title:card.name + ' · ' + title + (reason ? ' · ' + reason : '') });
         };
         if (ctx.show) {
-            if (zone === 'skill' && (card.can_attack || card.supports_attack || card.copies_spell)) add('cast','施放','施放');
             if (zone !== 'skill' && (card.current_attack > 0 || card.base_attack > 0)) add('attack','攻击','攻击');
             if (card.has_per_turn) {
                 const title = ctx.abilityLabel(card,'per_turn');
@@ -46,15 +45,13 @@
             }
             if (card.has_ultimate) add('ultimate','绝技',ctx.abilityLabel(card,'ultimate'));
         }
-        const tap = ctx.show && load.length > 0;
-        const reason = tap ? ctx.reason(card, 'consume') : '';
         const hint = ctx.limited ? ' · 首回合可取 ' + Math.ceil(load.reduce((sum,i)=>sum+i.value,0)/2) : '';
-        const title = card.name + ' · ' + (tap ? '消耗 · ' : '') + '负载 ' + loadText + hint + (reason ? ' · ' + reason : '');
+        const loadTitle = card.name + ' · 负载 ' + loadText + hint;
         // The emblem identifies a continuous source. Individual bonuses can depend on
         // the spell/target, so never infer a numeric bonus from a printed keyword.
         const aura = ctx.aura(card);
         if (!load.length && !actions.length && !aura) return null;
-        return { card, load, actions, tap, reason, title, aura };
+        return { card, load, loadTitle, actions, aura };
     }
 
     const component = {
@@ -79,11 +76,10 @@
                         [h('img',{src:i.icon,alt:i.name}), String(i.value)]));
                     if (v.load.length>3) icons.push(h('span',{class:'load-total'},
                         '负载'+v.load.reduce((sum,i)=>sum+i.value,0)));
-                    items.push(v.tap
-                        ? button('consume',v.title,v.reason,[h('span',{class:'tap-label'},'消耗'),...icons])
-                        : h('span',{class:'field-reserve','aria-label':v.title},icons));
+                    items.push(h('span',{class:'field-reserve',role:'img','aria-label':v.loadTitle},icons));
                 }
-                for (const a of v.actions) items.push(button(a.key,a.title,a.reason,a.label));
+                const commands = v.actions.map(a => button(a.key,a.title,a.reason,a.label));
+                if (commands.length) items.push(h('span',{class:'field-controls'},commands));
                 return h('span',{class:['board-commands',{'has-aura':v.aura,'many-elements':v.load.length>3}]},items);
             };
         }

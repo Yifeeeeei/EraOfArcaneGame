@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {index, cellKey, describe, squareCorner, spellLineup} = require('./board-choices.js');
+const {index, isOption, immediate, cellKey, describe, squareCorner, spellLineup} = require('./board-choices.js');
 
 test('payment choices share a visible unit anchor and retain distinct server values', () => {
     const life = {instance_id:'pay/a',source_instance_id:'host',load_element:'',current_life:1};
@@ -43,4 +43,23 @@ test('spell lineup shows declaration values by instance and excludes hidden card
         power_sources:[{instance_id:'boost',power:0},{instance_id:'main',power:7}]});
     assert.deepEqual(result,[{card:skill,main:true,power:7},{card:other,main:false,power:0}]);
     assert.deepEqual(spellLineup(null),[]);
+});
+
+test('a bonus is an option even when its source is on the field', () => {
+    const bonus = {instance_id:'bonus', zone:'choice',source_instance_id:'unit'};
+    assert.ok(isOption(bonus));
+    assert.equal(index({candidates:[bonus,{...bonus,zone:'element'}]},0,false).size,0);
+    const area = {...bonus,area_origin:{col:1,row:0},target_owner:0};
+    assert.ok(!isOption(area));
+    assert.ok(index({candidates:[area]},0,false).has(cellKey(0,2,0)));
+});
+
+test('only mandatory, explicitly marked single choices without a cost submit on click', () => {
+    const pick = {min_select:1,max_select:1,ui:{kind:'selection',immediate:true},candidates:[{instance_id:'a'}]};
+    assert.ok(immediate(pick));
+    for (const change of [{min_select:0},{max_select:2},{ui:{kind:'selection'}},
+        {ui:{...pick.ui,cancel_activation:true}}, {ui:{...pick.ui,kind:'allocation'}},
+        {candidates:[{payment_cost:{光:1}}]}, {candidates:[{load_element:''}]}]) {
+        assert.equal(immediate({...pick,...change}),false);
+    }
 });

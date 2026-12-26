@@ -29,9 +29,10 @@ fs.mkdirSync(out, { recursive: true });
     const lesson = window.__arcaneDebug?.gameState.value?.tutorial;
     return lesson?.lesson_id === id && lesson.index === index;
   }, [id, index]);
-  async function menu(id, label, scope = '.my-board') {
+  async function playCard(id, scope = '.my-board') {
     await page.locator(scope + ' ' + byID(id)).first().click();
-    await page.getByRole('menuitem', {name: label, exact: true}).click();
+    if (await page.locator('[data-placing-equipment]').count()) await page.locator('[data-placing-equipment]').click();
+    if (await page.locator('.sorcery-confirm').count()) await page.locator('.slot:has(.sorcery-confirm)').click();
   }
   async function submitIfNeeded(index) {
     // These decks spend a single element. Actions either submit immediately or
@@ -80,21 +81,21 @@ fs.mkdirSync(out, { recursive: true });
       case 'tutorial_continue':
         if (c.question) await answer(c);
         return page.locator('[data-tutorial-continue]').click();
-      case 'consume': return menu(d.instance_id, '消耗');
+      case 'consume': return playCard(d.instance_id);
       case 'summon':
-        await menu(d.instance_id, '选择召唤位置', '.hand-cards');
+        await playCard(d.instance_id, '.hand-cards');
         await page.locator(`.my-board .unit-cell[data-col="${d.col}"][data-row="${d.row}"]`).click();
         break;
       case 'equip':
-        await menu(d.instance_id, '使用 / 装备', '.hand-cards');
+        await playCard(d.instance_id, '.hand-cards');
         break;
       case 'learn_skill':
         await page.locator('.sp-card' + byID(d.instance_id)).getByRole('button', {name: '学习', exact: true}).click();
         break;
       case 'cast_spell':
-        await menu(d.instance_id, '施放');
+        await playCard(d.instance_id);
         for (const id of d.boost_ids || []) {
-          const boost = page.locator('.my-board ' + byID(id) + ' .boost-btn');
+          const boost = page.locator('.my-board ' + byID(id) + '[data-can-boost]');
           await boost.click();
           assert.equal(await boost.getAttribute('aria-pressed'), 'true');
         }

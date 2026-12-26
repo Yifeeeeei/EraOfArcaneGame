@@ -27,11 +27,17 @@ func (e *Engine) handleUseItem(playerID int, action ActionMessage) error {
 	if !card.Card.IsItem() {
 		return fmt.Errorf("card is not an item")
 	}
+	setCounter := boolFromData(action.Data, "set_counter")
+	if setCounter && (!isCounterTrapCard(card.Card.Number) || boolFromData(action.Data, "normal_use")) {
+		return fmt.Errorf("invalid counter placement mode")
+	}
 	if _, ok := cardBehavior(card).(SpellCopyBehavior); ok {
 		return e.handleCastSpell(playerID, action)
 	}
 	if isCounterTrapCard(card.Card.Number) {
-		if !counterAllowsNormalUse(card) {
+		// An explicit drop into the equipment zone already chose the mode.
+		// Clients that send neither flag keep the server-side choice.
+		if setCounter || !counterAllowsNormalUse(card) {
 			replaceID, _ := action.Data["replace_id"].(string)
 			return e.placeCounterTrap(playerID, card, handIdx, replaceID)
 		}

@@ -33,22 +33,25 @@ async def run():
   card=next(c for c in (await state(a))['you']['hand'] if c['number']=='2201103')
   await stage(a,'use_item',{'instance_id':card['instance_id']})
   assert (await state(a))['pending_action']['ui']['kind']=='allocation'
-  for _ in range(2): await a.locator('.field-picks').get_by_text('分配',exact=True).first.click()
-  assert await a.locator('.choice-submit').is_disabled()
-  await a.locator('.field-picks [aria-label$="增加分配"]').first.click()
-  assert await a.locator('.choice-submit').is_enabled()
-  assert await a.locator('.load-distribution input').evaluate_all('els=>els.reduce((s,e)=>s+Number(e.value),0)')==3
-  await a.get_by_role('button',name='确认选择',exact=True).click(); await commit(a)
+  for col in (0,2):
+   pick=a.locator(f'.opponent-board .unit-cell[data-col="{col}"][data-row="0"] [data-pick]')
+   assert '分配' in await pick.get_attribute('aria-label')
+   await pick.click()
+  assert await a.locator('.field-picks').evaluate_all('es=>es.length===2 && es.every(e=>!e.innerText.trim())')
+  confirm=a.locator('#decision .choice-submit')
+  assert await confirm.is_disabled()
+  await a.locator('#decision [aria-label$="增加分配"]').first.click()
+  assert await confirm.is_enabled()
+  assert await a.locator('#decision .load-distribution input').evaluate_all('els=>els.reduce((s,e)=>s+Number(e.value),0)')==3
+  await confirm.click(); await commit(a)
   await add(room,actor,'3411102','skill_slot')
   await stage(a,'end_turn',{})
   await b.wait_for_function('window.__arcaneDebug.gameState.value.pending_action?.type==="blood_sand_array_payment"')
-  life=b.locator('.my-board [data-pick]:visible').filter(has_text='血')
-  if not await life.count():
-   await b.locator('.my-board [data-expand]:visible').first.click()
-   life=b.locator('.choice-guide button').filter(has_text='血')
-  await life.first.click()
-  await b.locator('.choice-submit').click(); await commit(b)
+  await b.locator('.my-board .unit-cell[data-col="1"][data-row="1"] [data-expand]').click()
+  await b.locator('#decision .target-options button').filter(has_text='血').click()
+  await b.locator('#decision .choice-submit').click(); await commit(b)
   assert not (await state(b)).get('pending_action')
+  assert (await state(b))['you']['hero']['current_life']==5
   assert not errors,errors
   print('PASS primitives: load redistribution, deck top/bottom ordering, exact damage allocation, resource modes and two-player payment handoff')
   await browser.close()

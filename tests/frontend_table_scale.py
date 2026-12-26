@@ -62,14 +62,12 @@ async def check(browser):
             for k in ("hero", "side", "header", "hand", "cell", "row", "table"):
                 assert abs(metrics[k] / reference[k] - w / 1920) < .04, (k, metrics, reference)
         await skill.click(button="right")
-        menu = await page.locator(".context-menu").bounding_box()
-        assert menu and menu["x"] >= 0 and menu["y"] >= 0
-        assert menu["x"]+menu["width"] <= w and menu["y"]+menu["height"] <= h
+        assert not await page.locator(".context-menu").count()
+        modal = await page.get_by_role("dialog", name="冰锥术", exact=True).bounding_box()
+        assert modal and modal["x"] >= 0 and modal["y"] >= 0
+        assert modal["x"]+modal["width"] <= w and modal["y"]+modal["height"] <= h
         if w in (2560, 3840):
-            await page.get_by_role("menuitem", name="放大查看").click()
-            modal = await page.locator(".card-detail-modal").bounding_box()
             assert modal["width"] >= 720 * min(w / 1920, h / 990)
-            assert modal["y"] >= 0 and modal["y"] + modal["height"] <= h
         await page.keyboard.press("Escape")
     assert not errors, errors
     for client in pages:

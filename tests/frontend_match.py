@@ -69,8 +69,10 @@ async def start(browser, from_workbench=False, init_script=None):
 async def add(room,player,num,zone,**kwargs):
     api('/api/test-room/add-card',dict(room_id=room,player=player,card_number=num,zone=zone,count=1,**kwargs))
 async def select_cast(page, name):
-    await page.locator('.my-board .slot').filter(has=page.get_by_text(name,exact=True)).click()
-    await page.get_by_role('menuitem',name='施放',exact=True).click()
+    slot = page.locator('.my-board .slot').filter(has=page.get_by_text(name,exact=True))
+    await slot.click()
+    if await slot.locator('.sorcery-confirm').count():
+        await slot.click()
 async def watch_slot_placements(page):
     await page.evaluate("""() => {
         window.__slotPlacements = [];
@@ -138,7 +140,6 @@ async def main():
     actor=(await state(pages[0]))['current_turn']; a=pages[actor]; b=pages[1-actor]
     # Consume is selected on the actual battlefield and confirmed in the workspace.
     await a.locator('.my-board .unit-img').first.click()
-    await a.locator('.context-menu').get_by_role('menuitem',name='消耗',exact=True).click()
     if await a.get_by_role('button',name='确认消耗',exact=True).count():
         await a.locator('.payment-token').first.click(); await a.get_by_role('button',name='确认消耗',exact=True).click()
     await commit(a)
@@ -193,8 +194,7 @@ async def main():
         await a.wait_for_function('window.__arcaneDebug.gameState.value.phase === "main"')
     api('/api/test-room/elements',dict(room_id=room,player=actor,mode='set',elements={'暗':30,'无':30}))
     # The hero arrives in both the hero summary and the unit grid, with the same instance ID.
-    await a.locator('.my-board .slot').filter(has=a.get_by_text('鲜血盛宴',exact=True)).click()
-    await a.get_by_role('menuitem',name='绑定',exact=True).click()
+    await a.locator('.my-board .slot').filter(has=a.get_by_text('鲜血盛宴',exact=True)).get_by_role('button', name='绑定').click()
     await commit(a)
     await a.locator('.my-board .unit-cell [data-pick]').click()
     await a.get_by_role('button',name='确认选择',exact=True).click()
@@ -222,7 +222,7 @@ async def main():
     # Equip via the hand menu, leaving the occupied weapon in the first slot.
     await add(room,actor,'2621105','hand')
     await a.locator('.hand-card[data-card-number="2621105"]').click()
-    await a.get_by_role('menuitem',name='使用 / 装备',exact=True).click()
+    await a.locator('[data-placing-equipment]').click()
     await payment(a); await commit(a)
     equipment_index=next(i for i,c in enumerate((await state(a))['you']['equipment']) if c and c['number']=='2621105')
     await check_slot_placement(slot_views,'equipment',equipment_index)
@@ -286,8 +286,8 @@ async def main():
     api('/api/test-room/elements',dict(room_id=room,player=actor,mode='set',elements={e:30 for e in ['火','水','气','地','光','暗','无']}))
     await a.wait_for_function('window.__arcaneDebug.gameState.value.you.elements["暗"] === 30')
     await select_cast(a, '红月')
-    await a.get_by_role('button',name='准备施放',exact=True).click()
-    await payment(a); await commit(a)
+    await payment(a)
+    await a.wait_for_function('window.__arcaneDebug.gameState.value.pending_action?.type === "scarlet_wings_red_moon_damage"')
     pa=(await state(a))['pending_action']; first=pa['decision_id']; assert pa['type']=='scarlet_wings_red_moon_damage'
     assert (await state(b)).get('pending_action') is None
     await a.screenshot(path=str(OUT/'choice-desktop.png'),full_page=True)

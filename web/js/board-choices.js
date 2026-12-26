@@ -9,6 +9,18 @@
         if (![center.col-origin.col,center.row-origin.row].every(n=>n===0 || n===1)) return null;
         return {col:2*origin.col + 1-center.col, row:2*origin.row + 1-center.row};
     }
+    function isOption(c) {
+        return !c.area_origin && (c.zone === 'choice' || c.zone === 'element');
+    }
+    function immediate(action) {
+        const ui = action?.ui;
+        return ui?.kind === 'selection' && ui.immediate === true &&
+            action.min_select === 1 && action.max_select === 1 &&
+            !ui.cancel_activation && !ui.life_payment && !ui.marker_cost_life &&
+            !action.can_overexert && !action.cost && !action.cost_options && !action.context?.payment_available &&
+            !!action.candidates?.length && action.candidates.every(c =>
+                !c.payment_cost && !c.payment_cost_options && !c.preview_cost && c.load_element == null);
+    }
     function index(action, seat, team) {
         const groups = new Map();
         if (!action || (action.ui?.kind && !['selection','allocation','load_distribution'].includes(action.ui.kind))) return groups;
@@ -22,8 +34,12 @@
                 const col = p?.col ?? p?.Col, row = p?.row ?? p?.Row;
                 if (!Number.isInteger(owner) || owner < 0 || ![col,row].every(n=>Number.isInteger(n) && n>=0 && n<=2)) continue;
                 key = cellKey(owner, col, row);
-            } else if (c.source_instance_id) key = c.source_instance_id;
-            else if (!['choice','deck','graveyard','exile','element','player'].includes(c.zone)) key = c.instance_id;
+            } else {
+                // An option can refer to the card that offered it. That does
+                // not turn its source into a target.
+                if (isOption(c) || ['deck','graveyard','exile','player'].includes(c.zone)) continue;
+                key = c.source_instance_id || c.instance_id;
+            }
             if (!key) continue;
             if (!groups.has(key)) groups.set(key, []);
             groups.get(key).push(c);
@@ -56,7 +72,7 @@
             return {card, main:i===0, power:Number.isFinite(power) && power>=0 ? power : null};
         }).filter(item=>item.card && !item.card.is_hidden && !item.card.hidden);
     }
-    const api = {index, cellKey, describe, squareCorner, spellLineup};
+    const api = {index, isOption, immediate, cellKey, describe, squareCorner, spellLineup};
     if (typeof module !== 'undefined') module.exports = api;
     else root.ArcaneBoardChoices = api;
 })(globalThis);

@@ -14,11 +14,9 @@ async def exercise(browser):
     for col, number in enumerate(('1421101', '1421102', '1421005')):
         await add(room, owner, number, 'unit', col=col, row=0)
     await a.locator('.my-board .unit-cell[data-col="2"][data-row="0"] .unit-img').click()
-    await a.get_by_role('menuitem', name='消耗', exact=True).click()
     await commit(a)
     await add(room, owner, '2421105', 'hand')
     await a.locator('.hand-card[data-card-number="2421105"]').click()
-    await a.get_by_role('menuitem', name='使用 / 装备', exact=True).click()
     await payment(a)
     await commit(a)
     choices = a.locator('.pending-card:visible')

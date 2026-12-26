@@ -1,4 +1,4 @@
-"""Exercise both mouse buttons without bypassing real selections or turn ownership."""
+"""Exercise play, cancellation and inspection without bypassing turn ownership."""
 import asyncio
 import os
 from urllib.parse import urlencode
@@ -7,16 +7,13 @@ from playwright.async_api import async_playwright
 from frontend_match import BASE, add, api, commit, payment, start, state
 
 
-async def same_menu(page, card, expected="放大查看"):
+async def check_detail(page, card, name, button="right"):
     revision = (await state(page))["revision"]
-    commands = []
-    for mouse in ("left", "right"):
-        await card.click(button=mouse)
-        await page.get_by_role("menuitem", name=expected, exact=True).wait_for()
-        commands.append(await page.get_by_role("menuitem").all_text_contents())
-        await page.keyboard.press("Escape")
-        await page.get_by_role("menu").wait_for(state="hidden")
-    assert commands[0] == commands[1], commands
+    await card.click(button=button)
+    await page.get_by_role("dialog", name=name, exact=True).wait_for()
+    assert not await page.locator(".context-menu").count()
+    await page.keyboard.press("Escape")
+    await page.locator(".card-detail-modal").wait_for(state="hidden")
     assert (await state(page))["revision"] == revision
 
 
@@ -38,48 +35,66 @@ async def check(browser):
     await add(room, actor, "3221002", "skill_slot")
     await add(room, actor, "3221003", "skill_slot")
     await add(room, actor, "3601101", "skill_slot")
+    await add(room, actor, "3021003", "skill_slot")
     await add(room, actor, "2621101", "equipment")
     await add(room, actor, "2021018", "hand")
     await add(room, 1 - actor, "3221106", "skill_slot")
     await a.wait_for_function("window.__arcaneDebug.gameState.value.opponent.skills.some(c => c?.number === '3221106')")
 
     main = a.locator(".my-board .slot", has_text="冰锥术")
-    await same_menu(a, main, "施放")
-    await same_menu(a, a.locator('.my-board [data-slot-lane="my-equipment"] .slot.occupied').first)
-    await same_menu(a, a.locator(".my-board .unit-img").first)
+    await main.click(button="middle")
+    assert not await a.locator(".card-detail-modal,.context-menu,.spell-target").count()
+    await check_detail(a, main, "冰锥术")
+    gear = a.locator('.my-board [data-slot-lane="my-equipment"] .slot.occupied').first
+    await check_detail(a, gear, "黑松木魔杖")
+    assert not await gear.locator('[data-command="consume"]').count()
+    await gear.click()
+    await a.wait_for_function("window.__arcaneDebug.gameState.value.you.equipment[0].is_horizontal")
+    assert (await state(a))["you"]["elements"]["暗"] == 31
+    await check_detail(a, gear, "黑松木魔杖", button="left")
+    await check_detail(a, a.locator(".my-board .unit-img").first, (await state(a))["you"]["hero"]["name"])
     await a.locator(".dock-tabs").get_by_text("技能池", exact=True).click()
-    await same_menu(a, a.locator(".sp-card").first, "学习技能")
+    pool_card = a.locator(".sp-card").first
+    await check_detail(a, pool_card, await pool_card.locator(".sp-name").inner_text())
     await a.locator(".dock-tabs button").first.click()
     trap = a.locator('.hand-card[data-card-number="2021018"]')
     await trap.focus()
-    await same_menu(a, trap, "使用 / 装备")
-    await trap.click(button="right")
-    await a.get_by_role("menuitem", name="使用 / 装备").click()
+    await check_detail(a, trap, "奥术符文")
+    await trap.click()
+    await a.locator('[data-slot-lane="my-equipment"] .slot:not(.occupied)').first.click()
     hidden = b.locator(".opponent-board .set-card-back")
-    await hidden.click(button="right")
-    assert not await b.locator(".card-detail-modal,.context-menu").count()
+    for button in ("left", "middle", "right"):
+        await hidden.click(button=button)
+        assert not await b.locator(".card-detail-modal,.context-menu").count()
 
     # Binding and its target selection require two deliberate gestures.
-    await a.locator(".my-board .slot", has_text="鲜血盛宴").click(button="right")
-    await a.get_by_role("menuitem", name="绑定", exact=True).click()
+    await a.locator(".my-board .slot", has_text="鲜血盛宴").locator('[data-command="per_turn"]').click()
     await commit(a)
     cue = a.locator("#decision.decision-needed [data-decision-cue]")
     await cue.wait_for()
     assert not await b.locator(".decision-needed").count()
-    # Use the optional list here to exercise its inspection menu.
+    # Inspecting a pending target keeps it selected. The list controls still work.
     await a.get_by_role("button",name="从列表选择").click()
     candidate = a.locator(".pending-candidates .pending-card").first
-    await candidate.click(button="right")
-    assert await a.get_by_role("menuitem").all_text_contents() == ["放大查看"]
+    await candidate.click()
+    assert await candidate.get_attribute("aria-pressed") == "true"
+    await check_detail(a, candidate, (await state(a))["you"]["hero"]["name"])
+    assert await candidate.get_attribute("aria-pressed") == "true"
     await a.keyboard.press("Escape")
+    assert await candidate.get_attribute("aria-pressed") == "true"
+    await a.locator("#decision").get_by_role("button", name="取消选择", exact=True).click()
+    assert not await a.locator(".context-menu").count()
     assert not await a.locator(".pending-card.selected").count()
+    await a.locator("#decision").get_by_role("button", name="收起列表", exact=True).click()
+    assert not await candidate.count()
+    await a.get_by_role("button",name="从列表选择").click()
     await candidate.click()
     await a.get_by_role("button", name="确认选择", exact=True).click()
     await payment(a)
     await commit(a)
     lane = a.locator('[data-slot-lane="my-skills"]')
     await lane.get_by_role("button", name="下一页").click()
-    await same_menu(a, lane.locator(".slot.occupied").first)
+    await check_detail(a, lane.locator(".slot.occupied").first, "鲜血盛宴")
     await lane.get_by_role("button", name="上一页").click()
 
     watcher = await browser.new_page(ignore_https_errors=True)
@@ -91,22 +106,60 @@ async def check(browser):
     assert not await watcher.locator(".context-menu,.decision-needed").count()
     await watcher.keyboard.press("Escape")
 
+    # The first click arms a targetless sorcery. Canceling it cannot spend a use.
+    sorcery = lane.locator(".slot", has_text="冥想")
+    before = (await state(a))["you"]["elements"]["无"]
     await a.evaluate("window.__sent=[]")
-    await main.click(button="right")
-    await a.get_by_role("menuitem", name="施放", exact=True).click()
-    assert not await cue.count()  # the next input is on the battlefield
-    await lane.locator(".slot:has(.boost-btn)").first.click(button="right")
+    assert not await lane.locator('[data-command="cast"]').count()
+    await sorcery.click()
+    assert await sorcery.locator(".sorcery-confirm").is_visible()
+    assert not await a.locator(".context-menu,.card-detail-modal").count()
+    await check_detail(a, sorcery, "冥想")
+    assert await sorcery.locator(".sorcery-confirm").is_visible()
+    await a.locator("#decision").get_by_role("button", name="取消选择", exact=True).click()
+    assert not await a.locator(".context-menu,.card-detail-modal,.sorcery-confirm").count()
+    assert not await a.evaluate("window.__sent.some(m => m.action === 'cast_spell')")
+    await sorcery.click()
+    assert await sorcery.locator(".sorcery-confirm").is_visible()
+    assert not await a.evaluate("window.__sent.some(m => m.action === 'cast_spell')")
+    await sorcery.click()
+    await a.wait_for_function("n => window.__arcaneDebug.gameState.value.you.elements['无'] === n + 1", arg=before)
+    assert await a.evaluate("window.__sent.filter(m => m.action === 'cast_spell').length") == 1
+    assert not await a.locator(".action-review").count()
+    await sorcery.click()
+    await a.get_by_role("dialog", name="冥想", exact=True).wait_for()
+    await a.keyboard.press("Escape")
+
+    # Inspecting a target does not change the selected spell or its boosts.
+    await a.evaluate("window.__sent=[]")
     total = a.locator('[data-attack-summary="power"] strong')
-    assert await total.inner_text() == "3"
-    await a.get_by_role("menuitem", name="强化", exact=True).click()
-    assert await total.inner_text() == "8"
     enemy = a.locator(".opponent-board .unit-img").first
-    await enemy.click(button="right")
-    await a.locator(".card-detail-modal").wait_for()
+    boost = lane.locator(".slot", has_text="激冻寒流")
+    await main.click()
+    assert not await cue.count()  # the next input is on the battlefield
+    assert await total.inner_text() == "3"
+    await boost.click()
+    assert await total.inner_text() == "8"
+    await check_detail(a, enemy, await enemy.get_attribute("alt"))
+    assert await total.inner_text() == "8"
+    assert await main.get_attribute("data-spell-role") == "主攻"
+    assert await boost.get_attribute("data-spell-role") == "强化"
+    assert await a.locator(".opponent-board .spell-target").count()
+    await enemy.click(button="middle")
     await a.keyboard.press("Escape")
     assert await total.inner_text() == "8"
+    assert await a.locator(".opponent-board .spell-target").count()
+    assert not await a.locator(".card-detail-modal,.context-menu").count()
+    await a.locator("#decision").get_by_role("button", name="取消选择", exact=True).click()
+    assert not await a.locator(".card-detail-modal,.context-menu,.spell-target").count()
+    assert not await total.count()
     assert not await a.evaluate("window.__sent.some(m => m.action === 'cast_spell')")
+    await main.click()
+    assert await total.inner_text() == "3"
+    await boost.click()
+    assert await total.inner_text() == "8"
     await enemy.click()
+    assert not await a.locator(".card-detail-modal,.context-menu").count()
     if await a.evaluate("!!window.__arcaneDebug.paymentRequest.value"):
         assert await cue.inner_text() == "支付费用"
     await payment(a)
@@ -140,16 +193,25 @@ async def check(browser):
     assert await panel.evaluate("el => getComputedStyle(el).borderTopColor") == "rgb(255, 209, 125)"
     assert not await a.locator(".decision-needed,.decision-attention").count()
     defense = b.locator(".my-board .slot.occupied").first
-    await defense.click(button="right")
-    assert await b.get_by_role("menuitem").all_text_contents() == ["放大查看"]
+    await check_detail(b, defense, "暗流涌动")
+    assert not await b.evaluate("window.__arcaneDebug.defenseSelected.value.length")
+    # In a defense window, the same left click selects a spell instead of inspecting it.
+    await defense.click()
+    assert await defense.get_attribute("data-defense-role") == "主防"
+    assert not await b.locator(".card-detail-modal,.context-menu").count()
+    await check_detail(b, defense, "暗流涌动")
+    assert await defense.get_attribute("data-defense-role") == "主防"
     await b.keyboard.press("Escape")
+    assert await defense.get_attribute("data-defense-role") == "主防"
+    await panel.get_by_role("button", name="取消选择", exact=True).click()
+    assert not await b.locator(".card-detail-modal,.context-menu").count()
     assert not await b.evaluate("window.__arcaneDebug.defenseSelected.value.length")
     await b.get_by_role("button", name="不防御", exact=True).click()
     await b.locator(".decision-needed").first.wait_for(state="hidden")
     assert not await b.locator(".decision-attention").count()
     assert await b.locator('.mobile-jump a[href="#decision"]').inner_text() == "决策"
     assert not errors, errors
-    print("PASS menu parity, binding, hidden cards, spectator, boosts, targeting and mobile defense")
+    print("PASS direct consumption, right-click inspection, side-panel cancellation, binding, private cards, sorceries, targeting and mobile defense")
 
 
 async def run():

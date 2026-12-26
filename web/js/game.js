@@ -237,27 +237,20 @@
                     const items=props.items;
                     if (!items?.length) return null;
                     const h=Vue.h;
-                    const button=(text, click, attrs)=>h('span',{
-                        role:'button',tabindex:0,...attrs,
-                        onClick:e=>{e.stopPropagation();e.preventDefault();click();},
-                        onKeydown:e=>{e.stopPropagation();if(e.key==='Enter'||e.key===' '){e.preventDefault();click();}}
-                    },text);
-                    const multi=items.length>1;
-                    const children=items.map(item=>button(item.label,()=>emit('pick',item),{
-                        'data-pick':'','aria-label':item.square ? item.title : item.title+' · '+item.label,
-                        'aria-pressed':!!item.selected, onFocus:item.preview, onMouseenter:item.preview,
+                    const item=items[0], multi=items.length>1;
+                    const choose=()=>multi ? emit('expand',items) : emit('pick',item);
+                    const chosen=items.some(i=>i.selected);
+                    // The whole card is one hit area. Keep the action name for
+                    // keyboard and screen-reader users without covering the art.
+                    return h('span',{class:'field-picks'},[h('span',{
+                        role:'button',tabindex:0,[multi?'data-expand':'data-pick']:'',
+                        'aria-label':multi ? item.title+' · 选择用法' : item.square ? item.title : item.title+' · '+item.label,
+                        'aria-pressed':chosen, class:{chosen,react:!!item.reaction},
+                        onFocus:item.preview, onMouseenter:item.preview,
                         onBlur:item.clearPreview, onMouseleave:item.clearPreview,
-                        class:{danger:item.danger,chosen:item.selected,react:!!item.reaction}
-                    }));
-                    if (!multi && items[0].amount != null) {
-                        const adjust = (delta,label) => button(delta>0?'＋':'−',()=>emit('pick',{...items[0],delta}),
-                            {'aria-label':items[0].title+' · '+label});
-                        children.unshift(adjust(-1,'减少分配'));
-                        children.push(adjust(1,'增加分配'));
-                    }
-                    if (multi) children.push(button(items.find(i=>i.selected)?.label || '选项 ×'+items.length,
-                        ()=>emit('expand',items),{'data-expand':'','aria-label':items[0].title+' · 展开选项'}));
-                    return h('span',{class:['field-picks',{multi,many:items.length>2}]},children);
+                        onClick:e=>{e.stopPropagation();e.preventDefault();choose();},
+                        onKeydown:e=>{e.stopPropagation();if(e.key==='Enter'||e.key===' '){e.preventDefault();choose();}}
+                    })]);
                 };
             }
         }, CostIcons, CardKeywordNotes: ArcaneCardKeywords.component, TutorialGuide: ArcaneTutorial.component },
@@ -466,6 +459,7 @@
             const selectedHandCard = ref(null);
             const selectedAttacker = ref(null);
             const selectedSkill = ref(null);
+            const armedSorcery = ref('');
             const rainbowMarkers = ref({});
             const lightMarkers = computed(() => rainbowMarkers.value.光 || 0);
             const markerChoices = computed(() => {
@@ -554,7 +548,6 @@
                 });
             }, { flush: 'post' });
             const fanPreviewID = ref('');
-            const selectedBattleID = ref('');
             function reloadMatch() { window.location.reload(); }
             // Pasting the private link over the same room's public address only
             // changes the fragment. Re-run entry handling to claim the seat.
@@ -988,11 +981,32 @@
                 return { '--fan-index': index, '--fan-angle': tilt * (fanRack.value.dense ? 5 : 8) + 'deg', '--fan-rise': tilt * tilt * 8 + 'px' };
             }
             const fanPreviewCard = computed(() => myHand.value.find(c => c.instance_id === fanPreviewID.value) || null);
-            const selectedBattleCard = computed(() => allMyFieldCards().find(c => c.instance_id === selectedBattleID.value) || null);
             const showFanPreview = computed(() => workspaceMode.value === 'idle' && !!fanPreviewCard.value && !hasActiveTargeting.value && !selectedHandCard.value && !selectedSkill.value && !selectedAttacker.value);
             function previewHand(card) { fanPreviewID.value = card.instance_id; previewCard(card); }
             function changeFanPage(delta) { fanPage.value = Math.max(0, Math.min(fanPageCount.value - 1, currentFanPage.value + delta)); }
-            function activateFanCard(card) { if (replayMode) return showCardDetail(card); fanPreviewID.value = ''; selectedBattleID.value = ''; selectHandCard(card); }
+            function activateFanCard(card, event, pool = false) {
+                if (!canOpenCardActions.value || replayMode || restoreWaiting.value) return showCardDetail(card);
+                if (selectedMainSpell.value || selectedAttacker.value) {
+                    if (!pool && canBoostWith(card)) return toggleBoostSkill(card);
+                    return showCardDetail(card);
+                }
+                if (pool) {
+                    if (canLearnSkill(card)) {
+                        clearSelection();
+                        return learnSkill(card);
+                    }
+                    if (tutorial.value) return showCardDetail(card);
+                    const cost = learnCost(card);
+                    return ArcaneUI.toast(canPayCost(cost) ? '没有可替代的技能' : missingCostText(cost));
+                }
+                if (card.type === '技能' || (tutorial.value && !canPlayHandCard(card))) return showCardDetail(card);
+                if (selectedHandCard.value?.instance_id === card.instance_id) return clearSelection();
+                if (card.can_normal_counter_use && canSetCounterCard(card) && canPayCost(playCost(card))) {
+                    clearSelection();
+                    return showCardContextMenu(event, card, 'hand_modes');
+                }
+                selectHandCard(card);
+            }
             async function navigateFan(event, card) {
                 if (event.key === 'Escape') { fanPreviewID.value = ''; return; }
                 if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
@@ -1043,10 +1057,19 @@
                 gameState.value?.phase === 'main' && !actionBusy.value && !consumeSequence.value && workspaceMode.value === 'idle');
             const canActWithDetail = computed(() => {
                 const id = detailCard.value?.instance_id;
-                if (!id || !canOpenCardActions.value || selectedMainSpell.value || selectedAttacker.value || pileView.value) return false;
+                if (!id || !canOpenCardActions.value || selectedMainSpell.value || armedSorcery.value || selectedHandCard.value || selectedAttacker.value || pileView.value) return false;
                 return [...allMyFieldCards(), ...allMySkills.value, ...(myState.value.terrain || []).flat()]
                     .some(card => card?.instance_id === id);
             });
+            const detailFieldCard = computed(() => canActWithDetail.value &&
+                allMyFieldCards().find(card => card.instance_id === detailCard.value.instance_id));
+            function useDetailFieldAction(action) {
+                const card = detailFieldCard.value;
+                if (!card || commandReason(card,action)) return;
+                detailCard.value = null;
+                if (action === 'consume') consumeCard(card);
+                else if (action === 'attack') selectAttacker(card);
+            }
             const opponentBoundSkills = computed(() => ArcaneBattlePresentation.boundSkillEntries(opponent.value).map(entry => entry.card));
             const mySkillPageIndex = ref(0), myEquipmentPageIndex = ref(0), opponentSkillPageIndex = ref(0), opponentEquipmentPageIndex = ref(0);
             const mySkillPages = computed(() => ArcaneBattlePresentation.slotPages(mySkills.value, mySkillSlotCount.value, allMyBoundSkills.value));
@@ -1149,7 +1172,11 @@
                 const mode = workspaceMode.value;
                 if (mode === 'defense') return ownsDefenseWindow.value ? '选择防御' : '';
                 if (mode === 'scroll_consume' && selectedSpellScrollConsumeId.value) return '';
-                if (mode === 'pending') return pendingAction.value?.ui?.kind === 'trigger_order' ? '排列顺序' : '请做选择';
+                if (mode === 'pending') {
+                    if (optionDecision.value && pendingAction.value.max_select === 1) return '选择一项';
+                    if (fieldDecision.value) return '选择目标';
+                    return pendingAction.value?.ui?.kind === 'trigger_order' ? '排列顺序' : '请做选择';
+                }
                 if (mode === 'idle') {
                     if (teamReactions.value.length) return '可响应';
                     if (selectedMainSpell.value && !skillNeedsTarget(selectedMainSpell.value)) return '准备施放';
@@ -1157,7 +1184,7 @@
                 }
                 return decisionLabels[mode] || '';
             });
-            const showInspector = computed(() => workspaceMode.value === 'idle' && !spellBrief.value && !decisionCue.value && !selectedHandCard.value && !selectedItemSpellScroll.value && !selectedSkill.value && !selectedAttacker.value && !decisionError.value);
+            const showInspector = computed(() => workspaceMode.value === 'idle' && !spellBrief.value && !decisionCue.value && !armedSorcery.value && !selectedHandCard.value && !selectedItemSpellScroll.value && !selectedSkill.value && !selectedAttacker.value && !decisionError.value);
             const activePreviewCard = computed(() =>
                 recentDiscardCard.value ||
                 hoverCard.value ||
@@ -1419,8 +1446,8 @@
             }
 
             function clearSelection() {
+                armedSorcery.value = '';
                 squareAreaRequest.value = null;
-                selectedBattleID.value = '';
                 fanPreviewID.value = '';
                 rainbowMarkers.value = {};
                 selectedHandCard.value = null;
@@ -1670,32 +1697,14 @@
             const contextMenu = ref({ show: false, x: 0, y: 0, card: null, source: '' });
 
             const menuItems = computed(() => {
-                const c = contextMenu.value.card, source = contextMenu.value.source;
-                if (!c || c.is_hidden || c.hidden) return [];
-                const items = [{id:'detail', label:'放大查看'}];
-                if (source === 'interaction' || !canOpenCardActions.value) return items;
-                if (selectedMainSpell.value || selectedAttacker.value) {
-                    if ((source === 'skill' || source === 'hand') && canBoostWith(c)) {
-                        items.push({id:'boost', label:selectedBoostSkills.value.includes(c.instance_id) ? '取消强化' : '强化'});
-                    }
-                    return items;
-                }
-                if (source === 'hand') { if (canPlayHandCard(c)) items.push({id:'use',label:c.type === '伙伴' ? '选择召唤位置' : '使用 / 装备'}); }
-                if (source === 'skill_pool' && canLearnSkill(c)) items.push({id:'learn',label:'学习技能'});
-                if (source === 'field' || source === 'skill') {
-                    if (source === 'field' && canConsumeUnit(c)) items.push({id:'consume',label:consumeActionLabel(c)});
-                    if (source === 'field' && canAttackWith(c)) items.push({id:'attack',label:'攻击'});
-                    if (canCastSkill(c)) items.push({id:'cast',label:'施放'});
-                    if (canUsePerTurn(c)) items.push({id:'per_turn',label:abilityLabel(c,'per_turn')});
-                    if (canUseUltimate(c)) items.push({id:'ultimate',label:abilityLabel(c,'ultimate')});
-                }
+                const {card, source} = contextMenu.value;
+                if (source !== 'hand_modes' || !canOpenCardActions.value || !card?.can_normal_counter_use || !canPlayHandCard(card)) return [];
+                const items = [];
+                if (canPayCost(playCost(card))) items.push({id:'normal', label:'立即使用', cost:playCost(card)});
+                if (canSetCounterCard(card)) items.push({id:'set', label:'免费盖放'});
                 return items;
             });
             let menuAnchor = null;
-            function openBoardCardMenu(event, owner, card, source) {
-                if (isSpectator || owner !== mySlot.value || card?.is_terrain) showCardDetail(card);
-                else showCardContextMenu(event, card, source);
-            }
             async function showCardContextMenu(event, card, source) {
                 if (!card || card.is_hidden || card.hidden) return;
                 if (replayMode) return showCardDetail(card);
@@ -1733,12 +1742,12 @@
                 return labels;
             }
 
-            function showInteractionCardContextMenu(event) {
+            function inspectDefenseCard(event) {
                 const cardEl = event.target.closest('[data-instance-id]');
                 if (!cardEl || !event.currentTarget.contains(cardEl)) return;
                 const card = defenseCardById(cardEl.dataset.instanceId || '');
                 if (!card) return;
-                showCardContextMenu(event, card, 'interaction');
+                showCardDetail(card);
             }
 
             function hideContextMenu() {
@@ -1746,46 +1755,10 @@
             }
 
             function contextMenuAction(action) {
-                const card = contextMenu.value.card;
-                const source = contextMenu.value.source;
-                if (!card) return;
-
-                switch (action) {
-                    case 'consume': consumeCard(card); break;
-                    case 'attack': selectAttacker(card); break;
-                    case 'cast': selectSkillToCast(card); break;
-                    case 'boost': toggleBoostSkill(card); break;
-                    case 'per_turn': useAbility(card, 'per_turn'); break;
-                    case 'ultimate': useAbility(card, 'ultimate'); break;
-                    case 'detail':
-                        showCardDetail(card);
-                        break;
-                    case 'learn':
-                        if (source === 'skill_pool') {
-                            learnSkill(card);
-                        }
-                        break;
-                    case 'use':
-                        if (source === 'hand') {
-                            if (canPrepareHandScroll(card)) {
-                                selectSpellScrollToCast(card);
-                            } else if (isConsumable(card)) {
-                                selectedHandCard.value = null;
-                                if (card.is_counter_trap) {
-                                    setCounterCard(card);
-                                } else {
-                                    sendPaidAction('use_item', { instance_id: card.instance_id }, playCost(card), `使用 ${card.name}`, () => addLog(`使用 ${card.name}`));
-                                }
-                            } else if (card.type === '道具' && !card.is_terrain) {
-                                selectedHandCard.value = null;
-                                equipCard(card);
-                            } else {
-                                selectHandCard(card);
-                            }
-                        }
-                        break;
-                }
+                if (!menuItems.value.some(item => item.id === action)) return;
+                const {card} = contextMenu.value;
                 hideContextMenu();
+                selectHandCard(card, action);
             }
 
             let nextRequestID = 1;
@@ -1863,7 +1836,7 @@
                     !!card.is_spell_scroll;
             }
             function isEquippableItem(card) {
-                return !!card && card.type === '道具' && !card.is_terrain && !isConsumable(card);
+                return !!card && card.type === '道具' && card.is_equipment !== false && !card.is_terrain && !isConsumable(card);
             }
             function hasEmptyEquipmentSlot() {
                 return myEquipment.value.some(equipment => !equipment);
@@ -1885,17 +1858,17 @@
                 return myEquipment.value.filter(equipment => equipment && equipmentSubtype(equipment) === subtype);
             }
             function canSetCounterCard(card) {
-                return !!card && card.is_counter_trap && isMyTurn.value && gameState.value.phase === 'main' && (card.can_place_without_replacement || replaceableEquipmentForCard(card).length > 0 || (card.can_normal_counter_use && canPayCost(playCost(card))));
+                return !!card?.is_counter_trap && isMyTurn.value && gameState.value.phase === 'main' &&
+                    (card.can_place_without_replacement || replaceableEquipmentForCard(card).length > 0);
             }
             function setCounterCard(card) {
-                if (!canSetCounterCard(card)) {
-                    addLog(hasEmptyEquipmentSlot() ? `${card.name} 无法盖放` : `${card.name} 无法盖放，装备区已满`);
+                if (!canSetCounterCard(card)) return;
+                selectedHandCard.value = null;
+                if (!card.can_place_without_replacement) {
+                    equipmentReplaceRequest.value = {card, replaceId:''};
                     return;
                 }
-                selectedHandCard.value = null;
-                if (!card.can_normal_counter_use && !card.can_place_without_replacement) { equipmentReplaceRequest.value = {card, replaceId:''}; return; }
-                sendAction('use_item', { instance_id: card.instance_id }, null, true);
-                addLog(`${card.can_normal_counter_use ? '选择使用方式' : '盖放'} ${card.name}`);
+                sendEquipCard(card, '');
             }
             function canEquipCard(card) {
                 if (!tutorialAllows('equip', card)) return false;
@@ -1921,8 +1894,11 @@
                 sendEquipCard(card, '');
             }
             function sendEquipCard(card, replaceId) {
-                sendPaidAction(card.is_counter_trap ? 'use_item' : 'equip', { instance_id: card.instance_id, replace_id: replaceId || '' }, card.is_counter_trap ? {} : playCost(card), `${card.is_counter_trap ? '盖放' : '装备'} ${card.name}`, () => {
-                    addLog(replaceId ? `装备 ${card.name}，替换旧装备` : `装备 ${card.name}`);
+                const data = { instance_id: card.instance_id, replace_id: replaceId || '' };
+                if (card.can_normal_counter_use) data.set_counter = true;
+                const title = (card.is_counter_trap ? '盖放' : '装备') + ' ' + card.name;
+                sendPaidAction(card.is_counter_trap ? 'use_item' : 'equip', data, card.is_counter_trap ? {} : playCost(card), title, () => {
+                    addLog(replaceId ? title + '，替换旧装备' : title);
                     equipmentReplaceRequest.value = null;
                 });
             }
@@ -1931,44 +1907,40 @@
                 sendEquipCard(equipmentReplaceRequest.value.card, equipmentReplaceRequest.value.replaceId);
             }
 
-            function selectHandCard(card) {
-                if (!isMyTurn.value || gameState.value.phase !== 'main') return;
-                if (selectedAttacker.value || selectedMainSpell.value) clearSelection();
-                if (!canPlayHandCard(card)) {
-                    addLog(handCardUnavailableText(card));
-                    selectedHandCard.value = null;
-                    return;
-                }
-                if (canPrepareHandScroll(card)) {
-                    selectSpellScrollToCast(card);
-                    return;
-                }
-                if (selectedHandCard.value === card) {
-                    if (card.type === '道具' && !card.is_terrain) {
-                        if (isConsumable(card)) {
-                            if (card.is_counter_trap) {
-                                setCounterCard(card);
-                            } else {
-                                sendPaidAction('use_item', { instance_id: card.instance_id }, playCost(card), `使用 ${card.name}`, () => addLog(`使用 ${card.name}`));
-                            }
-                        } else {
-                            equipCard(card);
-                        }
-                        selectedHandCard.value = null;
-                        return;
-                    }
-                    selectedHandCard.value = null;
-                } else {
+            const equipmentTarget = computed(() => canOpenCardActions.value &&
+                (isEquippableItem(selectedHandCard.value) || canSetCounterCard(selectedHandCard.value)));
+            function placeSelectedEquipment(event, owner) {
+                if (owner !== mySlot.value || !equipmentTarget.value || event.target.closest('.slot-pager, [data-inspect]')) return;
+                event.preventDefault();
+                event.stopPropagation();
+                const card = selectedHandCard.value;
+                if (card.is_counter_trap) setCounterCard(card);
+                else equipCard(card);
+                suggestReplacement(event.target, false);
+            }
+
+            function selectHandCard(card, mode = '') {
+                if (!canOpenCardActions.value || replayMode || restoreWaiting.value) return;
+                if (!canPlayHandCard(card)) return ArcaneUI.toast(handCardUnavailableText(card));
+                clearSelection();
+                pendingSummonDevour.value = {};
+                if (canPrepareHandScroll(card)) return selectSpellScrollToCast(card);
+                const set = card.is_counter_trap && mode !== 'normal' && canSetCounterCard(card);
+                if (mode === 'set' && !set) return;
+                if (set || isEquippableItem(card)) {
                     selectedHandCard.value = card;
-                    if (summonDevourRequirement(card)) {
-                        beginSummonDevour(card);
-                        return;
-                    }
-                    if (card.type === '伙伴') addLog(`选择 ${card.name}，点击空格放置`);
-                    else if (card.type === '道具' && card.is_terrain) addLog(`选择地形 ${card.name}，点击己方没有地形的格子放置`);
-                    else if (card.type === '道具' && isConsumable(card)) addLog(`选择 ${card.name}，再次点击使用`);
-                    else if (card.type === '道具') addLog(`选择 ${card.name}，再次点击装备`);
+                    if (isTeamMatch.value) teamSelectedSeat.value = mySlot.value;
+                    return;
                 }
+                if (isConsumable(card)) {
+                    const data = {instance_id:card.instance_id};
+                    if (card.can_normal_counter_use) data.normal_use = true;
+                    const title = '使用 ' + card.name;
+                    return sendPaidAction('use_item', data, playCost(card), title, () => addLog(title));
+                }
+                selectedHandCard.value = card;
+                if (isTeamMatch.value) teamSelectedSeat.value = mySlot.value;
+                if (summonDevourRequirement(card)) beginSummonDevour(card);
             }
 
             function canPrepareHandScroll(card) {
@@ -1999,17 +1971,21 @@
                 if (!compactDock.value || replayMode || !connected.value || restoreWaiting.value ||
                     actionBusy.value || consumeSequence.value || workspaceMode.value !== 'idle' ||
                     pendingExtraTargetCast.value || !isMyTurn.value || gameState.value.phase !== 'main') return;
-                if (pool) return canLearnSkill(card) ? 'learn' : undefined;
-                if (!canPlayHandCard(card)) return;
+                // Picking a card up and paying for it are separate. Show the
+                // reason at the pointer even when a slot or element is missing.
+                if (tutorial.value && !(pool ? canLearnSkill(card) : canPlayHandCard(card))) return;
+                if (pool) return 'learn';
                 if (isHandCompanionCard(card)) return 'summon';
                 if (card.is_counter_trap) return 'set';
                 if (isEquippableItem(card)) return 'equip';
             }
             function dragAttrs(card, pool = false) {
                 const action = dragAction(card, pool);
-                if (!action) return pool ? {title:'点击查看选项'} : {};
-                const title = pool ? '拖到己方技能区学习，或点击查看选项' :
-                    action === 'summon' ? '拖到己方空位召唤' : '拖到己方装备区';
+                if (!action) return {};
+                const title = pool ? '点击学习，或拖到己方技能区' :
+                    action === 'summon' ? '点击选择位置，或拖到己方空位' :
+                    card.can_normal_counter_use ? '点击选择用法，或拖到己方装备区盖放' :
+                    '点击后选择装备区，或直接拖到装备区';
                 return {'data-drag-action':action, title};
             }
             function startCardDrag(event, card, pool = false) {
@@ -2018,7 +1994,20 @@
                 const revision = gameState.value.revision;
                 const valid = () => gameState.value?.revision === revision && dragAction(card, pool) === action;
                 const allowed = zone => action !== 'summon' || canSummonAt(+zone.dataset.col, +zone.dataset.row, card);
-                ArcaneBoardDrag.start(event, action, card.name, valid, allowed, node => {
+                const playable = pool ? canLearnSkill(card) : canPlayHandCard(card) && (action !== 'set' || canSetCounterCard(card));
+                const cost = pool ? learnCost(card) : playCost(card);
+                let blocked = '';
+                if (!playable) {
+                    if (!pool && card.unavailable_reason) blocked = card.unavailable_reason;
+                    else if (action !== 'set' && !canPayCost(cost)) blocked = missingCostText(cost);
+                    else blocked = pool ? '没有可替代的技能' : '没有可替换的装备';
+                }
+                const replacing = pool ? !mySkills.value.some(skill => !skill) :
+                    card.can_place_without_replacement === false;
+                const replacements = replacing && playable ?
+                    (pool ? replaceableSkills.value : replaceableEquipmentForCard(card)).map(c => c.instance_id) : [];
+                ArcaneBoardDrag.start(event, {action, name:card.name, valid, allowed, blocked, replacements}, node => {
+                    if (blocked) return ArcaneUI.toast(`${card.name} · ${blocked}`);
                     hideContextMenu();
                     // A cancelled play must not silently reuse its old sacrifices.
                     if (selectedHandCard.value?.instance_id !== card.instance_id) pendingSummonDevour.value = {};
@@ -2034,12 +2023,15 @@
                     if (action === 'learn') learnSkill(card);
                     else if (action === 'set') setCounterCard(card);
                     else equipCard(card);
-                    const request = pool ? skillReplaceRequest.value : equipmentReplaceRequest.value;
-                    const id = node.closest('.slot[data-slot-index]')?.dataset.instanceId;
-                    if (request && id && (pool ? replaceableSkills : replaceableEquipment).value.some(c => c.instance_id === id)) {
-                        request.replaceId = id;
-                    }
+                    suggestReplacement(node, pool);
                 });
+            }
+            function suggestReplacement(node, pool) {
+                const request = pool ? skillReplaceRequest.value : equipmentReplaceRequest.value;
+                const id = node.closest('.slot[data-slot-index]')?.dataset.instanceId;
+                if (request && id && (pool ? replaceableSkills : replaceableEquipment).value.some(c => c.instance_id === id)) {
+                    request.replaceId = id;
+                }
             }
 
             function canUseMyCell(col, row) {
@@ -2102,18 +2094,55 @@
                 }
                 return boardSpellTarget(board, owner, col, row);
             }
-            function teamUnitClick(board, col, row, event) {
+            function teamUnitClick(board, col, row) {
                 const unit = board.units?.[col]?.[row];
                 if (teamCellIsTarget(board,col,row)) handleCellClick(board.player_id,col,row);
-                else if (unit && board.player_id === currentPlayerSlot()) handleUnitImageClick(board.player_id,col,row,unit,event);
+                else if (unit && board.player_id === currentPlayerSlot()) handleUnitImageClick(board.player_id,col,row,unit);
                 else if (unit) showCardDetail(unit);
                 else if (board.terrain?.[col]?.[row]) showCardDetail(board.terrain[col][row]);
             }
 
-            function teamRackClick(board, kind, card, event) {
-                if (board.player_id !== mySlot.value) showCardDetail(card);
-                else if (kind !== 'equipment' && canBoostWith(card)) toggleBoostSkill(card);
-                else showCardContextMenu(event, card, kind === 'equipment' ? 'field' : 'skill');
+            function teamRackClick(board, kind, card) {
+                if (board.player_id !== mySlot.value) return showCardDetail(card);
+                if (kind === 'equipment') clickLoadCard(card);
+                else clickSkill(card);
+            }
+
+            function canTapFromBoard(card) {
+                return card && canOpenCardActions.value && !card.is_hidden && !card.hidden && !card.is_set_counter &&
+                    !armedSorcery.value && !selectedHandCard.value && !selectedAttacker.value && !selectedMainSpell.value &&
+                    totalPositiveLoad(card) > 0 && canConsumeUnit(card);
+            }
+            function clickLoadCard(card) {
+                if (canTapFromBoard(card)) return consumeCard(card);
+                showCardDetail(card);
+            }
+            function loadClickHint(card) {
+                if (!canTapFromBoard(card)) return '';
+                return '左键' + consumeActionLabel(card) + ' · 右键查看';
+            }
+
+            function skillClickHint(card) {
+                if (!card || !canOpenCardActions.value || selectedHandCard.value || selectedAttacker.value) return '';
+                if (canBoostWith(card)) return selectedBoostSkills.value.includes(card.instance_id) ? '点击取消强化' : '点击强化';
+                if (selectedMainSpell.value) return '';
+                if (canCastSkill(card)) {
+                    if (!card.is_sorcery) return '点击施放';
+                    return armedSorcery.value === card.instance_id ? '再点一次确认施放' : '点击选择咒术';
+                }
+                return (card.can_attack || card.supports_attack || card.copies_spell) ? commandReason(card,'cast') : '';
+            }
+            function clickSkill(card) {
+                if (!card) return;
+                if (canOpenCardActions.value && !selectedHandCard.value && !selectedAttacker.value) {
+                    if (canBoostWith(card)) return toggleBoostSkill(card);
+                    if (!selectedMainSpell.value && canCastSkill(card)) {
+                        hideContextMenu();
+                        if (!armSorcery(card)) selectSkillToCast(card);
+                        return;
+                    }
+                }
+                showCardDetail(card);
             }
 
             function handleTerrainClick(owner, col, row, terrain) {
@@ -2121,7 +2150,7 @@
                     handleCellClick(owner, col, row);
                 } else showCardDetail(terrain);
             }
-            function handleUnitImageClick(ownerSlot, col, row, unit, event) {
+            function handleUnitImageClick(ownerSlot, col, row, unit) {
                 if (ownerSlot === mySlot.value && selectedHandCard.value?.is_terrain && canUseMyCell(col, row)) {
                     handleCellClick(ownerSlot, col, row);
                     return;
@@ -2138,10 +2167,8 @@
                     summonCard(selectedHandCard.value, col, row);
                     return;
                 }
-                if (ownerSlot === mySlot.value && !isSpectator) {
-                    selectedBattleID.value = unit.instance_id; fanPreviewID.value = '';
-                    previewCard(unit); showCardContextMenu(event, unit, 'field');
-                } else showCardDetail(unit);
+                if (ownerSlot === mySlot.value) clickLoadCard(unit);
+                else showCardDetail(unit);
             }
 
             function placeTerrainCard(card, col, row) {
@@ -2511,12 +2538,33 @@
                 if (!canPayAttackAction(skill, [])) return false;
                 return true;
             }
+            // Paging out or losing the turn disarms a spell. Inspecting a card never does.
+            watch([canOpenCardActions, mySkillPageIndex], () => { armedSorcery.value = ''; });
+            // A second click on the same physical card confirms a sorcery.
+            // No target is armed and no elements are spent on the first click.
+            function armSorcery(skill) {
+                if (!skill?.is_sorcery || !skill.instance_id || !canOpenCardActions.value || !canCastSkill(skill)) return false;
+                if (armedSorcery.value === skill.instance_id) {
+                    selectSkillToCast(skill);
+                } else {
+                    clearSelection();
+                    armedSorcery.value = skill.instance_id;
+                    previewCard(skill);
+                }
+                return true;
+            }
             function selectSkillToCast(skill) {
-                if (!tutorialAllows('cast_spell', skill)) return;
+                if (!canCastSkill(skill)) return;
                 const deselect = selectedSkill.value === skill;
                 clearSelection();
-                selectedSkill.value = deselect ? null : skill;
-                if (!selectedSkill.value) return;
+                if (deselect) return;
+                // A targetless sorcery has no attack/boost draft. Go straight to
+                // payment so cancelling an ambiguous cost returns to the board.
+                if (skill.is_sorcery && !skillNeedsTarget(skill) && !skill.can_be_boosted &&
+                    !skill.preparation && !skill.copies_spell && !skill.spell_area_choices?.length) {
+                    return castSpellWithoutTarget(skill);
+                }
+                selectedSkill.value = skill;
                 if (!skillNeedsTarget(skill)) return;
                 addLog(`选择 ${skill.name}，点击法力范围内${skill.companion_target_only ? '伙伴' : '目标'}`);
             }
@@ -2661,7 +2709,7 @@
                 if (!selectedItemSpellScroll.value) return;
                 const card = selectedItemSpellScroll.value;
                 if (card.preparation === 'fire_consume' && !selectedSpellScrollConsumeId.value) {
-                    addLog('魔焰阵卷轴：点场上亮起的火焰伙伴，再选敌方目标。');
+                    addLog('魔焰阵卷轴 · 选择要消耗的火焰伙伴');
                     return;
                 }
                 if (card.preparation === 'companion_support' && !selectedSpellScrollSupportId.value) {
@@ -2799,18 +2847,18 @@
                 showCardDetail(myState.value.hero);
             }
 
-            function castSpellWithoutTarget() {
-                if (!selectedSkill.value) return;
+            function castSpellWithoutTarget(skill = selectedSkill.value) {
+                if (!skill || skillNeedsTarget(skill)) return;
                 const data = {
-                    instance_id: selectedSkill.value.instance_id,
+                    instance_id: skill.instance_id,
                     target_type: 'none'
                 };
                 if (selectedBoostSkills.value.length > 0) {
                     data.boost_ids = [...selectedBoostSkills.value];
                 }
                 setOptionalSpellConsume(data, selectedSkillPowerConsumeSource(), selectedSpellPowerConsumeId.value);
-                const skillName = selectedSkill.value.name;
-                const cost = attackActionCost(selectedSkill.value, selectedBoostSkills.value);
+                const skillName = skill.name;
+                const cost = attackActionCost(skill, selectedBoostSkills.value);
                 sendPaidAction('cast_spell', data, cost, `施放 ${skillName}`, () => {
                     addLog(`施放 ${skillName}`);
                     selectedSkill.value = null;
@@ -2897,7 +2945,7 @@
             const defenseInstruction = computed(() => {
                 const available = defenseStepCandidates.value.length;
                 if (defenseStep.value===0) {
-                    if (available) return '点选亮起的法术或卷轴作为主防。';
+                    if (available) return '主防限 1 张法术或卷轴。';
                     return availableReactionSkills.value.length ? '没有可用的主防，可选响应牌或不防御。' : '没有可用的主防法术或卷轴，可选不防御。';
                 }
                 if (defenseStep.value===1) {
@@ -2941,7 +2989,7 @@
                 defenseStep.value === 1 && defensePickMode.value === 'normal' &&
                 (!tutorialDefenseHint.value || tutorialDefenseHint.value.canAdvance)
                 ? defenseOverexertUnits.value.filter(c => totalCost(c.elements_gain || {}) > 0) : []);
-            function defenseCardAttrs(card) {
+            function defenseCardAttrs(card, skillSlot = false) {
                 if (!card || card.is_hidden || card.hidden) return {};
                 if (workspaceMode.value === 'pending' && entryDevour.value) {
                     const candidate = pendingCandidateByID(card.instance_id);
@@ -2952,6 +3000,14 @@
                         'data-defense-status': selected ? 'selected' : 'eligible',
                         'aria-pressed': String(selected),
                         'aria-label': [card.name, selected ? '已选吞噬' : '可吞噬', entryDevourLabel(candidate)].join(' · '),
+                    };
+                }
+                if (skillSlot && canOpenCardActions.value && canBoostWith(card)) {
+                    const boosted = selectedBoostSkills.value.includes(card.instance_id);
+                    return {
+                        'data-defense-card':card.instance_id, 'data-spell-role':spellRole(card),
+                        'data-can-boost':'true', 'aria-pressed':String(boosted),
+                        'aria-label':card.name + (boosted ? ' · 取消强化' : ' · 强化'),
                     };
                 }
                 const active = workspaceMode.value === 'defense';
@@ -3483,6 +3539,22 @@
             const showPendingAction = computed(() => isOwnPendingAction.value);
             const expandedChoice = ref(null);
             const listChoices = ref(false);
+            const directChoice = computed(() => workspaceMode.value === 'pending' && !tutorial.value &&
+                ArcaneBoardChoices.immediate(pendingAction.value));
+            const optionDecision = computed(() => {
+                const action = pendingAction.value;
+                return workspaceMode.value === 'pending' && action?.ui?.kind === 'selection' &&
+                    !!action.candidates?.length && action.candidates.every(ArcaneBoardChoices.isOption);
+            });
+            const choiceSource = computed(() => {
+                const action = pendingAction.value;
+                if (workspaceMode.value !== 'pending' || !action) return null;
+                if (optionDecision.value) {
+                    const id = action.candidates[0].source_instance_id;
+                    if (id && action.candidates.every(c=>c.source_instance_id===id)) return findVisibleCard(id);
+                }
+                return action.ui?.source_id ? findVisibleCard(action.ui.source_id) : null;
+            });
             const replacing = computed(() => {
                 if (workspaceMode.value==='skill') return skillReplaceRequest.value;
                 if (workspaceMode.value==='equipment') return equipmentReplaceRequest.value;
@@ -3535,14 +3607,9 @@
                 }
                 return pendingAction.value.candidates.every(c=>represented.has(c.instance_id));
             });
-            const fieldGuide = computed(()=>{
-                if (replacing.value) {
-                    const card=replacementCards.value.find(c=>c.instance_id===replacing.value.replaceId);
-                    return card ? '将替换「'+card.name+'」' : '点场上亮起的牌，选择要替换的'+(workspaceMode.value==='skill'?'技能':'装备')+'。';
-                }
-                if (pendingAction.value?.candidates?.some(c=>c.area_origin)) return '点战场上的「选方阵」，查看范围后确认。';
-                if (pendingAction.value?.ui?.kind==='allocation') return '点亮起的牌分配数量，用 ＋ 和 − 调整。';
-                return '点战场上亮起的牌或格子，再点一次取消。';
+            const replacementName = computed(() => {
+                const id = replacing.value?.replaceId;
+                return id && replacementCards.value.find(c=>c.instance_id===id)?.name;
             });
             const choiceGroups = computed(() => workspaceMode.value === 'pending' && !tutorial.value && !entryDevour.value ?
                 ArcaneBoardChoices.index(pendingAction.value, mySlot.value, isTeamMatch.value) : new Map());
@@ -3585,16 +3652,14 @@
                     defensePickMode.value='reaction';
                     pickDefenseCard(item.reaction);
                 } else if (workspaceMode.value==='pending' && pendingCandidateByID(item.candidate.instance_id)===item.candidate) {
-                    if (item.delta && pendingAction.value.ui?.kind === 'allocation') {
-                        const id = item.candidate.instance_id;
-                        if (!pendingSelected.value.includes(id)) return;
-                        const value = Number(allocationAmounts.value[id] || 0) + item.delta;
-                        if (value <= 0) togglePendingSelect(item.candidate);
-                        else if (value <= pendingAction.value.ui.total) allocationAmounts.value[id] = value;
-                    } else togglePendingSelect(item.candidate);
+                    togglePendingSelect(item.candidate);
                 }
                 expandedChoice.value=null;
             }
+            const flameArraySource = computed(() => {
+                const selected = selectedSpellScrollConsumeId.value;
+                return flameArrayConsumeCandidates.value.find(c=>c.instance_id===(selected || hoverCard.value?.instance_id));
+            });
             function fieldPicks(card,owner,col,row){
                 const sq=squareAreaRequest.value;
                 if (workspaceMode.value==='square' && sq?.owner===owner) {
@@ -3604,7 +3669,7 @@
                 if (workspaceMode.value==='scroll_consume' && card && owner===mySlot.value && canConsumeForFlameArray(card)) {
                     const selected=selectedSpellScrollConsumeId.value===card.instance_id;
                     const label=(selected?'✓ 已选':'消耗')+' · 威力 +'+totalCost(card.elements_cost || {});
-                    return [{consumeId:card.instance_id, selected, title:card.name, label}];
+                    return [{consumeId:card.instance_id, selected, title:card.name, label, preview:()=>previewCard(card)}];
                 }
                 if (card && replacing.value && replacementCards.value.some(c=>c.instance_id===card.instance_id)) {
                     const selected=replacing.value.replaceId===card.instance_id;
@@ -3623,22 +3688,30 @@
                         item.preview=()=>{pendingAreaHover.value=c;};
                         item.clearPreview=()=>{if (pendingAreaHover.value===c) pendingAreaHover.value=null;};
                     }
+                    if (!item.preview && card) item.preview=()=>previewCard(card);
                     const index=pendingSelected.value.indexOf(c.instance_id);
                     item.selected=index>=0;
                     item.title=c.zone==='unit_position' || c.area_origin ? pendingPositionLabel(c) : card?.is_hidden?'盖牌':card?.name || c.name;
                     if (item.selected) item.label=(pendingAction.value.max_select>1 ? (index+1)+' · ' : '✓ ')+item.label;
-                    if (pendingAction.value.ui?.kind === 'allocation') {
-                        if (item.selected) item.amount = Number(allocationAmounts.value[c.instance_id] || 0);
-                        item.label = item.selected ? String(item.amount) : '分配';
-                    }
+                    if (pendingAction.value.ui?.kind === 'allocation') item.label = item.selected ? '取消分配' : '分配';
                     return item;
                 });
             }
-            function openChoice(items){ expandedChoice.value=items; }
+            function openChoice(items){
+                expandedChoice.value=items;
+                if (mobileViewport.matches) openMobileSection('decision');
+                nextTick(()=>document.querySelector('#decision .target-options button')?.focus({preventScroll:false}));
+            }
             watch([workspaceMode,()=>gameState.value?.revision],()=>{
                 expandedChoice.value=null; listChoices.value=false; pendingAreaHover.value=null;
             });
             const entryDevour = computed(() => ArcaneActionCostPlan.entryDevourQuote(pendingAction.value, pendingSelected.value));
+            function adjustAllocation(id, delta) {
+                if (actionBusy.value || !pendingSelected.value.includes(id) || pendingAction.value?.ui?.kind !== 'allocation') return;
+                const amount = Number(allocationAmounts.value[id] || 0) + delta;
+                if (amount <= 0) togglePendingSelect(pendingCandidateByID(id));
+                else if (amount <= pendingAction.value.ui.total) allocationAmounts.value[id] = amount;
+            }
             const allocatedTotal = computed(() => pendingSelected.value.reduce((n,id)=>n+Number(allocationAmounts.value[id] || 0),0));
             const pendingSelectionValid = computed(() => {
                 const action = pendingAction.value;
@@ -3910,10 +3983,17 @@
             }
 
             function togglePendingSelect(candidate) {
+                if (!candidate || actionBusy.value || !connected.value || workspaceMode.value !== 'pending' ||
+                    pendingCandidateByID(candidate.instance_id) !== candidate) return;
                 if (tutorial.value && !tutorial.value.allowed?.data?.selected?.includes(candidate?.instance_id)) return;
                 if (candidate.can_select === false) return;
                 if (candidate.area_origin) pendingAreaHover.value=null;
                 const id = candidate.instance_id;
+                if (directChoice.value) {
+                    pendingSelected.value = [id];
+                    submitPendingAction();
+                    return;
+                }
                 const idx = pendingSelected.value.indexOf(id);
                 if (idx >= 0) {
                     if (pendingAction.value?.ui?.kind === 'load_distribution') loadDistribution.value = {};
@@ -4008,7 +4088,12 @@
                     skill: '技能',
                     unit: '战场',
                     deck: '卡组',
-                }[zone] || zone;
+                    graveyard: '弃牌堆',
+                    exile: '移出游戏',
+                    field: '场上',
+                    unit_position: '战场',
+                    bound_skill: '绑定技能',
+                }[zone] || '';
             }
 
             // Ability functions
@@ -4041,7 +4126,7 @@
             }
             function showFieldCommands() {
                 return !isSpectator && compactDock.value && workspaceMode.value === 'idle' && gameState.value?.phase === 'main' &&
-                    !selectedMainSpell.value && !selectedAttacker.value && !selectedHandCard.value;
+                    !armedSorcery.value && !selectedMainSpell.value && !selectedAttacker.value && !selectedHandCard.value;
             }
             function boardActions(card, zone, own = false) {
                 return ArcaneBoardActions.controls(card, zone, {
@@ -4055,9 +4140,7 @@
             function chooseBoardAction(card, key) {
                 if (!showFieldCommands() || commandReason(card,key)) return;
                 hideContextMenu();
-                if (key === 'consume') consumeCard(card);
-                else if (key === 'attack') selectAttacker(card);
-                else if (key === 'cast') selectSkillToCast(card);
+                if (key === 'attack') selectAttacker(card);
                 else useAbility(card,key);
             }
 
@@ -4119,7 +4202,7 @@
                 if (!card || !isMyTurn.value || gameState.value.phase !== 'main') return false;
                 if (card.type === '技能') return false;
                 if (card.unavailable_reason) return false;
-                if (card.is_counter_trap) return canSetCounterCard(card);
+                if (card.is_counter_trap) return canSetCounterCard(card) || (card.can_normal_counter_use && canPayCost(playCost(card)));
                 if (isEquippableItem(card)) return canEquipCard(card);
                 return canPayCost(playCost(card));
             }
@@ -4127,9 +4210,7 @@
                 if (!card) return '无法使用';
                 if (card.unavailable_reason) return card.unavailable_reason;
                 if (card.is_counter_trap && !hasEmptyEquipmentSlot()) return `${card.name} 无法盖放，装备区已满`;
-                if (isEquippableItem(card) && !hasEmptyEquipmentSlot() && replaceableEquipment.value.length === 0) {
-                    return `${card.name} 无法装备，装备区已满且没有竖置装备可替换`;
-                }
+                if (isEquippableItem(card) && canPayCost(playCost(card))) return `${card.name} 没有可替换的装备`;
                 return `${card.name} ${missingCostText(playCost(card))}`;
             }
             function endTurn() {
@@ -4196,7 +4277,7 @@
                     case 'column': return '在法力范围内点选落点，命中这一整列。';
                     case 'splash_cross': return '选择法力范围内的落点，命中该格和上下左右相邻格。';
                     case 'all': return '选择法力范围内的落点，命中该棋盘全场。';
-                    default: return activeTargetSpell()?.friendly_target_only ? '选择己方单位。' : '选择高亮目标。';
+                    default: return activeTargetSpell()?.friendly_target_only ? '选择 1 个己方单位。' : '选择法力范围内的目标。';
                 }
             }
             const currentHint = computed(() => {
@@ -4225,10 +4306,14 @@
                     return '先选 1 张主防，再按需强化。也可以不防御。';
                 }
                 if (gameState.value.phase === 'defense_window' && pendingSpellAttackerID() === mySlot.value) return '等待对手选择防御。';
-                if (showPendingAction.value) return pendingAction.value?.prompt || '请选择要处理的卡牌。';
+                if (showPendingAction.value) return pendingAction.value?.prompt || '';
                 if (gameState.value.phase === 'waiting_action') return isTeamMatch.value ? decisionOwnerLabel.value : '等待对手完成选择。';
                 if (gameState.value.phase === 'game_over') return '对局结束，可以返回大厅重新开局。';
                 if (!isMyTurn.value) return isTeamMatch.value ? decisionOwnerLabel.value : '等待对手行动。';
+                if (armedSorcery.value) {
+                    const skill = findVisibleCard(armedSorcery.value);
+                    if (skill) return `再点一次「${skill.name}」${skillNeedsTarget(skill) ? '选择目标' : '施放'}。`;
+                }
                 if (selectedItemSpellScroll.value) {
                     const name = selectedItemSpellScroll.value.name;
                     if (selectedItemSpellScroll.value.preparation === 'fire_consume' && !selectedSpellScrollConsumeId.value) return `先点要消耗的友方火焰伙伴，再选敌方目标施放 ${name}。`;
@@ -4238,10 +4323,11 @@
                 }
                 if (selectedHandCard.value) {
                     const name = selectedHandCard.value.name;
+                    if (equipmentTarget.value) return `点击己方装备区${selectedHandCard.value.is_counter_trap ? '盖放' : '装备'}「${name}」。`;
                     if (!canPayCost(playCost(selectedHandCard.value))) return `${name} 元素不足，先消耗竖置卡牌获得元素。`;
                     if (selectedHandCard.value.type === '伙伴') return `选择己方空格召唤 ${name}。`;
                     if (selectedHandCard.value.is_terrain) return `选择己方没有地形的格子放置 ${name}。`;
-                    return `再次点击或右键使用 ${name}。`;
+                    return `已选择「${name}」。`;
                 }
                 if (selectedAttacker.value) return `选择敌方前排目标，让 ${selectedAttacker.value.name} 攻击。`;
                 if (selectedSkill.value?.companion_target_only) return `选择法力范围内的一名伙伴，使用 ${selectedSkill.value.name}。`;
@@ -4253,7 +4339,8 @@
                 if (selectedSkill.value && selectedSkillPowerConsumeSource() && !selectedSpellPowerConsumeId.value) return `可先选择友方火焰伙伴消耗，或直接选择目标施放 ${selectedSkill.value.name}。`;
                 if (selectedSkill.value && !skillNeedsTarget(selectedSkill.value)) return `${selectedSkill.value.name} 无需预选单位；确认强化后点击“准备施放”。`;
                 if (selectedSkill.value) return spellTargetHint();
-                return '消耗竖置卡牌获得元素，再召唤、学习、施法或攻击。';
+                return mobileViewport.matches ? '点手牌出牌，点场上的单位或装备消耗，点技能施放。' :
+                    '左键出牌、消耗或施法　·　右键查看卡牌';
             });
 
             function addLog(msg) {
@@ -4628,18 +4715,27 @@
                 });
             }
 
+            // Reset only the draft, never skip a mandatory server decision.
+            const canClearPending = computed(() => workspaceMode.value === 'pending' && !directChoice.value &&
+                (pendingSelected.value.length > 0 || pendingOverexertSelected.value.length > 0 ||
+                    pendingDeckBottom.value.length > 0 || pendingDeckOrder.value.some((id,i)=>id !== pendingAction.value.candidates[i]?.instance_id) ||
+                    Object.keys(resourceModes.value).length > 0 || Object.keys(allocationAmounts.value).length > 0));
+            function clearPendingChoice() {
+                if (actionBusy.value || !canClearPending.value) return;
+                expandedChoice.value = null;
+                resetPendingSelectionState();
+                loadDistribution.value = {};
+                allocationAmounts.value = {};
+                resourceModes.value = {};
+            }
             function onMatchKeydown(event) {
                 if (event.target.closest('.arcane-dialog-backdrop')) return;
                 if (event.key === 'Escape') {
-                    if (detailCard.value) { detailCard.value = null; event.preventDefault(); }
-                    else if (pileView.value) { closePileView(); event.preventDefault(); }
+                    if (detailCard.value) detailCard.value = null;
+                    else if (pileView.value) closePileView();
                     else if (contextMenu.value.show) hideContextMenu();
-                    else if (expandedChoice.value) expandedChoice.value=null;
-                    else if (workspaceMode.value==='square') squareAreaRequest.value=null;
-                    else if (workspaceMode.value==='skill') skillReplaceRequest.value=null;
-                    else if (workspaceMode.value==='equipment') equipmentReplaceRequest.value=null;
-                    else if (workspaceMode.value==='defense' && !actionBusy.value) resetDefenseDraft();
-                    else if (workspaceMode.value==='idle' && !actionBusy.value && !tutorial.value) clearSelection();
+                    else return;
+                    event.preventDefault();
                     return;
                 }
                 if (event.key !== 'Tab') return;
@@ -4664,7 +4760,7 @@
                 await locateTutorial(innerWidth >= 1100);
                 if (tutorial.value?.reading && mobileViewport.matches) openMobileSection('tutorial-guide');
             });
-            watch(workspaceMode, (mode) => {
+            watch([workspaceMode, () => pendingAction.value?.decision_id], ([mode]) => {
                 if (!mobileViewport.matches || isSpectator) return;
                 if (mode==='square' || mode==='pending' && fieldDecision.value) openMobileSection('arena');
                 else if (mode !== 'idle') openMobileSection('decision');
@@ -4765,7 +4861,7 @@
                 adventure, journeyForecast, relicState, riverBook, riverTitle, riverPlace, riverSeat, homeURL, riverReturn, toggleRiverAid, powerReady, invokePower,
                 waitingHero, waitingCounts, playerName, resultKind, resultTitle, resultMotto, resultHero, resultSummary, slotStyle,
                 arenaElement, compactDock, fanRack, fanSize, fanPosition, poolPage, poolPages, poolCards, poolRack,
-                fanPage, fanSpread, fanLayout, fanPreviewID, fanPageCount, currentFanPage, fanCards, fanPreviewCard, showFanPreview, previewHand, changeFanPage, activateFanCard, navigateFan, selectedBattleCard,
+                fanPage, fanSpread, fanLayout, fanPreviewID, fanPageCount, currentFanPage, fanCards, fanPreviewCard, showFanPreview, previewHand, changeFanPage, activateFanCard, navigateFan,
                 publicEventLog, searchNotice, localLogOpen, resourceModes, skillNeedsTarget, castSpellWithoutTarget, railTab, mobileSection, openMobileSection, reloadMatch, allocationAmounts, imageFallback, actionDraft, actionBusy, decisionError, workspaceMode, decisionOwnerLabel, decisionMessage: ArcaneBattlePresentation.decisionMessage, draftTitle, draftSummary, commitDraft, cancelDraft, guardInteraction, legacyURL, loadDistribution, setLoadDistribution, loadPartners, partnerLoad, sharedElements, canTransferLoad, transferLoad, paymentAvailable, removePayment,
                 consumeSequence, canStartConsumeAll, toggleConsumeAll,
                 connected, connectionStatus, error,
@@ -4774,7 +4870,7 @@
                 teamBoards, teamSelectedSeat, teamName, teamFrontRow, teamCellIsTarget, teamUnitClick, delegateDefense, resumeTeamTurn,
                 teamReactions, teamReact,
                 ownsDefenseWindow, teamDefensePreview, mayPrepareTeamDefense,
-                selectedHandCard, selectedAttacker, selectedSkill, selectedMainSpell, selectedItemSpellScroll, useSpellScrollAt, selectedSpellScrollConsumeId, flameArrayConsumeCandidates, selectFlameArrayCompanion, selectedSpellScrollSupportId, selectedSpellPowerConsumeId, selectedBoostSkills, pileView, actionLog,
+                selectedHandCard, selectedAttacker, selectedSkill, selectedMainSpell, selectedItemSpellScroll, useSpellScrollAt, selectedSpellScrollConsumeId, flameArrayConsumeCandidates, flameArraySource, selectFlameArrayCompanion, selectedSpellScrollSupportId, selectedSpellPowerConsumeId, selectedBoostSkills, pileView, actionLog,
                 isTestRoom, testCardNumber, testElement, testElementAmount, ELEMENT_ORDER,
                 myState, opponent, myHand, opponentHandCards, mySkills, myEquipment, mySkillSlotCount, myEquipmentSlotCount, opponentSkillSlotCount, opponentEquipmentSlotCount, allMySkills, allMyBoundSkills,
                 mySkillPages, opponentSkillPages, myEquipmentPages, opponentEquipmentPages, mySkillPage, opponentSkillPage, myEquipmentPage, opponentEquipmentPage, opponentBoundSkills, changeSlotPage,
@@ -4783,14 +4879,14 @@
                 getCardImage, getElementIcon, getMyUnit, getOpponentUnit, getMyTerrain, getOpponentTerrain, elemFull, costHTML, descriptionHTML, hasCost, hasUseCost, hasGain, playCost, learnCost, entryCostLabel, effectLabels,
                 combatStats, lifePercent: ArcaneBattlePresentation.lifePercent, entryCost,
                 pendingSpellTargetLabel, pendingSpellExtraTargetLabels, pendingSpellSources, pendingSpellAreas,
-                showCardDetail, previewCard, mulligan, selectHandCard, isConsumable, canSummonAt,
+                showCardDetail, previewCard, mulligan, equipmentTarget, placeSelectedEquipment, isConsumable, canSummonAt,
                 handleCellClick, canConsumeUnit, consumeCard,
                 handleUnitImageClick, handleTerrainClick,
                 canAttackWith, selectAttacker, isAttackTarget,
                 abilityLabel, consumeActionLabel, castDetailSkill, useDetailAbility,
-                canCastSkill, selectSkillToCast, canBoostWith, toggleBoostSkill, attackBoostCards, attackPowerPreview, noDefend, markerChoices, changeMarker,
+                canCastSkill, armSorcery, armedSorcery, selectSkillToCast, canBoostWith, toggleBoostSkill, attackBoostCards, attackPowerPreview, noDefend, markerChoices, changeMarker,
                 guideKicker, currentHint, waitingNotice, clearSelection, statusEntries,
-                hasActiveTargeting, activeTargetSpell, isValidOpponentTarget, isSpellTarget, isFriendlySpellTarget, isFriendlyHeroSpellTarget, handleMyHeroClick, canUseMyCell, teamRackClick,
+                clickLoadCard, loadClickHint, clickSkill, skillClickHint, hasActiveTargeting, activeTargetSpell, isValidOpponentTarget, isSpellTarget, isFriendlySpellTarget, isFriendlyHeroSpellTarget, handleMyHeroClick, canUseMyCell, teamRackClick,
                 myBoardOwnerID, opponentBoardOwnerID, isPendingSpellCenter, isPendingSpellAffected, boardCoordinate, boardName,
                 missingCostText, attackActionCost, reactionActionCost, canLearnSkill, costLabel,
                 skillReplaceRequest, replaceableSkills, confirmSkillReplacement,
@@ -4807,10 +4903,11 @@
                 canPlayHandCard, canPayCost,
                 // Defense
                 defenseSelected, defenseScrollSelected, defenseBoostSelected, defenseOverexertSelected, defensePowerConsumeId, availableDefenseSkills, availableDefenseScrolls, availableReactionSkills, availableDefenseBoostCandidates, availableBoostSkills, defenseOverexertUnits, defensePowerConsumeCandidates,
-                totalDefensePower, totalDefenseCost, defenseAvailableElements, pendingAttackPower, defenseSummaryText, defenseSummaryClass, defensePower, defenseBoostPower, defensePaymentCost, isDefenseBoostDisabled, showInteractionCardContextMenu, toggleDefenseBoost, toggleDefenseOverexert, toggleDefensePowerConsume, reactSpell, submitDefend,
+                totalDefensePower, totalDefenseCost, defenseAvailableElements, pendingAttackPower, defenseSummaryText, defenseSummaryClass, defensePower, defenseBoostPower, defensePaymentCost, isDefenseBoostDisabled, inspectDefenseCard, toggleDefenseBoost, toggleDefenseOverexert, toggleDefensePowerConsume, reactSpell, submitDefend,
                 hoverSpellCell, clearHoverSpellCell, isSpellAreaPreview, activeSpellArea, spellAreaChoice, spellAreaLabels,
                 // Pending action
-                fieldPicks, fieldDecision, fieldOnly, fieldGuide, listChoices, reactions, choiceSummary, expandedChoice, openChoice, activatePick, cancelActivation,
+                directChoice, optionDecision, choiceSource, isOption: ArcaneBoardChoices.isOption,
+                fieldPicks, fieldDecision, fieldOnly, canClearPending, clearPendingChoice, replacementName, adjustAllocation, pendingCandidateByID, listChoices, reactions, choiceSummary, expandedChoice, openChoice, activatePick, cancelActivation,
                 pendingAction, showPendingAction, pendingSelected, togglePendingSelect, submitPendingAction, pendingConfirmLabel, pendingCandidateDetail, pendingContextText,
                 entryDevour, entryDevourLabel, entryDevourProgress, pendingSelectionValid, allocatedTotal,
                 triggerSequence, moveTrigger, resetTriggerOrder,
@@ -4818,7 +4915,7 @@
                 pendingCanOverexert, pendingSelectionCost, isCounterPending, pendingOverexertUnits, pendingOverexertSelected, togglePendingOverexert,
                 isDeckReorderPending, pendingOrderedCandidates, movePendingCandidate, togglePendingBottom, isPendingBottom,
                 zoneLabel,
-                openPileView, closePileView, canActWithDetail,
+                openPileView, closePileView, canActWithDetail, detailFieldCard, useDetailFieldAction, totalPositiveLoad,
                 // Abilities
                 canUsePerTurn, canUseUltimate, useAbility, boardActions, chooseBoardAction, cardAvailabilityText,
                 learnSkill, endTurn, surrender, voteTeamSurrender, offerDraw, respondDrawOffer,
@@ -4826,7 +4923,7 @@
                 defenseIsSelected, defenseStep, defensePickMode, defenseStepCandidates, defenseInstruction, defenseFallback, defenseHandPages, defenseCardAttrs, defenseNames, defenseLocation, locateDefenseCards, goDefenseStep, pickDefenseCard, defenseKeydown,
                 defenseLocateMessage,
                 menuItems, menuKeydown, previewMetadata, defensePaymentPlan, defensePaymentValid, defenseQuote, adjustDefensePayment, resetDefenseDraft, ELEMENT_ORDER,
-                contextMenu, openBoardCardMenu, showCardContextMenu, hideContextMenu, contextMenuAction, decisionCue
+                contextMenu, showCardContextMenu, hideContextMenu, contextMenuAction, decisionCue
             };
         }
     }).mount('#app');

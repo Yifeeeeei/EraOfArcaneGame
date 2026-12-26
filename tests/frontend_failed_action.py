@@ -52,12 +52,14 @@ async def run():
   assert (await state(a))['revision']==before+2
   await a.get_by_role('button',name='返回编辑',exact=True).click()
   cell=a.locator('.my-board [data-col="0"][data-row="0"]')
-  if await cell.locator('[data-expand]').is_visible():
-   await cell.locator('[data-expand]').click()
-   await a.locator('.choice-guide button').filter(has_text='血').click()
-  else:
-   await cell.locator('[data-pick]').filter(has_text='血').click()
-  await a.locator('.choice-submit').click(); await commit(a)
+  expand=cell.locator('[data-expand]')
+  assert not (await expand.inner_text()).strip()
+  assert '学院导师' in await expand.get_attribute('aria-label')
+  await expand.click()
+  options=a.locator('#decision .target-options button')
+  assert await options.filter(has_text='负载').count()==4
+  await options.filter(has_text='血').click()
+  await a.locator('#decision .choice-submit').click(); await commit(a)
   for page in [a,b,watcher]:
    await page.wait_for_function('window.__arcaneDebug.gameState.value.phase==="main"')
   assert (await state(a))['you']['units'][0][0]['current_life']==1

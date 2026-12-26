@@ -139,9 +139,11 @@ async def exercise_multiple_boosts(browser):
     assert await attacker.locator('[data-attack-summary="main"]').inner_text() == "主攻 · 冰锥术"
     total = attacker.locator('[data-attack-summary="power"] strong')
     assert await total.inner_text() == "3"
-    assert not await attacker.locator(f'.my-board [data-instance-id="{spells["3221002"]}"] .boost-btn').count()
+    assert not await attacker.locator(f'.my-board [data-instance-id="{spells["3221002"]}"][data-can-boost]').count()
     boost = attacker.locator(f'.my-board [data-instance-id="{spells["3221003"]}"]')
-    await boost.locator(".boost-btn").click()
+    assert await boost.get_attribute("aria-pressed") == "false"
+    assert not await boost.locator("button").count()
+    await boost.click()
     assert "威5" in await boost.inner_text()
     assert await total.inner_text() == "8"
     await scroll.focus()
@@ -153,7 +155,7 @@ async def exercise_multiple_boosts(browser):
     await ledger.get_by_role("button", name="取消强化 火流星卷轴").click()
     assert await ledger.locator("button").count() == 1
     assert await total.inner_text() == "8"
-    assert await boost.locator(".boost-btn").get_attribute("aria-pressed") == "true"
+    assert await boost.get_attribute("aria-pressed") == "true"
     await scroll.focus()
     await attacker.locator(".fan-boost").click()
     assert await total.inner_text() == "13"
@@ -208,12 +210,11 @@ async def exercise_free_boost(browser):
     api("/api/test-room/elements", dict(room_id=room, player=actor, mode="set", elements={"无": 2}))
     await attacker.wait_for_function('window.__arcaneDebug.gameState.value.you.elements["无"] === 2')
     await attacker.locator('.hand-card[data-card-number="2021015"]').click()
-    await attacker.get_by_role("menuitem", name="使用 / 装备", exact=True).click()
     await payment(attacker)
     await commit(attacker)
     assert sum((await state(attacker))["you"]["elements"].values()) == 0
     await select_cast(attacker, "雷击")
-    await attacker.locator(".my-board .slot").filter(has_text="静电脉冲").locator(".boost-btn").click()
+    await attacker.locator(".my-board .slot").filter(has_text="静电脉冲").click()
     assert await attacker.locator('[data-attack-summary="power"] strong').inner_text() == "6"
     await attacker.locator(".opponent-board .unit-img").first.click()
     assert not await attacker.evaluate("window.__arcaneDebug.paymentRequest.value")
@@ -273,12 +274,15 @@ async def exercise_oracle_support(browser, companion, bonus, *, boost=False):
     await defender.get_by_role("button", name="3 · 透支", exact=True).click()
     await defender.locator('[data-defense-action="submit"]').click()
     unit = before["units"][0][0]
-    support = defender.locator(".my-board .unit-cell [data-pick]").filter(has_text=unit["name"])
+    support = defender.locator(f'.my-board .unit-cell[data-instance-id="{unit["instance_id"]}"] [data-pick]')
     await support.wait_for()
-    assert f"+{bonus} 威" in await support.inner_text()
+    assert not (await support.inner_text()).strip()
+    label = await support.get_attribute("aria-label")
+    assert unit["name"] in label and f"+{bonus} 威" in label
     assert (await state(defender))["you"]["elements"]["光"] == 30
     await support.click()
-    await defender.get_by_role("button", name="确认选择", exact=True).click()
+    assert f"+{bonus} 威" in await defender.locator("#decision").inner_text()
+    await defender.locator("#decision .choice-submit").click()
     await commit(defender)
     await defender.wait_for_function('window.__arcaneDebug.gameState.value.phase === "main"')
     you = (await state(defender))["you"]

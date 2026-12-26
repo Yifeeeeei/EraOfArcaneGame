@@ -72,7 +72,6 @@ async function instrument(page) {
 async function consume(page) {
   const s = await state(page);
   await page.locator(`.my-board .unit-cell[data-instance-id="${s.you.hero.instance_id}"] .unit-img`).click();
-  await page.locator('.context-menu').getByRole('menuitem', { name: '消耗', exact: true }).click();
   await commit(page);
   await page.waitForFunction(r => window.__arcaneDebug.gameState.value.revision > r, s.revision);
 }
@@ -92,7 +91,6 @@ async function castFireball(page, target) {
   fs.writeFileSync(path.join(out, 'before-cast.json'), JSON.stringify(await state(page), null, 2));
   await page.screenshot({ path: path.join(out, 'before-cast.png') });
   await page.locator('.my-board .slot').filter({ has: page.locator('img[alt="火球术"]') }).click();
-  await page.locator('.context-menu').getByRole('menuitem', { name: '施放', exact: true }).click();
   await page.locator(`.opponent-board .unit-cell[data-instance-id="${target.instance_id}"]`).click();
   await commit(page);
 }
@@ -310,7 +308,7 @@ async function useHand(page, n) {
   const c = (await state(page)).you.hand.find((c) => c.number === n);
   assert(c, 'missing ' + n);
   await page.locator(`.hand-card[data-instance-id="${c.instance_id}"]`).click();
-  await page.locator('.context-menu').getByRole('menuitem', { name: '使用 / 装备', exact: true }).click();
+  if (await page.locator('[data-placing-equipment]').count()) await page.locator('[data-placing-equipment]').click();
   return c;
 }
 async function scrolls(browser) {
@@ -342,7 +340,9 @@ async function scrolls(browser) {
       'friendly unit marked as spell target',
     );
     const pick = a.locator(`.my-board .unit-cell[data-instance-id="${unit.instance_id}"] [data-pick]`);
-    assert((await pick.innerText()).includes('威力 +'), 'missing flame array contribution');
+    assert(!(await pick.innerText()).trim(), 'target must not cover the card art');
+    await pick.hover();
+    await a.locator('#decision .choice-note').filter({hasText:'威力 +'}).waitFor();
     await pick.click();
     assert(await pick.getAttribute('aria-pressed') === 'true', 'tap source not selected');
     await a.screenshot({ path: path.join(out, 'scroll-consume-field.png') });

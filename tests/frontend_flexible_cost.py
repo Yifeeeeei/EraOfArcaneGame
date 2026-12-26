@@ -20,7 +20,6 @@ async def exercise(browser, with_earth):
     async def place(number, col):
         card = page.locator(f'.hand-card[data-card-number="{number}"]')
         await card.click()
-        await page.get_by_role("menuitem", name="选择召唤位置", exact=True).click()
         await page.locator(f'.my-board .unit-cell[data-col="{col}"][data-row="0"]').click()
 
     await place("1121106", 0)
@@ -57,7 +56,7 @@ async def exercise_light_marker(browser, full=False):
     api("/api/test-room/elements", dict(room_id=room, player=owner, mode="set", elements={"无": 10}))
     await add(room, owner, "2511102", "hand")
     await page.locator('.hand-card[data-card-number="2511102"]').click()
-    await page.get_by_role("menuitem", name="使用 / 装备", exact=True).click()
+    await page.locator('[data-placing-equipment]').click()
     await page.wait_for_function("window.__arcaneDebug.gameState.value.you.equipment[0]?.bound_skills?.length")
     ring = (await state(page))["you"]["equipment"][0]
     api("/api/test-room/card-state", dict(room_id=room, player=owner,
@@ -73,7 +72,6 @@ async def exercise_light_marker(browser, full=False):
     skills = page.locator('[data-slot-lane="my-skills"]')
     await skills.get_by_role("button", name="下一页").click()
     await skills.locator(".slot").filter(has_text="五虹之束").click()
-    await page.get_by_role("menuitem", name="施放", exact=True).click()
     await page.get_by_role("button", name="增加光标记").click()
     await page.get_by_text("当前费用 免费", exact=True).wait_for()
     hero = page.locator('.opponent-board .unit-cell[data-col="1"][data-row="1"]')

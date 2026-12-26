@@ -27,16 +27,45 @@ func (e *Engine) decisionPlayer() int {
 // primitives; it never matches card numbers, names or prompt text.
 func pendingActionUI(p *PendingAction) map[string]any {
 	ui := map[string]any{"kind": "selection"}
+	// An instance ID lets the client show the effect's origin only if that
+	// card is visible. Never project an opponent's hidden source.
+	if source := p.effectSource.state(); source != nil && source.OwnerID == p.PlayerID && source.InstanceID != "" {
+		ui["source_id"] = source.InstanceID
+	}
 	if p.activation != nil {
 		ui["cancel_activation"] = true
 		ui["source_id"] = p.activation.card.InstanceID
 		ui["source_name"] = p.activation.card.Card.Name
 	}
 	if p.AllocationTotal > 0 {
-		return map[string]any{"kind": "allocation", "total": p.AllocationTotal}
+		ui["kind"], ui["total"] = "allocation", p.AllocationTotal
+		return ui
+	}
+	// Only free, mandatory single picks opt in. A pending activation still
+	// needs its normal confirmation and a chance to cancel.
+	if p.MinSelect == 1 && p.MaxSelect == 1 && p.activation == nil {
+		switch p.Type {
+		case "life_flower_buff", "holy_child_bonus", "life_amulet_buff", "blessing_staff",
+			"lone_star_guardian_life", "heal_unit", "healing_warlock_prayer", "grace_heal_companion",
+			"rose_garden_gardener_heal", "panacea_heal", "panacea_p_heal",
+			"lone_star_guardian_load", "natural_growth", "aged_franken_prayer_load",
+			"blessed_girl_load", "gifted_youth_mastery_load", "whisper_elf_priest_load",
+			"autumn_maple_lord_load", "blessing_of_light", "sturdy_scroll_target",
+			"mist_potion_stealth", "mist_mage_stealth", "mist_dancer_stealth", "mist_weaver_stealth",
+			"reset_card", "reset_skill", "panacea_reset", "regeneration_reset", "water_mage_reset_skill",
+			"coral_wendy_reset_spell", "growth_potion_reset", "permanent_skill_buff_target",
+			"permanent_skill_buff_mode", "divine_fire_rider_spell_bonus", "growing_treant_mastery_choice",
+			"alice_boost_spell", "swordsmanship_teacher_buff", "goshawk_air_skill_buff",
+			"offering_torch_buff", "western_chart_pierce_target", "divine_fire_staff_empower_spell", "spell_power_bonus":
+			ui["immediate"] = true
+		}
 	}
 	// These labels describe a specific decision, not a new targeting rule.
 	switch p.Type {
+	case "life_flower_buff":
+		ui["option_prompt"] = "使另一个友方单位生命 +1"
+	case "holy_child_bonus":
+		ui["option_prompt"] = "选择一项额外增益"
 	case "phantom_lizard_split":
 		ui["verb"] = "消耗并分裂"
 	case "phantom_lizard_first_position":
