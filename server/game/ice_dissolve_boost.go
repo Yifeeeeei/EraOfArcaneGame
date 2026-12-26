@@ -31,6 +31,7 @@ type iceBoostWindow struct {
 	overexerted   int
 	initialPower  int
 	added         bool
+	attackBoosts  []*CardInstance
 }
 
 func (w *iceBoostWindow) purpose() skillPurpose {
@@ -107,7 +108,12 @@ func (w *iceBoostWindow) finish(e *Engine) {
 	} else if w.added && w.spell.defense != nil {
 		// Keep delegated defense with the same seat, but invalidate responses
 		// drafted for the original power.
-		e.setDefenseResponder(w.spell, w.spell.defense.target, w.spell.defense.responder)
+		resume := func() {
+			e.setDefenseResponder(w.spell, w.spell.defense.target, w.spell.defense.responder)
+		}
+		if !e.promptDispelAttackBoost(w.spell, w.attackBoosts, resume) {
+			resume()
+		}
 	}
 }
 
@@ -314,6 +320,7 @@ func (w *iceBoostWindow) appendBoost(e *Engine, card *CardInstance, units []*Car
 		}
 		spell.defensePowerBonuses[card.InstanceID] = bonuses[card.InstanceID]
 	} else {
+		w.attackBoosts = append(w.attackBoosts, card)
 		spell.BoostSkills = append(spell.BoostSkills, card)
 		if spell.usedAttackBoosts != nil {
 			spell.usedAttackBoosts = append(spell.usedAttackBoosts, card)

@@ -651,13 +651,16 @@ func (e *Engine) spellAttackWithModifiers(playerID int, skill *CardInstance, bas
 }
 
 func (e *Engine) spellAttackBeforeClamp(playerID int, skill *CardInstance, baseAttack int, boosts []*CardInstance, purpose skillPurpose, extra map[string]any) int {
+	return e.spellAttackWithoutTemporaryBonuses(playerID, skill, baseAttack, boosts, purpose, extra) + e.temporarySpellDamageBonus(playerID, skill)
+}
+
+func (e *Engine) spellAttackWithoutTemporaryBonuses(playerID int, skill *CardInstance, baseAttack int, boosts []*CardInstance, purpose skillPurpose, extra map[string]any) int {
 	damage := baseAttack + e.genericSpellBonus(playerID, skill, "攻")
 	damage += e.skillContributionStatsWithData(playerID, skill, skill, purpose, extra).DamageBonus
 	for _, boostSkill := range boosts {
 		damage += e.skillContributionStatsWithData(playerID, boostSkill, skill, skillPurposeAttackBoost, extra).BoostDamageBonus
 	}
 	damage += e.spellStatBonusesWithData(playerID, skill, purpose, extra).DamageBonus
-	damage += e.temporarySpellDamageBonus(playerID, skill)
 	return damage
 }
 

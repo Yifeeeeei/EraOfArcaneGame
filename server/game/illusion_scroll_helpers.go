@@ -73,7 +73,8 @@ func (e *Engine) promptSpellRetarget(playerID int, source *CardInstance, extraDa
 	spell := e.State.PendingSpell
 	attackerID := spell.AttackerID
 	// Retargeting changes the center, not an area declared for this cast.
-	candidates := e.spellTargetCandidatesInArea(attackerID, spell.Skill, spell.Target.Area)
+	hasPierce := e.spellHasPierceWithBoosts(attackerID, spell.Skill, spell.BoostSkills)
+	candidates := e.spellTargetCandidatesInArea(attackerID, spell.Skill, spell.Target.Area, hasPierce)
 	if len(candidates) == 0 {
 		markSpellCastCancelled(extraData)
 		e.cancelPendingSpell(playerID, source, cancelReasonPrefix+"_no_legal_target")
@@ -85,7 +86,7 @@ func (e *Engine) promptSpellRetarget(playerID int, source *CardInstance, extraDa
 			if e.State.PendingSpell == nil {
 				return
 			}
-			target := selectedSpellTargetFromCandidates(e, attackerID, spell.Skill, firstSelected(selected), candidates)
+			target := selectedSpellTargetWithPierce(e, attackerID, spell.Skill, firstSelected(selected), candidates, hasPierce)
 			if target == nil {
 				markSpellCastCancelled(extraData)
 				e.cancelPendingSpell(playerID, source, cancelReasonPrefix+"_invalid_retarget")

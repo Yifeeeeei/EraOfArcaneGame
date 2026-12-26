@@ -46,12 +46,22 @@ func (e *Engine) dispatchPreparedSpell(spell *SpellCast, data map[string]any, vi
 			e.State.ResumePhase = PhaseDefenseWindow
 		}
 	}
-	continueAfterCounters := func() {
-		if e.promptAttackBoostSpellCastCounters(playerID, spell.BoostSkills, continueSpell) {
+	afterBoostCounters := func() {
+		if e.State.PendingSpell != spell {
+			return
+		}
+		if e.promptDispelAttackBoost(spell, spell.BoostSkills, continueSpell) {
 			resumeDefense()
 			return
 		}
 		continueSpell()
+	}
+	continueAfterCounters := func() {
+		if e.promptAttackBoostSpellCastCounters(playerID, spell.BoostSkills, afterBoostCounters) {
+			resumeDefense()
+			return
+		}
+		afterBoostCounters()
 	}
 	if e.triggerSpellCastFieldEffectsWithContinuation(playerID, skill, data, continueAfterCounters) {
 		resumeDefense()
