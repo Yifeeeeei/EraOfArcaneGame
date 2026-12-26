@@ -31,12 +31,16 @@ func spellStatusLoss(unit *card, hit game.DecisionImpact, canOverexert bool) int
 }
 
 func incomingSpellThreat(s state, opts map[string]game.DecisionCard) (score int, lethal bool) {
+	var extra map[string]int
+	if s.You.refined {
+		extra, score = hitExtras(s, opts)
+	}
 	for _, unit := range s.You.units() {
 		hit := opts[unit.ID].Incoming
 		if hit == nil {
 			continue
 		}
-		damage := hit.Damage + hit.EffectDamage
+		damage := hit.Damage + hit.EffectDamage + extra[unit.ID]
 		nextDamage := damage + hit.Burn
 		remaining := unit.Life - nextDamage - unit.Statuses[game.StatusBurn]
 		score += spellStatusLoss(unit, *hit, opts[unit.ID].CanOverexert)

@@ -13,6 +13,11 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 	if pa == nil {
 		return Decision{}
 	}
+	if p.refined {
+		if decision, ok := p.refinedChoice(s, opts); ok {
+			return decision
+		}
+	}
 	switch p.profile {
 	case CorrosionProfileID:
 		if decision, ok := p.corrosionChoice(s, opts); ok {
@@ -91,6 +96,9 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 	}
 	sort.SliceStable(candidates, func(i, j int) bool { return value(candidates[i]) > value(candidates[j]) })
 	count := pa.Min
+	if p.generic() && pa.Max > 0 && pa.Type != "counter_trigger" {
+		count = max(count, 1)
+	}
 	if p.encounter != "" {
 		count = p.adventureChoiceCount(s, candidates)
 	}
@@ -236,6 +244,11 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 		move := action("resolve_action", map[string]any{"selected": []string{}, "decision_id": pa.ID})
 		if !p.blocked[Fingerprint(move)] {
 			return Decision{move, "放弃无收益或无法支付的可选效果"}
+		}
+	}
+	if p.generic() {
+		if move, ok := p.genericAnswer(pa); ok {
+			return Decision{move, "逐个尝试可行的选择"}
 		}
 	}
 	// A broken/unsupported mandatory callback must never spin forever. This is

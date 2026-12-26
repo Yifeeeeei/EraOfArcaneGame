@@ -89,6 +89,7 @@ type corrosionPosition struct {
 	economy                                  development
 	underFire, emergency, preparing, stalled bool
 	nextPower                                int
+	own                                      *Plan
 	earth, dark, partners, beasts, strongest int
 }
 
@@ -131,11 +132,17 @@ func newCorrosionPosition(s state, opts map[string]game.DecisionCard) corrosionP
 func (p *Policy) corrosionMain(s state, opts map[string]game.DecisionCard) Decision {
 	d := newCorrosionPosition(s, opts)
 	d.economy = p.development(s, opts)
+	d.own = p.plan
 	d.planWave(p)
 	var moves dawnMoves
 	d.combat(&moves)
 	d.developEarth(&moves, p.cycled)
 	d.supportEarth(&moves)
+	if p.plan != nil {
+		for i := range moves {
+			moves[i].score += p.planBonus(moves[i].move, s)
+		}
+	}
 	sort.SliceStable(moves, func(i, j int) bool { return moves[i].score > moves[j].score })
 	if p.steps < 90 {
 		for _, m := range moves {
@@ -287,6 +294,9 @@ func (d corrosionPosition) developEarth(moves *dawnMoves, cycled map[string]bool
 }
 
 func (d corrosionPosition) earthPosition(c *card) game.Position {
+	if pos, ok := d.bigFront(c); ok {
+		return pos
+	}
 	// Keep the concentrated load off the front line. A spent root or a summoned
 	// shield bearer takes the exposed square between the opponent and Jade.
 	screen := c.Number == corRoot || c.Number == corGuard || c.Number == corBear || c.Number == "1401101" || c.Number == corMerchant || d.underFire && (c.Number == corLizard || c.Number == corGardener)
@@ -436,7 +446,7 @@ func (d corrosionPosition) handScore(c *card) int {
 			return 368
 		}
 	}
-	return 0
+	return d.extraHand(c)
 }
 
 // The first wave needs several affordable casts. Count only reset effects
@@ -571,6 +581,8 @@ func (d corrosionPosition) earthLearn(c *card) int {
 		score = 710
 	case corRock:
 		score = 572
+	default:
+		score = d.extraLearn(c)
 	}
 	if !d.economy.Committed && !d.stalled {
 		score -= 285

@@ -471,6 +471,11 @@ func (p *Policy) thunderMain(s state, opts map[string]game.DecisionCard) Decisio
 			})
 		}
 	}
+	if p.plan != nil {
+		for i := range moves {
+			moves[i].score += p.planBonus(moves[i].move, s)
+		}
+	}
 	sort.SliceStable(moves, func(i, j int) bool {
 		if moves[i].priority != moves[j].priority {
 			return moves[i].priority > moves[j].priority

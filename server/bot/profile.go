@@ -57,6 +57,9 @@ func LookupProfile(id string) (Profile, error) {
 	case RedMoonProfileID:
 		return Profile{RedMoonProfileID, "红月暗 · 休伯特（强化）", RedMoonDeckCode, RedMoonDeckRevision}, nil
 	default:
+		if plan := plans[id]; plan != nil {
+			return plan.profile(), nil
+		}
 		return Profile{}, fmt.Errorf("unknown AI profile")
 	}
 }
@@ -77,6 +80,9 @@ func NewForProfile(id string) (*Policy, error) {
 	profile, err := LookupProfile(id)
 	if err != nil {
 		return nil, err
+	}
+	if plan := plans[profile.ID]; plan != nil {
+		return NewPlanned(plan), nil
 	}
 	p := New()
 	p.profile = profile.ID

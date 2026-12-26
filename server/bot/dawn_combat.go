@@ -24,6 +24,7 @@ type defenseSource struct {
 	c               *card
 	main, boost     bool
 	cost, boostCost map[string]int
+	refined         bool // count what the rules allow and add when these two cards meet
 }
 
 func availableDefenseSources(s state, opts map[string]game.DecisionCard) []defenseSource {
@@ -34,7 +35,7 @@ func availableDefenseSources(s state, opts map[string]game.DecisionCard) []defen
 		}
 		opt := opts[c.ID]
 		if opt.CanDefend || opt.CanDefenseBoost {
-			sources = append(sources, defenseSource{c, opt.CanDefend, opt.CanDefenseBoost, opt.DefenseCost, opt.DefenseBoostCost})
+			sources = append(sources, defenseSource{c, opt.CanDefend, opt.CanDefenseBoost, opt.DefenseCost, opt.DefenseBoostCost, s.You.refined})
 		}
 	}
 	return sources
@@ -61,7 +62,7 @@ func eachDefense(sources []defenseSource, visit func(*card, []string, map[string
 			if elem := main.c.OnlyBoostElement; elem != "" && (!c.c.DefenseOnly || c.c.Category != elem) {
 				continue
 			}
-			if i != j && c.boost {
+			if i != j && c.boost && (!main.refined || main.c.CanBeBoosted) {
 				boosts = append(boosts, c)
 			}
 		}
@@ -73,6 +74,9 @@ func eachDefense(sources []defenseSource, visit func(*card, []string, map[string
 					ids = append(ids, boost.c.ID)
 					cost = plus(cost, boost.boostCost)
 					power += boost.c.DefenseBoostPower
+					if main.refined {
+						power += boostExtra(boost.c, main.c)
+					}
 				}
 			}
 			visit(main.c, ids, cost, power)
@@ -89,7 +93,7 @@ func estimatePublicDefense(p player, available map[string]int, nullifyStrongest 
 	boostPower := map[string]int{}
 	for _, c := range p.spells() {
 		if dawnReady(c) && (c.CanDefend || c.CanDefenseBoost) {
-			sources = append(sources, defenseSource{c, c.CanDefend, c.CanDefenseBoost, c.DefenseCost, c.DefenseBoostCost})
+			sources = append(sources, defenseSource{c, c.CanDefend, c.CanDefenseBoost, c.DefenseCost, c.DefenseBoostCost, p.refined})
 			boostPower[c.ID] = c.DefenseBoostPower
 		}
 	}
@@ -612,6 +616,7 @@ func (p *Policy) dawnDefend(s state, opts map[string]game.DecisionCard) Decision
 		d.Opponent.Hero != nil && d.Opponent.Hero.Life <= d.dawn.Attack {
 		risk = max(risk, 65)
 	}
+	risk = p.learnDefend(s, opts, risk, 35)
 	if risk < 35 || s.Spell == nil {
 		return decline
 	}
@@ -645,14 +650,18 @@ func (p *Policy) dawnDefend(s state, opts map[string]game.DecisionCard) Decision
 func (p *Policy) singleMainDefense(s state, opts map[string]game.DecisionCard, risk int, decline Decision) Decision {
 	best, chosen := 10000, decline
 	eachDefense(availableDefenseSources(s, opts), func(main *card, boosts []string, cost map[string]int, power int) {
-		if power < s.defensePower() {
+		effect := 0
+		if p.refined {
+			effect = guardEffect[main.Number]
+		}
+		if power < s.defensePower() || 4*sum(cost)+8*len(boosts)-effect >= best {
 			return
 		}
 		pay, sources, ok := defensivePayment(s, opts, cost, true)
 		if !ok {
 			return
 		}
-		penalty := 4*sum(cost) + 6*len(sources) + 8*len(boosts)
+		penalty := 4*sum(cost) + 6*len(sources) + 8*len(boosts) - effect
 		if main.Number == dawnSpell {
 			penalty += 12
 		}
@@ -664,8 +673,11 @@ func (p *Policy) singleMainDefense(s state, opts map[string]game.DecisionCard, r
 				penalty += 13
 			}
 		}
+		if penalty >= best || risk < 70 && penalty >= risk {
+			return
+		}
 		move := defenseAction(main, boosts, sources, pay)
-		if penalty < best && (risk >= 70 || penalty < risk) && !p.blocked[Fingerprint(move)] {
+		if !p.blocked[Fingerprint(move)] {
 			best, chosen = penalty, Decision{move, "防守：用同一席的主防和强化覆盖来袭威力"}
 		}
 	})

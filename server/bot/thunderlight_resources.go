@@ -194,6 +194,9 @@ func (p *Policy) thunderDevour(s state, opts map[string]game.DecisionCard, c *ca
 }
 
 func (p *Policy) keepValue(c *card, s state) int {
+	if p.generic() {
+		return p.genericKeepValue(c, s)
+	}
 	if !p.isThunderlight() {
 		return keepValue(c, s)
 	}

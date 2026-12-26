@@ -21,9 +21,12 @@ func (p *Policy) Next(observation game.DecisionObservation) (Decision, bool, err
 // NextWithTrace optionally records the same detached state used to decide.
 func (p *Policy) NextWithTrace(observation game.DecisionObservation, trace *EconomySnapshot) (Decision, bool, error) {
 	var s state
-	if err := json.Unmarshal(observation.State, &s); err != nil {
+	if observation.Live != nil {
+		decodeLive(observation.Live, &s)
+	} else if err := json.Unmarshal(observation.State, &s); err != nil {
 		return Decision{}, false, err
 	}
+	s.You.refined, s.Opponent.refined = p.refined, p.refined
 	s.IncomingBurn = observation.IncomingBurn
 	s.Suppressed = observation.OffenseSuppressed
 	s.ResumesMain = observation.ResumesMain
@@ -52,6 +55,9 @@ func (p *Policy) NextWithTrace(observation game.DecisionObservation, trace *Econ
 		if c != nil && observation.Cards[c.ID].CanCast && !c.Sorcery {
 			for _, t := range observation.Cards[c.ID].Targets {
 				hasAttack = true
+				if t.Damage > 0 && s.Opponent.Shield > 0 && (p.generic() || p.plan != nil) {
+					hasDamage = true
+				}
 				for _, hit := range t.Impacts {
 					if hit.Damage > 0 {
 						hasDamage = true
@@ -95,6 +101,8 @@ func (p *Policy) NextWithTrace(observation game.DecisionObservation, trace *Econ
 			keep, reason = dreamKeepsHand(s), "幻梦水起手：检查可负担的水源和续航"
 		case p.profile == DawnProfileID:
 			keep, reason = dawnKeepsHand(s), "破晓光起手：检查前两回合的伙伴与续航"
+		case p.generic() || p.plan != nil && p.plan.KeepAt > 0:
+			keep, reason = p.genericKeepsHand(s), "检查低费负载来源"
 		case p.isThunderlight():
 			keep, reason = p.thunderMulligan(s), "雷光起手：按稳定来源、检索和抽滤评估"
 		default:
@@ -144,10 +152,19 @@ func (p *Policy) NextWithTrace(observation game.DecisionObservation, trace *Econ
 				d = p.dreamDefend(s, observation.Cards)
 			} else if p.profile == DawnProfileID {
 				d = p.dawnDefend(s, observation.Cards)
+			} else if p.generic() {
+				d = p.genericDefend(s, observation.Cards)
 			} else {
 				d = p.defend(s, observation.Cards)
 			}
+			if p.refined {
+				d = p.thrift(d, s, observation.Cards)
+			}
 		case "main":
+			whole := observation.Cards
+			if p.refined {
+				observation.Cards = jiuHold(s, whole)
+			}
 			if p.encounter != "" {
 				d = p.riverMain(s, observation.Cards)
 			} else if p.profile == CorrosionProfileID {
@@ -158,10 +175,23 @@ func (p *Policy) NextWithTrace(observation game.DecisionObservation, trace *Econ
 				d = p.dreamMain(s, observation.Cards)
 			} else if p.profile == DawnProfileID {
 				d = p.dawnMain(s, observation.Cards)
+			} else if p.generic() {
+				d = p.genericMain(s, observation.Cards)
 			} else if p.isThunderlight() {
 				d = p.thunderMain(s, observation.Cards)
 			} else {
 				d = p.main(s, observation.Cards)
+			}
+			d = p.spare(d, s, observation.Cards)
+			if p.plan != nil && !p.generic() && p.steps < 90 {
+				if kill, ok := p.turnKill(s, whole, newDawnPosition(s, whole)); ok {
+					d = kill
+				}
+			}
+			if p.refined {
+				if kill, ok := p.jiuxiao(s, whole); ok {
+					d = kill
+				}
 			}
 		default:
 			return Decision{}, false, nil
@@ -544,6 +574,14 @@ func (p *Policy) main(s state, opts map[string]game.DecisionCard) Decision {
 			}
 			add(action("learn_skill", map[string]any{"instance_id": c.ID, "replace_id": replace}), c.LearnCost, score, "学习进攻技能：第二个自己的回合起，根据场面补齐法术")
 		}
+	}
+	if p.plan != nil {
+		all := make([]*intent, len(moves))
+		for i := range moves {
+			moves[i].score += p.planBonus(moves[i].move, s)
+			all[i] = &moves[i]
+		}
+		p.riderTiming(s, opts, all)
 	}
 	sort.SliceStable(moves, func(i, j int) bool { return moves[i].score > moves[j].score })
 	if p.steps < 100 {
