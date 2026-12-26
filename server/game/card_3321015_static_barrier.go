@@ -26,22 +26,22 @@ func (b Card3321015StaticBarrier) OnDefend(ctx *EffectContext) error {
 	if row < 0 {
 		return nil
 	}
-	for col := 0; col < 3; col++ {
-		unit := attacker.Units[col][row]
-		if unit == nil {
-			continue
-		}
-		if !ctx.Engine.addStatus(unit, StatusStun, 1) {
-			continue
-		}
-		ctx.Engine.emit(GameEvent{Type: "effect_trigger", Player: ctx.PlayerID, Data: map[string]any{
-			"source": cardToInfo(ctx.Source),
-			"target": cardToInfo(unit),
-			"effect": "apply_status",
-			"status": StatusStun,
-			"amount": 1,
-		}})
+	targets := ctx.Engine.unitCandidates(attackerID, "enemy", true, func(u *CardInstance) bool {
+		return u.Position != nil && u.Position.Row == row && !ctx.Engine.hasStealthFromOpponent(ctx.PlayerID, u) && !ctx.Engine.rejectsNegativeStatusApplication(u, StatusStun)
+	})
+	if len(targets) == 0 {
 		return nil
+	}
+	apply := func(ids []string) {
+		unit := selectedUnitFromCandidates(ctx.Engine, ids, targets)
+		if unit != nil && ctx.Engine.addStatus(unit, StatusStun, 1) {
+			ctx.Engine.emit(GameEvent{Type: "effect_trigger", Player: ctx.PlayerID, Data: map[string]any{"source": cardToInfo(ctx.Source), "target": cardToInfo(unit), "effect": "apply_status", "status": StatusStun, "amount": 1}})
+		}
+	}
+	if len(targets) == 1 {
+		apply([]string{targets[0]["instance_id"].(string)})
+	} else {
+		ctx.Engine.SetPendingAction(ctx.PlayerID, "static_barrier_stun", "静电屏障 · 选择前排敌人晕眩", targets, 1, 1, apply)
 	}
 	return nil
 }

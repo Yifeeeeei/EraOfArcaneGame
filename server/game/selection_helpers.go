@@ -52,6 +52,15 @@ func (e *Engine) unitCandidates(seat int, side string, includeHero bool, predica
 	return candidates
 }
 
+func (e *Engine) companionsInRange(id int, pierce bool, filter func(*CardInstance) bool) []map[string]any {
+	valid := func(c *CardInstance) bool {
+		return c.Card.IsCompanion() && c.Position != nil && (filter == nil || filter(c))
+	}
+	return append(e.alliedUnits(id, false, valid), e.enemyUnits(id, false, func(c *CardInstance) bool {
+		return valid(c) && e.isInSpellRangeOn(id, c.OwnerID, c.Position.Col, c.Position.Row, pierce)
+	})...)
+}
+
 func (e *Engine) enemyUnits(playerID int, includeHero bool, predicate func(*CardInstance) bool) []map[string]any {
 	candidates := make([]map[string]any, 0)
 	for _, seat := range e.enemySeats(playerID) {

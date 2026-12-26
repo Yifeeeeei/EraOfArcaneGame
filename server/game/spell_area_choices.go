@@ -8,7 +8,7 @@ type SpellAreaChoiceBehavior interface {
 }
 
 func (e *Engine) spellAreaChoices(skill *CardInstance) []SpellArea {
-	if skill == nil || skill.Card == nil {
+	if skill == nil || skill.Card == nil || e.nextAreaOverride(skill) != "" {
 		return nil
 	}
 	if b, ok := cardBehavior(skill).(SpellAreaChoiceBehavior); ok {

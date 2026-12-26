@@ -35,13 +35,7 @@ type Card2111001FireDragonHeartV20260619 struct{ AlwaysActive }
 func (Card2111001FireDragonHeartV20260619) ID() string   { return "2111001" }
 func (Card2111001FireDragonHeartV20260619) Name() string { return "火龙之心" }
 func (Card2111001FireDragonHeartV20260619) OnPerTurn(ctx *EffectContext) error {
-	candidates := make([]map[string]any, 0)
-	for _, card := range ctx.Engine.getAllFieldCards(ctx.Engine.State.Players[ctx.PlayerID]) {
-		if card == nil || card == ctx.Source || card.Card.IsHero() || effectiveElementsGain(card)[model.ElementFire] <= 0 {
-			continue
-		}
-		candidates = append(candidates, candidateInfo(card, "field", "own"))
-	}
+	candidates, _ := (Card2111001FireDragonHeartV20260619{}).activationChoices(ctx)
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -91,4 +85,15 @@ func (Card2111001FireDragonHeartV20260619) OnPerTurn(ctx *EffectContext) error {
 				})
 		})
 	return nil
+}
+
+func (Card2111001FireDragonHeartV20260619) activationChoices(ctx *EffectContext) ([]map[string]any, string) {
+	candidates := make([]map[string]any, 0)
+	for _, card := range ctx.Engine.getAllFieldCards(ctx.Engine.State.Players[ctx.PlayerID]) {
+		if card == nil || card == ctx.Source || card.Card.IsHero() || effectiveElementsGain(card)[model.ElementFire] <= 0 {
+			continue
+		}
+		candidates = append(candidates, candidateInfo(card, "field", "own"))
+	}
+	return candidates, "没有带火负载的材料"
 }

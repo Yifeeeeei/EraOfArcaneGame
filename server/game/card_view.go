@@ -522,6 +522,22 @@ func (e *Engine) projectCardForPlayer(ps *PlayerState, card *CardInstance, isOwn
 	if ps == nil || card == nil || card.Card == nil {
 		return info
 	}
+	if isOwner && card.OwnerID == ps.PlayerID && e.State.Phase == PhaseMain && e.cardStillOnField(card) {
+		for _, ability := range []struct {
+			key     string
+			trigger EffectTrigger
+		}{{"per_turn", TriggerPerTurn}, {"ultimate", TriggerUltimate}} {
+			if info["has_"+ability.key] != true {
+				continue
+			}
+			if err := e.validateAbility(card, ability.trigger); err != nil {
+				info[ability.key+"_blocked"] = err.Error()
+			}
+		}
+		if _, ok := cardBehavior(card).(stagedAbility); ok {
+			info["staged_ability"] = true
+		}
+	}
 	if b, ok := cardBehavior(card).(PaymentConstraintBehavior); ok {
 		purpose := paymentPurposePlay
 		if card.Card.IsSkill() {
@@ -530,6 +546,9 @@ func (e *Engine) projectCardForPlayer(ps *PlayerState, card *CardInstance, isOwn
 		if mode := b.PaymentConstraint(card, purpose, nil).StrictCost; mode != "" {
 			info["strict_cost"] = mode
 		}
+	}
+	if b, ok := cardBehavior(card).(interface{ ReactionLabel() string }); ok && isOwner {
+		info["reaction_label"] = b.ReactionLabel()
 	}
 	info["allows_stealth_target"] = e.spellAllowsStealthTarget(card)
 	info["has_stealth"] = e.hasActiveStealth(card)

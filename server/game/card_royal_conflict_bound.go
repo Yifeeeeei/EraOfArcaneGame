@@ -20,19 +20,7 @@ func (Card2511102FiveRainbowRing) OnPerTurn(ctx *EffectContext) error {
 		return nil
 	}
 	ps := ctx.Engine.State.Players[ctx.PlayerID]
-	candidates := []map[string]any{}
-	for _, elem := range []string{model.ElementFire, model.ElementWater, model.ElementEarth, model.ElementAir, model.ElementLight} {
-		if !ctx.Engine.canPayCost(ps, map[string]int{elem: 1}) {
-			continue
-		}
-		candidates = append(candidates, map[string]any{
-			"instance_id":  elem,
-			"name":         elem,
-			"zone":         "element",
-			"side":         "own",
-			"payment_cost": map[string]int{elem: 1},
-		})
-	}
+	candidates, _ := (Card2511102FiveRainbowRing{}).activationChoices(ctx)
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -59,4 +47,22 @@ func (Card2511102FiveRainbowRing) OnPerTurn(ctx *EffectContext) error {
 
 func fiveRainbowMarkerStatus(elem string) string {
 	return "五虹标记:" + elem
+}
+
+func (Card2511102FiveRainbowRing) activationChoices(ctx *EffectContext) ([]map[string]any, string) {
+	ps := ctx.Engine.State.Players[ctx.PlayerID]
+	candidates := []map[string]any{}
+	for _, elem := range []string{model.ElementFire, model.ElementWater, model.ElementEarth, model.ElementAir, model.ElementLight} {
+		if !ctx.Engine.canPayCost(ps, map[string]int{elem: 1}) {
+			continue
+		}
+		candidates = append(candidates, map[string]any{
+			"instance_id":  elem,
+			"name":         elem,
+			"zone":         "element",
+			"side":         "own",
+			"payment_cost": map[string]int{elem: 1},
+		})
+	}
+	return candidates, "没有可支付的五色元素"
 }

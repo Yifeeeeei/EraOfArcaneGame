@@ -10,6 +10,8 @@ func (Card1221114JadeFacedSnowFox) ID() string { return "1221114" }
 
 func (Card1221114JadeFacedSnowFox) Name() string { return "玉面雪狐" }
 
+func (Card1221114JadeFacedSnowFox) ReactionLabel() string { return "移动 · 得2水" }
+
 func (Card1221114JadeFacedSnowFox) HasActiveSpellReaction(card *CardInstance) bool {
 	return card != nil && card.Position != nil && !card.UltimateUsed
 }

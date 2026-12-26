@@ -313,6 +313,10 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 		e.commitSpellSacrifices(playerID, sacrifices)
 		e.runResolution("cast after sacrifice", func() {
 			e.applyCoralBellyFirstSpellAttackBonus(playerID, skill)
+			// Snapshot before consuming one-use power modifiers. A response must not change the declared area.
+			if area := e.nextAreaOverride(skill); area != "" {
+				target.Area = area
+			}
 			powerTargets := append([]SpellTarget{target}, extraTargets...)
 			totalPower, powerSources, powerBonuses := e.commitAttackSpellPower(playerID, skill, boostSources, powerTargets...)
 			if len(extraTargets) > 0 {

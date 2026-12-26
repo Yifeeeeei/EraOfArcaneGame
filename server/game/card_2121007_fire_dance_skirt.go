@@ -7,9 +7,7 @@ func (Card2121007FireDanceSkirt) ID() string { return "2121007" }
 func (Card2121007FireDanceSkirt) Name() string { return "舞火战裙" }
 
 func (Card2121007FireDanceSkirt) OnUltimate(ctx *EffectContext) error {
-	candidates := ctx.Engine.friendlyUnits(ctx.PlayerID, true, func(card *CardInstance) bool {
-		return card.Card.Category == "火" && hasAnyNegativeStatus(card)
-	})
+	candidates, _ := (Card2121007FireDanceSkirt{}).activationChoices(ctx)
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -31,4 +29,11 @@ func (Card2121007FireDanceSkirt) OnUltimate(ctx *EffectContext) error {
 			}})
 		})
 	return nil
+}
+
+func (Card2121007FireDanceSkirt) activationChoices(ctx *EffectContext) ([]map[string]any, string) {
+	candidates := ctx.Engine.friendlyUnits(ctx.PlayerID, true, func(card *CardInstance) bool {
+		return card.Card.Category == "火" && hasAnyNegativeStatus(card)
+	})
+	return candidates, "没有可净化的火焰单位"
 }

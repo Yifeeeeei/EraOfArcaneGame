@@ -1,9 +1,10 @@
 """Real engine decisions: ordering, numeric allocations, load redistribution."""
+import os
 from frontend_reactions import stage
 from frontend_match import *
 async def run():
  async with async_playwright() as pw:
-  browser=await pw.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--no-sandbox'])
+  browser=await pw.chromium.launch(executable_path=os.environ.get('ARCANE_CHROMIUM','/usr/bin/chromium'),headless=True,args=['--no-sandbox'])
   room,pages,errors=await start(browser); actor=(await state(pages[0]))['current_turn']; a=pages[actor]; b=pages[1-actor]
   await add(room,actor,'1421001','unit',col=0,row=0)
   await add(room,actor,'1421002','unit',col=2,row=0)
@@ -14,9 +15,7 @@ async def run():
   await stage(a,'use_item',{'instance_id':card['instance_id']})
   assert (await state(a))['pending_action']['ui']['kind']=='load_distribution'
   for i in range(2): await a.locator('.pending-card-name').nth(i).click()
-  groups=a.locator('.load-distribution > div')
-  await groups.nth(0).locator('input').nth(2).fill('1')
-  await groups.nth(1).locator('input').nth(2).fill('2')
+  await a.get_by_role('button',name='向右转移1点地脉负载').click()
   await a.get_by_role('button',name='确认选择',exact=True).click(); await commit(a)
   assert (await state(a))['you']['units'][0][0]['elements_gain']['地']==1
   assert (await state(a))['you']['units'][2][0]['elements_gain']['地']==2
@@ -34,19 +33,22 @@ async def run():
   card=next(c for c in (await state(a))['you']['hand'] if c['number']=='2201103')
   await stage(a,'use_item',{'instance_id':card['instance_id']})
   assert (await state(a))['pending_action']['ui']['kind']=='allocation'
-  for i in range(2): await a.locator('.pending-card-name').nth(i).click()
-  await a.locator('.load-distribution input').nth(0).fill('2')
-  await a.locator('.load-distribution input').nth(1).fill('1')
+  for _ in range(2): await a.locator('.field-picks').get_by_text('分配',exact=True).first.click()
+  assert await a.locator('.choice-submit').is_disabled()
+  await a.locator('.field-picks [aria-label$="增加分配"]').first.click()
+  assert await a.locator('.choice-submit').is_enabled()
+  assert await a.locator('.load-distribution input').evaluate_all('els=>els.reduce((s,e)=>s+Number(e.value),0)')==3
   await a.get_by_role('button',name='确认选择',exact=True).click(); await commit(a)
   await add(room,actor,'3411102','skill_slot')
-  await a.wait_for_function('window.__arcaneDebug.gameState.value.you.skills.some(c=>c?.number==="3411102")')
-  card=next(c for c in (await state(a))['you']['skills'] if c and c['number']=='3411102')
-  await stage(a,'use_ability',{'instance_id':card['instance_id'],'ability':'per_turn'})
-  assert (await state(a))['pending_action']['ui']['kind']=='resource_distribution'
-  await a.locator('.pending-card-name').first.click()
-  await a.locator('.load-distribution input').fill('1')
-  await a.get_by_role('button',name='确认选择',exact=True).click(); await commit(a)
-  await b.get_by_role('button',name='不选择 / 放弃发动',exact=True).click(); await commit(b)
+  await stage(a,'end_turn',{})
+  await b.wait_for_function('window.__arcaneDebug.gameState.value.pending_action?.type==="blood_sand_array_payment"')
+  life=b.locator('.my-board [data-pick]:visible').filter(has_text='血')
+  if not await life.count():
+   await b.locator('.my-board [data-expand]:visible').first.click()
+   life=b.locator('.choice-guide button').filter(has_text='血')
+  await life.first.click()
+  await b.locator('.choice-submit').click(); await commit(b)
+  assert not (await state(b)).get('pending_action')
   assert not errors,errors
   print('PASS primitives: load redistribution, deck top/bottom ordering, exact damage allocation, resource modes and two-player payment handoff')
   await browser.close()

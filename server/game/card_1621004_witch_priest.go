@@ -7,9 +7,7 @@ func (Card1621004WitchPriest) ID() string { return "1621004" }
 func (Card1621004WitchPriest) Name() string { return "巫术祭司" }
 
 func (Card1621004WitchPriest) OnUltimate(ctx *EffectContext) error {
-	sacrifices := ctx.Engine.friendlyUnits(ctx.PlayerID, false, func(card *CardInstance) bool {
-		return card != ctx.Source && card.Card.IsCompanion()
-	})
+	sacrifices, _ := (Card1621004WitchPriest{}).activationChoices(ctx)
 	if len(sacrifices) == 0 {
 		return nil
 	}
@@ -41,4 +39,11 @@ func (Card1621004WitchPriest) OnUltimate(ctx *EffectContext) error {
 				})
 		})
 	return nil
+}
+
+func (Card1621004WitchPriest) activationChoices(ctx *EffectContext) ([]map[string]any, string) {
+	sacrifices := ctx.Engine.friendlyUnits(ctx.PlayerID, false, func(card *CardInstance) bool {
+		return card != ctx.Source && card.Card.IsCompanion()
+	})
+	return sacrifices, "没有其他可献祭的伙伴"
 }

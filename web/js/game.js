@@ -201,7 +201,35 @@
     const { createApp, ref, computed, watch, onMounted, onUnmounted, nextTick } = Vue;
 
     createApp({
-        components: { CardKeywordNotes: ArcaneCardKeywords.component, TutorialGuide: ArcaneTutorial.component },
+        components: { FieldPicks: {
+            props: ['items'], emits:['pick','expand'],
+            setup(props,{emit}){
+                return ()=>{
+                    const items=props.items;
+                    if (!items?.length) return null;
+                    const h=Vue.h;
+                    const button=(text, click, attrs)=>h('span',{
+                        role:'button',tabindex:0,...attrs,
+                        onClick:e=>{e.stopPropagation();e.preventDefault();click();},
+                        onKeydown:e=>{e.stopPropagation();if(e.key==='Enter'||e.key===' '){e.preventDefault();click();}}
+                    },text);
+                    const multi=items.length>1;
+                    const children=items.map(item=>button(item.label,()=>emit('pick',item),{
+                        'data-pick':'','aria-label':item.title+' · '+item.label,'aria-pressed':!!item.selected,
+                        class:{danger:item.danger,chosen:item.selected,react:!!item.reaction}
+                    }));
+                    if (!multi && items[0].amount != null) {
+                        const adjust = (delta,label) => button(delta>0?'＋':'−',()=>emit('pick',{...items[0],delta}),
+                            {'aria-label':items[0].title+' · '+label});
+                        children.unshift(adjust(-1,'减少分配'));
+                        children.push(adjust(1,'增加分配'));
+                    }
+                    if (multi) children.push(button(items.find(i=>i.selected)?.label || '选项 ×'+items.length,
+                        ()=>emit('expand',items),{'data-expand':'','aria-label':items[0].title+' · 展开选项'}));
+                    return h('span',{class:['field-picks',{multi,many:items.length>2}]},children);
+                };
+            }
+        }, CardKeywordNotes: ArcaneCardKeywords.component, TutorialGuide: ArcaneTutorial.component },
         setup() {
             const params = ArcaneMatchSessions.readEntry(window.location);
             const replayID = params.get('replay');
@@ -611,7 +639,19 @@
                 loadDistribution.value = {...loadDistribution.value, [id]: {...loadDistribution.value[id], [elem]: Math.max(0, Math.floor(Number(raw) || 0))}};
             }
             function guardInteraction(event) {
+                if (event.target.closest('.field-picks,.choice-guide')) return;
                 const inWorkspace = !!event.target.closest('#decision');
+                if (!inWorkspace && workspaceMode.value==='pending' && !event.target.closest('[data-inspect]')) {
+                    const host=event.target.closest('.unit-cell,.slot,.hand-card,.sp-card,.team-cell');
+                    const picks=host?.querySelector('.field-picks');
+                    if (picks) {
+                        event.preventDefault(); event.stopImmediatePropagation();
+                        const buttons=picks.querySelectorAll('[data-pick]');
+                        if (buttons.length===1) buttons[0].click();
+                        else picks.querySelector('[data-expand]')?.click();
+                        return;
+                    }
+                }
                 const material = event.target.closest('[data-devour-card]');
                 if (material && !event.target.closest('[data-inspect]')) {
                     event.stopImmediatePropagation();
@@ -1415,8 +1455,8 @@
                 const choice = ArcanePayments.analyze(quote.available, cost, quote.solve);
                 if (choice.kind === 'unique') {
                     const payload = totalCost(cost) > 0 ? { ...data, payment: choice.payment } : data;
-                    const confirmUltimate = action === 'use_ability' && data.ability_type === 'ultimate';
-                    return sendAction(action, payload, { onSuccess: afterSend }, !confirmUltimate);
+                    const confirmAbility = action === 'use_ability';
+                    return sendAction(action, payload, { onSuccess: afterSend }, !confirmAbility);
                 }
                 paymentSelection.value = {};
                 paymentRequest.value = { action, data, cost, title, afterSend, available: quote.available, solve: quote.solve };
@@ -2296,7 +2336,7 @@
                 const extra = pendingExtraTargetCast.value;
                 if (extra) {
                     if (extra.target_owner !== owner) return false;
-                    if (extra.extra_targets?.some(t => t.col === col && t.row === row)) return false;
+                    if (!spell.rainbow && extra.extra_targets?.some(t => t.col === col && t.row === row)) return false;
                     const repeat = extra.target_col === col && extra.target_row === row;
                     if (repeat ? pickingExtraSplash.value || !extraTargetCanRepeatMain(spell) : side !== 'enemy') return false;
                 }
@@ -2480,6 +2520,11 @@
                 if (skill.rainbow && rainbowMarkers.value.水 > 0) return true;
                 if (skill.requires_extra_target || skill.extra_splash_limit > 0) return true;
                 return !!matchingExtraTargetModifier(skill);
+            }
+            function undoExtraTarget() {
+                const draft = pendingExtraTargetCast.value;
+                if (!draft?.extra_targets?.length) return;
+                pendingExtraTargetCast.value = {...draft, extra_targets:draft.extra_targets.slice(0,-1)};
             }
             function extraTargetCanRepeatMain(skill) {
                 if (!skill) return false;
@@ -2843,6 +2888,7 @@
                 revalidateDefenseDraft();
             }
             function defenseKeydown(event) {
+                if (event.target.closest('.field-picks,.choice-guide')) return;
                 if (!['Enter',' '].includes(event.key) || workspaceMode.value!=='defense' || event.target.closest('[data-inspect]'))return;
                 const el=event.target.closest('[data-defense-card]'); if(!el)return;
                 event.preventDefault(); event.stopImmediatePropagation(); pickDefenseCard(el.dataset.defenseCard);
@@ -3296,11 +3342,79 @@
                 (pendingPlayerID(pendingAction.value) === null || pendingPlayerID(pendingAction.value) === mySlot.value)
             );
             const showPendingAction = computed(() => isOwnPendingAction.value);
+            const expandedChoice = ref(null);
+            const choiceGroups = computed(() => workspaceMode.value === 'pending' && !tutorial.value && !entryDevour.value ?
+                ArcaneBoardChoices.index(pendingAction.value, mySlot.value, isTeamMatch.value) : new Map());
+            const reactions = computed(() => workspaceMode.value === 'defense' && defenseStep.value === 0 &&
+                !isSpectator && !tutorial.value ? availableReactionSkills.value : []);
+            const fieldDecision = computed(() => {
+                for (const id of choiceGroups.value.keys()) {
+                    if (id.startsWith('cell/') || findVisibleCard(id)) return true;
+                }
+                return false;
+            });
+            const choiceSummary = computed(() => pendingSelected.value.map(id => {
+                const c = pendingCandidateByID(id);
+                if (!c) return '';
+                if (c.zone === 'unit_position') return pendingPositionLabel(c);
+                const d=ArcaneBoardChoices.describe(c,pendingAction.value.ui||{},null,costLabel);
+                const target=findVisibleCard(c.source_instance_id || id);
+                if (d.danger) return (target?.name || c.name)+' · 支付后死亡（护盾无效）';
+                return target && (c.load_element || c.zone==='choice' || c.preview_cost || c.action_label || pendingAction.value.ui?.verb)
+                    ? target.name+' · '+d.label : c.name;
+            }).filter(Boolean).join('、'));
+            function cancelActivation(){
+                if (pendingAction.value?.ui?.cancel_activation && workspaceMode.value==='pending' && !actionBusy.value)
+                    sendAction('resolve_action',{cancel_activation:true});
+            }
+            function activatePick(item){
+                if (actionBusy.value || !connected.value) return;
+                if (item.reaction) {
+                    if (!reactions.value.some(c=>c.instance_id===item.reaction)) return;
+                    defensePickMode.value='reaction';
+                    pickDefenseCard(item.reaction);
+                    if (defenseReactionCard.value && !totalCost(reactionActionCost(defenseReactionCard.value))) goDefenseStep(3);
+                } else if (workspaceMode.value==='pending' && pendingCandidateByID(item.candidate.instance_id)===item.candidate) {
+                    if (item.delta && pendingAction.value.ui?.kind === 'allocation') {
+                        const id = item.candidate.instance_id;
+                        if (!pendingSelected.value.includes(id)) return;
+                        const value = Number(allocationAmounts.value[id] || 0) + item.delta;
+                        if (value <= 0) togglePendingSelect(item.candidate);
+                        else if (value <= pendingAction.value.ui.total) allocationAmounts.value[id] = value;
+                    } else togglePendingSelect(item.candidate);
+                }
+                expandedChoice.value=null;
+            }
+            function fieldPicks(card,owner,col,row){
+                const reaction=card && reactions.value.find(r=>r.instance_id===card.instance_id);
+                if (reaction) return [{label:reaction.reaction_label || '响应', reaction:reaction.instance_id, title:reaction.name}];
+                const cells=owner!=null && choiceGroups.value.get(ArcaneBoardChoices.cellKey(owner,col,row));
+                const options=cells || (card && choiceGroups.value.get(card.instance_id));
+                if (!options) return [];
+                return options.map(c=>{
+                    const item=ArcaneBoardChoices.describe(c,pendingAction.value.ui||{},card,costLabel);
+                    const index=pendingSelected.value.indexOf(c.instance_id);
+                    item.selected=index>=0;
+                    item.title=c.zone==='unit_position' ? pendingPositionLabel(c) : card?.is_hidden?'盖牌':card?.name || c.name;
+                    if (item.selected) item.label=(pendingAction.value.max_select>1 ? (index+1)+' · ' : '✓ ')+item.label;
+                    if (pendingAction.value.ui?.kind === 'allocation') {
+                        if (item.selected) item.amount = Number(allocationAmounts.value[c.instance_id] || 0);
+                        item.label = item.selected ? String(item.amount) : '分配';
+                    }
+                    return item;
+                });
+            }
+            function openChoice(items){ expandedChoice.value=items; }
+            watch([workspaceMode,()=>gameState.value?.revision],()=>{expandedChoice.value=null;});
             const entryDevour = computed(() => ArcaneActionCostPlan.entryDevourQuote(pendingAction.value, pendingSelected.value));
+            const allocatedTotal = computed(() => pendingSelected.value.reduce((n,id)=>n+Number(allocationAmounts.value[id] || 0),0));
             const pendingSelectionValid = computed(() => {
                 const action = pendingAction.value;
                 if (!action) return false;
                 if (entryDevour.value) return entryDevour.value.valid;
+                if (action.ui?.kind === 'allocation' && pendingSelected.value.length &&
+                    (allocatedTotal.value !== action.ui.total || pendingSelected.value.some(id =>
+                        !Number.isInteger(allocationAmounts.value[id]) || allocationAmounts.value[id] < 1))) return false;
                 return !(pendingSelected.value.length < action.min_select || pendingSelected.value.length > action.max_select);
             });
 
@@ -3438,7 +3552,9 @@
 
             function pendingConfirmLabel() {
                 if (pendingAction.value?.type === 'ice_dissolve_boost') return pendingSelected.value.length ? '追加强化' : '结束强化';
+                if (pendingAction.value?.ui?.life_payment) return '确认支付';
                 if (entryDevour.value) return '确认吞噬';
+                if (pendingAction.value?.ui?.cancel_activation && pendingSelected.value.length) return '确认发动';
                 if (pendingAction.value?.max_select === 0 && !isDeckReorderPending()) return '确认';
                 if (!pendingSelected.value.length && pendingAction.value?.min_select === 0 && !isDeckReorderPending()) return '不选择 / 放弃发动';
                 return '确认选择';
@@ -3585,12 +3701,13 @@
                     pendingSelected.value.splice(idx, 1);
                 } else {
                     if (pendingAction.value?.ui?.unique_by === 'side' && candidate.side) {
-                        const existingSameSide = pendingSelected.value.some(selectedID => {
+                        const existingSameSide = pendingSelected.value.find(selectedID => {
                             const selected = pendingAction.value.candidates.find(c => c.instance_id === selectedID);
                             return selected?.side === candidate.side;
                         });
-                        if (existingSameSide) return;
+                        if (existingSameSide) pendingSelected.value = pendingSelected.value.filter(old=>old!==existingSameSide);
                     }
+                    if (pendingAction.value?.ui?.kind === 'allocation') allocationAmounts.value[id] = 1;
                     const max = pendingAction.value?.max_select || 1;
                     if (max === 1) {
                         pendingSelected.value = [id];
@@ -3678,7 +3795,7 @@
             // Ability functions
             function canUsePerTurn(unit) {
                 if (tutorial.value) return false;
-                if (!unit || !unit.has_per_turn) return false;
+                if (!unit || !unit.has_per_turn || unit.per_turn_blocked) return false;
                 if (activeStatus(unit, '石化')) return false;
                 if (unit.per_turn_requires_tap && (unit.is_horizontal || activeStatus(unit, '眩晕') || unit.statuses?.['冷却'] > 0)) return false;
                 const limit = unit.per_turn_limit || 1;
@@ -3687,7 +3804,7 @@
 
             function canUseUltimate(unit) {
                 if (tutorial.value && (!tutorialAllows('use_ability', unit) || tutorial.value.allowed.data.ability_type !== 'ultimate')) return false;
-                if (!unit || !unit.has_ultimate) return false;
+                if (!unit || !unit.has_ultimate || unit.ultimate_blocked) return false;
                 if (activeStatus(unit, '石化')) return false;
                 if (unit.ultimate_requires_tap && (unit.is_horizontal || activeStatus(unit, '眩晕') || unit.statuses?.['冷却'] > 0)) return false;
                 return !unit.ultimate_used;
@@ -3703,7 +3820,7 @@
             function useAbility(unit, abilityType) {
                 const data = {instance_id: unit.instance_id, ability_type: abilityType};
                 const cost = unit.ability_costs?.[abilityType];
-                if (!cost) return sendAction('use_ability', data);
+                if (!cost) return sendAction('use_ability', data, null, !!unit.staged_ability || !!tutorial.value);
                 const title = `${unit.name} · ${abilityLabel(unit, abilityType)}`;
                 if (!canPayCost(cost)) {
                     ArcaneUI.toast(`${title} · ${missingCostText(cost)}`);
@@ -3874,6 +3991,10 @@
                 }
                 if (selectedAttacker.value) return `选择敌方前排目标，让 ${selectedAttacker.value.name} 攻击。`;
                 if (selectedSkill.value?.companion_target_only) return `选择法力范围内的一名伙伴，使用 ${selectedSkill.value.name}。`;
+                if (pendingExtraTargetCast.value?.rainbow_markers?.水) {
+                    const draft = pendingExtraTargetCast.value;
+                    return `五虹之束 · 追加目标 ${draft.extra_targets?.length || 0}/${draft.rainbow_markers.水}，可重复点击同一单位，包括主目标。`;
+                }
                 if (pendingExtraTargetCast.value && selectedSkillNeedsExtraTarget(selectedSkill.value)) return `选择 ${selectedSkill.value.name} 的额外目标。`;
                 if (selectedSkill.value && selectedSkillPowerConsumeSource() && !selectedSpellPowerConsumeId.value) return `可先选择友方火焰伙伴消耗，或直接选择目标施放 ${selectedSkill.value.name}。`;
                 if (selectedSkill.value && !skillNeedsTarget(selectedSkill.value)) return `${selectedSkill.value.name} 无需预选单位；确认强化后点击“准备施放”。`;
@@ -4284,7 +4405,8 @@
             });
             watch(workspaceMode, (mode) => {
                 if (!mobileViewport.matches || isSpectator) return;
-                if (mode !== 'idle') openMobileSection('decision');
+                if (mode==='pending' && fieldDecision.value) openMobileSection('arena');
+                else if (mode !== 'idle') openMobileSection('decision');
                 else if (mobileSection.value === 'decision' && !tutorial.value?.reading) openMobileSection('arena');
             });
             watch([selectedHandCard, selectedAttacker, selectedMainSpell], ([card, attacker, spell]) => {
@@ -4408,7 +4530,7 @@
                 canShowCostHint, missingCostText, attackActionCost, reactionActionCost, canLearnSkill, costLabel,
                 skillReplaceRequest, replaceableSkills, confirmSkillReplacement,
                 equipmentReplaceRequest, replaceableEquipment, confirmEquipmentReplacement,
-                squareAreaRequest, chooseSquareArea, pendingExtraTargetCast, castSpellAt,
+                squareAreaRequest, chooseSquareArea, pendingExtraTargetCast, undoExtraTarget, castSpellAt,
                 paymentRequest, paymentSelection, paymentElements, selectedPaymentTotal, discountPayments,
                 canAddPayment, addPayment, isPaymentSelectionValid, paymentRemainingText, confirmPayment, cancelPayment, totalCost,
                 consumeGainRequest, consumeGainSelection, consumeGainElements, selectedConsumeGainTotal,
@@ -4423,8 +4545,9 @@
                 totalDefensePower, totalDefenseCost, defenseAvailableElements, pendingAttackPower, defenseSummaryText, defenseSummaryClass, defensePower, defenseBoostPower, defensePaymentCost, isDefenseBoostDisabled, showInteractionCardContextMenu, toggleDefenseBoost, toggleDefenseOverexert, toggleDefensePowerConsume, reactSpell, submitDefend,
                 hoverSpellCell, clearHoverSpellCell, isSpellAreaPreview, activeSpellArea, spellAreaChoice, spellAreaLabels,
                 // Pending action
+                fieldPicks, fieldDecision, reactions, choiceSummary, expandedChoice, openChoice, activatePick, cancelActivation,
                 pendingAction, showPendingAction, pendingSelected, togglePendingSelect, submitPendingAction, pendingConfirmLabel, pendingCandidateDetail, pendingContextText,
-                entryDevour, entryDevourLabel, entryDevourProgress, pendingSelectionValid,
+                entryDevour, entryDevourLabel, entryDevourProgress, pendingSelectionValid, allocatedTotal,
                 triggerSequence, moveTrigger, resetTriggerOrder,
                 isPendingPositionCandidate, pendingPositionLabel, pendingPositionCells,
                 pendingCanOverexert, pendingSelectionCost, isCounterPending, pendingOverexertUnits, pendingOverexertSelected, togglePendingOverexert,

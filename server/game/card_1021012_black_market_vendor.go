@@ -7,10 +7,7 @@ func (Card1021012BlackMarketVendor) ID() string { return "1021012" }
 func (Card1021012BlackMarketVendor) Name() string { return "黑市商贩" }
 
 func (Card1021012BlackMarketVendor) OnUltimate(ctx *EffectContext) error {
-	candidates := append(
-		ctx.Engine.friendlyHandCards(ctx.PlayerID, func(card *CardInstance) bool { return card.Card.IsItem() }),
-		ctx.Engine.friendlyEquipment(ctx.PlayerID, nil)...,
-	)
+	candidates, _ := (Card1021012BlackMarketVendor{}).activationChoices(ctx)
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -26,4 +23,12 @@ func (Card1021012BlackMarketVendor) OnUltimate(ctx *EffectContext) error {
 			}
 		})
 	return nil
+}
+
+func (Card1021012BlackMarketVendor) activationChoices(ctx *EffectContext) ([]map[string]any, string) {
+	candidates := append(
+		ctx.Engine.friendlyHandCards(ctx.PlayerID, func(card *CardInstance) bool { return card.Card.IsItem() }),
+		ctx.Engine.friendlyEquipment(ctx.PlayerID, nil)...,
+	)
+	return candidates, "手牌和装备区没有可弃置的道具"
 }

@@ -19,16 +19,12 @@ func (b Card1611002BlackRobeExecutor) OnFriendlyDeath(ctx *EffectContext) error 
 }
 
 func (Card1611002BlackRobeExecutor) OnUltimate(ctx *EffectContext) error {
-	targets := ctx.Engine.enemyUnits(ctx.PlayerID, false, func(card *CardInstance) bool {
-		return card.Card.IsCompanion() && card.Position != nil &&
-			ctx.Engine.isInSpellRangeOn(ctx.PlayerID, card.OwnerID, card.Position.Col, card.Position.Row, cardHasPierce(ctx.Source)) &&
-			ctx.Source.Statuses["暗影标记"] >= max(card.CurrentLife, 1)
-	})
+	targets, _ := (Card1611002BlackRobeExecutor{}).activationChoices(ctx)
 	if len(targets) == 0 {
 		return nil
 	}
 	ctx.Engine.SetPendingAction(ctx.PlayerID, "black_robe_executor_destroy",
-		"黑袍执行官:选择法力范围内1个可支付暗影标记的敌方伙伴消灭", targets, 1, 1,
+		"黑袍执行官:选择法力范围内1个可支付暗影标记的伙伴消灭", targets, 1, 1,
 		func(selected []string) {
 			target := selectedUnitFromCandidates(ctx.Engine, selected, targets)
 			if target == nil || target.Position == nil || !target.Card.IsCompanion() {
@@ -42,4 +38,9 @@ func (Card1611002BlackRobeExecutor) OnUltimate(ctx *EffectContext) error {
 			ctx.Engine.destroyUnit(target, target.OwnerID)
 		})
 	return nil
+}
+
+func (Card1611002BlackRobeExecutor) activationChoices(ctx *EffectContext) ([]map[string]any, string) {
+	targets := ctx.Engine.companionsInRange(ctx.PlayerID, cardHasPierce(ctx.Source), func(c *CardInstance) bool { return ctx.Source.Statuses["暗影标记"] >= max(c.CurrentLife, 1) })
+	return targets, "没有暗影标记足够消灭的伙伴"
 }

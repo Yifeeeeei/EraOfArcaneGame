@@ -37,6 +37,7 @@
     <script src="js/spell-vfx.js"></script>
     <script src="js/battle-effects.js"></script>
     <script src="js/battle-audio.js"></script>
+    <link rel="stylesheet" href="css/board-choices.css">
 </head>
 <body class="match-page">
     <div id="app" v-cloak>
@@ -452,7 +453,27 @@
             <!-- ── CENTER BATTLEFIELD ── -->
             <div class="battlefield-center" id="arena" ref="arenaElement">
                 <span class="vfx-weather" aria-hidden="true"><span class="vfx-moonlight"></span></span>
-                <div class="action-guide" :class="{ danger: showDefenseWindow, waiting: !isMyTurn && gameState.phase === 'main' }">
+                <div v-if="fieldDecision || reactions.length" class="action-guide choice-guide" aria-live="polite">
+                    <template v-if="expandedChoice">
+                        <strong>{{ expandedChoice[0].title }}</strong>
+                        <button v-for="item in expandedChoice" :key="item.candidate.instance_id" :class="{danger:item.danger}" @click="activatePick(item)">{{ item.label }}</button>
+                        <button @click="expandedChoice=null">收起</button>
+                    </template>
+                    <template v-else-if="fieldDecision">
+                        <strong v-if="pendingAction.ui?.kind==='allocation'">已分配 {{ allocatedTotal }} / {{ pendingAction.ui.total }}</strong>
+                        <strong v-else>{{ pendingSelected.length }} / {{ pendingAction.max_select }}</strong>
+                        <span class="guide-text" :title="pendingAction.prompt">{{ choiceSummary || pendingAction.prompt }}</span>
+                        <button v-if="pendingAction.ui?.cancel_activation" :disabled="actionBusy" @click="cancelActivation">取消发动</button>
+                        <button v-if="['selection','allocation'].includes(pendingAction.ui?.kind)" class="choice-submit" :disabled="!pendingSelectionValid || actionBusy" @click="submitPendingAction" :aria-label="'场上'+pendingConfirmLabel()">{{ pendingConfirmLabel() }}</button>
+                        <button v-else @click="openMobileSection('decision')">分配详情</button>
+                    </template>
+                    <template v-else>
+                        <strong>可响应</strong>
+                        <span class="guide-text">点亮起的牌发动，或继续防御</span>
+                        <button v-for="r in reactions" :key="r.instance_id" @click="activatePick({reaction:r.instance_id})">{{ r.name }} · {{ r.reaction_label || '响应' }}</button>
+                    </template>
+                </div>
+                <div v-else class="action-guide" :class="{ danger: showDefenseWindow, waiting: !isMyTurn && gameState.phase === 'main' }">
                     <div class="guide-kicker">{{ guideKicker }}</div>
                     <div class="guide-text"><strong v-if="!compactDock && attackPowerPreview">{{ attackPowerPreview.pending ? '已知威力' : '预计总威力' }} {{ attackPowerPreview.total }} · </strong>{{ currentHint }}</div>
                     <button v-if="selectedHandCard || selectedAttacker || selectedSkill"
@@ -532,6 +553,7 @@
                                                 @mouseleave="clearHoverSpellCell(col,row,board.player_id)"
                                                 @contextmenu.prevent="openBoardCardMenu($event,board.player_id,board.units?.[col]?.[row] || board.terrain?.[col]?.[row],'field')"
                                                 @click="teamUnitClick(board,col,row,$event)">
+                                <field-picks :items="fieldPicks(board.units?.[col]?.[row],board.player_id,col,row)" @pick="activatePick" @expand="openChoice"></field-picks>
                                             <template v-if="board.terrain?.[col]?.[row]">
                                                 <span class="terrain-layer" @contextmenu.prevent.stop="showCardDetail(board.terrain[col][row])"><img v-bind="artAttrs(board.terrain[col][row])" class="terrain-img" alt="" @error="imageFallback"></span>
                                                 <span v-if="!board.units?.[col]?.[row]" class="board-card-label">{{ board.terrain[col][row].name }}</span>
@@ -567,6 +589,7 @@
                                                     v-bind="card && board.player_id===mySlot ? defenseCardAttrs(card) : {}"
                                                     @contextmenu.prevent="openBoardCardMenu($event,board.player_id,card,kind==='equipment'?'field':'skill')"
                                                     @mouseenter="previewCard(card)" @click="card && teamRackClick(board,kind,card,$event)">
+                                <field-picks :items="fieldPicks(card)" @pick="activatePick" @expand="openChoice"></field-picks>
                                                 <template v-if="card">
                                                     <span class="team-slot-art"><img v-bind="artAttrs(card)" class="slot-img" :class="{horizontal:card.is_horizontal,'set-card-back':card.is_hidden}" alt="" @error="imageFallback"></span>
                                                     <span class="slot-card-name">{{ card.is_hidden ? '盖放' : card.name }}</span>
@@ -622,6 +645,7 @@
                                  @mouseleave="clearHoverSpellCell(col, row)"
                                  @contextmenu.prevent="showCardDetail(getOpponentUnit(col,row) || getOpponentTerrain(col,row))"
                                  @click="handleCellClick(1 - mySlot, col, row)">
+                                <field-picks :items="fieldPicks(getOpponentUnit(col,row),opponentBoardOwnerID(),col,row)" @pick="activatePick" @expand="openChoice"></field-picks>
                                 <span class="spell-scope-mark" aria-hidden="true"></span>
                                 <div v-if="getOpponentTerrain(col, row)" class="terrain-layer"
                                      @mouseenter.stop="previewCard(getOpponentTerrain(col, row))"
@@ -664,6 +688,7 @@
                                         <div v-for="entry in opponentSkillPage.entries" :key="'os'+opponentSkillPage.kind+entry.index" class="slot" :data-instance-id="entry.card?.instance_id" :data-slot-index="entry.kind === 'normal' ? entry.index : null" :class="{occupied: entry.card}"
                                              @mouseenter="entry.card && previewCard(entry.card)"
                                              @click="entry.card && showCardDetail(entry.card)" @contextmenu.prevent="showCardDetail(entry.card)">
+                                            <field-picks :items="fieldPicks(entry.card)" @pick="activatePick" @expand="openChoice"></field-picks>
                                             <template v-if="entry.card"><span class="slot-card-name">{{ entry.card.is_hidden ? '盖放' : entry.card.name }}</span>
                                                 <img @mouseenter="previewCard(entry.card)" @error="imageFallback" v-bind="artAttrs(entry.card)" class="slot-img"
                                                      :class="{horizontal: entry.card.is_horizontal}">
@@ -686,6 +711,7 @@
                                         <div v-for="entry in opponentEquipmentPage.entries" :key="'oe'+opponentEquipmentPage.kind+entry.index" class="slot" :data-instance-id="entry.card?.instance_id" :data-slot-index="entry.index" :class="{occupied: entry.card}"
                                              @mouseenter="entry.card && !entry.card.is_hidden && previewCard(entry.card)"
                                              @click="entry.card && !entry.card.is_hidden && showCardDetail(entry.card)" @contextmenu.prevent="showCardDetail(entry.card)">
+                                            <field-picks :items="fieldPicks(entry.card)" @pick="activatePick" @expand="openChoice"></field-picks>
                                             <template v-if="entry.card"><span class="slot-card-name">{{ entry.card.is_hidden ? '盖放' : entry.card.name }}</span>
                                                 <img v-if="entry.card.is_hidden" src="assets/card-back.png" alt="对手盖放牌" class="slot-img set-card-back">
                                                 <img @mouseenter="previewCard(entry.card)" @error="imageFallback" v-else v-bind="artAttrs(entry.card)" class="slot-img"
@@ -775,6 +801,7 @@
                                  @mouseleave="clearHoverSpellCell(col, row, myBoardOwnerID())"
                                  @contextmenu.prevent="openBoardCardMenu($event,mySlot,getMyUnit(col,row) || getMyTerrain(col,row),'field')"
                                  @click="handleCellClick(mySlot, col, row)">
+                                <field-picks :items="fieldPicks(getMyUnit(col,row),myBoardOwnerID(),col,row)" @pick="activatePick" @expand="openChoice"></field-picks>
                                 <span class="spell-scope-mark" aria-hidden="true"></span>
                                 <div v-if="getMyTerrain(col, row)" class="terrain-layer"
                                      @mouseenter.stop="previewCard(getMyTerrain(col, row))"
@@ -822,6 +849,7 @@
                                              @mouseenter="entry.card && previewCard(entry.card)"
                                              @contextmenu.prevent="openBoardCardMenu($event,mySlot,entry.card,'skill')"
                                              @click="entry.card && openBoardCardMenu($event,mySlot,entry.card,'skill')" tabindex="0" @keydown.enter.self.prevent="$event.currentTarget.click()" @keydown.space.self.prevent="$event.currentTarget.click()">
+                                            <field-picks :items="fieldPicks(entry.card)" @pick="activatePick" @expand="openChoice"></field-picks>
                                             <template v-if="entry.card"><span class="slot-card-name">{{ entry.card.is_hidden ? '盖放' : entry.card.name }}</span>
                                                 <img @mouseenter="previewCard(entry.card)" @error="imageFallback" v-bind="artAttrs(entry.card)" :alt="entry.card.name" class="slot-img"
                                                      :class="{horizontal: entry.card.is_horizontal}">
@@ -868,6 +896,7 @@
                                              @mouseenter="entry.card && previewCard(entry.card)"
                                              @contextmenu.prevent="openBoardCardMenu($event,mySlot,entry.card,'field')"
                                              @click="entry.card && openBoardCardMenu($event,mySlot,entry.card,'field')" tabindex="0" @keydown.enter.self.prevent="$event.currentTarget.click()" @keydown.space.self.prevent="$event.currentTarget.click()">
+                                            <field-picks :items="fieldPicks(entry.card)" @pick="activatePick" @expand="openChoice"></field-picks>
                                             <template v-if="entry.card"><span class="slot-card-name">{{ entry.card.is_hidden ? '盖放' : entry.card.name }}</span>
                                                 <img v-if="entry.card.is_set_counter" src="assets/card-back.png" alt="己方盖放牌" class="slot-img set-card-back">
                                                 <img @mouseenter="previewCard(entry.card)" v-else @error="imageFallback" v-bind="artAttrs(entry.card)" :alt="entry.card.name" class="slot-img"
@@ -919,6 +948,7 @@
                              @mouseenter="previewCard(card)"
                              @contextmenu.prevent="showCardContextMenu($event, card, 'skill_pool')"
                              title="右键点击查看选项">
+                                <field-picks :items="fieldPicks(card)" @pick="activatePick" @expand="openChoice"></field-picks>
                             <div class="sp-face">
                                 <div class="sp-art"><img @error="imageFallback" v-bind="artAttrs(card)" :alt="card.name"></div>
                                 <div class="sp-name">{{ card.name }}</div>
@@ -976,6 +1006,7 @@
                     <h3>{{ activePreviewCard.name }}</h3>
                     <p>{{ activePreviewCard.type }} · {{ activePreviewCard.category }} <span v-if="activePreviewCard.current_life >= 0"> · 生命 {{ activePreviewCard.current_life }}</span></p>
                     <p v-if="combatStats(activePreviewCard).length" class="inspector-combat-stats"><span v-for="stat in combatStats(activePreviewCard)" :key="stat.key" class="combat-stat" :aria-label="stat.title" :class="{increased:stat.change > 0, decreased:stat.change < 0}">{{ stat.title }}</span></p>
+                    <p v-if="activePreviewCard.per_turn_blocked || activePreviewCard.ultimate_blocked" class="choice-note">{{ activePreviewCard.per_turn_blocked || activePreviewCard.ultimate_blocked }}</p>
                     <div class="inspector-costs"><p>{{ activePreviewCard.type === '技能' ? '学习费用' : '入场费用' }}<b>{{ costLabel(entryCost(activePreviewCard)) }}</b></p><p v-if="activePreviewCard.type === '技能'">施放费用<b>{{ costLabel(activePreviewCard.elements_expense) }}</b></p><p v-if="hasGain(activePreviewCard)">负载<b>{{ costLabel(activePreviewCard.elements_gain) }}</b></p></div>
                     <p class="inspector-metadata"><span v-for="label in previewMetadata(activePreviewCard)" :key="label">{{ label }}</span></p>
                     <h4 v-if="activePreviewCard.description" class="printed-effect-heading">卡牌效果</h4>
@@ -1195,12 +1226,15 @@
             <div v-else class="overlay-content interaction-panel pending-action-panel">
                 <div class="decision-scroll">
                 <h2>{{ pendingAction.prompt }}</h2>
+                <div v-if="fieldDecision" class="choice-note">{{ choiceSummary || '直接点场上亮起的选项，或使用下方列表' }}</div>
                 <div v-if="pendingContextText()" class="pending-context">{{ pendingContextText() }}</div>
                 <div class="pending-candidates">
                     <div v-for="candidate in pendingOrderedCandidates()" :key="candidate.instance_id" :data-instance-id="candidate.instance_id"
-                         :aria-pressed="pendingSelected.includes(candidate.instance_id)" :aria-disabled="candidate.can_select === false"
-                         role="button" tabindex="0" @keydown.enter.prevent="$event.currentTarget.click()" @keydown.space.prevent="$event.currentTarget.click()" class="pending-card interaction-card"
-                         :class="{ selected: pendingSelected.includes(candidate.instance_id), disabled: candidate.can_select === false, bottom: isPendingBottom(candidate.instance_id) }"
+                         :aria-pressed="candidate.can_select === false ? undefined : pendingSelected.includes(candidate.instance_id)"
+                         :aria-disabled="candidate.can_select === false && !isDeckReorderPending()"
+                         :role="candidate.can_select === false ? 'group' : 'button'" :tabindex="candidate.can_select === false ? -1 : 0"
+                         @keydown.enter.self.prevent="$event.currentTarget.click()" @keydown.space.self.prevent="$event.currentTarget.click()" class="pending-card interaction-card"
+                         :class="{ selected: pendingSelected.includes(candidate.instance_id), disabled: candidate.can_select === false && !isDeckReorderPending(), bottom: isPendingBottom(candidate.instance_id) }"
                          @mouseenter="candidate.number && previewCard(candidate)"
                          @contextmenu.prevent.stop="candidate.number && showCardContextMenu($event, candidate, 'interaction')"
                          @click="togglePendingSelect(candidate)">
@@ -1236,7 +1270,7 @@
                     </div>
                 </div>
                 <div v-if="pendingAction.ui?.kind === 'resource_distribution'" class="load-distribution"><p>总共最多支付 {{ pendingAction.ui.max_total }} 点。自由选择负载种类，也可支付最后一点生命。</p><div v-for="id in pendingSelected"><strong>{{ pendingAction.candidates.find(c => c.instance_id === id)?.name }}</strong><label>生命<input type="number" min="0" :max="Math.min(pendingAction.ui.max_total, pendingAction.candidates.find(c=>c.instance_id===id)?.current_life || 0)" :value="loadDistribution[id]?.life || 0" @input="setLoadDistribution(id,'life',$event.target.value)"></label><label v-for="(n,elem) in pendingAction.candidates.find(c=>c.instance_id===id)?.payable_load" v-show="n>0">{{ elem }}负载<input type="number" min="0" :max="Math.min(n,pendingAction.ui.max_total)" :value="loadDistribution[id]?.[elem] || 0" @input="setLoadDistribution(id,elem,$event.target.value)"></label></div></div>
-                <div v-if="pendingAction.ui?.kind === 'allocation'" class="load-distribution"><p>分配总量 {{ pendingAction.ui.total }}</p><label v-for="id in pendingSelected">{{ pendingAction.candidates.find(c => c.instance_id === id)?.name }}<input type="number" min="1" :max="pendingAction.ui.total" v-model.number="allocationAmounts[id]"></label></div>
+                <div v-if="pendingAction.ui?.kind === 'allocation'" class="load-distribution"><p>已分配 {{ allocatedTotal }} / {{ pendingAction.ui.total }}</p><label v-for="id in pendingSelected">{{ pendingAction.candidates.find(c => c.instance_id === id)?.name }}<input type="number" min="1" :max="pendingAction.ui.total" v-model.number="allocationAmounts[id]"></label></div>
                 <div v-if="loadPartners.length === 2" class="communion-load">
                     <div class="communion-pair">
                         <strong v-for="c in loadPartners" :key="c.instance_id">{{ c.name }}<small v-if="c.position">{{ boardCoordinate(c.position.col, c.position.row) }}</small></strong>
@@ -1275,6 +1309,7 @@
                 </div>
                 <div v-if="entryDevour" class="pending-info" role="status" aria-live="polite">{{ entryDevourProgress }}</div>
                 <div class="pending-actions">
+                    <button v-if="pendingAction.ui?.cancel_activation" class="btn" :disabled="actionBusy" @click="cancelActivation">取消发动</button>
                     <button @click="submitPendingAction()" class="btn btn-success"
                             :disabled="!pendingSelectionValid || actionBusy">
                         {{ pendingConfirmLabel() }}
@@ -1488,7 +1523,13 @@
                             </div>
                             <p class="boost-hint">可用任意张合法法术强化。强化牌默认不触发自身的“攻击时”效果。</p>
                         </template>
-                        <button v-if="pendingExtraTargetCast" class="btn" @click="castSpellAt()">跳过追加目标</button>
+                        <template v-if="pendingExtraTargetCast">
+                            <template v-if="pendingExtraTargetCast.rainbow_markers?.水">
+                                <p class="boost-hint">追加 {{ pendingExtraTargetCast.extra_targets?.length || 0 }} / {{ pendingExtraTargetCast.rainbow_markers.水 }} · 可重复选择主目标或已选单位</p>
+                                <button v-if="pendingExtraTargetCast.extra_targets?.length" class="btn" @click="undoExtraTarget">撤回上一个追加目标</button>
+                            </template>
+                            <button class="btn" @click="castSpellAt()">{{ pendingExtraTargetCast.extra_targets?.length ? '结束追加' : '跳过追加目标' }}</button>
+                        </template>
                         <button v-else-if="!skillNeedsTarget(selectedMainSpell)" class="btn btn-success" @click="selectedItemSpellScroll ? useSpellScrollAt() : castSpellWithoutTarget()">准备施放</button>
                     </div>
                     <button v-if="selectedHandCard && selectedHandCard.type === '道具' && !selectedHandCard.is_terrain" class="btn" @click="selectHandCard(selectedHandCard)">准备使用 {{ selectedHandCard.name }}</button>
@@ -1527,6 +1568,7 @@
                         @mouseenter="previewHand(card)" @focus="previewHand(card)" @keydown="navigateFan($event,card)"
                         @keydown.enter.prevent="$event.currentTarget.click()" @keydown.space.prevent="$event.currentTarget.click()"
                         @click="showCardContextMenu($event,card,'hand')" @contextmenu.prevent="showCardContextMenu($event,card,'hand')">
+                                <field-picks :items="fieldPicks(card)" @pick="activatePick" @expand="openChoice"></field-picks>
                         <div class="fan-face">
                             <div class="fan-art"><img @error="imageFallback" v-bind="artAttrs(card)" :alt="card.name" class="hand-card-img"></div>
                             <span class="fan-card-cost" :aria-label="costLabel(playCost(card))">
@@ -1552,6 +1594,7 @@
 
     <script src="js/decision-session.js"></script>
     <script src="js/bot-profiles.js"></script>
+    <script src="js/board-choices.js"></script>
     <script src="js/game.js"></script>
 </body>
 </html>

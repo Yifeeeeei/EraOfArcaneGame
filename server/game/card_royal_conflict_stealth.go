@@ -28,9 +28,7 @@ func (Card1221102MistMage) ID() string   { return "1221102" }
 func (Card1221102MistMage) Name() string { return "雾之国法师" }
 
 func (Card1221102MistMage) OnPerTurn(ctx *EffectContext) error {
-	candidates := ctx.Engine.friendlyUnits(ctx.PlayerID, true, func(card *CardInstance) bool {
-		return card != ctx.Source && card.Position != nil && !ctx.Engine.hasActiveStealth(card)
-	})
+	candidates, _ := (Card1221102MistMage{}).activationChoices(ctx)
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -197,4 +195,11 @@ func (Card1221109MistPhantom) ModifyIntrinsicLoad(_ *CardInstance, stealth bool,
 	if stealth {
 		gains[model.ElementWater] += 2
 	}
+}
+
+func (Card1221102MistMage) activationChoices(ctx *EffectContext) ([]map[string]any, string) {
+	candidates := ctx.Engine.friendlyUnits(ctx.PlayerID, true, func(card *CardInstance) bool {
+		return card != ctx.Source && card.Position != nil && !ctx.Engine.hasActiveStealth(card)
+	})
+	return candidates, "没有可赋予隐蔽的其他单位"
 }

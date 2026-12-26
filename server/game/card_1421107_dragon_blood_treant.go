@@ -26,6 +26,8 @@ func (Card1421107DragonBloodTreant) OnEnter(ctx *EffectContext) error {
 			candidate["instance_id"] = card.InstanceID + "|" + elem
 			candidate["name"] = card.Card.Name + " - " + elem
 			candidate["element"] = elem
+			candidate["source_instance_id"] = card.InstanceID
+			candidate["load_element"] = elem
 			candidates = append(candidates, candidate)
 		}
 	}

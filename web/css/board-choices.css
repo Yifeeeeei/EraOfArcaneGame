@@ -1,0 +1,75 @@
+/* Controls are attached to the actual card or grid cell. Narrow racks use
+   the same choices in the guide without escaping a scrolling slot lane. */
+.game-layout :is(.slot,.unit-cell,.hand-card,.sp-card):has(> .field-picks) {
+    outline: 2px solid #e4be74;
+    outline-offset: -2px;
+    box-shadow: inset 0 0 22px #e5ae453d;
+    cursor: pointer;
+}
+.game-layout :is(.slot,.unit-cell,.hand-card,.sp-card):has(> .field-picks .chosen) {
+    outline-color: #9bdfcc;
+    box-shadow: inset 0 0 28px #45ba9e55;
+}
+.field-picks {
+    position: absolute;
+    inset: 0;
+    z-index: 18;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 3px;
+    pointer-events: none;
+    container-type: inline-size;
+}
+.field-picks [role=button], .battlefield-center .choice-guide button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: auto;
+    cursor: pointer;
+    padding: 4px 7px;
+    min-height: 28px;
+    border-radius: 1px;
+    border: 1px solid #cba364;
+    color: #ffdfa2;
+    background: #21190ef7;
+    font: 600 13px/1.25 "Microsoft YaHei",sans-serif;
+    text-align: center;
+    white-space: normal;
+    max-width: 98%;
+    overflow-wrap: anywhere;
+    box-shadow: 0 2px 5px #0009;
+}
+.field-picks [role=button]:is(:hover,:focus-visible), .choice-guide button:hover:not(:disabled) {
+    color:#161711; background:#f0d29a;
+}
+.field-picks [role=button].danger,.choice-guide button.danger { color:#ffc0ad; background:#421914; border-color:#e99474; }
+.field-picks [role=button]:is(.react,.chosen),.battlefield-center .choice-guide .choice-submit:enabled {
+    color:#c0ffdf; background:#123a33; border-color:#85d7c0;
+}
+.field-picks [data-expand], .field-picks.many [data-pick] { display:none; }
+.field-picks.many [data-expand] { display:inline-flex; }
+@container (max-width: 155px) {
+    .field-picks.multi [data-pick] {display:none}
+    .field-picks.multi [data-expand] {display:inline-flex}
+    .field-picks [role=button] {font-size:11px; padding:3px}
+}
+.battlefield-center .action-guide.choice-guide {
+    display:flex;
+    align-items:center;
+    gap:7px;
+    padding:4px 8px;
+    background:#2a2419;
+    border-color:#aa834c;
+    color:#e8c98d;
+    overflow:auto;
+}
+.choice-guide .guide-text {flex:1; min-width:60px; white-space:normal; line-height:1.35;}
+.choice-guide button,.choice-guide strong {flex-shrink:0}
+.choice-guide button:disabled {opacity:.55; cursor:default}
+.choice-note {padding:6px 8px; color:#f0ce90; border-left:2px solid #b68e4a; background:#b68e4a12}
+@media (max-width: 800px) {
+    .battlefield-center .action-guide.choice-guide {flex-wrap:wrap; height:auto; max-height:128px}
+    .choice-guide .guide-text {font-size:12px}
+    .field-picks [role=button] {min-height:32px}
+}

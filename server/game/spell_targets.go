@@ -30,6 +30,15 @@ func (e *Engine) extraHitCells(attacker int, skill *CardInstance, main SpellTarg
 	return cells
 }
 
+// Repeated targets of a spell with this rule are distinct hits even away from the center.
+func repeatAdditionalTargets(skill *CardInstance) bool {
+	if skill == nil || skill.Card == nil {
+		return false
+	}
+	b, ok := cardBehavior(skill).(interface{ RepeatAdditionalTargets() bool })
+	return ok && b.RepeatAdditionalTargets()
+}
+
 func (e *Engine) spellHitUnits(attackerID, defenderID int, skill *CardInstance, target SpellTarget, extraTargets []SpellTarget) []*CardInstance {
 	units := e.spellAffectedUnits(defenderID, skill, target)
 	for _, extra := range e.extraHitCells(attackerID, skill, target, extraTargets) {
@@ -38,7 +47,7 @@ func (e *Engine) spellHitUnits(attackerID, defenderID int, skill *CardInstance, 
 			continue
 		}
 		// Each splash is a separate hit even on an already covered unit.
-		if extra.Area == SpellAreaSplashCross || (target.Type == "unit" && extra.Position == target.Position) || !slices.Contains(units, unit) {
+		if repeatAdditionalTargets(skill) || extra.Area == SpellAreaSplashCross || (target.Type == "unit" && extra.Position == target.Position) || !slices.Contains(units, unit) {
 			units = append(units, unit)
 		}
 	}
@@ -130,7 +139,24 @@ func (e *Engine) spellAreaHasTargets(owner int, skill *CardInstance, target Spel
 	return false
 }
 
+func (e *Engine) nextAreaOverride(skill *CardInstance) SpellArea {
+	if skill == nil || skill.Card == nil || !isCombatSpellCard(skill.Card) || !e.liveSeat(skill.OwnerID) {
+		return ""
+	}
+	mods := e.State.Players[skill.OwnerID].TempModifiers
+	for i := len(mods) - 1; i >= 0; i-- {
+		m := mods[i]
+		if m.AreaOverride != "" && m.RemainingUses > 0 && m.matchesSpellInstance(skill) {
+			return m.AreaOverride
+		}
+	}
+	return ""
+}
+
 func (e *Engine) effectiveSpellArea(skill *CardInstance) SpellArea {
+	if override := e.nextAreaOverride(skill); override != "" {
+		return override
+	}
 	area := spellArea(skill)
 	if skill == nil || skill.Card == nil || skill.OwnerID < 0 || skill.OwnerID >= len(e.State.Players) {
 		return area

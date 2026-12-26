@@ -1322,8 +1322,8 @@ func TestHighRiskFireLightShadowCompanionSemantics(t *testing.T) {
 		if err := noPayEngine.HandleAction(0, ActionMessage{Action: "use_ability", Data: map[string]any{
 			"instance_id":  noPaySage.InstanceID,
 			"ability_type": "ultimate",
-		}}); err != nil {
-			t.Fatalf("use white robe sage ultimate without payment: %v", err)
+		}}); err == nil || noPaySage.UltimateUsed {
+			t.Fatalf("unaffordable ultimate must be rejected without spending a use: %v", err)
 		}
 		if noPayEngine.State.PendingAction != nil {
 			t.Fatalf("sage should not open control window without enough elements, pending=%+v", noPayEngine.State.PendingAction)
@@ -1625,8 +1625,8 @@ func TestHighRiskRemainingCompanionActivesAndAuras(t *testing.T) {
 		if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "leviathan_destroy" {
 			t.Fatalf("leviathan active should ask for an enemy companion target, pending=%+v", engine.State.PendingAction)
 		}
-		if !leviathan.IsHorizontal {
-			t.Fatalf("leviathan active should pay its consume cost by turning horizontal")
+		if leviathan.IsHorizontal {
+			t.Fatalf("leviathan must remain ready during selection")
 		}
 		if len(p0.Elements) != 0 {
 			t.Fatalf("leviathan active consume cost should not grant load, elements=%v", p0.Elements)
@@ -1635,6 +1635,9 @@ func TestHighRiskRemainingCompanionActivesAndAuras(t *testing.T) {
 			"selected": []any{target.InstanceID},
 		}}); err != nil {
 			t.Fatalf("resolve leviathan target: %v", err)
+		}
+		if !leviathan.IsHorizontal {
+			t.Fatal("selection must consume the leviathan")
 		}
 		if engine.State.Players[1].Units[1][0] != nil || len(engine.State.Players[1].Graveyard) != 1 || engine.State.Players[1].Graveyard[0].InstanceID != target.InstanceID {
 			t.Fatalf("leviathan should destroy enemy companion, units=%v grave=%+v", engine.State.Players[1].Units[1][0], cardsToInfo(engine.State.Players[1].Graveyard))
@@ -1777,6 +1780,8 @@ func TestHighRiskRemainingCompanionActivesAndAuras(t *testing.T) {
 			t.Fatalf("use teleport mage: %v", err)
 		}
 
+		resolvePendingSelection(t, engine, 0, ally.InstanceID)
+		resolvePendingSelection(t, engine, 0, "pos:2:2")
 		if ally.Position == nil || (ally.Position.Col == old.Col && ally.Position.Row == old.Row) || engine.State.Players[0].Units[old.Col][old.Row] != nil {
 			t.Fatalf("teleport mage should move ally from old slot, old=%+v new=%+v", old, ally.Position)
 		}
@@ -2885,6 +2890,7 @@ func TestHighRiskItemSemanticsBatch(t *testing.T) {
 		}}); err != nil {
 			t.Fatalf("use wind cloak ultimate: %v", err)
 		}
+		resolvePendingSelection(t, engine, 0, "pos:2:2")
 		if hero.Position == nil || (hero.Position.Col == old.Col && hero.Position.Row == old.Row) || p0.Units[old.Col][old.Row] != nil {
 			t.Fatalf("wind cloak should move hero, old=%+v new=%+v", old, hero.Position)
 		}
@@ -3293,6 +3299,7 @@ func TestHighRiskItemSemanticsBatchTwo(t *testing.T) {
 		sword := NewCardInstance(baseCard(t, "2411002"), 0, 1)
 
 		engine.triggerEffects(TriggerOnConsume, sword, nil, nil)
+		resolvePendingSelection(t, engine, 0, "front")
 
 		if len(p0.TempModifiers) != 1 || p0.TempModifiers[0].Type != TempModSkillPowerBonus || p0.TempModifiers[0].Amount != 4 {
 			t.Fatalf("earthsplitter sword should add +4 next spell power in current adapter, modifiers=%v", p0.TempModifiers)
@@ -11543,6 +11550,7 @@ func TestHighRiskCompanionAndHeroSemantics(t *testing.T) {
 		p0 := engine.State.Players[0]
 		fuye := NewCardInstance(baseCard(t, "4611002"), 0, 1)
 		p0.Hero = fuye
+		placeUnit(baseCard(t, "1021001"), 0, 0, 0, engine).IsHorizontal = false
 		target := placeUnit(baseCard(t, "1011002"), 1, 1, 0, engine)
 		setElementsGain(target, map[string]int{model.ElementArcane: 1, model.ElementFire: 2})
 		attack := target.CurrentAttack

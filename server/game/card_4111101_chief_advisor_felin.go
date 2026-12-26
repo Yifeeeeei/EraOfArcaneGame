@@ -11,7 +11,7 @@ func (Card4111101ChiefAdvisorFelin) ID() string { return "4111101" }
 func (Card4111101ChiefAdvisorFelin) Name() string { return "首席顾问 费林" }
 
 func (Card4111101ChiefAdvisorFelin) OnUltimate(ctx *EffectContext) error {
-	candidates := ctx.Engine.friendlyUnits(ctx.PlayerID, false, isFireCompanion)
+	candidates, _ := (Card4111101ChiefAdvisorFelin{}).activationChoices(ctx)
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -40,4 +40,9 @@ func (Card4111101ChiefAdvisorFelin) OnUltimate(ctx *EffectContext) error {
 			}
 		})
 	return nil
+}
+
+func (Card4111101ChiefAdvisorFelin) activationChoices(ctx *EffectContext) ([]map[string]any, string) {
+	candidates := ctx.Engine.friendlyUnits(ctx.PlayerID, false, isFireCompanion)
+	return candidates, "没有火焰伙伴"
 }

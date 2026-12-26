@@ -9851,7 +9851,7 @@ func TestRoyalConflictNaturalEchoResetsAndGrantsSameExtraTarget(t *testing.T) {
 	support := placeUnit(baseCard(t, "1421101"), 0, 0, 0, engine)
 	setElementsGain(support, map[string]int{model.ElementEarth: 2})
 
-	if err := (Card3421104NaturalEcho{}).OnPerTurn(&EffectContext{Engine: engine, Source: echo, PlayerID: 0, OpponentID: 1}); err != nil {
+	if err := engine.HandleAction(0, ActionMessage{Action: "use_ability", Data: map[string]any{"instance_id": echo.InstanceID, "ability_type": "per_turn"}}); err != nil {
 		t.Fatalf("3421104 per-turn: %v", err)
 	}
 	if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "natural_echo_remove_load" {

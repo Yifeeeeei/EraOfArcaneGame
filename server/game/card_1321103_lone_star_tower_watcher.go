@@ -7,7 +7,7 @@ func (Card1321103LoneStarTowerWatcher) ID() string { return "1321103" }
 func (Card1321103LoneStarTowerWatcher) Name() string { return "孤星塔守望者" }
 
 func (Card1321103LoneStarTowerWatcher) OnUltimate(ctx *EffectContext) error {
-	candidates := ctx.Engine.friendlyHandCards(ctx.PlayerID, nil)
+	candidates, _ := (Card1321103LoneStarTowerWatcher{}).activationChoices(ctx)
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -20,4 +20,9 @@ func (Card1321103LoneStarTowerWatcher) OnUltimate(ctx *EffectContext) error {
 			}
 		})
 	return nil
+}
+
+func (Card1321103LoneStarTowerWatcher) activationChoices(ctx *EffectContext) ([]map[string]any, string) {
+	candidates := ctx.Engine.friendlyHandCards(ctx.PlayerID, nil)
+	return candidates, "没有可弃置的手牌"
 }

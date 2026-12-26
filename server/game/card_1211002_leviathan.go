@@ -25,22 +25,22 @@ func (Card1211002Leviathan) OnPerTurn(ctx *EffectContext) error {
 	if ctx.Source.Statuses[leviathanCooldownStatus] > 0 {
 		return fmt.Errorf("深渊巨口 利维坦的主动效果正在冷却")
 	}
-	targets := ctx.Engine.enemyUnits(ctx.PlayerID, false, func(card *CardInstance) bool {
-		return card.Card.IsCompanion() && card.Position != nil && ctx.Engine.isInSpellRangeOn(ctx.PlayerID, card.OwnerID, card.Position.Col, card.Position.Row, false)
-	})
+	targets, _ := (Card1211002Leviathan{}).activationChoices(ctx)
 	if len(targets) == 0 {
-		return fmt.Errorf("没有可消灭的敌方伙伴")
+		return fmt.Errorf("没有可消灭的伙伴")
 	}
-	ctx.Engine.consumeCardForEffectWithTriggers(ctx.PlayerID, ctx.Source, nil, ctx.Source.Card.Number)
 	ctx.Engine.SetPendingAction(ctx.PlayerID, "leviathan_destroy",
-		"利维坦:选择法力范围内1个敌方伙伴消灭", targets, 1, 1,
+		"利维坦:选择法力范围内1个伙伴消灭", targets, 1, 1,
 		func(selected []string) {
 			target := selectedUnitFromCandidates(ctx.Engine, selected, targets)
-			if target != nil && ctx.Engine.isEnemy(ctx.PlayerID, target.OwnerID) {
+			if target != nil {
+				ctx.Engine.consumeCardForEffectWithTriggers(ctx.PlayerID, ctx.Source, nil, ctx.Source.Card.Number)
 				ctx.Engine.destroyUnitWithData(target, target.OwnerID, map[string]any{
 					"attacker": ctx.PlayerID, "source_card": ctx.Source,
 				})
-				ctx.Source.Statuses[leviathanCooldownStatus] = 2
+				if target != ctx.Source {
+					ctx.Source.Statuses[leviathanCooldownStatus] = 2
+				}
 			}
 		})
 	return nil
@@ -58,4 +58,12 @@ func (Card1211002Leviathan) OnTurnEnd(ctx *EffectContext) error {
 		ctx.Source.Statuses[leviathanCooldownStatus]--
 	}
 	return nil
+}
+
+func (Card1211002Leviathan) activationChoices(ctx *EffectContext) ([]map[string]any, string) {
+	if ctx.Source.Statuses[leviathanCooldownStatus] > 0 {
+		return nil, "主动效果正在冷却"
+	}
+	targets := ctx.Engine.companionsInRange(ctx.PlayerID, false, nil)
+	return targets, "没有可消灭的伙伴"
 }

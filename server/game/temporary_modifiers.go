@@ -57,6 +57,7 @@ const (
 const skillUseExtraCostStatusPrefix = "使用费用额外"
 
 type TemporaryModifier struct {
+	AreaOverride           SpellArea    `json:"area_override,omitempty"`
 	ID                     string       `json:"id"`
 	Type                   ModifierKind `json:"type"`
 	SourceCardNumber       string       `json:"source_card_number,omitempty"`

@@ -22,6 +22,9 @@ func promptPermanentSkillBuff(ctx *EffectContext, prompt string) {
 				{"instance_id": "power", "number": sourceNumber, "name": "+3威", "type": "选择", "zone": "choice", "side": "own"},
 				{"instance_id": "attack", "number": sourceNumber, "name": "+1攻", "type": "选择", "zone": "choice", "side": "own"},
 			}
+			for _, choice := range choices {
+				choice["source_instance_id"] = targetID
+			}
 			ctx.Engine.SetPendingAction(ctx.PlayerID, "permanent_skill_buff_mode",
 				"选择永久强化", choices, 1, 1,
 				func(selected []string) {
