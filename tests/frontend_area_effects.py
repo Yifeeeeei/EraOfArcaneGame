@@ -74,7 +74,7 @@ async def exercise(browser, defend, empty_center=False):
         for zone, number in [('skills', '3321002'), ('hand', '2121011')]:
             card = next(c for c in you[zone] if c and c['number'] == number)
             await defender.locator(f'[data-defense-card="{card["instance_id"]}"]:visible').first.click()
-        await defender.get_by_role('button', name='4 · 付款', exact=True).click()
+        await defender.get_by_role('button', name='3 · 透支', exact=True).click()
         await defender.locator('[data-defense-action="submit"]').click()
     else:
         await defender.get_by_role('button', name='不防御', exact=True).click()

@@ -16,7 +16,7 @@ func (Card1321110SilverleafMessenger) OnEnter(ctx *EffectContext) error {
 	ctx.Engine.SetPendingAction(ctx.PlayerID, "silverleaf_messenger_search",
 		"银叶信使:检索1张失落的银叶花", candidates, 1, 1,
 		func(selected []string) {
-			ctx.Engine.searchDeckToHand(ctx.PlayerID, firstSelected(selected))
+			ctx.Engine.searchDeckToHand(ctx.PlayerID, firstSelected(selected), ctx.Source)
 		})
 	return nil
 }

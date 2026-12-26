@@ -10,7 +10,7 @@
     props: { card: { type: Object, default: null } },
     computed: { notes() { return entries(this.card); } },
     template: `<section v-if="notes.length" class="keyword-notes" aria-label="关键词释义">
-      <header class="keyword-notes-heading"><span aria-hidden="true">✧</span><h4>关键词释义</h4><small>规则参考</small></header>
+      <header class="keyword-notes-heading"><span aria-hidden="true">✧</span><h4>关键词</h4></header>
       <dl><template v-for="note in notes" :key="note.id"><dt>{{ note.name }}</dt><dd>{{ note.text }}</dd></template></dl>
     </section>`,
   };

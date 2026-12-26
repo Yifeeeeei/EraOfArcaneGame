@@ -17,7 +17,7 @@ async def run():
   hand=a.locator('.hand-card[data-instance-id="'+staff['instance_id']+'"]')
   await hand.click(); await a.get_by_role('menuitem',name='使用 / 装备',exact=True).click()
   await a.get_by_role('heading',name='选择要替换的装备').wait_for()
-  await a.locator('#decision .pending-card-name').first.click()
+  await a.locator('.my-board [data-slot-lane=my-equipment] [data-pick]').first.click()
   await a.get_by_role('button',name='确认替换',exact=True).click()
   # A card inspection opened during a draft must remain closable.
   await hand.click(button='right')
@@ -30,7 +30,7 @@ async def run():
   host=next(c for c in (await state(a))['you']['equipment'] if c and c['instance_id']==staff['instance_id'])
   bound=host['bound_skills'][0]
   await a.wait_for_timeout(200)
-  await a.locator('.my-board .slot').filter(has=a.locator('img[alt="'+staff['name']+'"]')).locator('img').click()
+  await a.locator('.my-board .slot').filter(has=a.locator('img[alt="'+staff['name']+'"]')).locator('.slot-img').click()
   await a.get_by_role('menuitem',name='放大查看',exact=True).click()
   await a.locator('.bound-skill-chip').filter(has_text=bound['name']).first.click()
   assert await a.locator('.card-detail-info h3').inner_text()==bound['name']

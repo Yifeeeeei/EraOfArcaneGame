@@ -291,15 +291,15 @@ func (e *Engine) findEnemySkill(playerID int, id string) *CardInstance {
 	return nil
 }
 
-func (e *Engine) searchDeckToHand(playerID int, instanceID string) bool {
-	return e.searchDeckCardToHand(playerID, instanceID) != nil
+func (e *Engine) searchDeckToHand(playerID int, instanceID string, source ...*CardInstance) bool {
+	return e.searchDeckCardToHand(playerID, instanceID, source...) != nil
 }
 
-func (e *Engine) searchDeckCardToHand(playerID int, instanceID string) *CardInstance {
-	return e.searchDeckCardToHandThen(playerID, instanceID, nil)
+func (e *Engine) searchDeckCardToHand(playerID int, instanceID string, source ...*CardInstance) *CardInstance {
+	return e.searchDeckCardToHandThen(playerID, instanceID, nil, source...)
 }
 
-func (e *Engine) searchDeckCardToHandThen(playerID int, instanceID string, afterSearch func(*CardInstance)) *CardInstance {
+func (e *Engine) searchDeckCardToHandThen(playerID int, instanceID string, afterSearch func(*CardInstance), source ...*CardInstance) *CardInstance {
 	ps := e.State.Players[playerID]
 	for i, card := range ps.Deck {
 		if card != nil && card.InstanceID == instanceID && canFlipOrSearchCard(card) {
@@ -310,7 +310,7 @@ func (e *Engine) searchDeckCardToHandThen(playerID int, instanceID string, after
 				if afterSearch != nil {
 					afterSearch(card)
 				}
-			})
+			}, source...)
 			return card
 		}
 	}

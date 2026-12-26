@@ -32,12 +32,14 @@ async def exercise(browser, with_earth):
         choices = page.locator(".payment-presets button")
         await choices.first.wait_for()
         assert await choices.count() == 2
+        assert await choices.locator(".cost-pip img").count() == 3
+        await expect(page.get_by_role("button", name="火焰3", exact=True)).to_be_enabled()
         await choices.filter(has_text="地脉1").click()
         assert await page.locator('[data-payment-element="地"] strong').inner_text() == "1"
         await choices.filter(has_text="火焰3").click()
         assert await page.locator('[data-payment-element="地"] strong').inner_text() == "0"
         assert not await page.evaluate("window.__sent.filter(m => m.action === 'summon').length > 1")
-        await page.get_by_role("button", name="支付并提交", exact=True).click()
+        await page.get_by_role("button", name="确认支付", exact=True).click()
     await page.wait_for_function('window.__arcaneDebug.gameState.value.you.units[2][0]?.number === "1121004"')
     sent = await page.evaluate("window.__sent.filter(m => m.action === 'summon').at(-1).data.payment")
     assert sent == {"火": 3}, sent

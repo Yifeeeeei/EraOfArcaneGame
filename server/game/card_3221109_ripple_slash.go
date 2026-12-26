@@ -8,6 +8,10 @@ func (Card3221109RippleSlash) HasSpellSourceModifier() {}
 
 func (Card3221109RippleSlash) Name() string { return "波纹斩" }
 
+func (Card3221109RippleSlash) BoardAuraActive(ctx *EffectContext) bool {
+	return rippleSlashAuraActive(ctx)
+}
+
 func (Card3221109RippleSlash) ModifySpellStats(ctx *EffectContext, stats *SpellStats) {
 	if !rippleSlashAuraActive(ctx) {
 		return

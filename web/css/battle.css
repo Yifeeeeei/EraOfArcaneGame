@@ -992,6 +992,7 @@
 }
 .inspector-costs p {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
   margin: 4px 0;
@@ -1001,6 +1002,60 @@
 .inspector-costs b {
   font-weight: 500;
   color: var(--arcane-gold-bright);
+}
+.cost-icons,
+.cost-option,
+.cost-pip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  vertical-align: middle;
+  gap: 3px 7px;
+}
+.cost-icons {
+  color: var(--arcane-gold-bright);
+  font-variant-numeric: tabular-nums;
+  max-width: 100%;
+}
+.cost-icons .cost-pip {
+  position: relative;
+  gap: 3px;
+  flex-wrap: nowrap;
+  font-size: max(12px, 1em);
+  line-height: 1.3;
+}
+.cost-pip > img, .match-page img.inline-element {
+  flex: none;
+  width: 1.36em;
+  height: 1.36em;
+  min-width: 15px;
+  min-height: 15px;
+  vertical-align: middle;
+  object-fit: contain;
+}
+.cost-pip sup, .cost-or {
+  color: var(--arcane-muted);
+  font: 11px var(--font-body);
+}
+.cost-pip .cost-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.inspector-costs .cost-icons {
+  max-width: 72%;
+  justify-content: flex-end;
+}
+.match-status > .match-turn,
+.match-status > strong:not(.decision-attention),
+.divider-text .turn-indicator {
+  max-width: 20em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .inspector-metadata {
   display: flex;

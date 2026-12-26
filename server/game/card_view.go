@@ -517,10 +517,23 @@ func (e *Engine) cardToInfoForPlayer(ps *PlayerState, card *CardInstance) map[st
 	return e.projectCardForPlayer(ps, card, false)
 }
 
+// A conditional aura can opt out of the board glow. This describes only
+// the public state of the source, not a prediction about a future target.
+// Implementations must not mutate the game or inspect hidden card faces.
+type boardAuraIndicator interface {
+	BoardAuraActive(*EffectContext) bool
+}
+
 func (e *Engine) projectCardForPlayer(ps *PlayerState, card *CardInstance, isOwner bool) map[string]any {
 	info := e.cardToInfo(card)
 	if ps == nil || card == nil || card.Card == nil {
 		return info
+	}
+	if aura, ok := cardBehavior(card).(boardAuraIndicator); ok && !card.IsSetCounter && e.cardStillOnField(card) {
+		ctx := &EffectContext{Engine: e, Source: card, Target: card, PlayerID: ps.PlayerID}
+		if !aura.BoardAuraActive(ctx) {
+			info["aura_inactive"] = true
+		}
 	}
 	if isOwner && card.OwnerID == ps.PlayerID && e.State.Phase == PhaseMain && e.cardStillOnField(card) {
 		for _, ability := range []struct {
@@ -594,6 +607,10 @@ func (e *Engine) projectCardForPlayer(ps *PlayerState, card *CardInstance, isOwn
 			info["extra_splash_limit"] = b.ExtraSplashLimit(card)
 		}
 		info["extra_target_can_repeat"] = e.allowsSameSpellExtraTarget(ps, card)
+		// Preserve the printed action when a temporary effect prevents casting.
+		if isOwner && info["can_attack"] == true {
+			info["supports_attack"] = true
+		}
 		if info["can_attack"] == true && e.validateSkillUsePermissionModifiers(card, skillPurposeAttack) != nil {
 			info["can_attack"] = false
 		}

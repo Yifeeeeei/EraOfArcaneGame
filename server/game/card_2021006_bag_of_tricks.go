@@ -24,7 +24,7 @@ func (Card2021006BagOfTricks) OnUltimate(ctx *EffectContext) error {
 			if !ctx.Engine.sacrificeEquipment(ctx.PlayerID, ctx.Source.InstanceID) {
 				return
 			}
-			ctx.Engine.searchDeckToHand(ctx.PlayerID, selected[0])
+			ctx.Engine.searchDeckToHand(ctx.PlayerID, selected[0], ctx.Source)
 		})
 	return nil
 }

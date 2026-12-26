@@ -30,10 +30,10 @@ const assert = (ok, why) => { if (!ok) throw Error(why); };
       for (const [element, amount] of Object.entries(expected.payment || {})) {
         for (let i = 0; i < amount; i++) await page.locator(`.payment-panel [data-payment-element="${element}"]`).click();
       }
-      await page.getByRole('button', {name:'支付并提交',exact:true}).click();
+      await page.getByRole('button', {name:'确认支付',exact:true}).click();
     }
-    if (await page.getByRole('button', {name:'确认提交',exact:true}).isVisible() && await page.getByRole('button', {name:'确认提交',exact:true}).isEnabled()) {
-      await page.getByRole('button', {name:'确认提交',exact:true}).click();
+    if (await page.getByRole('button', {name:'确认行动',exact:true}).isVisible() && await page.getByRole('button', {name:'确认行动',exact:true}).isEnabled()) {
+      await page.getByRole('button', {name:'确认行动',exact:true}).click();
     }
   }
   async function menu(cardID, label, scope = '.my-board') {
@@ -92,7 +92,7 @@ const assert = (ok, why) => { if (!ok) throw Error(why); };
       if (!checkedHelp && c.title === '用奥术学习防御法术') {
         await page.waitForTimeout(100);
         const notes = page.locator('.fixed-inspector .keyword-notes');
-        assert((await notes.innerText()).includes('只能用于防御'), 'missing hover help');
+        assert((await notes.innerText()).includes('只能作为主防或强化防御'), 'missing hover help');
         const style = await notes.evaluate(el => ({margin: parseFloat(getComputedStyle(el).marginTop), border: parseFloat(getComputedStyle(el).borderLeftWidth)}));
         assert(style.margin >= 16 && style.border >= 2, 'help lacks visual separation');
         const ids = await notes.locator('dt').allTextContents();
@@ -138,13 +138,12 @@ const assert = (ok, why) => { if (!ok) throw Error(why); };
         await page.screenshot({path:path.join(out,'defense-boost-guide.png')});
         await page.getByRole('button',{name:'跳过强化 → 透支',exact:true}).click();
         assert((await coach.innerText()).includes('③ 透支'), 'missing tap-payment guidance');
-        assert(await page.getByRole('button',{name:'核对付款 →',exact:true}).isDisabled(), 'payment can advance before choosing tap source');
+        assert(await page.locator('[data-defense-action="submit"]').isDisabled(), 'payment can advance before choosing tap source');
         assert(await focusCard(d.overexert_ids[0]).count(), 'tap source not highlighted');
         await page.screenshot({path:path.join(out,'defense-overexert-guide.png')});
         await page.getByRole('button',{name:'透支火焰面甲',exact:true}).click();
         assert((await coach.innerText()).includes('面甲已选中'), 'tap selection not acknowledged');
-        await page.getByRole('button',{name:'核对付款 →',exact:true}).click();
-        assert((await coach.innerText()).includes('④ 付款'), 'missing final payment guidance');
+        assert((await coach.innerText()).includes('③ 透支 · 确认防御'), 'missing final payment guidance');
         await page.locator('[data-defense-action="submit"]').click();
         await page.setViewportSize({width:1920,height:1080});
       } else if (a.action === 'no_defend') await page.locator('[data-defense-action="no_defend"]').click();

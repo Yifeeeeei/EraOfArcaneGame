@@ -71,7 +71,7 @@ async def check(browser):
     await a.locator('.my-board .team-slot', has_text='鲜血盛宴').click()
     await a.get_by_role('menuitem',name='绑定',exact=True).click()
     await commit(a)
-    await a.locator('.pending-candidates .pending-card').first.click()
+    await a.locator('.my-board .team-unit [data-pick]').click()
     await a.get_by_role('button', name='确认选择', exact=True).click()
     await payment(a)
     await commit(a)

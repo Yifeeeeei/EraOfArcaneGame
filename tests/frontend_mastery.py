@@ -38,7 +38,7 @@ async def burrow(browser, level, count):
         assert not await cell(a, 1, 0).count()
         await cell(a, col, 1).click()
     if count < level:
-        await button(a, "跳过追加目标").click()
+        await button(a, "结束追加" if count else "跳过追加目标").click()
     await payment(a)
     await commit(a)
     await b.wait_for_function("window.__arcaneDebug.gameState.value.phase==='defense_window'")
@@ -60,9 +60,9 @@ async def burrow(browser, level, count):
     print("PASS burrow", level, count, flush=True)
 
 
-async def choose(page, text):
-    await page.locator(".pending-card-name").filter(has_text=text).click()
-    await button(page, "确认选择").click()
+async def choose(page, side, col, row):
+    await page.locator(f'.{side}-board [data-col="{col}"][data-row="{row}"] [data-pick]').click()
+    await page.locator(".choice-submit").click()
     await commit(page)
 
 
@@ -93,11 +93,10 @@ async def fox(browser, other=False, decline=False):
             return b.locator(f'[data-defense-card="{card["instance_id"]}"][data-defense-status=eligible]:visible').first
         if other:
             await candidate(next(c for c in you["skills"] if c and c["number"] == "3221008")).wait_for()
-        await candidate(you["units"][1][0]).click()
-        await button(b, "核对付款 →").click()
+        await b.locator('.my-board [data-col="1"][data-row="0"] [data-pick].react').click()
         await button(b, "确认响应").click()
-        await choose(b, "1列3排")
-        await choose(a, "巫师的学徒")
+        await choose(b, "my", 0, 2)
+        await choose(a, "opponent", 2, 0)
         await b.wait_for_function("window.__arcaneDebug.gameState.value.pending_spell?.target.position.col===2")
         you = (await state(b))["you"]
         assert you["units"][0][2]["ultimate_used"] and you["elements"]["水"] == water+2

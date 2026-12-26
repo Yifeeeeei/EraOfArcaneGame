@@ -38,7 +38,7 @@ fs.mkdirSync(out, { recursive: true });
     // pause at the review panel (including the hero's once-per-game ability).
     await page.waitForFunction(i => window.__arcaneDebug.gameState.value.tutorial.index !== i ||
       document.querySelector('.action-review .workspace-footer .btn-success:not(:disabled)'), index);
-    const submit = page.getByRole('button', {name: '确认提交', exact: true});
+    const submit = page.getByRole('button', {name: '确认行动', exact: true});
     if (await submit.isVisible()) await submit.click();
   }
   async function answer(c) {
@@ -66,10 +66,9 @@ fs.mkdirSync(out, { recursive: true });
     assert.match(await page.locator('[data-defense-summary="boost"]').innerText(), /烈焰护体/);
     await advance.click();
     for (const _ of d.overexert_ids) {
-      assert(await advance.isDisabled(), 'payment unlocked before enough sources were tapped');
+      assert(await page.locator('[data-defense-action="submit"]').isDisabled(), 'payment unlocked before enough sources were tapped');
       await choose.click();
     }
-    await advance.click();
     await shot('defense');
     await page.locator('[data-defense-action="submit"]').click();
   }

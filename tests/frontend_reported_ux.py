@@ -59,7 +59,7 @@ async def run():
   await a.get_by_role('menuitem', name='消耗取元素', exact=True).wait_for()
   await a.get_by_role('menuitem', name='消耗抽牌', exact=True).wait_for()
   hand_count = len((await state(a))['you']['hand']); revision = (await state(a))['revision']
-  await a.get_by_role('menuitem', name='消耗抽牌', exact=True).click()
+  await a.get_by_role('menuitem', name='消耗抽牌', exact=True).click(); await commit(a)
   await a.wait_for_function('r=>window.__arcaneDebug.gameState.value.revision>r', arg=revision)
   assert len((await state(a))['you']['hand']) == hand_count + 1
   assert (await state(a))['you']['units'][0][0]['is_horizontal']
@@ -94,7 +94,7 @@ async def run():
   await b.evaluate('window.__sent=[]')
   for width, height in [(1440,1000), (1024,768)]:
    await b.set_viewport_size(dict(width=width, height=height))
-   incoming = b.get_by_role('button', name='查看详情').filter(has_text='来袭：')
+   incoming = b.locator('.spell-brief .defense-incoming').filter(has_text='雷击')
    await incoming.focus(); await b.keyboard.press('Enter')
    await b.get_by_role('dialog', name='雷击', exact=True).wait_for()
    assert '使用费用' in await b.locator('.card-detail-info').inner_text()

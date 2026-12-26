@@ -18,7 +18,7 @@ func firstLesson(l *lessonPlan) {
 		l.Hand(1, r, i)
 	}
 	guard := func() {
-		l.Move("按四个步骤完成防御", "烈焰护体和来袭的冰锥术都是 3 威。平手就能挡住这一击。", "选择烈焰护体，跳过强化，透支面甲，支付 1 火。", "defense", "shield", "defend", func(e *Engine) map[string]any {
+		l.Move("按三个步骤完成防御", "烈焰护体和来袭的冰锥术都是 3 威。平手就能挡住这一击。", "选择烈焰护体，跳过强化，透支面甲，支付 1 火。", "defense", "shield", "defend", func(e *Engine) map[string]any {
 			return map[string]any{"skill_ids": []string{e.tutorial.roles["shield"]}, "overexert_ids": []string{e.tutorial.roles["mask"]}, "payment": fire(1)}
 		})
 	}

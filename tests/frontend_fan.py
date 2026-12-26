@@ -123,7 +123,7 @@ async def run():
   await a.get_by_role('menuitem',name='选择召唤位置',exact=True).click()
   assert await a.locator('.hand-card[aria-pressed=true]').count()==1
   assert not await a.locator('.fixed-inspector').is_visible() # does not displace active targeting
-  await a.get_by_role('button',name='取消本地选择',exact=True).click()
+  await a.locator('#decision').get_by_role('button',name='取消选择',exact=True).click()
   assert await a.evaluate('window.__sent.filter(m=>m.action!=="client_log").length')==0
   # The former per-card scroll boost remains available in the shared hand control.
   await add(room,actor,'3321002','skill_slot')
@@ -136,7 +136,7 @@ async def run():
   assert await a.locator('.hand-card.boost-selected').count()==1
   await a.locator('.fan-boost').click()
   assert await a.locator('.hand-card.boost-selected').count()==0
-  await a.get_by_role('button',name='取消本地选择',exact=True).click()
+  await a.locator('#decision').get_by_role('button',name='取消选择',exact=True).click()
   assert await a.evaluate('window.__sent.filter(m=>m.action!=="client_log").length')==0
   # Presentation boundary only: zero cards after being on the last page clamps safely.
   await a.locator('.hand-card').first.focus(); await a.keyboard.press('End')

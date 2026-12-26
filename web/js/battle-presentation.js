@@ -229,6 +229,20 @@
     const ratio = max > 0 ? Number(hero.current_life) / max : 0;
     return Math.min(100, Math.max(0, (ratio || 0) * 100)) + "%";
   }
+  // Keep the transport's rejection text intact for diagnostics.
+  function decisionMessage(message) {
+    switch (message) {
+      case "invalid selection": return "这个选项已不可用，请重新选择。";
+      case "duplicate selection": return "同一目标只能选一次。";
+      case "no pending action": return "这次选择已结束。";
+      case "not your pending action": return "请等待对方完成选择。";
+      case "not your turn": return "还没轮到你。";
+    }
+    if (/^unknown action:/.test(message)) return "暂不支持这个操作，请刷新后再试。";
+    const limit = /^(must select at least|can select at most) (\d+)$/.exec(message);
+    if (limit) return (limit[1] === "must select at least" ? "至少" : "最多") + "选择 " + limit[2] + " 项。";
+    return message;
+  }
   const eventLabels = {
     game_setup:"对局准备", game_start:"对局开始", turn_start:"回合开始", turn_end:"回合结束", game_over:"对局结束",
     summon:"召唤", equip:"装备", learn_skill:"学习技能", counter_set:"盖放反制", set_counter:"盖放反制", counter_revealed:"揭示反制",
@@ -264,6 +278,13 @@
     const square = pos => Number.isInteger(pos?.col) && Number.isInteger(pos?.row)
       ? coordinate?.(pos.col, pos.row) : "";
     const join = (...parts) => parts.filter(Boolean).join(" · ");
+    // A search notification is a printed face, never a live hand reference.
+    // Ordinary draws and the private search_card event remain excluded above.
+    if (type === "search_reveal") {
+      if (!visibleName(d.card) || !d.card.number || !Number.isInteger(d.player)) return null;
+      const text = join(boardName(d.player), visibleName(d.source));
+      return {label:"检索", text, tone:"search", revealed:d.card};
+    }
     const target = visibleName(d.target);
     let label = eventLabels[type] || "规则结算";
     let owner = d.player ?? d.attacker_player ?? d.cast_player ?? d.defender;
@@ -389,7 +410,7 @@
     const seat = Number.isInteger(owner) && owner >= 0 ? boardName(owner) : "";
     return {label, text:join(seat, visibleName(card), note), tone};
   }
-  const api = { lifePercent, activeStatus, statuses, slotPages, cardPage, needsTarget, attackPower, defensePower, combatStats, boundSkillEntries, consumeActionLabel, abilityLabel, publicEvent };
+  const api = { lifePercent, activeStatus, statuses, slotPages, cardPage, needsTarget, attackPower, defensePower, combatStats, boundSkillEntries, consumeActionLabel, abilityLabel, publicEvent, decisionMessage };
   if (typeof module !== "undefined") module.exports = api;
   root.ArcaneBattlePresentation = api;
 })(typeof window === "undefined" ? globalThis : window);

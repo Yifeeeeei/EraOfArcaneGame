@@ -22,7 +22,7 @@ async def commit(page):
     await page.locator('.workspace-footer').wait_for(state='visible')
     await visible_in_viewport(page, '.workspace-footer')
     revision=(await state(page))['revision']
-    await page.get_by_role('button',name='确认提交',exact=True).click()
+    await page.get_by_role('button',name='确认行动',exact=True).click()
     await page.wait_for_function('(r) => window.__arcaneDebug.gameState.value.revision > r',arg=revision)
 async def payment(page):
     req=await page.evaluate('window.__arcaneDebug.paymentRequest.value')
@@ -35,12 +35,12 @@ async def payment(page):
         await page.get_by_role('button',name='− '+names[first],exact=True).click()
         assert await token.locator('strong').inner_text()=='0'
         await token.click()
-        await page.get_by_role('button',name='重置付款',exact=True).click()
+        await page.get_by_role('button',name='重置支付',exact=True).click()
         assert await token.locator('strong').inner_text()=='0'
     for elem,amount in req['cost'].items():
         for _ in range(amount):
             await page.locator('.payment-token').filter(has=page.locator('span',has_text=names[elem])).click()
-    await page.get_by_role('button',name='支付并提交',exact=True).click()
+    await page.get_by_role('button',name='确认支付',exact=True).click()
 async def start(browser, from_workbench=False, init_script=None):
     room=None if from_workbench else api('/api/test-room/create',{})['room_id']
     pages=[]; errors=[]
@@ -196,7 +196,7 @@ async def main():
     await a.locator('.my-board .slot').filter(has=a.get_by_text('鲜血盛宴',exact=True)).click()
     await a.get_by_role('menuitem',name='绑定',exact=True).click()
     await commit(a)
-    await a.locator('.pending-candidates .pending-card').click()
+    await a.locator('.my-board .unit-cell [data-pick]').click()
     await a.get_by_role('button',name='确认选择',exact=True).click()
     await payment(a); await commit(a)
     skill_lane=a.locator('[data-slot-lane="my-skills"]')
@@ -291,13 +291,13 @@ async def main():
     pa=(await state(a))['pending_action']; first=pa['decision_id']; assert pa['type']=='scarlet_wings_red_moon_damage'
     assert (await state(b)).get('pending_action') is None
     await a.screenshot(path=str(OUT/'choice-desktop.png'),full_page=True)
-    candidate=a.locator('.pending-card').filter(has_text='巫师的学徒'); await candidate.click()
+    candidate=a.locator('.opponent-board .unit-cell').filter(has_text='巫师的学徒').locator('[data-pick]'); await candidate.click()
     # Single select replacement remains possible without deselecting first.
-    await a.locator('.pending-card').filter(has_text='猩红之翼').first.click(); await candidate.click()
+    await a.locator('.my-board .unit-cell').filter(has_text='猩红之翼').locator('[data-pick]').first.click(); await candidate.click()
     await a.get_by_role('button',name='确认选择',exact=True).click(); await commit(a)
     pa=(await state(a))['pending_action']; assert pa['decision_id']>first
     assert not any(c.get('name')=='巫师的学徒' and c.get('side')=='enemy' for c in pa['candidates'])
-    assert await a.locator('.pending-card.selected').count()==0
+    assert await a.locator('[data-pick][aria-pressed=true]').count()==0
     await a.set_viewport_size({'width':1024,'height':768})
     await a.wait_for_timeout(500)
     await a.screenshot(path=str(OUT/'choice-narrow-desktop.png'),full_page=True)
@@ -306,14 +306,14 @@ async def main():
     assert await a.evaluate('Math.max(document.documentElement.scrollWidth,document.body.scrollWidth) <= 1024'), 'narrow desktop horizontal overflow'
     # Retry and duplicate click through central transport, with deliberate invalid draft.
     await a.evaluate('window.__arcaneDebug.sendAction("resolve_action", {selected:["invalid"]})')
-    await a.get_by_role('button',name='确认提交',exact=True).click()
+    await a.get_by_role('button',name='确认行动',exact=True).click()
     await a.locator('.decision-error').wait_for()
     await a.locator('.action-review').wait_for(state='hidden')
     assert await a.locator('.action-review').count()==0
     assert await a.locator('.decision-error').inner_text()
     pa=(await state(a))['pending_action']
     candidate=next(c for c in pa['candidates'] if c.get('side')=='enemy')
-    await a.locator(f'.pending-card[data-instance-id="{candidate["instance_id"]}"]').click()
+    await a.locator('.opponent-board .unit-cell').filter(has_text=candidate['name']).locator('[data-pick]').first.click()
     rev=(await state(a))['revision']
     await a.get_by_role('button',name='确认选择',exact=True).evaluate('(b)=>{b.click();b.click()}')
     await a.wait_for_function('(r)=>window.__arcaneDebug.gameState.value.revision>r',arg=rev)
@@ -321,7 +321,7 @@ async def main():
     assert not errors,errors
     # Deliberately disconnect immediately after a confirmed action. Never replay it.
     await a.evaluate('window.__arcaneDebug.sendAction("offer_draw", {})')
-    await a.get_by_role('button',name='确认提交',exact=True).evaluate('(b)=>{b.click();window.__testSocket.close()}')
+    await a.get_by_role('button',name='确认行动',exact=True).evaluate('(b)=>{b.click();window.__testSocket.close()}')
     await a.get_by_role('button',name='重连并同步',exact=True).wait_for()
     assert await a.evaluate('window.__sent.filter(m=>m.action === "offer_draw").length')==1
     await a.get_by_role('button',name='重连并同步',exact=True).click()

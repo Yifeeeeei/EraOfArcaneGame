@@ -52,6 +52,22 @@ function harness() {
   return { event, snapshot, selectors, overlays, effects, cell, position, preferences, classes, flush };
 }
 
+test("ability feedback follows the actual source, honors reduced motion and never reveals hidden cards", () => {
+  const h = harness();
+  h.selectors.set('.slot[data-instance-id="lamp"]',h.position(260,140));
+  h.preferences.motion = "reduced";
+  const card = {instance_id:"lamp", name:"蓝晶灯盏", category:"光"};
+  h.event("ability_used", {card,ability:"ultimate"});
+  assert.equal(h.overlays.length,2);
+  assert.equal(h.overlays[1].textContent,"蓝晶灯盏 · 绝技");
+  assert.equal(h.overlays[1].style.left,"290px");
+  assert.match(h.overlays[1].className,/vfx-static/);
+  h.event("ability_used",{card:{...card,is_hidden:true},ability:"per_turn"});
+  h.preferences.effects = "off";
+  h.event("ability_used",{card,ability:"per_turn"});
+  assert.equal(h.overlays.length,2);
+});
+
 test("shield loss appears over the shield owner's hero, including a breaking hit", () => {
   const h = harness();
   h.cell(3, 1, 1, h.position(190, 110));

@@ -38,6 +38,9 @@
     <script src="js/battle-effects.js"></script>
     <script src="js/battle-audio.js"></script>
     <link rel="stylesheet" href="css/board-choices.css">
+    <link rel="stylesheet" href="css/board-actions.css">
+    <link rel="stylesheet" href="css/spell-duel.css">
+    <link rel="stylesheet" href="css/board-drag.css">
 </head>
 <body class="match-page">
     <div id="app" v-cloak>
@@ -58,7 +61,7 @@
                 <option v-for="speed in [0.5,1,2,4]" :key="speed" :value="speed">{{speed}}×</option>
             </select>
             <strong v-if="gameState?.phase==='game_over'">{{resultSummary}}</strong>
-            <strong v-else-if="play.gap">从同步处继续</strong>
+            <strong v-else-if="play.gap">此处缺少部分回放</strong>
         </header>
         <header v-else class="match-status">
             <a :href="homeURL" class="brand" @click.prevent="returnToLobby"><span v-html="crest"></span><span><strong>{{ riverSeat ? '返回旅程' : '奥术纪元' }}</strong><small>{{ riverSeat ? riverBook?.journey.title || 'ADVENTURE' : 'ERA OF ARCANE' }}</small></span></a>
@@ -67,8 +70,8 @@
             </button>
             <span v-else-if="riverSeat" class="match-room">冒险模式</span>
             <span v-else class="match-room">房间 {{ roomID }}<template v-if="gameState"> · <template v-if="gameState.phase === 'mulligan'">起手准备</template><template v-else>第 {{ gameState.turn_number }} 回合</template></template></span>
-            <span class="match-turn" v-if="gameState && gameState.phase !== 'game_over' && gameState.phase !== 'mulligan'">{{ isTeamMatch ? (gameState.active_team === 0 ? '甲队回合' : '乙队回合') : '回合：' + (isSpectator ? '玩家' + ((gameState.current_turn || 0) + 1) : isMyTurn ? '己方' : '对方') }}</span>
-            <strong aria-live="polite" :class="{'decision-attention': !!decisionCue}"><template v-if="decisionCue">{{ decisionCue === '可响应' ? '响应机会' : '待你操作' }}：{{ decisionCue }}</template><template v-else><template v-if="gameState">决策：</template>{{ decisionOwnerLabel }}</template></strong>
+            <span class="match-turn" v-if="gameState && gameState.phase !== 'game_over' && gameState.phase !== 'mulligan'">{{ isTeamMatch ? (gameState.active_team === 0 ? '甲队回合' : '乙队回合') : isSpectator ? boardName(gameState.current_turn) + '的回合' : isMyTurn ? '你的回合' : '对手回合' }}</span>
+            <strong aria-live="polite" :class="{'decision-attention': !!decisionCue}"><template v-if="decisionCue">{{ decisionCue === '可响应' ? '响应机会' : '待你操作' }}：{{ decisionCue }}</template><template v-else>{{ decisionOwnerLabel }}</template></strong>
             <span v-if="clockItems.length && gameState?.phase!=='game_over'" class="room-clocks">
                 <span v-for="timer in clockItems" :key="timer.key" :class="{urgent:timer.urgent}">{{timer.text}}</span>
             </span>
@@ -93,12 +96,12 @@
                 <div class="scene-sigil" v-html="crest"></div>
                 <div class="eyebrow">{{ gameState ? 'CONNECTION INTERRUPTED' : 'ENTERING THE ARCANE HALL' }}</div>
                 <h2 id="connection-title" aria-live="polite">{{ connectionStatus }}</h2>
-                <p v-if="gameState">战场仍在此处。<br>重新连接后，将同步最新状态。</p>
+                <p v-if="gameState">重新连接后会自动更新战场。</p>
                 <p v-else-if="!error && !replayMode && connectionStatus !== '此席位已在其他页面连接'">正在为你打开这场对决。</p>
                 <div v-if="error" class="error-msg">{{ error }}</div>
                 <div v-if="replayMode" class="scene-actions"><a href="/replays.html" class="btn">返回战斗记录</a></div>
                 <div v-else class="scene-actions"><button v-if="gameState" data-reconnect class="btn btn-primary" @click="reloadMatch">重连并同步</button><a :href="homeURL" class="btn">{{ riverSeat ? '返回旅程' : '返回大厅' }}</a></div>
-                <p v-if="gameState" class="connection-footnote">刚才的行动不会自动重发。<br>连接恢复后，请先核对战场与当前决策。</p>
+                <p v-if="gameState" class="connection-footnote">重连后请确认上一步是否生效。</p>
             </div>
         </div>
 
@@ -157,7 +160,7 @@
                                 :aria-pressed="!!roomSeats[mySlot]?.ready" @click="roomLobbyAction('room_ready',{ready:!roomSeats[mySlot]?.ready})">{{ roomSeats[mySlot]?.ready ? '取消准备' : '准备' }}</button>
                     </div>
                 </section>
-                <p v-if="decisionError" class="notice-error" role="alert">{{ decisionError }}</p>
+                <p v-if="decisionError" class="notice-error" role="alert">{{ decisionMessage(decisionError) }}</p>
                 <footer v-if="!isSpectator && waitingHero" class="waiting-footer">
                     <span>{{ waitingHero.name }} · {{ waitingCounts.main }} 主卡组 / {{ waitingCounts.skills }} 技能</span>
                     <a href="/decks.html">管理卡组 ↗</a>
@@ -252,7 +255,7 @@
                 <img @mouseenter="previewCard(detailCard)" @error="imageFallback" :src="getCardImage(detailCard)" :alt="detailCard.name" class="card-img-large">
                 <div class="card-detail-info">
                     <h3>{{ detailCard.name }}</h3>
-                    <div class="card-type">{{ detailCard.type }}<template v-if="detailCard.category && detailCard.category !== '无'"> · {{ detailCard.category }}</template></div>
+                    <div class="card-type">{{ detailCard.type }}<template v-if="detailCard.category"> · <img class="inline-element" :src="getElementIcon(detailCard.category)" :alt="elemFull(detailCard.category)" :title="elemFull(detailCard.category)"></template></div>
                     <div v-if="detailCard.tag" class="card-tag">{{ detailCard.tag }}</div>
                     <p v-if="detailCard.copy_source">本次由「{{ detailCard.copy_source.name }}」复制，实际费用按复制来源支付。</p>
                     <div v-if="effectLabels(detailCard).length" class="effect-labels">
@@ -271,13 +274,13 @@
                         <span v-for="s in statusEntries(detailCard, 0)" :key="s.label" class="status-badge" :class="{'is-suppressed':s.suppressed}" :title="s.suppressed ? '该状态暂不生效' : s.label">{{ s.label }}</span>
                     </div>
                     <div v-if="hasCost(detailCard)" class="card-cost">
-                        {{ entryCostLabel(detailCard) }}：<span class="element-list">{{ costLabel(entryCost(detailCard)) }}</span>
+                        {{ entryCostLabel(detailCard) }}：<cost-icons :cost="entryCost(detailCard)"></cost-icons>
                     </div>
                     <div v-if="hasUseCost(detailCard)" class="card-cost">
-                        使用费用：<span class="element-list">{{ costLabel(detailCard.elements_expense) }}</span>
+                        使用费用：<cost-icons :cost="detailCard.elements_expense"></cost-icons>
                     </div>
                     <div v-if="hasGain(detailCard)" class="card-gain">
-                        负载：<span class="element-list">{{ costLabel(detailCard.elements_gain) }}</span>
+                        负载：<cost-icons :cost="detailCard.elements_gain" empty="无"></cost-icons>
                     </div>
                     <div v-if="detailCard.bound_skills && detailCard.bound_skills.length" class="bound-skill-list">
                         <div class="bound-skill-title">绑定技能</div>
@@ -452,8 +455,19 @@
 
             <!-- ── CENTER BATTLEFIELD ── -->
             <div class="battlefield-center" id="arena" ref="arenaElement">
+                <div v-if="searchNotice.length" class="search-notice" role="status" aria-live="polite">
+                    <span v-for="(row,i) in searchNotice" :key="i">
+                        <img :src="getCardImage(row.revealed)" @error="imageFallback" alt="">
+                        <span>{{ row.text }} · 检索 <strong>{{ row.revealed.name }}</strong></span>
+                    </span>
+                </div>
                 <span class="vfx-weather" aria-hidden="true"><span class="vfx-moonlight"></span></span>
-                <div v-if="fieldDecision || reactions.length" class="action-guide choice-guide" aria-live="polite">
+                <div v-if="workspaceMode==='square'" class="action-guide choice-guide">
+                    <strong>选择方阵</strong>
+                    <span class="guide-text">点亮起的对角格确定范围</span>
+                    <button @click="squareAreaRequest=null">重选落点</button>
+                </div>
+                <div v-else-if="fieldDecision || reactions.length" class="action-guide choice-guide" aria-live="polite">
                     <template v-if="expandedChoice">
                         <strong>{{ expandedChoice[0].title }}</strong>
                         <button v-for="item in expandedChoice" :key="item.candidate.instance_id" :class="{danger:item.danger}" @click="activatePick(item)">{{ item.label }}</button>
@@ -586,7 +600,7 @@
                                                     class="slot team-slot" :class="{occupied:card,horizontal:card?.is_horizontal,'boost-selected':selectedBoostSkills.includes(card?.instance_id)}"
                                                     :data-slot-index="kind==='bound'?null:index" :data-instance-id="card?.instance_id"
                                                     :disabled="!card" :aria-hidden="!card || undefined" :title="kind==='bound' ? card.name+' · 绑定于 '+board.boundHosts[index] : card?.is_hidden ? '盖放' : card?.name"
-                                                    v-bind="card && board.player_id===mySlot ? defenseCardAttrs(card) : {}"
+                                                    v-bind="card && board.player_id===mySlot ? defenseCardAttrs(card) : {'data-spell-role':spellRole(card)}"
                                                     @contextmenu.prevent="openBoardCardMenu($event,board.player_id,card,kind==='equipment'?'field':'skill')"
                                                     @mouseenter="previewCard(card)" @click="card && teamRackClick(board,kind,card,$event)">
                                 <field-picks :items="fieldPicks(card)" @pick="activatePick" @expand="openChoice"></field-picks>
@@ -654,6 +668,7 @@
                                     <img @error="imageFallback" v-bind="artAttrs(getOpponentTerrain(col, row))" class="terrain-img">
                                 </div>
                                 <template v-if="getOpponentUnit(col, row)"><span class="board-card-label">{{ getOpponentUnit(col, row).name }}</span>
+                                    <board-actions :view="boardActions(getOpponentUnit(col,row), 'unit')"></board-actions>
                                     <div class="unit-card-face">
                                     <img @error="imageFallback" v-bind="artAttrs(getOpponentUnit(col, row))" :alt="getOpponentUnit(col, row).name" class="unit-img"
                                          :class="{horizontal: getOpponentUnit(col, row).is_horizontal, 'inside-terrain': getOpponentTerrain(col, row)}"
@@ -685,11 +700,12 @@
                                             <button aria-label="下一页" :disabled="opponentSkillPages.indexOf(opponentSkillPage)===opponentSkillPages.length-1" @click.stop="changeSlotPage('opponentSkills',1)">›</button>
                                         </nav></div>
                                     <div class="slots" :style="slotStyle(opponentSkillSlotCount)">
-                                        <div v-for="entry in opponentSkillPage.entries" :key="'os'+opponentSkillPage.kind+entry.index" class="slot" :data-instance-id="entry.card?.instance_id" :data-slot-index="entry.kind === 'normal' ? entry.index : null" :class="{occupied: entry.card}"
+                                        <div v-for="entry in opponentSkillPage.entries" :key="'os'+opponentSkillPage.kind+entry.index" class="slot" :data-spell-role="spellRole(entry.card)" :data-instance-id="entry.card?.instance_id" :data-slot-index="entry.kind === 'normal' ? entry.index : null" :class="{occupied: entry.card}"
                                              @mouseenter="entry.card && previewCard(entry.card)"
                                              @click="entry.card && showCardDetail(entry.card)" @contextmenu.prevent="showCardDetail(entry.card)">
                                             <field-picks :items="fieldPicks(entry.card)" @pick="activatePick" @expand="openChoice"></field-picks>
                                             <template v-if="entry.card"><span class="slot-card-name">{{ entry.card.is_hidden ? '盖放' : entry.card.name }}</span>
+                                                <board-actions :view="boardActions(entry.card, 'skill')"></board-actions>
                                                 <img @mouseenter="previewCard(entry.card)" @error="imageFallback" v-bind="artAttrs(entry.card)" class="slot-img"
                                                      :class="{horizontal: entry.card.is_horizontal}">
                                                 <div v-if="combatStats(entry.card).length" class="slot-combat-stats"><b v-for="stat in combatStats(entry.card)" :key="stat.key" class="combat-stat" :aria-label="stat.title" :class="{increased:stat.change > 0, decreased:stat.change < 0}" :title="stat.title">{{ stat.short }}{{ stat.value }}</b></div>
@@ -713,6 +729,7 @@
                                              @click="entry.card && !entry.card.is_hidden && showCardDetail(entry.card)" @contextmenu.prevent="showCardDetail(entry.card)">
                                             <field-picks :items="fieldPicks(entry.card)" @pick="activatePick" @expand="openChoice"></field-picks>
                                             <template v-if="entry.card"><span class="slot-card-name">{{ entry.card.is_hidden ? '盖放' : entry.card.name }}</span>
+                                                <board-actions :view="boardActions(entry.card, 'equipment')"></board-actions>
                                                 <img v-if="entry.card.is_hidden" src="assets/card-back.png" alt="对手盖放牌" class="slot-img set-card-back">
                                                 <img @mouseenter="previewCard(entry.card)" @error="imageFallback" v-else v-bind="artAttrs(entry.card)" class="slot-img"
                                                      :class="{horizontal: entry.card.is_horizontal}">
@@ -759,7 +776,7 @@
                         <span v-else class="divider-text">
                             回合 {{ gameState.turn_number }}
                             <span class="turn-indicator" :class="isMyTurn ? 'my-turn' : 'opp-turn'">
-                                {{ replayMode && gameState.phase==='game_over' ? '终局' : isSpectator ? '玩家' + (gameState.current_turn + 1) + '的回合' : isMyTurn ? '你的回合' : '对手回合' }}
+                                {{ replayMode && gameState.phase==='game_over' ? '终局' : isSpectator ? boardName(gameState.current_turn) + '的回合' : isMyTurn ? '你的回合' : '对手回合' }}
                             </span>
                         </span>
                         <span class="vfx-time-dial" aria-hidden="true"></span>
@@ -791,7 +808,7 @@
                                      'front-row': row === myFrontRow,
                                      'summon-target': selectedHandCard && canSummonAt(col, row),
                                      'terrain-target': selectedHandCard && selectedHandCard.is_terrain && !getMyTerrain(col, row),
-                                     'spell-target': isFriendlySpellTarget(col, row),
+                                     'spell-target': workspaceMode !== 'scroll_consume' && isFriendlySpellTarget(col, row),
                                      'spell-area-preview': isSpellAreaPreview(col, row, myBoardOwnerID()),
                                      'pending-spell-center': isPendingSpellCenter(myBoardOwnerID(), col, row),
                                      'pending-spell-affected': isPendingSpellAffected(myBoardOwnerID(), col, row),
@@ -827,9 +844,7 @@
                                     <div class="status-badges" v-if="statusEntries(getMyUnit(col, row)).length">
                                         <span v-for="s in statusEntries(getMyUnit(col, row))" :key="s.label" class="status-badge" :class="{'is-suppressed':s.suppressed}" :title="s.suppressed ? '该状态暂不生效' : s.label">{{ s.label }}</span>
                                     </div>
-                                    <div class="action-peek" v-if="unitActionChips(getMyUnit(col, row)).length">
-                                        <span v-for="chip in unitActionChips(getMyUnit(col, row))" :key="chip">{{ chip }}</span>
-                                    </div>
+                                    <board-actions :view="boardActions(getMyUnit(col,row), 'unit', true)" @use="chooseBoardAction"></board-actions>
                                 </template>
                             </div>
                         </template>
@@ -862,24 +877,12 @@
                                                 <div class="status-badges compact" v-if="statusEntries(entry.card, 2).length">
                                                     <span v-for="s in statusEntries(entry.card, 2)" :key="s.label" class="status-badge" :class="{'is-suppressed':s.suppressed}" :title="s.suppressed ? '该状态暂不生效' : s.label">{{ s.label }}</span>
                                                 </div>
-                                                <div v-if="canCastSkill(entry.card) || canUsePerTurn(entry.card)" class="slot-actions">
-                                                    <button v-if="canCastSkill(entry.card)" class="slot-action-btn"
-                                                            @click.stop="selectSkillToCast(entry.card)">施放</button>
-                                                    <button v-if="canUsePerTurn(entry.card)" class="slot-action-btn ability"
-                                                            :title="abilityLabel(entry.card, 'per_turn')"
-                                                            @click.stop="useAbility(entry.card, 'per_turn')">{{ compactAbilityLabel(entry.card, 'per_turn') }}</button>
-                                                </div>
-                                                <div v-if="canShowCostHint(entry.card) && !(canCastSkill(entry.card) || canUsePerTurn(entry.card))" class="slot-cost-hint">
-                                                    {{ missingCostText(attackActionCost(entry.card, [])) }}
-                                                </div>
+                                                <board-actions :view="boardActions(entry.card, 'skill', true)" @use="chooseBoardAction"></board-actions>
                                                 <button v-if="canBoostWith(entry.card)" type="button" class="boost-btn" :aria-pressed="selectedBoostSkills.includes(entry.card.instance_id)"
                                                      :aria-label="selectedBoostSkills.includes(entry.card.instance_id) ? '取消强化' : '强化'"
                                                      @click.stop="toggleBoostSkill(entry.card)">
                                                     {{ selectedBoostSkills.includes(entry.card.instance_id) ? '取消' : '强化' }}
                                                 </button>
-                                                <div class="action-peek slot-peek" v-if="skillActionChips(entry.card).length">
-                                                    <span v-for="chip in skillActionChips(entry.card)" :key="chip">{{ chip }}</span>
-                                                </div>
                                             </template>
                                         </div>
                                     </div>
@@ -901,16 +904,7 @@
                                                 <img v-if="entry.card.is_set_counter" src="assets/card-back.png" alt="己方盖放牌" class="slot-img set-card-back">
                                                 <img @mouseenter="previewCard(entry.card)" v-else @error="imageFallback" v-bind="artAttrs(entry.card)" :alt="entry.card.name" class="slot-img"
                                                      :class="{horizontal: entry.card.is_horizontal}">
-                                                <div class="equipment-actions" v-if="isMyTurn && gameState.phase === 'main'">
-                                                    <button v-if="canConsumeUnit(entry.card)"
-                                                            class="action-btn consume small" @click.stop="consumeCard(entry.card)">{{ consumeActionLabel(entry.card) }}</button>
-                                                    <button v-if="canAttackWith(entry.card)"
-                                                            class="action-btn attack small" @click.stop="selectAttacker(entry.card)">攻击</button>
-                                                    <button v-if="canUsePerTurn(entry.card)"
-                                                            class="action-btn ability small" @click.stop="useAbility(entry.card, 'per_turn')">{{ abilityLabel(entry.card, 'per_turn') }}</button>
-                                                    <button v-if="canUseUltimate(entry.card)"
-                                                            class="action-btn ability ultimate small" @click.stop="useAbility(entry.card, 'ultimate')">{{ abilityLabel(entry.card, 'ultimate') }}</button>
-                                                </div>
+                                                <board-actions :view="boardActions(entry.card, 'equipment', true)" @use="chooseBoardAction"></board-actions>
                                             </template>
                                         </div>
                                     </div>
@@ -944,10 +938,10 @@
                     <div v-else class="skill-pool-grid card-rack" :style="poolRack.style">
                         <div v-for="(card,index) in poolCards" :key="card.instance_id" :data-card-number="card.number" :data-instance-id="card.instance_id" class="sp-card" tabindex="0" @keydown.enter.self.prevent="$event.currentTarget.click()" @click="showCardContextMenu($event,card,'skill_pool')"
                              :style="{'--fan-index':index}" @focusin="previewCard(card)"
+                             v-bind="dragAttrs(card,true)" @pointerdown="startCardDrag($event,card,true)"
                              :class="{ learnable: canLearnSkill(card), unaffordable: isMyTurn && gameState.phase === 'main' && !canLearnSkill(card) }"
                              @mouseenter="previewCard(card)"
-                             @contextmenu.prevent="showCardContextMenu($event, card, 'skill_pool')"
-                             title="右键点击查看选项">
+                             @contextmenu.prevent="showCardContextMenu($event, card, 'skill_pool')">
                                 <field-picks :items="fieldPicks(card)" @pick="activatePick" @expand="openChoice"></field-picks>
                             <div class="sp-face">
                                 <div class="sp-art"><img @error="imageFallback" v-bind="artAttrs(card)" :alt="card.name"></div>
@@ -978,14 +972,14 @@
                         <input v-model.number="testElementAmount" class="test-tool-number" type="number" min="-20" max="99">
                         <button class="test-tool-btn" @click="testAddElements">调整元素</button>
                     </div>
-                    <div class="test-tool-hint">只在测试房间生效，会同步给双方客户端。</div>
+                    <div class="test-tool-hint">仅测试房间可用，双方都能看到变化。</div>
                 </div>
 
             </div>
 
             <aside class="log-panel" id="battle-log" aria-label="对局记录">
-                    <div class="log-heading"><h3>{{ localLogOpen ? '本地操作记录' : '公开事件' }}</h3><span>最新在前</span>
-                        <button v-if="!replayMode" class="mini-btn" type="button" data-inspect @click="localLogOpen=!localLogOpen">{{ localLogOpen ? '公开事件' : '本地记录' }}</button>
+                    <div class="log-heading"><h3>{{ localLogOpen ? '操作记录' : '公开事件' }}</h3><span>最新在前</span>
+                        <button v-if="!replayMode" class="mini-btn" type="button" data-inspect @click="localLogOpen=!localLogOpen">{{ localLogOpen ? '公开事件' : '操作记录' }}</button>
                     </div>
                     <div v-if="localLogOpen" class="local-log">
                         <div v-for="(msg, i) in actionLog" :key="i" class="log-entry">{{ msg }}</div>
@@ -994,6 +988,11 @@
                         <div v-for="(entry, i) in publicEventLog" :key="i" class="log-entry" :data-tone="entry.tone">
                             <small>{{ entry.turn ? '回合 ' + entry.turn : '开局' }}</small>
                             <strong>{{ entry.label }}</strong><span>{{ entry.text }}</span>
+                            <button v-if="entry.revealed" type="button" class="search-reveal" data-inspect
+                                    :aria-label="'查看检索牌 '+entry.revealed.name"
+                                    @click.stop="showCardDetail(entry.revealed)" @contextmenu.prevent.stop="showCardDetail(entry.revealed)">
+                                {{ entry.revealed.name }}
+                            </button>
                         </div>
                         <p v-if="!publicEventLog.length">新的战斗事件会出现在这里。</p>
                     </div>
@@ -1004,17 +1003,21 @@
                 <div class="inspector-scroll" v-if="activePreviewCard && !activePreviewCard.is_hidden" :key="activePreviewCard.instance_id || activePreviewCard.number">
                     <div class="inspector-art" role="button" tabindex="0" @keydown.enter.prevent="$event.currentTarget.click()" @click="showCardDetail(activePreviewCard)" @contextmenu.prevent="showCardDetail(activePreviewCard)"><img :key="activePreviewCard.instance_id || activePreviewCard.number" @error="imageFallback" :src="getCardImage(activePreviewCard)" :alt="activePreviewCard.name" class="inspector-image"></div>
                     <h3>{{ activePreviewCard.name }}</h3>
-                    <p>{{ activePreviewCard.type }} · {{ activePreviewCard.category }} <span v-if="activePreviewCard.current_life >= 0"> · 生命 {{ activePreviewCard.current_life }}</span></p>
+                    <p>{{ activePreviewCard.type }} <img v-if="activePreviewCard.category" class="inline-element" :src="getElementIcon(activePreviewCard.category)" :alt="elemFull(activePreviewCard.category)" :title="elemFull(activePreviewCard.category)"> <span v-if="activePreviewCard.current_life >= 0"> · 生命 {{ activePreviewCard.current_life }}</span></p>
                     <p v-if="combatStats(activePreviewCard).length" class="inspector-combat-stats"><span v-for="stat in combatStats(activePreviewCard)" :key="stat.key" class="combat-stat" :aria-label="stat.title" :class="{increased:stat.change > 0, decreased:stat.change < 0}">{{ stat.title }}</span></p>
                     <p v-if="activePreviewCard.per_turn_blocked || activePreviewCard.ultimate_blocked" class="choice-note">{{ activePreviewCard.per_turn_blocked || activePreviewCard.ultimate_blocked }}</p>
-                    <div class="inspector-costs"><p>{{ activePreviewCard.type === '技能' ? '学习费用' : '入场费用' }}<b>{{ costLabel(entryCost(activePreviewCard)) }}</b></p><p v-if="activePreviewCard.type === '技能'">施放费用<b>{{ costLabel(activePreviewCard.elements_expense) }}</b></p><p v-if="hasGain(activePreviewCard)">负载<b>{{ costLabel(activePreviewCard.elements_gain) }}</b></p></div>
+                    <div class="inspector-costs">
+                        <p v-if="activePreviewCard.type !== '人物'">{{ entryCostLabel(activePreviewCard) }}<cost-icons :cost="entryCost(activePreviewCard)"></cost-icons></p>
+                        <p v-if="activePreviewCard.type === '技能'">使用费用<cost-icons :cost="activePreviewCard.elements_expense"></cost-icons></p>
+                        <p v-if="hasGain(activePreviewCard)">负载<cost-icons :cost="activePreviewCard.elements_gain" empty="无"></cost-icons></p>
+                    </div>
                     <p class="inspector-metadata"><span v-for="label in previewMetadata(activePreviewCard)" :key="label">{{ label }}</span></p>
                     <h4 v-if="activePreviewCard.description" class="printed-effect-heading">卡牌效果</h4>
                     <div class="inspector-description" v-html="descriptionHTML(activePreviewCard.description)"></div>
                     <card-keyword-notes :card="activePreviewCard"></card-keyword-notes>
                     <button class="btn" data-inspect @click="showCardDetail(activePreviewCard)">放大查看</button>
                 </div>
-                <p v-else>将鼠标移到可见卡牌上查看详情。</p>
+                <p v-else>悬停或点按卡牌查看详情。</p>
             </aside>
             <nav id="match-dock" class="dock-tabs" aria-label="手牌与技能池">
                 <button data-inspect @click="railTab = 'hand'" :aria-pressed="railTab === 'hand'">{{ publicOnly ? '隐藏手牌' : '手牌 ' + myHand.length }}</button>
@@ -1026,11 +1029,30 @@
                 <header class="workspace-heading">
                     <span role="status" aria-atomic="true" class="workspace-status">
                         <template v-if="decisionCue"><span class="decision-callout">{{ decisionCue === '可响应' ? '响应机会' : '待你操作' }}</span><strong :key="decisionCue" data-decision-cue>{{ decisionCue }}</strong></template>
-                        <template v-else>当前决策</template>
+                        <template v-else>当前操作</template>
                     </span>
                     <button v-if="activePreviewCard" class="mini-btn" data-inspect @click="showCardDetail(activePreviewCard)">查看卡牌</button>
                     <small v-if="!decisionCue">{{ decisionOwnerLabel }}</small>
                 </header>
+                <section v-if="spellBrief" class="spell-brief" aria-label="进攻法术" aria-live="polite">
+                    <button type="button" class="defense-incoming" data-inspect
+                            @contextmenu.prevent.stop="showCardDetail(pendingSpellView.skill)"
+                            @click="showCardDetail(pendingSpellView.skill)">
+                        <span class="spell-art"><img v-bind="artAttrs(pendingSpellView.skill)" alt="" @error="imageFallback"></span>
+                        <span class="spell-heading">
+                            <span class="spell-title"><small>主攻</small>{{ pendingSpellView.skill.name }}</span>
+                            <span class="spell-totals">总威力 <strong>{{ pendingSpellView.power }}</strong><template v-if="pendingSpellView.attack != null"> · 攻击 <strong>{{ pendingSpellView.attack }}</strong></template></span>
+                        </span>
+                        <span class="spell-aim">{{ pendingSpellTargetLabel() }}<template v-if="pendingSpellExtraTargetLabels().length"> · 追加 {{ pendingSpellExtraTargetLabels().join('、') }}</template></span>
+                    </button>
+                    <div v-if="spellLineup.length > 1" class="spell-sources">
+                        <span>强化</span>
+                        <button v-for="entry in spellLineup.slice(1)" :key="entry.card.instance_id" type="button"
+                                data-inspect @click="showCardDetail(entry.card)" @contextmenu.prevent.stop="showCardDetail(entry.card)">
+                            {{ entry.card.name }}<b v-if="entry.power != null"> +{{ entry.power }}</b>
+                        </button>
+                    </div>
+                </section>
                 <div v-if="attackPowerPreview" class="attack-power" data-attack-summary="power" role="status" aria-atomic="true"
                      title="按已选法术和当前场面预估，选定目标或触发其他效果后威力可能变化。">
                     <span>{{ attackPowerPreview.pending ? '已知威力' : '预计总威力' }} <strong>{{ attackPowerPreview.total }}</strong></span>
@@ -1038,22 +1060,26 @@
                     <span v-if="attackPowerPreview.pending">{{ attackPowerPreview.pending }}</span>
                     <span v-else>主攻 {{ attackPowerPreview.main }} ＋ 强化 {{ attackPowerPreview.boost }}</span>
                 </div>
-                <div v-if="decisionError" role="alert" class="decision-error">{{ decisionError }}</div>
-                <div v-if="actionBusy" class="submission-status" role="status">{{ decisionError ? '服务器已返回错误，正在同步战场…' : '操作已发送，等待服务器回执与状态…' }}<button data-reconnect class="mini-btn" @click="reloadMatch">长时间无响应？重连核对</button></div>
+                <div v-if="decisionError" role="alert" class="decision-error">{{ decisionMessage(decisionError) }}</div>
+                <div v-if="actionBusy" class="submission-status" role="status">{{ decisionError ? '操作未完成，正在刷新战场…' : '正在结算…' }}<button data-reconnect class="mini-btn" @click="reloadMatch">重新连接</button></div>
                 <div v-if="workspaceMode === 'review'" class="action-review"><div class="decision-scroll">
-                    <div class="eyebrow">{{ actionBusy ? '提交中' : '行动确认' }}</div>
+                    <div class="eyebrow">{{ actionBusy ? '结算中' : '行动确认' }}</div>
                     <h2>{{ draftTitle }}</h2>
-                    <ul><li v-for="line in draftSummary" :key="line">{{ line }}</li></ul>
+                    <ul><li v-for="(line,i) in draftSummary" :key="i">
+                        <template v-if="typeof line === 'string'">{{ line }}</template>
+                        <template v-else>{{ line.label }} <cost-icons :cost="line.cost" :empty="line.empty"></cost-icons>{{ line.note }}</template>
+                    </li></ul>
 
-                    </div><div class="workspace-footer"><button class="btn btn-success" :disabled="actionBusy" @click="commitDraft">确认提交</button>
+                    </div><div class="workspace-footer"><button class="btn btn-success" :disabled="actionBusy" @click="commitDraft">确认行动</button>
                     <button class="btn" :disabled="actionBusy" @click="cancelDraft">返回编辑</button>
                 </div></div>
         <div v-if="workspaceMode === 'scroll_consume'" class="workspace-mechanism">
             <div class="overlay-content interaction-panel pending-action-panel">
                 <div class="decision-scroll">
                     <h2>魔焰阵卷轴 · 消耗伙伴</h2>
-                    <p>在此选择要横置的伙伴，再点击敌方战场上的法术目标。伙伴保留在场上。</p>
-                    <div class="pending-candidates">
+                    <p v-if="flameArrayConsumeCandidates.length">{{ selectedSpellScrollConsumeId ? '选择敌方目标，或点击其他火焰伙伴改选。' : '点场上亮起的伙伴，横置它来增加威力。' }}</p>
+                    <button v-if="compactDock && flameArrayConsumeCandidates.length" type="button" class="mini-btn" :aria-expanded="listChoices" @click="listChoices=!listChoices">{{ listChoices ? '收起列表' : '从列表选择' }}</button>
+                    <div v-if="!compactDock || listChoices" class="pending-candidates">
                         <div v-for="card in flameArrayConsumeCandidates" :key="card.instance_id" :data-instance-id="card.instance_id"
                              class="pending-card interaction-card" role="button" tabindex="0"
                              :class="{selected: selectedSpellScrollConsumeId === card.instance_id}"
@@ -1114,7 +1140,6 @@
             <div class="overlay-content interaction-panel defense-panel"
 
                  @contextmenu.prevent="showInteractionCardContextMenu($event)">
-                <button class="defense-incoming" data-inspect @contextmenu.prevent.stop="showCardDetail(pendingSpellView?.skill)" @mouseenter="pendingSpellView?.skill && previewCard(pendingSpellView.skill)" @click="pendingSpellView?.skill && showCardDetail(pendingSpellView.skill)">来袭：{{ pendingSpellView?.skill?.name }} → {{ pendingSpellTargetLabel() }} · 威力 {{ pendingAttackPower() }}<template v-if="pendingSpellView?.attack != null"> · 攻击 {{ pendingSpellView.attack }}</template>{{ pendingSpellExtraTargetLabels().length ? '；追加目标：'+pendingSpellExtraTargetLabels().join('、') : '' }} · 查看详情</button>
                 <div v-if="isTeamMatch" class="team-defense-summary" :class="{'is-assisting':pendingSpellView.target_player!==mySlot}">
                     <span>{{ teamName(pendingSpellView.attacker_id) }}施法 <span aria-hidden="true">→</span> {{ teamName(pendingSpellView.target_player) }}受击</span>
                     <strong>{{ !ownsDefenseWindow ? '等待转交，可先选牌' : pendingSpellView.target_player===mySlot ? '由你防御' : '由你代防' }}</strong>
@@ -1129,11 +1154,11 @@
                     </div>
                 </div>
                 <nav class="defense-steps" aria-label="防御步骤">
-                    <button v-for="(label,index) in ['主防','强化','透支','付款']" :aria-current="defenseStep===index?'step':null" :disabled="(index>0 && !defenseSelected.length && !defenseScrollSelected.length && !defenseReactionCard) || (index===1 && !!defenseReactionCard) || (tutorialDefenseHint && index>=2 && !tutorialDefenseHint.canAdvance) || (tutorialDefenseHint && index===3 && !tutorialDefenseHint.canReview)" @click="goDefenseStep(index)">{{ index+1 }} · {{ label }}</button>
+                    <button v-for="(label,index) in ['主防','强化','透支']" :aria-current="defenseStep===index?'step':null" :disabled="(index>0 && !defenseSelected.length && !defenseScrollSelected.length && !defenseReactionCard) || (index===1 && !!defenseReactionCard) || (tutorialDefenseHint && index>=2 && !tutorialDefenseHint.canAdvance)" @click="goDefenseStep(index)">{{ index+1 }} · {{ label }}</button>
                 </nav>
                 <div class="decision-scroll">
                 <section v-if="tutorialDefenseHint" class="tutorial-defense-coach" aria-live="polite"><small>本教程 · 当前操作</small><h3>{{ tutorialDefenseHint.title }}</h3><p>{{ tutorialDefenseHint.text }}</p><button v-if="tutorialDefenseHint.cardId" class="btn tutorial-defense-choice" :disabled="actionBusy" @click="pickDefenseCard(tutorialDefenseHint.cardId)">{{ tutorialDefenseHint.choiceLabel }}</button></section>
-                <p v-else-if="defensePickMode==='normal'" class="defense-instruction" aria-live="polite">{{ defenseStep===0?'主防限 1 张。点其他牌替换，再点已选牌撤下。':defenseStep===1?'强化可选任意张，也可跳过。强化牌默认不触发自身的“防御时”效果。':defenseStep===2?'选择透支，费用不足时可返回重选。':'核对组合与实际支付。' }}</p>
+                <p v-else-if="defensePickMode==='normal'" class="defense-instruction" aria-live="polite">{{ defenseInstruction }}</p>
                 <div v-if="!tutorialDefenseHint && defenseStepCandidates.length" class="mobile-defense-cards" aria-label="当前可选牌">
                     <div v-for="{card} in defenseStepCandidates" :key="card.instance_id">
                         <button class="btn" :aria-pressed="defenseIsSelected(card.instance_id)" :disabled="actionBusy" @click="pickDefenseCard(card.instance_id)">{{ card.name }}</button>
@@ -1141,15 +1166,14 @@
                     </div>
                 </div>
                 <p v-if="defensePickMode!=='normal'">{{ defensePickMode==='reaction'?'当前选择响应牌，发动前仍需确认。':'选择要消耗的火焰伙伴。确认防御后，该伙伴横置并留在场上。' }} <button @click="defensePickMode='normal'">返回当前步骤</button></p>
-                <div class="defense-locators" v-if="defenseStep<3 && !tutorialDefenseHint">
+                <div class="defense-locators" v-if="!tutorialDefenseHint && defenseStepCandidates.length">
                     <button class="defense-locate-button" @click="locateDefenseCards()" :disabled="!defenseStepCandidates.length"><span aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="6"></circle><path d="M12 2v5m0 10v5M2 12h5m10 0h5"></path><circle cx="12" cy="12" r="1.5"></circle></svg></span> 定位可选牌 <b>{{ defenseStepCandidates.length }}</b></button>
-                    <button v-for="page in defenseHandPages" @click="locateDefenseCards(page)">手牌第 {{ page+1 }} 页有候选 · 定位</button>
-                    <span v-if="!defenseStepCandidates.length">当前无可选牌</span>
+                    <button v-for="page in defenseHandPages" @click="locateDefenseCards(page)">查看第 {{ page+1 }} 页可选手牌</button>
                 </div>
-                <p v-if="defenseLocateMessage && defenseStep<3" class="defense-location-feedback" role="status">{{ defenseLocateMessage }}</p>
+                <p v-if="defenseLocateMessage" class="defense-location-feedback" role="status">{{ defenseLocateMessage }}</p>
                 <div class="defense-fallback" v-if="defenseFallback.length">
                     <div v-for="entry in defenseFallback" :key="entry.card.instance_id">
-                        <button :data-instance-id="entry.card.instance_id" :data-defense-action="entry.kind" :aria-pressed="defenseIsSelected(entry.card.instance_id)" @mouseenter="previewCard(entry.card)" @click.stop="pickDefenseCard(entry.card.instance_id)">{{ defenseIsSelected(entry.card.instance_id)?'✓ 已选 · ':'' }}{{ entry.card.name }} · {{ defenseLocation(entry.card) }} · {{ costLabel(defensePaymentCost(entry.card, entry.kind)) }}</button>
+                        <button :data-instance-id="entry.card.instance_id" :data-defense-action="entry.kind" :aria-pressed="defenseIsSelected(entry.card.instance_id)" @mouseenter="previewCard(entry.card)" @click.stop="pickDefenseCard(entry.card.instance_id)">{{ defenseIsSelected(entry.card.instance_id)?'✓ 已选 · ':'' }}{{ entry.card.name }} · {{ defenseLocation(entry.card) }} · <cost-icons :cost="defensePaymentCost(entry.card, entry.kind)"></cost-icons></button>
                         <button class="mini-btn" data-inspect :aria-label="'查看'+entry.card.name" @click.stop="showCardDetail(entry.card)">查看</button>
                     </div>
                 </div>
@@ -1157,7 +1181,6 @@
                     <button v-if="defenseStep===0 && availableReactionSkills.length" @click="defensePickMode=defensePickMode==='reaction'?'normal':'reaction'">选择响应牌</button>
                     <button v-if="defenseStep===1 && defensePowerConsumeCandidates.length" @click="defensePickMode='consume'">可选消耗</button>
                     <button class="btn btn-primary step-advance" v-if="defenseStep===1" :disabled="tutorialDefenseHint && !tutorialDefenseHint.canAdvance" @click="goDefenseStep(2)">{{ defenseBoostSelected.length?'完成强化':'跳过强化' }} → 透支</button>
-                    <button class="btn btn-primary step-advance" v-if="defenseStep===2" :disabled="tutorialDefenseHint && !tutorialDefenseHint.canReview" @click="goDefenseStep(3)">核对付款 →</button>
                     <button class="mini-btn step-back" v-if="defenseStep>0" @click="goDefenseStep(defenseStep===2 && defenseReactionCard ? 0 : defenseStep-1)">{{ defenseStep===1?'← 换主防':'← 返回' }}</button>
                 </div>
                 <div class="defense-selection-summary">
@@ -1167,22 +1190,26 @@
                     <div v-if="defensePowerConsumeId">消耗：{{ defenseNames([defensePowerConsumeId]) }}</div>
                 </div>
 
-                    <div class="defense-payment" v-if="defenseStep===3" aria-label="防御付款">
-                        <span v-for="elem in ELEMENT_ORDER.filter(e => defenseAvailableElements[e] || defensePaymentPlan[e])" :key="elem"><button @click.stop="adjustDefensePayment(elem,-1)" :aria-label="'减少'+elem">−</button><b>{{ elem }} {{ defensePaymentPlan[elem] || 0 }}</b><button @click.stop="adjustDefensePayment(elem,1)" :aria-label="'增加'+elem">+</button></span>
+                    <div class="defense-payment" v-if="defenseStep===2 && totalCost(totalDefenseCost)" aria-label="防御支付">
+                        <span v-for="elem in ELEMENT_ORDER.filter(e => defenseAvailableElements[e] || defensePaymentPlan[e])" :key="elem" :data-payment-element="elem">
+                            <button @click.stop="adjustDefensePayment(elem,-1)" :disabled="!defensePaymentPlan[elem]" :aria-label="'减少'+elem">−</button>
+                            <b><img class="inline-element" :src="getElementIcon(elem)" :alt="elemFull(elem)" :title="elemFull(elem)">{{ defensePaymentPlan[elem] || 0 }}</b>
+                            <button @click.stop="adjustDefensePayment(elem,1)" :disabled="(defensePaymentPlan[elem]||0)>=(defenseAvailableElements[elem]||0)" :aria-label="'增加'+elem">+</button>
+                        </span>
                     </div>
-                    <small v-if="defenseStep>=2 && !defensePaymentValid">付款不足：可补选透支或返回重选。</small>
+                    <small v-if="defenseStep===2 && !defensePaymentValid">请补选透支，或调整支付的元素。</small>
                 </div>
                 <div class="defense-actions">
                 <!-- Power comparison -->
                 <div class="power-comparison defense-live-summary">
-                    <span data-defense-summary="power">防御威力：<strong>{{ totalDefensePower }}</strong> / 进攻威力：<strong>{{ pendingAttackPower() }}</strong></span>
-                    <span data-defense-summary="cost">费用：<strong>{{ costLabel(totalDefenseCost) }}</strong> / 可用：<strong>{{ costLabel(defenseAvailableElements) }}</strong><small v-if="defenseQuote.restricted">（含严格奥术 {{ defenseQuote.restricted }}）</small></span>
+                    <span data-defense-summary="power">防御 <strong>{{ totalDefensePower }}</strong> / 进攻 <strong>{{ pendingAttackPower() }}</strong></span>
+                    <span data-defense-summary="cost">费用 <strong><cost-icons :cost="totalDefenseCost"></cost-icons></strong>　可用 <strong><cost-icons :cost="defenseAvailableElements" empty="无"></cost-icons></strong><small v-if="defenseQuote.restricted">（含严格奥术 {{ defenseQuote.restricted }}）</small></span>
                     <span data-defense-summary="result" :class="defenseSummaryClass()">{{ defenseSummaryText() }}</span>
                 </div>
 
 
-                    <button type="button" class="btn btn-success" :disabled="!canSubmitDefense || !defensePaymentValid || actionBusy || (!ownsDefenseWindow && !defenseReactionCard)" v-if="defenseStep===3" data-defense-action="submit" @click="submitDefend">{{ defenseReactionCard?'确认响应':!ownsDefenseWindow?'等待转交':isTeamMatch && pendingSpellView?.target_player!==mySlot?'确认代防':'确认防御' }}</button>
-                    <button v-if="!tutorialDefenseHint" class="btn" @click.stop="resetDefenseDraft">取消本地选择</button>
+                    <button type="button" class="btn btn-success" :disabled="!canSubmitDefense || !defensePaymentValid || actionBusy || (!ownsDefenseWindow && !defenseReactionCard)" v-if="defenseStep===2" data-defense-action="submit" @click="submitDefend">{{ defenseReactionCard?'确认响应':!ownsDefenseWindow?'等待转交':isTeamMatch && pendingSpellView?.target_player!==mySlot?'确认代防':'确认防御' }}</button>
+                    <button v-if="!tutorialDefenseHint" class="btn" @click.stop="resetDefenseDraft">取消选择</button>
                     <button v-if="mayPrepareTeamDefense" type="button" class="btn" @click="teamDefensePreview=false;resetDefenseDraft()">关闭代防准备</button>
                     <button v-if="isTeamMatch && ownsDefenseWindow && pendingSpellView?.raw.can_delegate" type="button" class="btn" data-defense-action="delegate" :disabled="actionBusy" @click="delegateDefense">交给队友</button>
                     <button v-if="!tutorialDefenseHint && ownsDefenseWindow" type="button" class="btn btn-danger" data-defense-action="no_defend" :disabled="!tutorialAllows('no_defend') || actionBusy" @click="noDefend">{{ isTeamMatch && pendingSpellView?.raw.can_delegate ? '我不防御' : '不防御' }}</button>
@@ -1195,7 +1222,7 @@
             <div v-if="pendingAction.ui?.kind === 'trigger_order'" class="overlay-content interaction-panel trigger-order">
                 <div class="decision-scroll">
                     <h2>{{ pendingAction.prompt }}</h2>
-                    <p class="trigger-hint">从上到下依次结算。可选效果轮到时，由持有者决定是否发动。</p>
+                    <p class="trigger-hint">从上到下依次结算。可选效果轮到时，再由玩家选择是否发动。</p>
                     <ol class="trigger-list" aria-label="结算顺序" aria-live="polite">
                         <li v-for="(effect, i) in triggerSequence" :key="effect.instance_id" class="trigger-row">
                             <span class="trigger-rank">{{ i+1 }}</span>
@@ -1226,9 +1253,13 @@
             <div v-else class="overlay-content interaction-panel pending-action-panel">
                 <div class="decision-scroll">
                 <h2>{{ pendingAction.prompt }}</h2>
-                <div v-if="fieldDecision" class="choice-note">{{ choiceSummary || '直接点场上亮起的选项，或使用下方列表' }}</div>
+                <div v-if="fieldDecision" class="choice-note">
+                    <span>{{ fieldOnly ? fieldGuide : '点场上亮起的目标，也可从下方选择。' }}</span>
+                    <strong v-if="choiceSummary">{{ choiceSummary }}</strong>
+                    <button v-if="fieldOnly" type="button" class="mini-btn" :aria-expanded="listChoices" @click="listChoices=!listChoices">{{ listChoices ? '收起列表' : '从列表选择' }}</button>
+                </div>
                 <div v-if="pendingContextText()" class="pending-context">{{ pendingContextText() }}</div>
-                <div class="pending-candidates">
+                <div class="pending-candidates" v-if="!fieldOnly || listChoices">
                     <div v-for="candidate in pendingOrderedCandidates()" :key="candidate.instance_id" :data-instance-id="candidate.instance_id"
                          :aria-pressed="candidate.can_select === false ? undefined : pendingSelected.includes(candidate.instance_id)"
                          :aria-disabled="candidate.can_select === false && !isDeckReorderPending()"
@@ -1254,8 +1285,12 @@
                             <span v-if="candidate.side">{{ candidate.side === 'own' ? '己方' : '敌方' }}</span>
                             <span v-if="candidate.zone"> · {{ zoneLabel(candidate.zone) }}</span>
                         </div>
-                        <div v-if="pendingCandidateDetail(candidate)" class="pending-card-detail">
+                        <div v-if="pendingAction.type === 'ice_dissolve_boost'" class="pending-card-detail">
+                            强化 +{{ candidate.power }} 威 · 花费 <cost-icons :cost="candidate.payment_cost_options || candidate.payment_cost"></cost-icons>
+                        </div>
+                        <div v-else-if="pendingCandidateDetail(candidate) || hasGain(candidate)" class="pending-card-detail">
                             {{ pendingCandidateDetail(candidate) }}
+                            <div v-if="hasGain(candidate)">负载 <cost-icons :cost="candidate.elements_gain" empty="无"></cost-icons></div>
                         </div>
                         <div v-if="isDeckReorderPending()" class="pending-card-tools">
                             <button class="mini-btn" @click.stop="movePendingCandidate(candidate.instance_id, -1)">上移</button>
@@ -1269,7 +1304,7 @@
                         </div>
                     </div>
                 </div>
-                <div v-if="pendingAction.ui?.kind === 'resource_distribution'" class="load-distribution"><p>总共最多支付 {{ pendingAction.ui.max_total }} 点。自由选择负载种类，也可支付最后一点生命。</p><div v-for="id in pendingSelected"><strong>{{ pendingAction.candidates.find(c => c.instance_id === id)?.name }}</strong><label>生命<input type="number" min="0" :max="Math.min(pendingAction.ui.max_total, pendingAction.candidates.find(c=>c.instance_id===id)?.current_life || 0)" :value="loadDistribution[id]?.life || 0" @input="setLoadDistribution(id,'life',$event.target.value)"></label><label v-for="(n,elem) in pendingAction.candidates.find(c=>c.instance_id===id)?.payable_load" v-show="n>0">{{ elem }}负载<input type="number" min="0" :max="Math.min(n,pendingAction.ui.max_total)" :value="loadDistribution[id]?.[elem] || 0" @input="setLoadDistribution(id,elem,$event.target.value)"></label></div></div>
+                <div v-if="pendingAction.ui?.kind === 'resource_distribution'" class="load-distribution"><p>最多支付 {{ pendingAction.ui.max_total }} 点负载或生命。支付最后 1 点生命会使单位死亡。</p><div v-for="id in pendingSelected"><strong>{{ pendingAction.candidates.find(c => c.instance_id === id)?.name }}</strong><label>生命<input type="number" min="0" :max="Math.min(pendingAction.ui.max_total, pendingAction.candidates.find(c=>c.instance_id===id)?.current_life || 0)" :value="loadDistribution[id]?.life || 0" @input="setLoadDistribution(id,'life',$event.target.value)"></label><label v-for="(n,elem) in pendingAction.candidates.find(c=>c.instance_id===id)?.payable_load" v-show="n>0"><img class="inline-element" :src="getElementIcon(elem)" :alt="elemFull(elem)" :title="elemFull(elem)">负载<input type="number" min="0" :max="Math.min(n,pendingAction.ui.max_total)" :value="loadDistribution[id]?.[elem] || 0" @input="setLoadDistribution(id,elem,$event.target.value)"></label></div></div>
                 <div v-if="pendingAction.ui?.kind === 'allocation'" class="load-distribution"><p>已分配 {{ allocatedTotal }} / {{ pendingAction.ui.total }}</p><label v-for="id in pendingSelected">{{ pendingAction.candidates.find(c => c.instance_id === id)?.name }}<input type="number" min="1" :max="pendingAction.ui.total" v-model.number="allocationAmounts[id]"></label></div>
                 <div v-if="loadPartners.length === 2" class="communion-load">
                     <div class="communion-pair">
@@ -1278,18 +1313,18 @@
                     <div v-for="elem in sharedElements" :key="elem" class="communion-row">
                         <b>{{ partnerLoad(loadPartners[0], elem) }}</b>
                         <button class="mini-btn" :disabled="!canTransferLoad(loadPartners[1],elem)" :aria-label="'向左转移1点'+elemFull(elem)+'负载'" @click="transferLoad(elem,1)">←</button>
-                        <span>{{ elemFull(elem) }}</span>
+                        <span><img class="inline-element" :src="getElementIcon(elem)" :alt="elemFull(elem)" :title="elemFull(elem)"></span>
                         <button class="mini-btn" :disabled="!canTransferLoad(loadPartners[0],elem)" :aria-label="'向右转移1点'+elemFull(elem)+'负载'" @click="transferLoad(elem,0)">→</button>
                         <b>{{ partnerLoad(loadPartners[1], elem) }}</b>
                     </div>
                     <small v-if="!sharedElements.length">两名伙伴当前均无负载</small>
                 </div>
-                <div v-if="!entryDevour" class="pending-info">
-                    已选 {{ pendingSelected.length }} / {{ pendingAction.min_select }}-{{ pendingAction.max_select }}
+                <div v-if="!entryDevour && pendingAction.max_select" class="pending-info">
+                    已选 {{ pendingSelected.length }} / {{ pendingAction.max_select }}<template v-if="pendingAction.min_select > 0 && pendingAction.min_select < pendingAction.max_select"> · 至少选 {{ pendingAction.min_select }} 项</template>
                 </div>
                 <div v-if="pendingCanOverexert()" class="defense-skills-section">
-                    <h3 v-if="pendingAction.type === 'ice_dissolve_boost'">{{ pendingSelected.length ? '强化费用 ' + costLabel(pendingSelectionCost()) : '可透支支付强化费用' }}</h3>
-                    <h3 v-else>发动费用 {{ costLabel(pendingAction.cost_options || pendingAction.cost || {}) }}</h3>
+                    <h3 v-if="pendingAction.type === 'ice_dissolve_boost'"><template v-if="pendingSelected.length">强化费用 <cost-icons :cost="pendingSelectionCost()"></cost-icons></template><template v-else>可用透支强化</template></h3>
+                    <h3 v-else>发动费用 <cost-icons :cost="pendingAction.cost_options || pendingAction.cost"></cost-icons></h3>
                     <div class="defense-skill-list" v-if="pendingOverexertUnits.length > 0">
                         <button v-for="unit in pendingOverexertUnits" :key="unit.instance_id"
                                 class="defense-skill-card interaction-card overexert-card"
@@ -1300,7 +1335,7 @@
                             <img @mouseenter="previewCard(unit)" @error="imageFallback" :src="getCardImage(unit)" class="defense-skill-img">
                             <div class="defense-skill-info">
                                 <div class="defense-skill-name">{{ unit.name }}</div>
-                                <div class="defense-skill-power">{{ costLabel(unit.elements_gain) }}</div>
+                                <div class="defense-skill-power"><cost-icons :cost="unit.elements_gain" empty="无"></cost-icons></div>
                             </div>
                             <span class="interaction-detail-link" @click.stop="showCardDetail(unit)">查看</span>
                         </button>
@@ -1358,25 +1393,25 @@
                     减免后可选费用 · 点击填入
                     <div class="payment-presets">
                         <button v-for="option in discountPayments" type="button" class="mini-btn"
-                                :key="option.label" :disabled="!option.payment" :aria-pressed="option.selected"
-                                @click.stop="paymentSelection = {...option.payment}">{{ option.label }}</button>
+                                :key="option.label" :aria-label="option.label" :disabled="!option.payment" :aria-pressed="option.selected"
+                                @click.stop="paymentSelection = {...option.payment}"><cost-icons :cost="option.cost"></cost-icons></button>
                     </div>
                 </div>
-                <div v-else class="payment-cost">费用：{{ costLabel(paymentRequest.cost) }}</div>
-                <p v-if="paymentRequest.data.overexert_ids?.length">已选透支 {{ paymentRequest.data.overexert_ids.length }} 个单位，其负载已计入可选元素。优先扣除元素池，所有所选透支单位横置，多余负载不保留。</p>
+                <div v-else class="payment-cost">费用 <cost-icons :cost="paymentRequest.cost"></cost-icons></div>
+                <p v-if="paymentRequest.data.overexert_ids?.length">先用元素池。已选的 {{ paymentRequest.data.overexert_ids.length }} 张透支牌都将横置，多余负载不保留。</p>
                 <div class="payment-options">
                     <button v-for="elem in paymentElements()" :key="elem"
                             :data-payment-element="elem"
                             class="payment-token"
                             :disabled="!canAddPayment(elem)"
                             @click="addPayment(elem)">
-                        <img @error="imageFallback" :src="getElementIcon(elem)" :alt="elemFull(elem)" class="payment-icon">
+                        <img @error="imageFallback" :src="getElementIcon(elem)" alt="" class="payment-icon">
                         <span>{{ elemFull(elem) }}</span>
                         <strong>{{ paymentSelection[elem] || 0 }}</strong>
                         <small>/ {{ paymentAvailable()[elem] || 0 }}</small>
                     </button>
                 </div>
-                <div class="payment-adjust" v-if="paymentRequest"><button v-for="elem in paymentElements()" class="mini-btn" :disabled="!paymentSelection[elem]" @click="removePayment(elem)">− {{ elemFull(elem) }}</button><button class="mini-btn" @click="paymentSelection = {}">重置付款</button></div>
+                <div class="payment-adjust" v-if="paymentRequest"><button v-for="elem in paymentElements()" class="mini-btn" :disabled="!paymentSelection[elem]" @click="removePayment(elem)" :aria-label="'− '+elemFull(elem)" :title="'减少 1 点'+elemFull(elem)">− <img class="inline-element" :src="getElementIcon(elem)" alt=""></button><button class="mini-btn" @click="paymentSelection = {}">重置支付</button></div>
                 <div class="payment-summary">
                     已选 {{ selectedPaymentTotal() }} / {{ totalCost(paymentRequest.cost) }}
                 </div>
@@ -1385,7 +1420,7 @@
                 </div>
                 </div>
                 <div class="pending-actions">
-                    <button @click="confirmPayment()" class="btn btn-success" :disabled="!isPaymentSelectionValid()">支付并提交</button>
+                    <button @click="confirmPayment()" class="btn btn-success" :disabled="!isPaymentSelectionValid()">确认支付</button>
                     <button @click="cancelPayment()" class="btn btn-danger">取消</button>
                 </div>
             </div>
@@ -1395,15 +1430,15 @@
         <div v-if="workspaceMode === 'consume'" class="workspace-mechanism">
             <div class="overlay-content interaction-panel payment-panel">
                 <div class="decision-scroll">
-                <h2>选择获得元素</h2>
+                <h2>选择要获得的元素</h2>
                 <div class="payment-title">{{ consumeGainRequest.card.name }}</div>
-                <div class="payment-cost">本次可获得：{{ consumeGainRequest.limit }} / {{ costLabel(consumeGainRequest.available) }}</div>
+                <div class="payment-cost">从 <cost-icons :cost="consumeGainRequest.available" empty="无"></cost-icons> 中选择 {{ consumeGainRequest.limit }} 点</div>
                 <div class="payment-options">
                     <button v-for="elem in consumeGainElements()" :key="elem"
                             class="payment-token"
                             :disabled="!canAddConsumeGain(elem)"
                             @click="addConsumeGain(elem)">
-                        <img @error="imageFallback" :src="getElementIcon(elem)" :alt="elemFull(elem)" class="payment-icon">
+                        <img @error="imageFallback" :src="getElementIcon(elem)" alt="" class="payment-icon">
                         <span>{{ elemFull(elem) }}</span>
                         <strong>{{ consumeGainSelection[elem] || 0 }}</strong>
                         <small>/ {{ consumeGainRequest.available[elem] || 0 }}</small>
@@ -1429,7 +1464,11 @@
                 <div class="decision-scroll">
                 <h2>选择要替代的技能</h2>
                 <div class="payment-title">{{ skillReplaceRequest.card.name }}</div>
-                <div class="pending-candidates">
+                <div class="choice-note">
+                    {{ fieldGuide }}
+                    <button v-if="fieldOnly" class="mini-btn" :aria-expanded="listChoices" @click="listChoices=!listChoices">{{ listChoices ? '收起列表' : '从列表选择' }}</button>
+                </div>
+                <div class="pending-candidates" v-if="!fieldOnly || listChoices">
                     <div v-for="skill in replaceableSkills" :key="skill.instance_id"
                          role="button" tabindex="0" @keydown.enter.prevent="$event.currentTarget.click()" @keydown.space.prevent="$event.currentTarget.click()" class="pending-card interaction-card"
                          :class="{ selected: skillReplaceRequest.replaceId === skill.instance_id }"
@@ -1456,7 +1495,11 @@
                 <div class="decision-scroll">
                 <h2>选择要替换的装备</h2>
                 <div class="payment-title">{{ equipmentReplaceRequest.card.name }}</div>
-                <div class="pending-candidates">
+                <div class="choice-note">
+                    {{ fieldGuide }}
+                    <button v-if="fieldOnly" class="mini-btn" :aria-expanded="listChoices" @click="listChoices=!listChoices">{{ listChoices ? '收起列表' : '从列表选择' }}</button>
+                </div>
+                <div class="pending-candidates" v-if="!fieldOnly || listChoices">
                     <div v-for="equipment in replaceableEquipment" :key="equipment.instance_id"
                          role="button" tabindex="0" @keydown.enter.prevent="$event.currentTarget.click()" @keydown.space.prevent="$event.currentTarget.click()" class="pending-card interaction-card"
                          :class="{ selected: equipmentReplaceRequest.replaceId === equipment.instance_id }"
@@ -1481,19 +1524,19 @@
                 <div v-if="workspaceMode === 'square'" class="workspace-mechanism" data-square-area>
                     <div class="decision-scroll">
                         <h3>选择方阵</h3><p>{{ squareAreaRequest.card.name }} · 落点 {{ boardCoordinate(squareAreaRequest.col, squareAreaRequest.row) }}</p>
-                        <p>选择包含中心的 2×2 区域；下图与战场朝向一致。</p>
-                        <div class="square-area-options"><button v-for="origin in squareAreaRequest.options" :key="origin.col+','+origin.row" class="square-area-option" :aria-label="origin.label" @mouseenter="squareAreaRequest.preview=origin" @focus="squareAreaRequest.preview=origin" @click="chooseSquareArea(origin)"><span class="area-side-label">{{ boardName(squareAreaRequest.owner) }} · 战场</span><span class="pending-position-board"><span v-for="cell in squareAreaCells(origin)" :key="cell.key" class="pending-position-cell" :data-col="cell.col" :data-row="cell.row" :title="boardCoordinate(cell.col,cell.row)" :class="{active:cell.active,center:cell.center,front:cell.row===0}"></span></span><span>{{ origin.label }}</span></button></div>
+                        <div class="choice-note">落点已选好。点战场上亮起的对角格，确定 2×2 方阵。</div>
+                        <p>{{ squareAreaRequest.preview.label }}</p>
                     </div>
                     <div class="decision-confirm"><button class="btn" @click="squareAreaRequest=null">重新选择目标</button></div>
                 </div>
                 <div v-if="workspaceMode === 'idle'" class="workspace-idle">
                     <template v-if="!attackPowerPreview">
-                        <div class="eyebrow">{{ isMyTurn ? '行动准备' : '等待交接' }}</div>
+                        <div class="eyebrow">{{ isSpectator ? '对局进度' : isMyTurn ? '行动提示' : '对方行动' }}</div>
                         <h2>{{ guideKicker }}</h2>
                     </template>
                     <p>{{ currentHint }}</p>
                     <button v-for="card in teamReactions" :key="card.instance_id" type="button" class="btn" :disabled="actionBusy" @click="teamReact(card)">响应 · {{ card.name }}</button>
-                    <button v-if="selectedHandCard || selectedAttacker || selectedMainSpell" class="btn" @click="clearSelection">取消本地选择</button>
+                    <button v-if="selectedHandCard || selectedAttacker || selectedMainSpell" class="btn" @click="clearSelection">取消选择</button>
                     <div v-if="selectedMainSpell" class="local-selection">
                         <strong data-attack-summary="main">{{ selectedMainSpell.is_sorcery ? '咒术' : '主攻' }} · {{ selectedMainSpell.name }}</strong>
                         <div v-if="selectedMainSpell.spell_area_choices?.length > 1 && !pendingExtraTargetCast"
@@ -1502,11 +1545,11 @@
                                     class="btn" :class="{'btn-primary':activeSpellArea === area}"
                                     :aria-pressed="activeSpellArea === area" @click="spellAreaChoice = area">{{ spellAreaLabels[area] }}</button>
                         </div>
-                        <p>当前费用 {{ costLabel(attackActionCost(selectedMainSpell, selectedBoostSkills)) }}</p>
+                        <p>当前费用 <cost-icons :cost="attackActionCost(selectedMainSpell, selectedBoostSkills)"></cost-icons></p>
                         <div v-if="markerChoices.length" class="rainbow-choices" role="group" aria-label="五虹之束标记">
                             <div v-for="m in markerChoices" :key="m.elem" class="payment-adjust">
                                 <button type="button" class="mini-btn" :aria-label="'减少'+m.elem+'标记'" :disabled="!!pendingExtraTargetCast || m.selected === 0" @click.stop="changeMarker(m,-1)">−</button>
-                                <span>{{ m.elem }} {{ m.selected }}/{{ m.available }} · {{ m.effect }}</span>
+                                <span><img class="inline-element" :src="getElementIcon(m.elem)" :alt="elemFull(m.elem)" :title="elemFull(m.elem)"> {{ m.selected }}/{{ m.available }} · {{ m.effect }}</span>
                                 <button type="button" class="mini-btn" :aria-label="'增加'+m.elem+'标记'" :disabled="!!pendingExtraTargetCast || m.selected >= m.available" @click.stop="changeMarker(m,1)">+</button>
                             </div>
                             <small v-if="markerChoices.length === 5 && markerChoices.every(m => m.selected)">五色齐发 · 本体威力翻倍</small>
@@ -1521,7 +1564,7 @@
                                     {{ card.name }} <span v-if="attackPowerPreview?.powers[card.instance_id] != null">+{{ attackPowerPreview.powers[card.instance_id] }}</span> <span aria-hidden="true">×</span>
                                 </button>
                             </div>
-                            <p class="boost-hint">可用任意张合法法术强化。强化牌默认不触发自身的“攻击时”效果。</p>
+                            <p class="boost-hint">强化不限张数，通常只加威力，不触发“攻击时”效果。</p>
                         </template>
                         <template v-if="pendingExtraTargetCast">
                             <template v-if="pendingExtraTargetCast.rainbow_markers?.水">
@@ -1557,13 +1600,14 @@
                     <span>{{ currentFanPage+1 }} / {{ fanPageCount }}</span>
                     <button data-inspect @click="changeFanPage(1)" :disabled="currentFanPage+1 >= fanPageCount" aria-label="下一页手牌">›</button>
                 </div>
-                <div v-if="publicOnly" class="waiting">观战：手牌不可见</div>
+                <div v-if="publicOnly" class="waiting">观战时无法查看手牌</div>
                 <div v-else-if="!myHand.length" class="empty-hand">暂无手牌</div>
                 <div v-else class="hand-cards card-rack" :style="fanRack.style" :class="{'dense-fan':fanRack.dense}">
-                    <div v-for="(card,index) in fanCards" :key="card.instance_id" v-bind="defenseCardAttrs(card)" class="hand-card" role="button" tabindex="0"
+                    <div v-for="(card,index) in fanCards" :key="card.instance_id" v-bind="{...defenseCardAttrs(card), ...dragAttrs(card)}" class="hand-card" role="button" tabindex="0"
                         :data-instance-id="card.instance_id" :data-card-number="card.number" :aria-label="(currentFanPage*fanSize+index+1)+'：'+card.name+'，'+cardAvailabilityText(card)"
                         :aria-pressed="selectedHandCard?.instance_id === card.instance_id"
                         :style="fanPosition(index)"
+                        @pointerdown="startCardDrag($event,card)"
                         :class="{selected:selectedHandCard?.instance_id === card.instance_id,unaffordable:isMyTurn && gameState.phase==='main' && !canPlayHandCard(card), 'boost-selected': selectedBoostSkills.includes(card.instance_id)}"
                         @mouseenter="previewHand(card)" @focus="previewHand(card)" @keydown="navigateFan($event,card)"
                         @keydown.enter.prevent="$event.currentTarget.click()" @keydown.space.prevent="$event.currentTarget.click()"
@@ -1595,6 +1639,8 @@
     <script src="js/decision-session.js"></script>
     <script src="js/bot-profiles.js"></script>
     <script src="js/board-choices.js"></script>
+    <script src="js/board-actions.js"></script>
+    <script src="js/board-drag.js"></script>
     <script src="js/game.js"></script>
 </body>
 </html>

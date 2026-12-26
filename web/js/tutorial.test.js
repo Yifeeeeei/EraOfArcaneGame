@@ -24,8 +24,8 @@ test('defense guidance follows the selected card, skip, tap and final payment', 
   const selected = defenseHint(course, 2, ['shield'], ['mask']);
   assert.equal(selected.canReview, true);
   assert.equal(selected.cardId, undefined);
-  assert.match(selected.instruction, /核对付款/);
-  assert.equal(defenseHint(course, 3, ['shield'], ['mask']).selector, '[data-defense-action="submit"]');
+  assert.match(selected.instruction, /确认防御/);
+  assert.equal(selected.selector, '[data-defense-action="submit"]');
   assert.equal(defenseHint({ ...course, reading: true }, 0), null);
   assert.equal(defenseHint(null, 0), null);
 });

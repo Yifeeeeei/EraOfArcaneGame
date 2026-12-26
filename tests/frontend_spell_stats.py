@@ -63,6 +63,10 @@ async def exercise(browser):
     await cast('歃血', boost='火球术')
     incoming = b.locator('.defense-incoming')
     await expect(incoming).to_contain_text('威力 7 · 攻击 2')
+    await expect(b.locator('.spell-sources')).to_contain_text('火球术')
+    for page in [a,b]:
+        await expect(page.locator('.slot[data-spell-role="主攻"]')).to_contain_text('歃血')
+        await expect(page.locator('.slot[data-spell-role="强化"]')).to_contain_text('火球术')
     for slot in (mine('歃血'), skill(b, 'opponent', '歃血')):
         await expect(slot.locator('.combat-stat')).to_have_text(['攻2', '威4'])
     await incoming.click()
@@ -107,8 +111,8 @@ async def exercise(browser):
     await echo[0].click()
     await a.get_by_role('menuitem', name='回响', exact=True).click()
     await commit(a)
-    await a.locator('.pending-card').filter(has_text='凯尔特灵鹿').click()
-    await a.get_by_role('button', name='确认选择', exact=True).click()
+    await a.locator('.my-board .unit-cell').filter(has_text='凯尔特灵鹿').locator('[data-pick]').click()
+    await a.locator('.choice-submit').click()
     await commit(a)
     for page, slot in zip((a, b), echo):
         await expect(slot.locator('.combat-stat')).to_have_text(['攻1', '威5'])
@@ -180,7 +184,7 @@ async def exercise_shared_bonus(browser):
     await expect(ice.locator('.combat-stat').last).to_have_text('威3')
     await expect(defender.locator('[data-defense-summary="power"] strong')).to_have_text(['9', '10'])
     await expect(defender.locator('[data-defense-summary="result"]')).to_contain_text('威力不足')
-    await defender.get_by_role('button', name='4 · 付款', exact=True).click()
+    await defender.get_by_role('button', name='3 · 透支', exact=True).click()
     await defender.locator('[data-defense-action="submit"]').click()
     await defender.wait_for_function('__arcaneDebug.gameState.value.phase === "main"')
     assert (await state(defender))['you']['hero']['current_life'] == 2

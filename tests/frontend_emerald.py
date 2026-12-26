@@ -75,7 +75,7 @@ async def exercise(browser):
     await defender.get_by_text('护盾破裂', exact=False).first.wait_for()
     assert await defender.locator('.public-log .log-entry[data-tone="loss"]').count() == 1
     assert '生命 −1' in await defender.locator('.public-log .log-entry[data-tone="loss"]').inner_text()
-    await defender.get_by_role('button',name='本地记录',exact=True).click()
+    await defender.get_by_role('button',name='操作记录',exact=True).click()
     text = await defender.locator('.local-log').inner_text()
     assert '获得护盾 2' in text and 'undefined' not in text
     await defender.get_by_role('button',name='公开事件',exact=True).click()

@@ -73,3 +73,62 @@
     .choice-guide .guide-text {font-size:12px}
     .field-picks [role=button] {min-height:32px}
 }
+
+.choice-note { display: grid; gap: 6px; text-align: left; line-height: 1.55; }
+.choice-note strong { color: #f3e5c9; }
+.choice-note .mini-btn { justify-self: start; }
+.field-picks [role=button]:focus-visible { outline: 2px solid #fff4dc; outline-offset: 2px; }
+.game-layout[data-mode="square"] .unit-cell.spell-target:not(:has(.field-picks)) {
+    cursor: default; border: 1px solid var(--arcane-line);
+}
+.game-layout[data-mode="square"] .unit-cell:has(.field-picks) { cursor: pointer; }
+.game-layout[data-mode="square"] .spell-area-preview:has(.field-picks) [data-pick] {
+    color: #fff0bf; background: #684924;
+}
+
+/* A transient public reveal never covers a clickable target. The log holds
+   the permanent, inspectable reference, including during replay. */
+.battlefield-center { position: relative; }
+.search-notice {
+    position: absolute;
+    inset: 50% auto auto 50%;
+    transform: translate(-50%,-50%);
+    z-index: 25;
+    max-width: 95%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    justify-content: center;
+    pointer-events: none;
+    width: max-content;
+}
+.search-notice > span {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 4px 12px 4px 5px;
+    font-size: 12px;
+    color: #dcc9ac;
+    border: 1px solid #aa8750;
+    background: linear-gradient(100deg,#37291ef5,#151311f7);
+    box-shadow: 0 3px 15px #000b;
+}
+.search-notice img { width: 27px; height: 38px; object-fit: cover; }
+.search-notice strong { color: #ffdf94; font: 700 15px var(--font-display); margin-left: 4px; }
+.log-entry[data-tone=search] { --accent:#eec57e; --tint:#ad804126; }
+.public-log .search-reveal {
+    color: #ffdd95;
+    cursor: pointer;
+    border: 0;
+    border-bottom: 1px dotted currentColor;
+    background: transparent;
+    padding: 0;
+    margin-left: 5px;
+    font: inherit;
+    grid-column: 3;
+    justify-self: start;
+}
+.public-log .search-reveal:hover { color: #fff5d2; }
+@media (max-width: 820px) {
+    .search-notice { position: fixed; top: 15%; }
+}

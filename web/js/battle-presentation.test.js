@@ -2,6 +2,12 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const P = require("./battle-presentation.js");
 
+test("选择失败提示保留数量限制和卡牌专属说明", () => {
+  assert.equal(P.decisionMessage("must select at least 1"), "至少选择 1 项。");
+  assert.equal(P.decisionMessage("can select at most 12"), "最多选择 12 项。");
+  assert.equal(P.decisionMessage("此选择不可取消"), "此选择不可取消");
+});
+
 test("神谕卷轴荣耀作为主防或强化时，选定支援前提示威力待定", () => {
   const scroll = { instance_id:"s", power:0, preparation:"companion_support", is_spell_scroll:true };
   const fire = { instance_id:"f", power:3 };
@@ -205,6 +211,12 @@ test("public history separates confirmed results and never names a hidden card",
   assert.equal(render("effect_trigger", {effect:"damage", source, target, amount:5}).text, "席0 · 冰雹 · → 火蝴蝶");
   assert.equal(render("deck_reveal", {cards:[source, secret, {name:"隐藏", hidden:true}]}).text, "冰雹");
   assert.equal(render("draw_card", {card:target}), null);
+  const found={number:"1521012", name:"独角天马"};
+  const data={player:1,card:found,source:{name:"天马骑士"}};
+  assert.equal(render("search_card",data),null);
+  assert.equal(render("search_reveal",data,1),null);
+  assert.equal(render("search_reveal",{...data,card:{...found,hidden:true}}),null);
+  assert.deepEqual(render("search_reveal",data),{label:"检索",text:"席1 · 天马骑士",tone:"search",revealed:found});
   assert.equal(render("effect_trigger", {effect:"heal", target}, 0), null);
   assert.equal(render("game_over", {winner:0}).text, "席0获胜");
   assert.equal(render("game_over", null).label, "对局结束");

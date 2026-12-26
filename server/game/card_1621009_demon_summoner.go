@@ -33,7 +33,7 @@ func (Card1621009DemonSummoner) OnFriendlyDeath(ctx *EffectContext) error {
 			ps := ctx.Engine.State.Players[ctx.PlayerID]
 			for _, card := range ps.Deck {
 				if card != nil && card.InstanceID == selected[0] && isShadowConstructOrDemon(card) {
-					ctx.Engine.searchDeckCardToHand(ctx.PlayerID, selected[0])
+					ctx.Engine.searchDeckCardToHand(ctx.PlayerID, selected[0], ctx.Source)
 					return
 				}
 			}

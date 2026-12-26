@@ -53,6 +53,8 @@ async def exercise(browser):
 
     submit = defender.locator('[data-defense-action="submit"]')
     cost = defender.locator('[data-defense-summary="cost"] strong').first
+    async def charges():
+        return await cost.locator('.cost-pip').evaluate_all('nodes => nodes.map(n=>n.title)')
     power = defender.locator('[data-defense-summary="power"] strong').first
     await verify()
     await card(skill).click()
@@ -60,51 +62,50 @@ async def exercise(browser):
     assert await card(skill).get_attribute("data-defense-role") == "主防"
     await card(skill).click()
     await verify(skill)
-    skill_cost = await cost.inner_text()
+    skill_cost = await charges()
     await card(scroll).focus()
     await defender.keyboard.press("Enter")
     await verify(skill, scroll)
     assert await card(scroll).get_attribute("data-defense-role") == "强化"
     assert await power.inner_text() == "8"
-    combined = await cost.inner_text()
+    combined = await charges()
     assert all(token in combined for token in ("大气1", "奥术1", "火焰2")), combined
     await card(scroll).click()
     await verify(skill)
-    assert await cost.inner_text() == skill_cost
+    assert await charges() == skill_cost
     await card(scroll).click()
     await button("完成强化 → 透支").click()
     await card(hero).click()
     await verify(skill, scroll, hero)
-    await button("核对付款 →").click()
     await button("减少气").click()
     assert await submit.is_disabled()
     await button("1 · 主防").click()
     assert await card(scroll).get_attribute("aria-pressed") == "false"
     await card(scroll).click()
     await verify(scroll)
-    assert set((await cost.inner_text()).split()) == {"火焰2", "奥术1"}
+    assert set(await charges()) == {"火焰2", "奥术1"}
     await card(skill).click()
     await verify(scroll, skill)
     assert await power.inner_text() == "8"
     await card(skill).click()
     await verify(scroll)
-    await button("4 · 付款").click()
+    await button("3 · 透支").click()
     assert await submit.is_enabled()
     await button("1 · 主防").click()
     await card(scroll).click()
     await verify()
     assert await power.inner_text() == "0"
-    assert await button("4 · 付款").is_disabled()
+    assert await button("3 · 透支").is_disabled()
     await card(skill).click()
     await card(scroll).click()
-    await button("取消本地选择").click()
+    await button("取消选择").click()
     await verify()
     assert (await state(defender))["revision"] == before["revision"]
     assert not await defender.evaluate('window.__sent.some(m => m.action === "defend")')
 
     await card(skill).click()
     await card(scroll).click()
-    await button("4 · 付款").click()
+    await button("3 · 透支").click()
     assert await submit.is_enabled()
     await submit.dblclick()
     await defender.wait_for_function('window.__arcaneDebug.gameState.value.phase === "main"')
@@ -181,7 +182,7 @@ async def exercise_multiple_boosts(browser):
     assert await power.inner_text() == "9"
     await slot("3221103").click()  # 水镜壁 grants a shield only as a successful main
     assert await power.inner_text() == "13"
-    await defender.get_by_role("button", name="4 · 付款", exact=True).click()
+    await defender.get_by_role("button", name="3 · 透支", exact=True).click()
     await defender.locator('[data-defense-action="submit"]').click()
     await defender.wait_for_function('window.__arcaneDebug.gameState.value.phase === "main"')
     data = await defender.evaluate('window.__sent.filter(m => m.action === "defend").at(-1).data')
@@ -269,10 +270,10 @@ async def exercise_oracle_support(browser, companion, bonus, *, boost=False):
     await card.click()
     assert await card.get_attribute("data-defense-role") == ("强化" if boost else "主防")
     await defender.get_by_text("待选择支援", exact=True).first.wait_for()
-    await defender.get_by_role("button", name="4 · 付款", exact=True).click()
+    await defender.get_by_role("button", name="3 · 透支", exact=True).click()
     await defender.locator('[data-defense-action="submit"]').click()
     unit = before["units"][0][0]
-    support = defender.locator(".pending-card").filter(has_text=unit["name"])
+    support = defender.locator(".my-board .unit-cell [data-pick]").filter(has_text=unit["name"])
     await support.wait_for()
     assert f"+{bonus} 威" in await support.inner_text()
     assert (await state(defender))["you"]["elements"]["光"] == 30

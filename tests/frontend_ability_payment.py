@@ -26,7 +26,7 @@ async def exercise(browser):
     await ultimate.click()
     for _ in range(5):
         await token.click()
-    await page.get_by_role('button', name='支付并提交', exact=True).click()
+    await page.get_by_role('button', name='确认支付', exact=True).click()
     await commit(page)
     await page.wait_for_function('window.__arcaneDebug.gameState.value.you.equipment[0].ultimate_used')
     pool = (await state(page))['you']['elements']

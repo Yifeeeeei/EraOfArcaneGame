@@ -60,11 +60,8 @@
         instruction: '点击右侧「' + next + ' → 透支」。', selector: forward };
     } else if (step === 2 && source) {
       hint = choose('③ 透支 · ' + overexert.length + ' / ' + sources.length, '透支提供防御所需的元素。提交防御后，这些卡牌会横置。', source, '透支' + name(source));
-    } else if (step === 2) {
-      hint = { title: '③ 透支 · 已选好', text: sources.map(name).join('、') + '已选中。请核对元素和费用。',
-        instruction: '点击右侧「核对付款 →」。', selector: forward };
     } else {
-      hint = { title: '④ 付款 · 核对后提交', text: '确认主防、强化和透支来源。提交时才会支付费用并结算。',
+      hint = { title: '③ 透支 · 确认防御', text: (sources.length ? sources.map(name).join('、') + '已选中。' : '') + '确认防御时才会透支并支付元素。',
         instruction: '检查总威力与费用，点击「确认防御」。', selector: '[data-defense-action="submit"]' };
     }
     return { ...hint, canAdvance, canReview, step };

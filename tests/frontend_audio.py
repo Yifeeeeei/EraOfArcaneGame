@@ -129,7 +129,7 @@ async def battle(browser):
         await heard(page, 'air-cast')
     skill = next(c for c in (await state(b))['you']['skills'] if c and c['number'] == '3321002')
     await b.locator(f'[data-defense-card="{skill["instance_id"]}"]:visible').first.click()
-    await b.get_by_role('button', name='4 · 付款', exact=True).click()
+    await b.get_by_role('button', name='3 · 透支', exact=True).click()
     await b.locator('[data-defense-action="submit"]').click()
     for page in pages:
         await heard(page, 'block')

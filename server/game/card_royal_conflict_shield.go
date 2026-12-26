@@ -103,6 +103,11 @@ type Card2411101EmeraldImmortality struct{ AlwaysActive }
 
 func (Card2411101EmeraldImmortality) ID() string   { return "2411101" }
 func (Card2411101EmeraldImmortality) Name() string { return "翡翠永生" }
+
+func (Card2411101EmeraldImmortality) BoardAuraActive(ctx *EffectContext) bool {
+	return ctx.Engine.State.Players[ctx.PlayerID].Shield > 0
+}
+
 func (Card2411101EmeraldImmortality) OnEnter(ctx *EffectContext) error {
 	hadShield := ctx.Engine.State.Players[ctx.PlayerID].Shield > 0
 	ctx.Engine.gainPlayerShield(ctx.PlayerID, 2)

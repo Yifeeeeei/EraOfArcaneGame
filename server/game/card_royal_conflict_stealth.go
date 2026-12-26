@@ -65,6 +65,10 @@ type Card1221109MistPhantom struct{ AlwaysActive }
 func (Card1221109MistPhantom) ID() string   { return "1221109" }
 func (Card1221109MistPhantom) Name() string { return "雾霭幽魂" }
 
+func (Card1221109MistPhantom) BoardAuraActive(ctx *EffectContext) bool {
+	return ctx.Engine.hasActiveStealth(ctx.Source)
+}
+
 func (Card1221109MistPhantom) OnEnter(ctx *EffectContext) error {
 	ctx.Engine.grantStealth(ctx.Source, 3)
 	return nil

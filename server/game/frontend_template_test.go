@@ -212,14 +212,19 @@ func TestGameHTMLCompositeCostsUseSequentialPlannerAndActionAcknowledgement(t *t
 	if err != nil {
 		t.Fatalf("read game.html: %v", err)
 	}
-	html := string(content)
+	commands, err := os.ReadFile("../../web/js/board-actions.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(append(content, commands...))
 	for _, want := range []string{
 		"/* ACTION_COST_PLAN_START */",
 		"function attackActionCost(mainSkill, boostIDs, targetKey)",
 		"myState.value.attack_target_costs?.[mainSkill.instance_id]?.[targetKey]",
 		"function defenseActionCost()",
 		"ArcaneActionCostPlan.planActionCost(entries, myState.value.temp_modifiers || [])",
-		"missingCostText(attackActionCost(entry.card, []))",
+		"castCost:attackActionCost",
+		"ctx.missingCostText(ctx.castCost(card,[]))",
 		"!canPayAttackAction(skill, [])",
 		"function reactionActionCost(skill)",
 		"defensePaymentCost(entry.card, entry.kind)",

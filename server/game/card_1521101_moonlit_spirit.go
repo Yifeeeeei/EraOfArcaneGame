@@ -8,6 +8,10 @@ func (Card1521101MoonlitSpirit) ID() string { return "1521101" }
 
 func (Card1521101MoonlitSpirit) Name() string { return "月霞之灵" }
 
+func (b Card1521101MoonlitSpirit) BoardAuraActive(ctx *EffectContext) bool {
+	return b.HasActiveSpellStatModifier(ctx.Source)
+}
+
 func (Card1521101MoonlitSpirit) HasActiveSpellStatModifier(card *CardInstance) bool {
 	return card != nil && card.Statuses[moonlitSpiritAuraSpentStatus] <= 0
 }

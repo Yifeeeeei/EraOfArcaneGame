@@ -202,16 +202,19 @@
       return;
     }
     if (position && (!rack || !data.card?.instance_id || destination.dataset.instanceId === data.card.instance_id)) {
-      const marker = add("vfx-slot-placement", position, color, null, 800);
-      if (marker) {
-        marker.style.width = position.width + "px";
-        marker.style.height = position.height + "px";
-      }
+      edgeGlint(position, color);
     } else if (identified) {
       const heading = point(rack?.querySelector(".slot-label") || lane.querySelector(".slot-heading")) ||
         (rack ? teamTab(owner) : null);
       const label = zone === "skills" ? "技能" : "装备";
       if (heading) add("vfx-slot-notice", heading, color, `${label} ${index + 1}`, 900);
+    }
+  }
+  function edgeGlint(position, color) {
+    const marker = add("vfx-slot-placement", position, color, null, 800);
+    if (marker) {
+      marker.style.width = position.width + "px";
+      marker.style.height = position.height + "px";
     }
   }
   function spellScene() {
@@ -666,6 +669,15 @@
       case "learn_skill":
         placeInSlot(d, "skills", slot, spectator);
         break;
+      case "ability_used": {
+        if (!d.card || d.card.hidden || d.card.is_hidden) break;
+        const p = cardPoint(d.card);
+        const color = colors[d.card.category] || "#e8c982";
+        const label = d.ability === "ultimate" ? "绝技" : d.card.per_turn_label || "回合技";
+        if (p) edgeGlint(p, color);
+        add("vfx-label", p || center(), color, d.card.name + " · " + label, 900);
+        break;
+      }
       case "counter_revealed":
         pulse(d.card, "arcane", d.card?.name);
         break;

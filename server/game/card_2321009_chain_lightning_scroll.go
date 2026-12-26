@@ -35,7 +35,7 @@ func (Card2321009ChainLightningScroll) OnSpellHit(ctx *EffectContext) error {
 				_ = DrawCards(1)(ctx)
 				return
 			}
-			ctx.Engine.searchDeckCardToHand(ctx.PlayerID, choice)
+			ctx.Engine.searchDeckCardToHand(ctx.PlayerID, choice, ctx.Source)
 		})
 	return nil
 }

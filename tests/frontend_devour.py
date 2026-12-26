@@ -139,9 +139,9 @@ async def exercise_entry(browser):
     assert any(card and card["instance_id"] == staff_id for card in stored["equipment"])
     sent = await page.evaluate('window.__sent.filter(m => m.action === "resolve_action").at(-1).data')
     assert sent["selected"] == [mage_id, staff_id], sent
-    assert await panel.locator(".pending-card").count() == 1
-    await panel.locator(".pending-card").click()
-    await confirm.click()
+    assert await page.locator('.my-board [data-pick]').count() == 1
+    await page.locator('.my-board [data-col="1"][data-row="0"] [data-pick]').click()
+    await page.locator('.choice-submit').click()
     await commit(page)
     await page.wait_for_function('window.__arcaneDebug.gameState.value.you.units[1][0]?.number === "1321010"')
     after = (await state(page))["you"]

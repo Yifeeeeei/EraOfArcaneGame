@@ -66,6 +66,8 @@ async def check(browser):
     cue = a.locator("#decision.decision-needed [data-decision-cue]")
     await cue.wait_for()
     assert not await b.locator(".decision-needed").count()
+    # Use the optional list here to exercise its inspection menu.
+    await a.get_by_role("button",name="从列表选择").click()
     candidate = a.locator(".pending-candidates .pending-card").first
     await candidate.click(button="right")
     assert await a.get_by_role("menuitem").all_text_contents() == ["放大查看"]

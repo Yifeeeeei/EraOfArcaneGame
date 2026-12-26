@@ -32,6 +32,10 @@ async def run():
             await pending(a,'leviathan_destroy')
         await begin()
         assert not await b.locator('.field-picks').count()
+        assert not await a.locator('.pending-card').count()
+        await a.get_by_role('button',name='从列表选择').click()
+        assert await a.locator('.pending-card').count()>0
+        await a.get_by_role('button',name='收起列表').click()
         await a.locator('.choice-guide').get_by_text('取消发动').click()
         await commit(a)
         assert not (await state(a))['you']['units'][0][0]['is_horizontal']
@@ -57,9 +61,10 @@ async def run():
         assert not errors,errors
         print('PASS mage moves hero and swaps')
         room,n,a,b,errors=await pair(browser)
-        await add(room,n,'3411102','skill_slot')
+        await add(room,1-n,'3411102','skill_slot')
         await add(room,1-n,'1421101','unit',col=0,row=0)
         await add(room,1-n,'1021001','unit',col=2,row=2)
+        await a.wait_for_function('!!window.__arcaneDebug.gameState.value.opponent.units[2][2]')
         await send(a,'end_turn',{})
         await pending(b,'blood_sand_array_payment')
         await b.screenshot(path=str(OUT/'blood-sand.png'))

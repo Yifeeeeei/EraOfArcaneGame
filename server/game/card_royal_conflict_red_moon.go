@@ -88,6 +88,11 @@ type Card1621110ScarletBeast struct{ AlwaysActive }
 
 func (Card1621110ScarletBeast) ID() string   { return "1621110" }
 func (Card1621110ScarletBeast) Name() string { return "猩红魔兽" }
+
+func (Card1621110ScarletBeast) BoardAuraActive(ctx *EffectContext) bool {
+	return ctx.Engine.redMoonActive(ctx.PlayerID)
+}
+
 func (Card1621110ScarletBeast) HasActiveSpellStatModifier(card *CardInstance) bool {
 	return card != nil && card.Statuses[StatusPetrify] <= 0
 }
@@ -177,6 +182,11 @@ type Card3621107WillErosion struct{ AlwaysActive }
 
 func (Card3621107WillErosion) ID() string   { return "3621107" }
 func (Card3621107WillErosion) Name() string { return "意志侵蚀" }
+
+func (Card3621107WillErosion) BoardAuraActive(ctx *EffectContext) bool {
+	return ctx.Engine.redMoonActive(ctx.PlayerID)
+}
+
 func (Card3621107WillErosion) ModifyIntrinsicSpellStats(ctx *EffectContext, stats *SpellStats) {
 	if !ctx.Engine.redMoonActive(ctx.PlayerID) {
 		return

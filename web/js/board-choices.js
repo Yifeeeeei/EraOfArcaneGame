@@ -1,18 +1,26 @@
 // A candidate's value is opaque. Only explicit anchors and visible card IDs
 // connect a choice to a board. Unknown shapes stay in the decision list.
 (function (root) {
+    // A 2×2 area is uniquely identified by its corner opposite the landing
+    // cell. For cards that choose a whole square, use its outer board corner.
+    function squareCorner(origin, center) {
+        if (![origin?.col,origin?.row].every(n=>n===0 || n===1)) return null;
+        if (!center) return {col:2*origin.col, row:2*origin.row};
+        if (![center.col-origin.col,center.row-origin.row].every(n=>n===0 || n===1)) return null;
+        return {col:2*origin.col + 1-center.col, row:2*origin.row + 1-center.row};
+    }
     function index(action, seat, team) {
         const groups = new Map();
         if (!action || (action.ui?.kind && !['selection','allocation','load_distribution'].includes(action.ui.kind))) return groups;
         for (const c of action.candidates || []) {
-            if (c.can_select === false || c.area_origin || !c.instance_id) continue;
+            if (c.can_select === false || !c.instance_id) continue;
             let key;
-            if (c.zone === 'unit_position') {
-                const p = c.position;
+            if (c.zone === 'unit_position' || c.area_origin) {
+                const p = c.area_origin ? squareCorner(c.area_origin,action.context?.center) : c.position;
                 const owner = c.target_owner ?? c.owner ?? c.owner_id ?? c.player_id ??
                     (c.side === 'enemy' ? (team ? null : 1-seat) : c.side === 'own' ? seat : null);
                 const col = p?.col ?? p?.Col, row = p?.row ?? p?.Row;
-                if (owner == null || !Number.isInteger(col) || !Number.isInteger(row)) continue;
+                if (!Number.isInteger(owner) || owner < 0 || ![col,row].every(n=>Number.isInteger(n) && n>=0 && n<=2)) continue;
                 key = cellKey(owner, col, row);
             } else if (c.source_instance_id) key = c.source_instance_id;
             else if (!['choice','deck','graveyard','exile','element','player'].includes(c.zone)) key = c.instance_id;
@@ -29,13 +37,26 @@
         let label = c.action_label || ui.verb || '选择';
         if (life) label = lethal ? '−1 血 · 死亡' : '−1 血';
         else if (c.load_element) label = '−1 '+c.load_element+'负载';
+        else if (c.area_origin) label = '选方阵';
         else if (c.zone === 'choice') label = c.name;
         else if (c.zone === 'unit_position') label = ui.swap && card ? '交换' : ui.verb || '放在此处';
         else if (ui.marker_cost_life) label += ' · '+Math.max(1,c.current_life)+'标记';
         if (c.preview_cost) label += ' · '+(Object.values(c.preview_cost).some(Boolean) ? costLabel(c.preview_cost) : '免费');
         return {label, danger:lethal, candidate:c};
     }
-    const api = {index, cellKey, describe};
+    // Match cards by instance, including when two copies have the same name.
+    // Server contributions survive changes to the card after declaration.
+    function spellLineup(spell) {
+        if (!spell?.skill) return [];
+        const sources = spell.power_sources || [];
+        return [spell.skill, ...(spell.boost_skills || [])].map((card, i) => {
+            const source = sources.find(s=>s.instance_id && s.instance_id===card?.instance_id &&
+                (!s.card_number || !card.number || s.card_number===card.number));
+            const power = source?.power ?? card?.power;
+            return {card, main:i===0, power:Number.isFinite(power) && power>=0 ? power : null};
+        }).filter(item=>item.card && !item.card.is_hidden && !item.card.hidden);
+    }
+    const api = {index, cellKey, describe, squareCorner, spellLineup};
     if (typeof module !== 'undefined') module.exports = api;
     else root.ArcaneBoardChoices = api;
 })(globalThis);

@@ -126,7 +126,6 @@ async def exercise(browser):
         await button("完成强化 → 透支").click()
         await hero.click()
         await expect_draft(hand=True, boost=bound_id, overexert=True)
-        await button("核对付款 →").click()
         assert await submit.is_enabled()
         assert await defender.locator("#hand").bounding_box() == dock
         assert not await defender.locator(".context-menu").count()
@@ -147,7 +146,7 @@ async def exercise(browser):
     assert await original.get_attribute("data-defense-role") == "主防"
     await scroll.click()
     await expect_draft(skill=True, boost=scroll_id)
-    await button("4 · 付款").click()
+    await button("3 · 透支").click()
     assert await submit.is_enabled()
     await defender.screenshot(path=str(OUT / "bound-payment-1440.png"), animations="disabled")
     await button("1 · 主防").click()

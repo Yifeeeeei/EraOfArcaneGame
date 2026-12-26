@@ -10,6 +10,12 @@ func (Card2221012WaterWalkingBoots) ID() string { return "2221012" }
 
 func (Card2221012WaterWalkingBoots) Name() string { return "水行之靴" }
 
+func (b Card2221012WaterWalkingBoots) BoardAuraActive(ctx *EffectContext) bool {
+	gain := map[string]int{}
+	b.ModifyElementsGain(ctx, ctx.Source, gain)
+	return len(gain) > 0
+}
+
 func (Card2221012WaterWalkingBoots) ModifyElementsGain(ctx *EffectContext, target *CardInstance, gains map[string]int) {
 	if target != ctx.Target {
 		return

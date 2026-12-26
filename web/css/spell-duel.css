@@ -1,0 +1,165 @@
+/* The declaration stays in view while the available responses scroll. */
+.spell-brief {
+    flex: none;
+    margin-top: 8px;
+    border: 1px solid #af7348;
+    background: linear-gradient(100deg,#46281f,#231c17 76%);
+    box-shadow: inset 3px 0 #d09056;
+    color: #f2d5ab;
+    max-height: 30%;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+.spell-brief .defense-incoming {
+    display: grid;
+    grid-template-columns: 44px minmax(0,1fr);
+    gap: 4px 10px;
+    align-items: center;
+    background: transparent;
+    color: inherit;
+    border: 0;
+    padding: 8px 10px;
+    max-height: none;
+    cursor: pointer;
+    line-height: 1.35;
+}
+.spell-brief .defense-incoming:hover { background: #ffdc9f09; }
+.spell-brief .spell-art {
+    position: relative;
+    background: #211815 url('../favicon.ico') center/55% auto no-repeat;
+    overflow: hidden;
+    align-self: stretch;
+}
+.spell-brief .defense-incoming img {
+    position: static;
+    transform: none;
+    display: block;
+    width: 44px;
+    height: 50px;
+    object-fit: cover;
+    border: 1px solid #c58a53;
+}
+.spell-heading { min-width: 0; display: grid; gap: 3px; }
+.spell-title {
+    font: 700 16px/1.35 var(--font-display);
+    color: #fff0ca;
+    overflow-wrap: anywhere;
+}
+.spell-title small { margin-right: 8px; color: #f4ab7f; font-size: 12px; }
+.spell-totals { color: #f3c59d; font-size: 13px; }
+.spell-totals strong { font: 600 22px/1 Cinzel, serif; color: #fff1c3; }
+.spell-totals strong + strong { color: #ffa988; }
+.spell-aim { grid-column: 1/-1; color: #e5d8c0; overflow-wrap: anywhere; }
+.spell-sources {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    align-items: center;
+    border-top: 1px solid #b591614d;
+    padding: 5px 10px;
+    font-size: 12px;
+}
+.spell-sources button {
+    color: #fee1a7;
+    background: #20180f;
+    border: 1px solid #997244;
+    padding: 3px 5px;
+    cursor: pointer;
+    font-size: inherit;
+}
+.spell-sources button:hover { background:#47341e; }
+.spell-sources b { color:#ffd07b; }
+
+/* Warm edge for the attack, verdigris for the defending player.
+   Text labels keep the roles distinct even without color. */
+[data-spell-role] { --role-ink: #ffe3b3; --role-line: #ee9258; --role-paper: #532519; }
+[data-spell-role="强化"] { --role-ink: #ffe2a0; --role-line: #f6cc73; --role-paper: #493111; }
+:is([data-spell-role="主防"],[data-spell-role="响应"]) {
+    --role-ink:#d5fff6; --role-line:#89e2ca; --role-paper:#103d36;
+}
+[data-spell-role="防御强化"] { --role-ink:#ebf5d0; --role-line:#c7da86; --role-paper:#343d1f; }
+.game-layout .slot[data-spell-role],
+.game-layout .hand-card[data-spell-role] .fan-face {
+    outline: 2px solid var(--role-line);
+    outline-offset: -2px;
+    box-shadow: 0 0 10px color-mix(in srgb,var(--role-line) 38%,transparent);
+}
+.game-layout :is(.slot,.hand-card)[data-spell-role]::before {
+    content: attr(data-spell-role);
+    position: absolute;
+    z-index: 7;
+    left: 50%;
+    top: 29%;
+    transform: translate(-50%,-50%);
+    width: max-content;
+    max-width: calc(100% - 4px);
+    white-space: nowrap;
+    padding: 2px 3px;
+    border: 1px solid var(--role-line);
+    color: var(--role-ink);
+    background: var(--role-paper);
+    font: 700 11px/1.3 "Microsoft YaHei", sans-serif;
+    pointer-events: none;
+}
+.game-layout .hand-card[data-spell-role]::before { top: 29px; }
+.game-layout .team-slot[data-spell-role]::before { top: 50%; font-size: 10px; padding: 1px; }
+.game-layout .unit-cell:has([data-defense-status="eligible"]) { outline: 2px solid #e5c079; outline-offset:-2px; cursor:pointer; }
+.game-layout .unit-cell:has([data-defense-status="selected"]) { outline: 2px solid #88dac0; outline-offset:-2px; }
+.game-layout :is(.unit-cell:has([data-quick-overexert]),[data-quick-overexert]):hover {
+    cursor: pointer;
+    outline: 2px solid #96d9bf;
+    outline-offset: -2px;
+}
+
+.defense-panel .defense-steps { margin: 8px 0 4px; }
+.defense-panel .defense-step-actions { margin-block: 5px; }
+.defense-panel .defense-instruction { color: #e0d2b8; font-size: 12px !important; line-height: 1.55; margin: 4px 0; }
+.defense-panel .defense-selection-summary {
+    border-left: 2px solid #98bba2;
+    background: #14241fbf;
+    color: #dce6d7;
+    font-size: 12px;
+    line-height: 1.6;
+}
+.defense-panel .decision-scroll:has(.defense-payment) .defense-selection-summary { order: 0; }
+.defense-panel .decision-scroll > small { order: -1; font-size: 12px; }
+.defense-panel .defense-payment { order: -2; margin-top: 4px; grid-template-columns: repeat(auto-fit,minmax(78px,1fr)); }
+.defense-panel .defense-instruction { order: -3; }
+.defense-panel .defense-payment + small { text-align: left; }
+.defense-panel .defense-step-actions:empty { display:none; }
+@media (min-width: 821px) {
+    .defense-panel .decision-scroll:has(.defense-payment) .defense-locators { order: 1; }
+    .defense-panel .decision-scroll:has(.defense-payment) .defense-step-actions { order: 2; }
+}
+.defense-payment b { display: inline-flex; gap: 2px; align-items: center; font-size: 12px; }
+.defense-payment button:disabled { opacity:.45; }
+.defense-panel .defense-actions { margin-top: 6px; padding-top: 6px; }
+.defense-live-summary {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    font-size: 12px;
+    gap: 6px;
+    padding: 3px 0;
+}
+.defense-live-summary [data-defense-summary="power"] { justify-content: start; }
+.defense-live-summary [data-defense-summary="result"] { text-align: right; }
+.defense-live-summary [data-defense-summary="cost"] { grid-column: 1/-1; grid-row: 2; line-height: 1.7; }
+.defense-live-summary .cost-icons { vertical-align: middle; }
+@media (min-width: 821px) and (max-height: 840px) {
+    .spell-brief { margin-top: 4px; }
+    .spell-brief .defense-incoming { padding: 5px 8px; gap: 2px 8px; grid-template-columns: 36px minmax(0,1fr); }
+    .spell-brief .defense-incoming img { width:36px; height:42px; }
+    .spell-title { font-size: 14px; }
+    .spell-totals strong { font-size: 18px; }
+    .spell-sources { padding: 3px 7px; }
+    .defense-panel .defense-areas { padding: 3px; }
+    .defense-panel .defense-steps { margin-top: 4px; }
+    .defense-panel .defense-steps > button { min-height: 28px; padding: 3px; }
+    .defense-panel .defense-actions { gap: 3px; margin-top: 3px; padding-top: 3px; }
+    .defense-live-summary { gap: 2px; font-size: 11px; }
+}
+@media (max-width: 820px) {
+    .spell-brief { max-height: none; }
+    .spell-sources button { min-height: 36px; }
+}

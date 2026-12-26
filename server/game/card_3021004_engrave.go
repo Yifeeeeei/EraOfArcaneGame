@@ -31,7 +31,7 @@ func (Card3021004Engrave) OnSpellCast(ctx *EffectContext) error {
 					if len(selected) == 0 {
 						return
 					}
-					ctx.Engine.searchDeckToHand(ctx.PlayerID, selected[0])
+					ctx.Engine.searchDeckToHand(ctx.PlayerID, selected[0], ctx.Source)
 				})
 		})
 	return nil
