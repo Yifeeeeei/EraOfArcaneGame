@@ -80,7 +80,7 @@
           <div class="eyebrow">ERA OF ARCANE</div>
           <h1>{{ modeTitle }}</h1>
           <div class="welcome-rule"></div>
-          <p class="release-label">基础包 · 王权纷争</p>
+          <p class="release-label">{{ mode === 'tutorial' ? '仅使用基础包' : '基础包 · 王权纷争' }}</p>
           <div v-if="mode!=='tutorial'" class="entry-surface surface">
             <p v-if="interrupted">房间 {{ interrupted }} · 服务器中断，双方均不判负。</p>
             <div v-if="savedMatches.length" class="saved-matches">
