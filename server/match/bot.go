@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"eraofarcane/bot"
+	"eraofarcane/bot/lookahead"
 	"eraofarcane/cards"
 	"eraofarcane/game"
 	"eraofarcane/model"
@@ -72,11 +73,18 @@ func (r *Room) PlayerStateView(player int) map[string]any {
 	return view
 }
 
+// botPolicy decides for one seat: a fast policy, or one that looks ahead.
+type botPolicy interface {
+	Next(game.DecisionObservation) (bot.Decision, bool, error)
+	Accept()
+	Reject(bot.Decision)
+}
+
 type roomBot struct {
 	slot    int
 	id      string
 	profile string
-	policy  *bot.Policy
+	policy  botPolicy
 }
 
 func (r *Room) startBot() {
@@ -89,15 +97,20 @@ func (r *Room) startBot() {
 	if r.closed || r.isFinished || r.botCancel != nil || r.Engine == nil {
 		return
 	}
+	ctx, cancel := context.WithCancel(context.Background())
 	var bots []roomBot
 	for slot, player := range r.Players[:r.Capacity()] {
 		if player == nil || !player.IsBot {
 			continue
 		}
-		var policy *bot.Policy
+		var policy botPolicy
 		var err error
 		if r.adventure != nil {
 			policy = r.adventure.policy
+		} else if pilot, ok := r.lookaheadPilot(ctx, player); ok {
+			// The pilot follows the events its seat may see, like any client.
+			player.SendFn = pilot.Observe
+			policy = pilot
 		} else {
 			policy, err = bot.NewForProfile(player.botProfile)
 		}
@@ -108,9 +121,9 @@ func (r *Room) startBot() {
 		bots = append(bots, roomBot{slot, player.ID, player.botProfile, policy})
 	}
 	if len(bots) == 0 {
+		cancel()
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
 	r.botCancel = cancel
 	done := make(chan struct{})
 	r.botDone = done
@@ -119,6 +132,14 @@ func (r *Room) startBot() {
 		defer close(done)
 		r.runBots(ctx, engine, bots)
 	}()
+}
+
+// lookaheadPilot is for duels only; teams and other profiles use fast policies.
+func (r *Room) lookaheadPilot(ctx context.Context, player *RoomPlayer) (*lookahead.Pilot, bool) {
+	if r.Mode != game.ModeDuel {
+		return nil, false
+	}
+	return lookahead.New(ctx, player.botProfile)
 }
 
 func (r *Room) stopBot() {

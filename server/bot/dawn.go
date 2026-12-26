@@ -232,6 +232,15 @@ func (p *Policy) dawnMain(s state, opts map[string]game.DecisionCard) Decision {
 		}
 	}
 	d.addSelfClear(&moves)
+	p.pressMoves(d, &moves)
+	if p.plan != nil {
+		for i := range moves {
+			moves[i].score += p.planBonus(moves[i].move, s)
+		}
+	}
+	if p.refined {
+		moves = d.childFirst(p.learnRank(d, moves, 100))
+	}
 	sort.SliceStable(moves, func(i, j int) bool { return moves[i].score > moves[j].score })
 	if p.steps < 100 {
 		for _, m := range moves {

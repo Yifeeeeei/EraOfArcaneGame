@@ -856,7 +856,7 @@ func (r *Room) BroadcastState() {
 	}
 	players := make([]playerRecipient, 0, r.Capacity())
 	for i := 0; i < r.Capacity(); i++ {
-		if r.Players[i] == nil || r.Players[i].SendFn == nil {
+		if r.Players[i] == nil || r.Players[i].SendFn == nil || r.Players[i].IsBot { // an AI observes the engine itself
 			continue
 		}
 		players = append(players, playerRecipient{player: i, sendFn: r.Players[i].SendFn})

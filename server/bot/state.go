@@ -20,6 +20,7 @@ type card struct {
 	CanDefend         bool           `json:"can_defend"`
 	DefenseOnly       bool           `json:"is_defense_only"`
 	OnlyBoostElement  string         `json:"defense_only_boost_element"`
+	CanBeBoosted      bool           `json:"can_be_boosted"`
 	DefenseCost       map[string]int `json:"action_base_defense_cost"`
 	CanDefenseBoost   bool           `json:"can_defense_boost"`
 	DefenseBoostPower int            `json:"effective_defense_boost_power"`
@@ -59,22 +60,25 @@ type card struct {
 }
 
 type player struct {
-	ID         int                      `json:"player_id"`
-	Defeated   bool                     `json:"defeated"`
-	Hero       *card                    `json:"hero"`
-	Units      [3][3]*card              `json:"units"`
-	Hand       []*card                  `json:"hand"`
-	Skills     []*card                  `json:"skills"`
-	Pool       []*card                  `json:"skill_pool"`
-	Equipment  []*card                  `json:"equipment"`
-	Elements   map[string]int           `json:"elements"`
-	Strict     int                      `json:"strict_arcane"`
-	Light      bool                     `json:"light_wildcard"`
-	LightCost  bool                     `json:"light_cost_wildcard"`
-	Shield     int                      `json:"shield"`
-	SkillSlots int                      `json:"skill_slot_capacity"`
-	Deck       []*card                  `json:"deck_summary"`
-	DeckCount  int                      `json:"deck_count"`
+	ID         int            `json:"player_id"`
+	Defeated   bool           `json:"defeated"`
+	Hero       *card          `json:"hero"`
+	Units      [3][3]*card    `json:"units"`
+	Hand       []*card        `json:"hand"`
+	Skills     []*card        `json:"skills"`
+	Pool       []*card        `json:"skill_pool"`
+	Equipment  []*card        `json:"equipment"`
+	Elements   map[string]int `json:"elements"`
+	Strict     int            `json:"strict_arcane"`
+	Light      bool           `json:"light_wildcard"`
+	LightCost  bool           `json:"light_cost_wildcard"`
+	Shield     int            `json:"shield"`
+	SkillSlots int            `json:"skill_slot_capacity"`
+	Deck       []*card        `json:"deck_summary"`
+	DeckCount  int            `json:"deck_count"`
+	refined    bool
+	HandCount  int                      `json:"hand_count"`
+	ExileCount int                      `json:"exile_count"`
 	Graveyard  []*card                  `json:"graveyard"`
 	Duplicates bool                     `json:"duplicate_equipment_subtypes"`
 	Modifiers  []game.TemporaryModifier `json:"temp_modifiers"`
@@ -146,6 +150,12 @@ type Decision struct {
 }
 
 type Policy struct {
+	refined             bool // spends, blocks and answers prompts by the rules shared by the generic and planned policies
+	plan                *Plan
+	net                 *Learned // self-play weights of the plan
+	jiu                 jiuNote
+	killTurn            int
+	threw               int
 	profile             string
 	encounter           string
 	opening, learnOrder []string

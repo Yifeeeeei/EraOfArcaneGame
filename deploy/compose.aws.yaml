@@ -6,6 +6,11 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set the RDS connection URL}
       PUBLIC_ORIGIN: https://${GAME_DOMAIN:?Set the public domain}
+      # 推演 AI 的算力上限，留空使用默认值。见 docs/ai-opponents.md
+      ARCANE_AI_WORKERS: ${ARCANE_AI_WORKERS:-}
+      ARCANE_AI_SAMPLES: ${ARCANE_AI_SAMPLES:-}
+      ARCANE_AI_TURNS: ${ARCANE_AI_TURNS:-}
+      ARCANE_AI_LIMIT_MS: ${ARCANE_AI_LIMIT_MS:-}
     volumes:
       - adventure:/data
       - ./rds-ca.pem:/etc/arcane/rds-ca.pem:ro
