@@ -855,7 +855,7 @@
             const timers = ArcaneRoomUI.useTimers(mySlot, isSpectator);
             const waitingRules = computed(() => ArcaneRoomUI.rules(roomInfo.value));
             const baseOnly = computed(() => roomInfo.value?.version === '基础包');
-            const capture = replayMode ? null : ArcaneReplays.recorder(new URLSearchParams(location.search).get('entry'));
+            let capture = replayMode ? null : ArcaneReplays.recorder(new URLSearchParams(location.search).get('entry'));
             const recording = ref('ask');
             const savedReplay = ref('');
             const playback = ArcanePlayback.controls(renderPlayback);
@@ -871,7 +871,7 @@
                     savedReplay.value = await ArcaneReplays.save(capture.finish({
                         room:roomID, slot:mySlot.value, result:resultTitle.value,
                         version:roomInfo.value?.version || '',
-                        type:adventure.value ? '冒险' : tutorial.value ? '教程' :
+                        type:adventure.value ? '冒险' :
                             gameState.value?.bot_opponent ? '单人' : isTeamMatch.value ? '2v2' : '1v1',
                     }));
                     recording.value = 'done';
@@ -4591,7 +4591,10 @@
                         if (session.revision !== null && d.revision < session.revision) break;
                         ArcaneMatchSessions.markStarted(params);
                         const previous = connected.value ? gameState.value : null;
-                        if (!d.restore_waiting) capture?.snapshot(d,mySlot.value);
+                        // The first snapshot identifies a lesson, including on reconnect.
+                        // Drop any queued events before recording a frame or a reload draft.
+                        if (d.tutorial) capture = null;
+                        else if (!d.restore_waiting) capture?.snapshot(d,mySlot.value);
                         timers.snapshot(d);
                         if (d.phase !== 'game_over') timeoutReason.value = '';
                         acceptSnapshot(d);

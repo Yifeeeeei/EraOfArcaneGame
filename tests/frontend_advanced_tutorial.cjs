@@ -249,13 +249,14 @@ fs.mkdirSync(out, { recursive: true });
         assert.equal(s.winner, 0);
         assert.equal(s.opponent.hero.current_life, 0);
         assert(restored);
+        await page.locator('.tutorial-complete').waitFor();
+        assert.equal(await page.locator('[data-replay-offer], [data-save-replay]').count(), 0);
         if (id === 'fire-wind') assert(seen.has('summon') && seen.has('learn_skill'));
         if (id === 'fire-union') assert(seen.has('boost'));
         if (id === 'fire-night') assert(seen.has('use_ability') && seen.has('equip') && seen.has('defend'));
         if (id === 'dawn-duel') {
           for (const step of ['mulligan', 'summon', 'equip', 'batch', 'quiz', 'moonlight', 'blessing', 'shelter', 'tempering', 'finisher'])
             assert(seen.has(step), 'missing Dawn milestone: ' + step);
-          await page.locator('.tutorial-complete').waitFor();
           await shot('dawn-victory');
         }
         assert(await page.evaluate(id => ArcaneTutorial.completed(id), id));
