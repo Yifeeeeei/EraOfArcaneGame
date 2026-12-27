@@ -277,12 +277,14 @@ test("battle badges keep important states; full inspection preserves the other p
   };
   assert.deepEqual(
     P.statuses(card).map((s) => s.label),
-    ["横置", "眩晕", "点燃2", "冷却", "精通2"],
+    ["眩晕", "点燃2", "冷却", "精通2"],
   );
   assert.ok(P.statuses(card, true).some((s) => s.label === "祈祷之焰标记物3"));
   assert.ok(!P.statuses(card, true).some((s) => s.label.includes("internal")));
   assert.deepEqual(P.statuses({ ...card, is_hidden: true }, true), []);
-  assert.equal(P.statuses(card, false, 2).length, 2);
+  assert.deepEqual(P.statuses(card, false, 2).map(s => s.label), ["眩晕", "点燃2"]);
+  assert.equal(P.statuses(card, true)[0].label, "横置");
+  assert.deepEqual(P.statuses({is_horizontal: true}), []);
 });
 
 test("人物详情显示炎者剩余标记和奥林已用种类，不占用战场状态栏", () => {

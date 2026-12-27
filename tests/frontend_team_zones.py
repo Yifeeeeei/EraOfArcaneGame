@@ -82,6 +82,8 @@ async def check(browser):
         assert '绑定于' in await page.locator(bound).get_attribute('title')
         if page is not a:
             await page.locator(bound).click()
+            assert not await page.locator('.card-detail-modal').count()
+            await page.locator(bound).click(button="right")
             await page.locator('.card-detail-modal').wait_for()
             assert not await page.locator('.card-detail-modal .detail-actions').count()
             await page.keyboard.press('Escape')

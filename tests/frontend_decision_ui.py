@@ -7,9 +7,9 @@ from playwright.async_api import async_playwright
 from frontend_match import BASE, add, api, commit, payment, start, state
 
 
-async def check_detail(page, card, name, button="right"):
+async def check_detail(page, card, name):
     revision = (await state(page))["revision"]
-    await card.click(button=button)
+    await card.click(button="right")
     await page.get_by_role("dialog", name=name, exact=True).wait_for()
     assert not await page.locator(".context-menu").count()
     await page.keyboard.press("Escape")
@@ -51,7 +51,9 @@ async def check(browser):
     await gear.click()
     await a.wait_for_function("window.__arcaneDebug.gameState.value.you.equipment[0].is_horizontal")
     assert (await state(a))["you"]["elements"]["暗"] == 31
-    await check_detail(a, gear, "黑松木魔杖", button="left")
+    await gear.click()
+    assert not await a.locator(".card-detail-modal").count()
+    await check_detail(a, gear, "黑松木魔杖")
     await check_detail(a, a.locator(".my-board .unit-img").first, (await state(a))["you"]["hero"]["name"])
     await a.locator(".dock-tabs").get_by_text("技能池", exact=True).click()
     pool_card = a.locator(".sp-card").first
@@ -101,7 +103,10 @@ async def check(browser):
     watcher.on("pageerror", lambda error: errors.append(str(error)))
     await watcher.goto(BASE + "/game.html?" + urlencode(
         dict(room=room, player_id="menu-watcher", role="spectator")), wait_until="domcontentloaded")
-    await watcher.locator(".slot.occupied", has_text="冰锥术").click(button="right")
+    watched = watcher.locator(".slot.occupied", has_text="冰锥术")
+    await watched.click()
+    assert not await watcher.locator(".card-detail-modal").count()
+    await watched.click(button="right")
     await watcher.locator(".card-detail-modal").wait_for()
     assert not await watcher.locator(".context-menu,.decision-needed").count()
     await watcher.keyboard.press("Escape")
@@ -127,10 +132,23 @@ async def check(browser):
     assert await a.evaluate("window.__sent.filter(m => m.action === 'cast_spell').length") == 1
     assert not await a.locator(".action-review").count()
     await sorcery.click()
-    await a.get_by_role("dialog", name="冥想", exact=True).wait_for()
-    await a.keyboard.press("Escape")
+    assert not await a.locator(".card-detail-modal,.sorcery-confirm").count()
+    await check_detail(a, sorcery, "冥想")
 
-    # Inspecting a target does not change the selected spell or its boosts.
+    # A ready sorcery and a tapped attack spell are both invalid boosts.
+    await add(room, actor, "3021002", "skill_slot")
+    await add(room, actor, "3121001", "skill_slot")
+    ready = lane.locator(".slot", has_text="预见")
+    tapped = lane.locator(".slot", has_text="火球术")
+    api("/api/test-room/card-state", dict(room_id=room, player=actor,
+                                         instance_id=await tapped.get_attribute("data-instance-id"), horizontal=True))
+    await tapped.locator(".slot-img.horizontal").wait_for()
+    assert await ready.locator(".slot-img:not(.horizontal)").count() == 1
+    for card in (a.locator(".opponent-board .slot.occupied").first, a.locator(".opponent-board .unit-img").first):
+        await card.click()
+        assert not await a.locator(".card-detail-modal").count()
+
+    # Ineligible left clicks are inert. Right-click inspection keeps the attack draft.
     await a.evaluate("window.__sent=[]")
     total = a.locator('[data-attack-summary="power"] strong')
     enemy = a.locator(".opponent-board .unit-img").first
@@ -140,6 +158,16 @@ async def check(browser):
     assert await total.inner_text() == "3"
     await boost.click()
     assert await total.inner_text() == "8"
+    for invalid in (ready, tapped, main, a.locator(".hand-card").first, a.locator(".opponent-board .slot.occupied").first):
+        await invalid.click()
+        assert not await a.locator(".card-detail-modal,.sorcery-confirm,.context-menu").count()
+        assert await total.inner_text() == "8"
+        assert await main.get_attribute("data-spell-role") == "主攻"
+        assert await boost.get_attribute("data-spell-role") == "强化"
+        assert await a.locator(".opponent-board .spell-target").count()
+    assert not await a.evaluate("window.__sent.some(m => m.action === 'cast_spell')")
+    await check_detail(a, ready, "预见")
+    await check_detail(a, tapped, "火球术")
     await check_detail(a, enemy, await enemy.get_attribute("alt"))
     assert await total.inner_text() == "8"
     assert await main.get_attribute("data-spell-role") == "主攻"

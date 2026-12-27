@@ -294,6 +294,53 @@ async def exercise_oracle_support(browser, companion, bonus, *, boost=False):
         await page.context.close()
 
 
+async def exercise_surplus_load(browser):
+    # Moonlight costs two light. A spare light is not another way to pay.
+    room, pages, errors = await start(browser)
+    actor = (await state(pages[0]))["current_turn"]
+    attacker, defender = pages[actor], pages[1 - actor]
+    await add(room, actor, "3121015", "skill_slot")
+    await add(room, 1 - actor, "3521013", "skill_slot")
+    await add(room, 1 - actor, "1521006", "unit", col=0, row=0)
+    await add(room, 1 - actor, "1521002", "unit", col=2, row=0)
+    api("/api/test-room/elements", dict(room_id=room, player=1-actor, mode="set", elements={"光": 0}))
+    api("/api/test-room/elements", dict(room_id=room, player=actor, mode="set", elements={"气": 1, "火": 1}))
+    await attacker.wait_for_function('window.__arcaneDebug.gameState.value.you.elements["火"] === 1')
+    await select_cast(attacker, "焚风")
+    await attacker.locator('.opponent-board .unit-cell[data-col="0"][data-row="0"]').click()
+    await payment(attacker)
+    await commit(attacker)
+    await defender.wait_for_function("window.__arcaneDebug.showDefenseWindow.value")
+    flower = defender.locator('.my-board .unit-cell[data-col="0"][data-row="0"]')
+    titan = defender.locator('.my-board .unit-cell[data-col="2"][data-row="0"]')
+    moon = defender.locator('.my-board .slot', has_text="月之辉")
+    submit = defender.locator('[data-defense-action="submit"]')
+    assert await titan.locator(".board-commands.has-aura").count() == 1
+    await moon.click()
+    await flower.click()
+    assert await submit.is_disabled()
+    assert not await defender.locator(".defense-payment").count()
+    await titan.click()
+    for step, available in enumerate((3, 2, 3)):
+        if step:
+            await flower.click()
+        assert await submit.is_enabled()
+        assert not await defender.locator(".defense-payment").count()
+        assert await defender.locator('[data-defense-summary="cost"] strong').last.locator(f'[title="光辉{available}"]').count()
+    await submit.click()
+    await defender.wait_for_function('window.__arcaneDebug.gameState.value.phase === "main"')
+    sent = await defender.evaluate('window.__sent.filter(m=>m.action==="defend")')
+    assert len(sent) == 1 and sent[0]["data"]["payment"] == {"光": 2}, sent
+    assert len(sent[0]["data"]["overexert_ids"]) == 2
+    you = (await state(defender))["you"]
+    assert not you["elements"].get("光", 0)
+    assert you["units"][0][0]["is_horizontal"] and you["units"][2][0]["is_horizontal"]
+    assert not errors, errors
+    print("PASS exact and surplus light pay two, shortage blocks, no unused load retained", room, flush=True)
+    for page in pages:
+        await page.context.close()
+
+
 async def run():
     async with async_playwright() as pw:
         exe = os.getenv("ARCANE_CHROMIUM")
@@ -302,6 +349,7 @@ async def run():
         browser = await pw.chromium.launch(executable_path=exe)
         try:
             await exercise(browser)
+            await exercise_surplus_load(browser)
             await exercise_multiple_boosts(browser)
             await exercise_free_boost(browser)
             await exercise_oracle_support(browser, None, 0)

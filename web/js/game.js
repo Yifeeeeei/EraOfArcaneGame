@@ -985,21 +985,21 @@
             function previewHand(card) { fanPreviewID.value = card.instance_id; previewCard(card); }
             function changeFanPage(delta) { fanPage.value = Math.max(0, Math.min(fanPageCount.value - 1, currentFanPage.value + delta)); }
             function activateFanCard(card, event, pool = false) {
-                if (!canOpenCardActions.value || replayMode || restoreWaiting.value) return showCardDetail(card);
+                if (!canOpenCardActions.value || replayMode || restoreWaiting.value) return;
                 if (selectedMainSpell.value || selectedAttacker.value) {
                     if (!pool && canBoostWith(card)) return toggleBoostSkill(card);
-                    return showCardDetail(card);
+                    return;
                 }
                 if (pool) {
                     if (canLearnSkill(card)) {
                         clearSelection();
                         return learnSkill(card);
                     }
-                    if (tutorial.value) return showCardDetail(card);
+                    if (tutorial.value) return;
                     const cost = learnCost(card);
                     return ArcaneUI.toast(canPayCost(cost) ? '没有可替代的技能' : missingCostText(cost));
                 }
-                if (card.type === '技能' || (tutorial.value && !canPlayHandCard(card))) return showCardDetail(card);
+                if (card.type === '技能' || (tutorial.value && !canPlayHandCard(card))) return;
                 if (selectedHandCard.value?.instance_id === card.instance_id) return clearSelection();
                 if (card.can_normal_counter_use && canSetCounterCard(card) && canPayCost(playCost(card))) {
                     clearSelection();
@@ -1706,8 +1706,7 @@
             });
             let menuAnchor = null;
             async function showCardContextMenu(event, card, source) {
-                if (!card || card.is_hidden || card.hidden) return;
-                if (replayMode) return showCardDetail(card);
+                if (!card || card.is_hidden || card.hidden || replayMode) return;
                 previewCard(card);
                 menuAnchor = event?.currentTarget || document.activeElement;
                 const rect = menuAnchor?.getBoundingClientRect?.();
@@ -2098,12 +2097,10 @@
                 const unit = board.units?.[col]?.[row];
                 if (teamCellIsTarget(board,col,row)) handleCellClick(board.player_id,col,row);
                 else if (unit && board.player_id === currentPlayerSlot()) handleUnitImageClick(board.player_id,col,row,unit);
-                else if (unit) showCardDetail(unit);
-                else if (board.terrain?.[col]?.[row]) showCardDetail(board.terrain[col][row]);
             }
 
             function teamRackClick(board, kind, card) {
-                if (board.player_id !== mySlot.value) return showCardDetail(card);
+                if (board.player_id !== mySlot.value) return;
                 if (kind === 'equipment') clickLoadCard(card);
                 else clickSkill(card);
             }
@@ -2115,7 +2112,6 @@
             }
             function clickLoadCard(card) {
                 if (canTapFromBoard(card)) return consumeCard(card);
-                showCardDetail(card);
             }
             function loadClickHint(card) {
                 if (!canTapFromBoard(card)) return '';
@@ -2133,22 +2129,20 @@
                 return (card.can_attack || card.supports_attack || card.copies_spell) ? commandReason(card,'cast') : '';
             }
             function clickSkill(card) {
-                if (!card) return;
-                if (canOpenCardActions.value && !selectedHandCard.value && !selectedAttacker.value) {
-                    if (canBoostWith(card)) return toggleBoostSkill(card);
-                    if (!selectedMainSpell.value && canCastSkill(card)) {
-                        hideContextMenu();
-                        if (!armSorcery(card)) selectSkillToCast(card);
-                        return;
-                    }
+                if (!card || !canOpenCardActions.value || selectedHandCard.value || selectedAttacker.value) return;
+                if (selectedMainSpell.value) {
+                    if (canBoostWith(card)) toggleBoostSkill(card);
+                    return;
                 }
-                showCardDetail(card);
+                if (!canCastSkill(card)) return;
+                hideContextMenu();
+                if (!armSorcery(card)) selectSkillToCast(card);
             }
 
-            function handleTerrainClick(owner, col, row, terrain) {
+            function handleTerrainClick(owner, col, row) {
                 if (!isSpectator && (hasActiveTargeting.value || selectedHandCard.value)) {
                     handleCellClick(owner, col, row);
-                } else showCardDetail(terrain);
+                }
             }
             function handleUnitImageClick(ownerSlot, col, row, unit) {
                 if (ownerSlot === mySlot.value && selectedHandCard.value?.is_terrain && canUseMyCell(col, row)) {
@@ -2168,7 +2162,6 @@
                     return;
                 }
                 if (ownerSlot === mySlot.value) clickLoadCard(unit);
-                else showCardDetail(unit);
             }
 
             function placeTerrainCard(card, col, row) {
@@ -2840,11 +2833,7 @@
             }
 
             function handleMyHeroClick() {
-                if (isFriendlyHeroSpellTarget()) {
-                    castSpellAtHero();
-                    return;
-                }
-                showCardDetail(myState.value.hero);
+                if (isFriendlyHeroSpellTarget()) castSpellAtHero();
             }
 
             function castSpellWithoutTarget(skill = selectedSkill.value) {
@@ -3262,6 +3251,10 @@
             });
             const defenseAvailableElements = computed(() => defenseQuote.value.available);
             const defaultDefensePayment = computed(() => defenseQuote.value.solve(defenseAvailableElements.value, totalDefenseCost.value));
+            // Surplus load is discarded. Only different exact spends are a choice,
+            // including when a wildcard or restricted arcane is involved.
+            const defenseHasPaymentChoice = computed(() => defenseStep.value === 2 &&
+                ArcanePayments.analyze(defenseAvailableElements.value, totalDefenseCost.value, defenseQuote.value.solve).kind === 'choice');
 
             function isSkillReady(skill) {
                 return !!skill && !skill.is_horizontal &&
@@ -3372,7 +3365,10 @@
             }
 
             function defenseSummaryText() {
-                if (defenseReactionCard.value) return canPaySelectedReaction(defenseReactionCard.value) ? '响应费用就绪' : '响应费用不足';
+                if (defenseReactionCard.value) {
+                    if (!canPaySelectedReaction(defenseReactionCard.value)) return '响应费用不足';
+                    return defensePaymentValid.value ? '响应费用就绪' : '请调整支付';
+                }
                 if (!hasDefenseSource()) return '尚未主防';
                 if (defaultDefensePayment.value === null) return '元素不足';
                 if (!defensePaymentValid.value) return '请调整支付';
@@ -3384,7 +3380,7 @@
             function defenseSummaryClass() {
                 if ((!hasDefenseSource() && !defenseReactionCard.value) || defenseNeedsTapCost()) return '';
                 if (defensePowerPreview.value?.pending) return '';
-                if (defenseReactionCard.value) return canPaySelectedReaction(defenseReactionCard.value) ? 'power-win' : 'power-lose';
+                if (defenseReactionCard.value) return defensePaymentValid.value ? 'power-win' : 'power-lose';
                 return hasDefenseSource() && defensePaymentValid.value && totalDefensePower.value >= pendingAttackPower()
                     ? 'power-win'
                     : 'power-lose';
@@ -4301,7 +4297,7 @@
                     return showDefenseWindow.value ? '选择主防、强化和支付方式。' : waitingNotice.value;
                 }
                 if (showDefenseWindow.value) {
-                    if (defenseStep.value===2) return '选择透支来源，确认支付的元素。';
+                    if (defenseStep.value===2) return defenseHasPaymentChoice.value ? '选择透支来源和支付元素。' : '选择透支来源。';
                     if (defenseStep.value===1) return '点法术强化，或直接点有负载的单位、装备透支。';
                     return '先选 1 张主防，再按需强化。也可以不防御。';
                 }
@@ -4922,7 +4918,7 @@
                 // Context menu
                 defenseIsSelected, defenseStep, defensePickMode, defenseStepCandidates, defenseInstruction, defenseFallback, defenseHandPages, defenseCardAttrs, defenseNames, defenseLocation, locateDefenseCards, goDefenseStep, pickDefenseCard, defenseKeydown,
                 defenseLocateMessage,
-                menuItems, menuKeydown, previewMetadata, defensePaymentPlan, defensePaymentValid, defenseQuote, adjustDefensePayment, resetDefenseDraft, ELEMENT_ORDER,
+                menuItems, menuKeydown, previewMetadata, defensePaymentPlan, defensePaymentValid, defenseHasPaymentChoice, defenseQuote, adjustDefensePayment, resetDefenseDraft, ELEMENT_ORDER,
                 contextMenu, showCardContextMenu, hideContextMenu, contextMenuAction, decisionCue
             };
         }

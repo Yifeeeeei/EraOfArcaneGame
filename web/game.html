@@ -380,7 +380,7 @@
                         <span v-if="gameState.current_turn === (isSpectator ? 1 : 1-mySlot)" class="turn-badge waiting">当前回合</span>
                     </div>
                     <div class="hero-row" v-if="opponent.hero">
-                        <div class="hero-portrait" tabindex="0" role="button" @keydown.enter.prevent="$event.currentTarget.click()" @mouseenter="previewCard(opponent.hero)" @click="showCardDetail(opponent.hero)" @contextmenu.prevent.stop="showCardDetail(opponent.hero)">
+                        <div class="hero-portrait" tabindex="0" role="button" @keydown.enter.prevent="showCardDetail(opponent.hero)" @mouseenter="previewCard(opponent.hero)" @contextmenu.prevent.stop="showCardDetail(opponent.hero)">
                             <img @mouseenter="previewCard(opponent.hero)" @error="imageFallback" v-bind="artAttrs(opponent.hero)" :alt="opponent.hero.name">
                         </div>
                         <div>
@@ -400,7 +400,7 @@
                         <div v-for="card in opponentHandCards" :key="card.key" class="revealed-card"
                              :class="{ hidden: card.hidden }"
                              @mouseenter="!card.hidden && previewCard(card)"
-                             @click="!card.hidden && showCardDetail(card)" @contextmenu.prevent.stop="showCardDetail(card)">
+                             @contextmenu.prevent.stop="showCardDetail(card)">
                             <div v-if="card.hidden" class="card-back-mini"></div>
                             <img @mouseenter="previewCard(card)" @error="imageFallback" v-else :src="getCardImage(card)" :alt="card.name">
                             <span>{{ card.name }}</span>
@@ -424,7 +424,7 @@
                         <span v-if="isTeamMatch ? isMyTurn : gameState.current_turn === (isSpectator ? 0 : mySlot)" class="turn-badge active">{{ isSpectator ? '当前回合' : isTeamMatch ? '己队回合' : '你的回合' }}</span>
                     </div>
                     <div class="hero-row" v-if="myState.hero">
-                        <div class="hero-portrait" tabindex="0" role="button" @keydown.enter.prevent="$event.currentTarget.click()"
+                        <div class="hero-portrait" tabindex="0" role="button" @keydown.enter.prevent="isFriendlyHeroSpellTarget() ? $event.currentTarget.click() : showCardDetail(myState.hero)"
                              :class="{ 'spell-target': isFriendlyHeroSpellTarget(), 'invalid-target': selectedSkill && selectedSkill.allows_friendly_target && !isFriendlyHeroSpellTarget() }"
                              @mouseenter="previewCard(myState.hero)"
                              @click="handleMyHeroClick" @contextmenu.prevent.stop="showCardDetail(myState.hero)">
@@ -515,7 +515,8 @@
                                     'team-acting':gameState.phase==='main' && board.team===gameState.active_team && !board.turn_ready && !board.defeated && !board.offline}"
                                  :data-seat="board.player_id" :aria-label="board.player_name+'的棋盘'">
                             <header class="team-board-heading">
-                                <button v-if="board.hero" type="button" class="team-portrait" data-inspect @click="showCardDetail(board.hero)" @contextmenu.prevent.stop="showCardDetail(board.hero)">
+                                <button v-if="board.hero" type="button" class="team-portrait" data-inspect @mouseenter="previewCard(board.hero)"
+                                        @keydown.enter.prevent="showCardDetail(board.hero)" @keydown.space.prevent="showCardDetail(board.hero)" @contextmenu.prevent.stop="showCardDetail(board.hero)">
                                     <img v-bind="artAttrs(board.hero)" :alt="board.hero.name" @error="imageFallback">
                                 </button>
                                 <div class="team-board-name"><strong :title="board.player_name">{{ board.player_name }}</strong>
@@ -563,6 +564,7 @@
                                                 <span class="unit-card-face"><img v-bind="artAttrs(board.units[col][row])" class="unit-img"
                                                       :class="{horizontal:board.units[col][row].is_horizontal,'inside-terrain':board.terrain?.[col]?.[row]}" alt="" @error="imageFallback"></span>
                                                 <span class="board-card-label">{{ board.units[col][row].name }}</span>
+                                                <board-actions :view="boardActions(board.units[col][row], 'unit')"></board-actions>
                                                 <span class="unit-life-badge" :aria-label="'生命值 '+board.units[col][row].current_life">
                                                     <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 21 3.5 12.6C-2 7.1 5.1-1 12 5.5 18.9-1 26 7.1 20.5 12.6Z"/></svg>
                                                     <strong>{{ board.units[col][row].current_life }}</strong>
@@ -597,7 +599,8 @@
                                                     <span class="team-slot-art"><img v-bind="artAttrs(card)" class="slot-img" :class="{horizontal:card.is_horizontal,'set-card-back':card.is_hidden}" alt="" @error="imageFallback"></span>
                                                     <span class="slot-card-name">{{ card.is_hidden ? '盖放' : card.name }}</span>
                                                     <span v-if="armedSorcery && armedSorcery===card.instance_id" class="sorcery-confirm" role="status">再点确认</span>
-                                                    <span v-if="combatStats(card).length" class="slot-combat-stats">
+                                                    <board-actions v-if="kind==='equipment'" :view="boardActions(card, 'equipment')"></board-actions>
+                                                    <span v-else-if="combatStats(card).length" class="slot-combat-stats">
                                                         <b v-for="stat in combatStats(card)" :key="stat.key" class="combat-stat" :aria-label="stat.title" :class="{increased:stat.change > 0, decreased:stat.change < 0}" :title="stat.title">{{ stat.short }}{{ stat.value }}</b>
                                                     </span>
                                                 </template>
@@ -653,7 +656,7 @@
                                 <div v-if="getOpponentTerrain(col, row)" class="terrain-layer"
                                      @mouseenter.stop="previewCard(getOpponentTerrain(col, row))"
                                      @contextmenu.prevent.stop="showCardDetail(getOpponentTerrain(col, row))"
-                                     @click.stop="handleTerrainClick(opponentBoardOwnerID(), col, row, getOpponentTerrain(col,row))">
+                                     @click.stop="handleTerrainClick(opponentBoardOwnerID(), col, row)">
                                     <img @error="imageFallback" v-bind="artAttrs(getOpponentTerrain(col, row))" class="terrain-img">
                                 </div>
                                 <template v-if="getOpponentUnit(col, row)"><span class="board-card-label">{{ getOpponentUnit(col, row).name }}</span>
@@ -691,7 +694,7 @@
                                     <div class="slots" :style="slotStyle(opponentSkillSlotCount)">
                                         <div v-for="entry in opponentSkillPage.entries" :key="'os'+opponentSkillPage.kind+entry.index" class="slot" :data-spell-role="spellRole(entry.card)" :data-instance-id="entry.card?.instance_id" :data-slot-index="entry.kind === 'normal' ? entry.index : null" :class="{occupied: entry.card}"
                                              @mouseenter="entry.card && previewCard(entry.card)"
-                                             @click="entry.card && showCardDetail(entry.card)" @contextmenu.prevent.stop="showCardDetail(entry.card)">
+                                             @contextmenu.prevent.stop="showCardDetail(entry.card)">
                                             <field-picks :items="fieldPicks(entry.card)" @pick="activatePick" @expand="openChoice"></field-picks>
                                             <template v-if="entry.card"><span class="slot-card-name">{{ entry.card.is_hidden ? '盖放' : entry.card.name }}</span>
                                                 <board-actions :view="boardActions(entry.card, 'skill')"></board-actions>
@@ -715,7 +718,7 @@
                                     <div class="slots" :style="slotStyle(opponentEquipmentSlotCount)">
                                         <div v-for="entry in opponentEquipmentPage.entries" :key="'oe'+opponentEquipmentPage.kind+entry.index" class="slot" :data-instance-id="entry.card?.instance_id" :data-slot-index="entry.index" :class="{occupied: entry.card}"
                                              @mouseenter="entry.card && !entry.card.is_hidden && previewCard(entry.card)"
-                                             @click="entry.card && !entry.card.is_hidden && showCardDetail(entry.card)" @contextmenu.prevent.stop="showCardDetail(entry.card)">
+                                             @contextmenu.prevent.stop="showCardDetail(entry.card)">
                                             <field-picks :items="fieldPicks(entry.card)" @pick="activatePick" @expand="openChoice"></field-picks>
                                             <template v-if="entry.card"><span class="slot-card-name">{{ entry.card.is_hidden ? '盖放' : entry.card.name }}</span>
                                                 <board-actions :view="boardActions(entry.card, 'equipment')"></board-actions>
@@ -812,7 +815,7 @@
                                 <div v-if="getMyTerrain(col, row)" class="terrain-layer"
                                      @mouseenter.stop="previewCard(getMyTerrain(col, row))"
                                      @contextmenu.prevent.stop="showCardDetail(getMyTerrain(col, row))"
-                                     @click.stop="handleTerrainClick(myBoardOwnerID(), col, row, getMyTerrain(col,row))">
+                                     @click.stop="handleTerrainClick(myBoardOwnerID(), col, row)">
                                     <img @error="imageFallback" v-bind="artAttrs(getMyTerrain(col, row))" class="terrain-img">
                                 </div>
                                 <template v-if="getMyUnit(col, row)"><span class="board-card-label">{{ getMyUnit(col, row).name }}</span>
@@ -1113,7 +1116,7 @@
                     你是{{ gameState.turn_order?.you || (mySlot === 0 ? '先手' : '后手') }}
                 </div>
                 <div class="mulligan-cards">
-                    <div v-for="card in myHand" :key="card.instance_id" class="card-mini" @mouseenter="previewCard(card)" @click="showCardDetail(card)" @contextmenu.prevent.stop="showCardDetail(card)">
+                    <div v-for="card in myHand" :key="card.instance_id" class="card-mini" @mouseenter="previewCard(card)" @contextmenu.prevent.stop="showCardDetail(card)">
                         <img @mouseenter="previewCard(card)" @error="imageFallback" :src="getCardImage(card)" :alt="card.name" class="card-img-small">
                         <div class="card-mini-name">{{ card.name }}</div>
                     </div>
@@ -1180,14 +1183,14 @@
                     <div v-if="defensePowerConsumeId">消耗：{{ defenseNames([defensePowerConsumeId]) }}</div>
                 </div>
 
-                    <div class="defense-payment" v-if="defenseStep===2 && totalCost(totalDefenseCost)" aria-label="防御支付">
+                    <div class="defense-payment" v-if="defenseHasPaymentChoice" role="group" aria-label="实付元素">
+                        <strong>实付元素</strong>
                         <span v-for="elem in ELEMENT_ORDER.filter(e => defenseAvailableElements[e] || defensePaymentPlan[e])" :key="elem" :data-payment-element="elem">
                             <button @click.stop="adjustDefensePayment(elem,-1)" :disabled="!defensePaymentPlan[elem]" :aria-label="'减少'+elem">−</button>
                             <b><img class="inline-element" :src="getElementIcon(elem)" :alt="elemFull(elem)" :title="elemFull(elem)">{{ defensePaymentPlan[elem] || 0 }}</b>
                             <button @click.stop="adjustDefensePayment(elem,1)" :disabled="(defensePaymentPlan[elem]||0)>=(defenseAvailableElements[elem]||0)" :aria-label="'增加'+elem">+</button>
                         </span>
                     </div>
-                    <small v-if="defenseStep===2 && !defensePaymentValid">请补选透支，或调整支付的元素。</small>
                 </div>
                 <div class="defense-actions">
                 <!-- Power comparison -->

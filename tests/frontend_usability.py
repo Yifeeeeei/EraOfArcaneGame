@@ -49,6 +49,8 @@ async def run():
   assert await a.locator('.action-review').count()==0
   assert (await state(a))['you']['units'][0][0]['is_horizontal']
   await unit.click()
+  assert not await a.locator('.card-detail-modal').count()
+  await unit.click(button='right')
   assert await a.locator('.card-detail-info h3').inner_text()=='巫师的学徒'
   await a.keyboard.press('Escape')
   # Check the same inspect and consume actions at phone width.

@@ -1,7 +1,6 @@
 /* Pure display helpers; gameplay eligibility remains engine-owned. */
 (function (root) {
   const priority = [
-    "横置",
     "石化",
     "眩晕",
     "冻结",
@@ -25,7 +24,7 @@
   }
   function statuses(card, all = false, limit = 0) {
     if (!card || card.hidden || card.is_hidden) return [];
-    const entries = card.is_horizontal ? [{ name: "横置", label: "横置" }] : [];
+    const entries = all && card.is_horizontal ? [{ name: "横置", label: "横置" }] : [];
     for (const [key, raw] of Object.entries(card.statuses || {})) {
       if (/[A-Za-z_]/.test(key) && !aliases[key]) continue;
       const count = Number(raw),
