@@ -11,6 +11,15 @@ func (Card2221108WesternChart) ID() string { return "2221108" }
 
 func (Card2221108WesternChart) Name() string { return "西境航海图" }
 
+func (b Card2221108WesternChart) BoardAuraActive(ctx *EffectContext) bool {
+	for _, skill := range ctx.Engine.ruleSources(ctx.Engine.State.Players[ctx.PlayerID]) {
+		if skill.Card.IsSkill() && b.SpellTargetGrant(ctx, skill, SpellTarget{}).Pierce {
+			return true
+		}
+	}
+	return false
+}
+
 func (Card2221108WesternChart) OnEnter(ctx *EffectContext) error {
 	candidates := ctx.Engine.friendlySkillsIncludingBound(ctx.PlayerID, func(skill *CardInstance) bool {
 		return skill != nil && skill.Card != nil && isCombatSpellCard(skill.Card) && skill.Card.Category == model.ElementWater

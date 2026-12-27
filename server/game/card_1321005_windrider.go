@@ -11,7 +11,7 @@ func (Card1321005Windrider) ID() string { return "1321005" }
 func (Card1321005Windrider) Name() string { return "驭风师" }
 
 func (Card1321005Windrider) OnUltimate(ctx *EffectContext) error {
-	candidates := ctx.Engine.friendlyHandCards(ctx.PlayerID, nil)
+	candidates, _ := (Card1321005Windrider{}).activationChoices(ctx)
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -28,4 +28,9 @@ func (Card1321005Windrider) OnUltimate(ctx *EffectContext) error {
 			ctx.Engine.State.Players[ctx.PlayerID].Elements[model.ElementAir] += discarded
 		})
 	return nil
+}
+
+func (Card1321005Windrider) activationChoices(ctx *EffectContext) ([]map[string]any, string) {
+	candidates := ctx.Engine.friendlyHandCards(ctx.PlayerID, nil)
+	return candidates, "没有可弃置的手牌"
 }

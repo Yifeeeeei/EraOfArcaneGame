@@ -262,11 +262,13 @@
 .solo-description { min-height: 52px; font-size: 14px; line-height: 1.8; margin: 16px 0; color: #c6bc9f; }
 .lobby-layout--tutorial { grid-template-columns: minmax(0, clamp(960px, 63vw, 1260px)); }
 .tutorial-entry { display: grid; grid-template-columns: 36% 1fr; padding: 0; }
-.lesson-list { padding: 20px; display: grid; grid-template-rows: auto repeat(4,1fr); }
+.lesson-list { padding: 20px; display: flex; flex-direction: column; }
 .lesson-heading, .lesson-preview footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .lesson-heading { padding: 4px 6px 16px; font: 17px var(--font-display); color: #e4c388; }
+.lesson-practice-heading { margin-top: 15px; }
 .lesson-heading span, .lesson-preview footer span { font: 13px var(--font-body); color: #c3b493; }
 .lesson-row {
+  flex: 1;
   display: grid; grid-template-columns: 36px 1fr auto; align-items: center; gap: 12px;
   background: transparent; text-align: left; color: #e5dbc6; cursor: pointer;
   border: 0; border-top: 1px solid #d1af6d35; padding: 17px 12px;
@@ -293,8 +295,8 @@
 .lesson-preview footer .btn { min-width: min(46%, 200px); }
 @media (max-width: 999px) {
   .lobby-layout--tutorial .tutorial-entry { padding: 0; grid-template-columns: minmax(0,1fr); }
-  .lesson-list { padding: 10px; grid-template-rows: auto 1fr 1fr; grid-template-columns: 1fr 1fr; }
-  .lesson-heading { grid-column: 1/-1; padding: 2px 4px 10px; }
+  .lesson-list { padding: 10px; }
+  .lesson-heading { padding: 2px 4px 10px; }
   .lesson-row { grid-template-columns: auto 1fr auto; gap: 6px; padding: 10px 6px; }
   .lesson-row strong, .lesson-number { font-size: 15px; }
   .lesson-row small { display: none; }

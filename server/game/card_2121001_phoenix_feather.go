@@ -1,5 +1,7 @@
 package game
 
+import "fmt"
+
 import (
 	"eraofarcane/model"
 )
@@ -35,5 +37,12 @@ func (Card2121001PhoenixFeather) OnPerTurn(ctx *EffectContext) error {
 		"element": model.ElementFire,
 		"amount":  1,
 	}})
+	return nil
+}
+
+func (Card2121001PhoenixFeather) ValidateAbility(ctx *EffectContext, _ EffectTrigger) error {
+	if ctx.Source.Statuses[phoenixFeatherCounter] <= 0 {
+		return fmt.Errorf("没有火焰标记物")
+	}
 	return nil
 }

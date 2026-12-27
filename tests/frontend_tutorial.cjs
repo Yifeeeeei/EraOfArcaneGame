@@ -30,16 +30,17 @@ const assert = (ok, why) => { if (!ok) throw Error(why); };
       for (const [element, amount] of Object.entries(expected.payment || {})) {
         for (let i = 0; i < amount; i++) await page.locator(`.payment-panel [data-payment-element="${element}"]`).click();
       }
-      await page.getByRole('button', {name:'支付并提交',exact:true}).click();
+      await page.getByRole('button', {name:'确认支付',exact:true}).click();
     }
-    if (await page.getByRole('button', {name:'确认提交',exact:true}).isVisible() && await page.getByRole('button', {name:'确认提交',exact:true}).isEnabled()) {
-      await page.getByRole('button', {name:'确认提交',exact:true}).click();
+    if (await page.getByRole('button', {name:'确认行动',exact:true}).isVisible() && await page.getByRole('button', {name:'确认行动',exact:true}).isEnabled()) {
+      await page.getByRole('button', {name:'确认行动',exact:true}).click();
     }
   }
-  async function menu(cardID, label, scope = '.my-board') {
+  async function playCard(cardID, scope = '.my-board') {
     const card = page.locator(`${scope} [data-instance-id="${cardID}"]`).first();
     await card.click();
-    await page.getByRole('menuitem', {name:label,exact:true}).click();
+    if (await page.locator('[data-placing-equipment]').count()) await page.locator('[data-placing-equipment]').click();
+    if (await page.locator('.sorcery-confirm').count()) await page.locator('.slot:has(.sorcery-confirm)').click();
   }
   try {
     await page.goto(base + '/');
@@ -79,31 +80,33 @@ const assert = (ok, why) => { if (!ok) throw Error(why); };
         await page.waitForFunction(() => window.__arcaneDebug?.gameState.value?.tutorial?.index === 1);
         refreshedOpening = true;
       }
-      if (!refreshedCombat && c.title === '透支的卡还没有重置') {
+      if (!refreshedCombat && c.allowed.action === 'defend') {
         await page.reload();
         await page.waitForFunction(index => window.__arcaneDebug?.gameState.value?.tutorial?.index === index, c.index);
         refreshedCombat = true;
       }
-      if (!checkedEmpty && c.title === '读懂一张伙伴牌') {
+      if (!checkedEmpty && c.allowed.action === 'summon') {
         await page.waitForTimeout(80);
-        assert(await page.locator('.fixed-inspector .keyword-notes').count() === 0, 'blank apprentice gained help terms');
+        assert(await page.locator('.fixed-inspector .keyword-notes').count() === 0, 'blank sprite gained help terms');
         checkedEmpty = true;
       }
-      if (!checkedHelp && c.title === '用奥术学习防御法术') {
+      if (!checkedHelp && c.allowed.action === 'defend') {
         await page.waitForTimeout(100);
         const notes = page.locator('.fixed-inspector .keyword-notes');
-        assert((await notes.innerText()).includes('只能用于防御'), 'missing hover help');
+        assert((await notes.innerText()).includes('只能作为主防或强化防御'), 'missing hover help');
         const style = await notes.evaluate(el => ({margin: parseFloat(getComputedStyle(el).marginTop), border: parseFloat(getComputedStyle(el).borderLeftWidth)}));
         assert(style.margin >= 16 && style.border >= 2, 'help lacks visual separation');
         const ids = await notes.locator('dt').allTextContents();
-        await page.locator('.fixed-inspector button').filter({hasText:'原卡'}).click();
+        await page.getByRole('button',{name:'查看卡牌',exact:true}).click();
         assert(JSON.stringify(ids) === JSON.stringify(await page.locator('.card-detail-modal .keyword-notes dt').allTextContents()), 'hover/detail terms differ');
         await page.screenshot({path:path.join(out,'keyword-detail.png'),fullPage:true});
         await page.locator('.card-detail-modal .close-btn').click();
         checkedHelp = true;
       }
       const a = c.allowed, d = a.data || {};
-      if (a.action === 'tutorial_continue') {
+      if (c.focus === 'skill_tab') {
+        await page.locator('#match-dock [data-tutorial-skills]').click();
+      } else if (a.action === 'tutorial_continue') {
         if (c.question) {
           assert(await page.locator('[data-tutorial-continue]').isDisabled(), 'question was already answered');
           await page.locator(`[data-tutorial-answer="${c.question.correct}"]`).click();
@@ -111,19 +114,22 @@ const assert = (ok, why) => { if (!ok) throw Error(why); };
         await page.locator('[data-tutorial-continue]').click();
       }
       else if (a.action === 'mulligan') await page.locator('[data-tutorial-keep]').click();
-      else if (a.action === 'consume') await menu(d.instance_id,'消耗');
+      else if (a.action === 'consume') await playCard(d.instance_id);
       else if (a.action === 'summon') {
-        await menu(d.instance_id,'选择召唤位置','.hand-cards');
+        await playCard(d.instance_id,'.hand-cards');
         await page.locator(`.my-board .unit-cell[data-col="${d.col}"][data-row="${d.row}"]`).click();
         await reviewAndPay(d);
       } else if (a.action === 'equip') {
-        await menu(d.instance_id,'使用 / 装备','.hand-cards');
+        await playCard(d.instance_id,'.hand-cards');
         await reviewAndPay(d);
       } else if (a.action === 'learn_skill') {
-        await page.locator(`.sp-card[data-instance-id="${d.instance_id}"]`).getByRole('button',{name:'学习',exact:true}).click();
+        const skill = page.locator(`.sp-card[data-instance-id="${d.instance_id}"]`);
+        await skill.click();
+        assert(await skill.locator('.card-confirm').innerText() === '学习', 'missing learn prompt');
+        await skill.click();
         await reviewAndPay(d);
       } else if (a.action === 'cast_spell') {
-        await menu(d.instance_id,'施放');
+        await playCard(d.instance_id);
         await page.locator(`.opponent-board .unit-cell[data-col="${d.target_col}"][data-row="${d.target_row}"]`).click();
         await reviewAndPay(d);
       } else if (a.action === 'defend') {
@@ -132,19 +138,18 @@ const assert = (ok, why) => { if (!ok) throw Error(why); };
         const focusCard = id => page.locator(`.my-board .tutorial-focus[data-instance-id="${id}"]`).first();
         assert((await coach.innerText()).includes('① 防御'), 'missing main-defense guidance');
         assert(await focusCard(d.skill_ids[0]).count(), 'main defense card not highlighted');
-        await page.getByRole('button',{name:'选择烈焰护体',exact:true}).click();
+        await page.getByRole('button',{name:'选择涡旋屏障',exact:true}).click();
         await coach.getByRole('heading', {name:'② 强化：本次跳过',exact:true}).waitFor();
         assert((await coach.innerText()).includes('② 强化'), 'missing skip-boost guidance');
         await page.screenshot({path:path.join(out,'defense-boost-guide.png')});
         await page.getByRole('button',{name:'跳过强化 → 透支',exact:true}).click();
         assert((await coach.innerText()).includes('③ 透支'), 'missing tap-payment guidance');
-        assert(await page.getByRole('button',{name:'核对付款 →',exact:true}).isDisabled(), 'payment can advance before choosing tap source');
+        assert(await page.locator('[data-defense-action="submit"]').isDisabled(), 'payment can advance before choosing tap source');
         assert(await focusCard(d.overexert_ids[0]).count(), 'tap source not highlighted');
         await page.screenshot({path:path.join(out,'defense-overexert-guide.png')});
-        await page.getByRole('button',{name:'透支火焰面甲',exact:true}).click();
-        assert((await coach.innerText()).includes('面甲已选中'), 'tap selection not acknowledged');
-        await page.getByRole('button',{name:'核对付款 →',exact:true}).click();
-        assert((await coach.innerText()).includes('④ 付款'), 'missing final payment guidance');
+        await page.locator('.tutorial-defense-choice').click();
+        assert((await coach.innerText()).includes('穆伶已选中'), 'tap selection not acknowledged');
+        assert((await coach.innerText()).includes('③ 透支 · 确认防御'), 'missing final payment guidance');
         await page.locator('[data-defense-action="submit"]').click();
         await page.setViewportSize({width:1920,height:1080});
       } else if (a.action === 'no_defend') await page.locator('[data-defense-action="no_defend"]').click();
@@ -158,7 +163,7 @@ const assert = (ok, why) => { if (!ok) throw Error(why); };
     }
     const final = await state();
     assert(final.tutorial.completed && final.phase === 'game_over' && final.winner === 0, 'lesson did not finish with a real win');
-    assert(final.you.hero.current_life === 5 && final.opponent.hero.current_life === 0, 'wrong final life');
+    assert(final.you.hero.current_life === 6 && final.opponent.hero.current_life === 0, 'wrong final life');
     assert(refreshedOpening && refreshedCombat && checkedHelp && checkedEmpty, 'missing reload/help checks');
     assert(errors.length === 0 && wireErrors.length === 0, JSON.stringify({errors,wireErrors}));
     await page.screenshot({path:path.join(out,'completed.png'),fullPage:true});

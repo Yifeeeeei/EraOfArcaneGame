@@ -1,0 +1,137 @@
+/* The compact rack has paging buttons. Leave gestures on scrollable mobile
+   racks untouched; drag actions only exist in the side-by-side layout. */
+.card-rack [data-drag-action] {
+    cursor: grab;
+    user-select: none;
+    touch-action: pinch-zoom;
+}
+.card-rack [data-drag-action] img { -webkit-user-drag: none; }
+body[data-carrying-card], body[data-carrying-card] .game-layout * {
+    cursor: grabbing;
+    user-select: none;
+}
+/* Lower the fan while carrying a card so it cannot cover the back row. */
+body[data-carrying-card] .card-rack,
+body[data-carrying-card] .card-rack * { pointer-events: none; }
+body[data-carrying-card] .compact-dock .card-rack > :is(.hand-card, .sp-card) :is(.fan-face, .sp-face) {
+    transform: rotate(var(--fan-angle));
+}
+[data-carry-source] { opacity: .17; }
+.context-menu.hand-modes { background: var(--panel-finish); }
+.context-menu.hand-modes .context-menu-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding-block: calc(12px * var(--table-scale));
+    font-size: calc(14px * var(--table-scale));
+}
+.context-menu.hand-modes small { color: var(--arcane-muted); }
+.game-layout .my-board [data-placing-equipment] {
+    cursor: pointer;
+    opacity: 1;
+    outline: 2px dashed var(--arcane-green);
+    outline-offset: 1px;
+    box-shadow: inset 0 0 25px #87b5b04a;
+    background-color: #87b5b01c;
+}
+.game-layout .my-board [data-placing-equipment] .field-controls { visibility: hidden; }
+.game-layout .my-board [data-placing-equipment] .slot:hover {
+    border-color: var(--arcane-green);
+    box-shadow: inset 0 0 18px #87b5b05c;
+}
+.game-layout .my-board [data-placing-equipment] .slot-label strong { color: var(--arcane-green); }
+.game-layout .my-board [data-drop-here] {
+    outline: 1px dashed #eaca85;
+    outline-offset: -2px;
+    box-shadow: inset 0 0 18px #eabb592d;
+}
+.game-layout .my-board [data-drop-replacement] {
+    outline: 1px dashed var(--arcane-green);
+    outline-offset: -3px;
+}
+.game-layout .my-board [data-drop-here="active"],
+.game-layout .my-board [data-drop-replacement="active"] {
+    outline: 2px solid #ffe1a1;
+    background-color: #bc883c42;
+    box-shadow: inset 0 0 20px #fdb8464a, 0 0 12px #edbf674a;
+}
+/* The visible copy lives outside the clipped, zoomed table. Only the
+   outer transform follows the pointer, so the lift never delays aiming. */
+.board-carry {
+    position: fixed;
+    inset: 0 auto auto 0;
+    z-index: 10000;
+    pointer-events: none;
+    container-type: inline-size;
+    will-change: transform;
+}
+.board-carry :is(.fan-face, .sp-face) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    border: 1px solid var(--arcane-gold);
+    background: linear-gradient(112deg,#282219,#171514);
+    box-shadow: 0 12px 24px #000b, 0 0 0 2px #17120dc7;
+    transform: rotate(-4deg);
+    transform-origin: 80% 88%;
+}
+.board-carry :is(.fan-art, .sp-art) { height: 100%; }
+.board-carry :is(.fan-card-cost, .sp-cost) {
+    display: flex;
+    position: absolute;
+    inset: 2px auto auto 2px;
+    flex-flow: column wrap;
+    max-height: 63%;
+    font: 600 clamp(11px, 9cqw, 16px)/1 var(--font-display);
+}
+.board-carry :is(.fan-card-cost, .sp-cost) > span {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 1px 3px;
+    background: #100f0eed;
+    border: 1px solid #bb965da1;
+    color: var(--arcane-gold-bright);
+}
+.board-carry :is(.fan-card-cost, .sp-cost) img { width: 1em; height: 1em; }
+.board-carry .fan-card-type { display: none; }
+.board-carry :is(.fan-card-status, .sp-name) {
+    position: absolute;
+    inset: auto 0 0;
+    padding: 28% 5px 25%;
+    color: var(--arcane-gold-bright);
+    background: linear-gradient(transparent, #110e0cd4 45%, #130f0d 70%);
+    text-shadow: 0 1px 4px black;
+    font: 600 clamp(12px, 10cqw, 18px)/1.25 var(--font-display);
+    white-space: normal;
+}
+.board-carry .carry-hint {
+    position: absolute;
+    inset: auto -4px 4px;
+    background: #17130ef5;
+    color: var(--arcane-bone);
+    border-block: 1px solid var(--arcane-line-strong);
+    font: 500 clamp(11px, 9cqw, 16px)/1.4 var(--font-body);
+    text-align: center;
+    padding: 3px;
+}
+.board-carry.ready :is(.fan-face, .sp-face) {
+    transform: rotate(-1deg);
+    border-color: #ffe1a1;
+    box-shadow: 0 8px 22px #000a, 0 0 15px #edbf6766;
+}
+.board-carry.ready .carry-hint { color: var(--arcane-green); }
+.board-carry.blocked .carry-hint { color: #ffbd9f; border-color: #ab6653; }
+.board-carry.blocked :is(.fan-art, .sp-art) { filter: saturate(.45) brightness(.74); }
+@media (prefers-reduced-motion: no-preference) {
+    .board-carry :is(.fan-face, .sp-face) {
+        animation: carry-lift .12s ease-out;
+        transition: transform .12s, box-shadow .12s;
+    }
+    .board-carry .carry-hint { animation: carry-caption .12s ease-out; }
+    @keyframes carry-lift { from { transform: translate(var(--lift-x), var(--lift-y)) scale(.96); } }
+    @keyframes carry-caption { from { opacity: 0; } }
+}

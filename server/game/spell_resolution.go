@@ -53,7 +53,7 @@ func (e *Engine) cancelPendingSpell(playerID int, source *CardInstance, reason s
 			"reason": reason,
 		},
 	})
-	if e.promptSpellMissOrCancelledCounters(spell.AttackerID, spell.Skill, spell.BoostSkills, spell.ExtraTargets, reason) {
+	if e.promptSpellMissOrCancelledCounters(spell.AttackerID, spell.Skill, spell.Target, spell.BoostSkills, spell.ExtraTargets, reason) {
 		return
 	}
 	e.removeStoredArchmageStaffSkillAfterUse(spell.AttackerID, spell.Skill)
@@ -70,7 +70,7 @@ type MainSpellMissBehavior interface {
 	OnMainSpellMiss(*CardInstance)
 }
 
-func (e *Engine) promptSpellMissOrCancelledCounters(attackerID int, skill *CardInstance, boostSkills []*CardInstance, extraTargets []SpellTarget, reason string) bool {
+func (e *Engine) promptSpellMissOrCancelledCounters(attackerID int, skill *CardInstance, target SpellTarget, boostSkills []*CardInstance, extraTargets []SpellTarget, reason string) bool {
 	if e == nil || e.State == nil || skill == nil || attackerID < 0 || attackerID >= len(e.State.Players) {
 		return false
 	}
@@ -89,6 +89,7 @@ func (e *Engine) promptSpellMissOrCancelledCounters(attackerID int, skill *CardI
 		"attacker":      attackerID,
 		"cast_player":   attackerID,
 		"reason":        reason,
+		"target":        target,
 		"boost_skills":  boostSkills,
 		"extra_targets": extraTargets,
 	}
@@ -153,7 +154,7 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 				"reason":   "target_lost",
 			},
 		})
-		if e.promptSpellMissOrCancelledCounters(attackerID, skill, boostSkills, extraTargets, "target_lost") {
+		if e.promptSpellMissOrCancelledCounters(attackerID, skill, target, boostSkills, extraTargets, "target_lost") {
 			return true
 		}
 		return false
@@ -187,7 +188,7 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 		}
 		finishHit := func() bool {
 			if hitCancelled {
-				if e.promptSpellMissOrCancelledCounters(attackerID, skill, boostSkills, extraTargets, "hit_cancelled") {
+				if e.promptSpellMissOrCancelledCounters(attackerID, skill, target, boostSkills, extraTargets, "hit_cancelled") {
 					return true
 				}
 				return false
@@ -292,7 +293,7 @@ func (e *Engine) resolveSpellHit(attackerID int, skill *CardInstance, target Spe
 				},
 				func() {
 					if combatHit && !damageWasDealt(actualSpellDamageByInstance) && !damageWasDealt(actualFriendlySpellDamageByInstance) &&
-						e.promptSpellMissOrCancelledCounters(attackerID, skill, boostSkills, extraTargets, "no_damage") {
+						e.promptSpellMissOrCancelledCounters(attackerID, skill, target, boostSkills, extraTargets, "no_damage") {
 						return
 					}
 					e.finishMatchingSpellHit(attackerID, skill)

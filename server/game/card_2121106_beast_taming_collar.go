@@ -1,5 +1,7 @@
 package game
 
+import "fmt"
+
 import (
 	"strings"
 )
@@ -62,6 +64,13 @@ func collarTarget(e *Engine, playerID int, collar *CardInstance) *CardInstance {
 		if target != nil && zone == "unit" && isCollarEligibleFireCompanion(target) {
 			return target
 		}
+	}
+	return nil
+}
+
+func (Card2121106BeastTamingCollar) ValidateAbility(ctx *EffectContext, _ EffectTrigger) error {
+	if target := collarTarget(ctx.Engine, ctx.PlayerID, ctx.Source); target == nil || !ctx.Engine.canConsumeCard(target) {
+		return fmt.Errorf("没有可消耗的关联伙伴")
 	}
 	return nil
 }

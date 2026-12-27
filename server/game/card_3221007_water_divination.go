@@ -14,11 +14,11 @@ func (Card3221007WaterDivination) OnSpellCast(ctx *EffectContext) error {
 	if !isSpellBeingCast(ctx) {
 		return nil
 	}
-	promptWaterDivination(ctx.Engine, ctx.PlayerID)
+	promptWaterDivination(ctx.Engine, ctx.PlayerID, ctx.Source)
 	return nil
 }
 
-func promptWaterDivination(e *Engine, playerID int) {
+func promptWaterDivination(e *Engine, playerID int, source ...*CardInstance) {
 	ps := e.State.Players[playerID]
 	lookCount := min(4, len(ps.Deck))
 	if lookCount == 0 {
@@ -44,11 +44,11 @@ func promptWaterDivination(e *Engine, playerID int) {
 	e.SetPendingActionWithData(playerID, "water_divination_search",
 		"查看牌堆顶4张，检索其中1张水纹卡，其余按任意顺序置于牌堆顶或牌堆底", candidates, minSelect, 1,
 		func(selected []string, data map[string]any) {
-			resolveWaterDivination(e, playerID, looked, selected, data)
+			resolveWaterDivination(e, playerID, looked, selected, data, source...)
 		})
 }
 
-func resolveWaterDivination(e *Engine, playerID int, looked []*CardInstance, selected []string, data map[string]any) {
+func resolveWaterDivination(e *Engine, playerID int, looked []*CardInstance, selected []string, data map[string]any, source ...*CardInstance) {
 	if e == nil {
 		return
 	}
@@ -93,7 +93,7 @@ func resolveWaterDivination(e *Engine, playerID int, looked []*CardInstance, sel
 	ps.Deck = append(append(top, rest...), bottom...)
 	if searched != nil {
 		e.appendCardsToHand(playerID, []*CardInstance{searched})
-		e.notifyCardSearchedThen(playerID, searched, nil)
+		e.notifyCardSearchedThen(playerID, searched, nil, source...)
 	}
 	e.emit(GameEvent{Type: "effect_trigger", Player: playerID, Data: map[string]any{
 		"effect":       "water_divination_reorder",

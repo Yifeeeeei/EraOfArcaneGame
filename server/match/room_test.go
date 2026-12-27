@@ -231,6 +231,25 @@ func TestSendGameEventProjectsPublicSpectatorFeedback(t *testing.T) {
 	}
 }
 
+func TestSearchResultReachesEverySeatButCandidatesStayPrivate(t *testing.T) {
+	var seen [3][]string
+	record := func(seat int) func(game.GameEvent) {
+		return func(event game.GameEvent) { seen[seat] = append(seen[seat], event.Type) }
+	}
+	room := &Room{
+		IsStarted: true, Engine: &game.Engine{},
+		Players:    [4]*RoomPlayer{{SendFn: record(0)}, {SendFn: record(1)}},
+		Spectators: map[string]*RoomSpectator{"watcher": {SendFn: record(2)}},
+	}
+	room.sendGameEvent(game.GameEvent{Type: "pending_action", Player: 0}, 0)
+	room.sendGameEvent(game.GameEvent{Type: "search_reveal", Player: -1}, -1)
+	room.sendGameEvent(game.GameEvent{Type: "search_card", Player: 0}, 0)
+	want := [3][]string{{"pending_action", "search_reveal", "search_card"}, {"search_reveal"}, {"search_reveal"}}
+	if !reflect.DeepEqual(seen, want) {
+		t.Fatalf("unexpected search delivery: got %v, want %v", seen, want)
+	}
+}
+
 func TestBroadcastSpectatorStateDoesNotHoldRoomLock(t *testing.T) {
 	engine := game.NewEngine("broadcast-state", nil)
 	engine.State.Players[0] = &game.PlayerState{PlayerID: 0, PlayerName: "P1"}

@@ -7,7 +7,7 @@ func (Card2021006BagOfTricks) ID() string { return "2021006" }
 func (Card2021006BagOfTricks) Name() string { return "百宝锦囊" }
 
 func (Card2021006BagOfTricks) OnUltimate(ctx *EffectContext) error {
-	candidates := ctx.Engine.friendlyDeckCards(ctx.PlayerID, isConsumableCardInstance)
+	candidates, _ := (Card2021006BagOfTricks{}).activationChoices(ctx)
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -24,11 +24,16 @@ func (Card2021006BagOfTricks) OnUltimate(ctx *EffectContext) error {
 			if !ctx.Engine.sacrificeEquipment(ctx.PlayerID, ctx.Source.InstanceID) {
 				return
 			}
-			ctx.Engine.searchDeckToHand(ctx.PlayerID, selected[0])
+			ctx.Engine.searchDeckToHand(ctx.PlayerID, selected[0], ctx.Source)
 		})
 	return nil
 }
 
 func (Card2021006BagOfTricks) AbilityRequiresTap(trigger EffectTrigger) bool {
 	return trigger == TriggerUltimate
+}
+
+func (Card2021006BagOfTricks) activationChoices(ctx *EffectContext) ([]map[string]any, string) {
+	candidates := ctx.Engine.friendlyDeckCards(ctx.PlayerID, isConsumableCardInstance)
+	return candidates, "没有可检索的消耗品"
 }

@@ -17,6 +17,8 @@ func (Card3501101FiveRainbowBeam) HasActivePierce(card *CardInstance) bool {
 
 func (Card3501101FiveRainbowBeam) HasPierce() bool { return true }
 
+func (Card3501101FiveRainbowBeam) RepeatAdditionalTargets() bool { return true }
+
 const (
 	rainbowFireAttack   = 2
 	rainbowEarthPower   = 3

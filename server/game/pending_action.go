@@ -16,7 +16,13 @@ func (e *Engine) handleResolveAction(playerID int, action ActionMessage) error {
 	if pa.PlayerID != playerID {
 		return fmt.Errorf("not your pending action")
 	}
-	if !e.pendingActionAvailable(pa) {
+	cancel, _ := action.Data["cancel_activation"].(bool)
+	if cancel && pa.activation == nil {
+		return fmt.Errorf("此选择不可取消")
+	}
+	selectedRaw, _ := action.Data["selected"].([]any)
+	skipActivation := pa.activation != nil && pa.MinSelect == 0 && len(selectedRaw) == 0
+	if cancel || skipActivation || !e.pendingActionAvailable(pa) {
 		e.State.PendingAction = nil
 		e.State.Phase = e.State.ResumePhase
 		e.emitPendingActionCleared(pa)
@@ -28,7 +34,6 @@ func (e *Engine) handleResolveAction(playerID int, action ActionMessage) error {
 	e.effectSource = pa.effectSource
 	defer func() { e.effectSource = previousSource }()
 
-	selectedRaw, _ := action.Data["selected"].([]any)
 	if pa.Type == "trigger_order" && len(selectedRaw) != len(pa.Candidates) {
 		return fmt.Errorf("需要为所有同时触发的效果排序")
 	}
@@ -114,6 +119,11 @@ func (e *Engine) handleResolveAction(playerID int, action ActionMessage) error {
 		callback(selected)
 	}
 
+	if next := e.State.PendingAction; pa.activation != nil && pa.previewContinuation && next != nil && next.PlayerID == playerID {
+		next.activation = pa.activation
+	} else if pa.activation != nil {
+		e.commitAbility(pa.activation)
+	}
 	e.emitPendingActionCleared(pa)
 	e.advancePendingActionQueue()
 	e.completeActionResolutions(pa)

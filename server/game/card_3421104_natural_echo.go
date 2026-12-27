@@ -22,15 +22,7 @@ func (Card3421104NaturalEcho) OnPerTurn(ctx *EffectContext) error {
 	if ctx.Source.UsedThisTurn > 0 {
 		return fmt.Errorf("自然回响本回合已经发动")
 	}
-	candidates := make([]map[string]any, 0)
-	for _, card := range ctx.Engine.getAllFieldCards(ctx.Engine.State.Players[ctx.PlayerID]) {
-		if card == nil || card.Card == nil || reducibleElementLoad(card, model.ElementEarth) <= 0 {
-			continue
-		}
-		info := candidateInfo(card, "field", "own")
-		info["load_element"] = model.ElementEarth
-		candidates = append(candidates, info)
-	}
+	candidates, _ := (Card3421104NaturalEcho{}).activationChoices(ctx)
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -42,7 +34,7 @@ func (Card3421104NaturalEcho) OnPerTurn(ctx *EffectContext) error {
 				return fmt.Errorf("invalid natural echo target")
 			}
 			ctx.Engine.reduceCardElementLoadWithTriggers(ctx.PlayerID, target, model.ElementEarth, 1, ctx.Source)
-			ctx.Source.UsedThisTurn++
+
 			ctx.Engine.resetCard(ctx.Source)
 			ctx.Engine.addTemporaryModifier(ctx.PlayerID, TemporaryModifier{
 				Type:             TempModSkillPowerBonus,
@@ -75,3 +67,16 @@ func (Card3421104NaturalEcho) OnPerTurn(ctx *EffectContext) error {
 }
 
 var _ PerTurnAbility = Card3421104NaturalEcho{}
+
+func (Card3421104NaturalEcho) activationChoices(ctx *EffectContext) ([]map[string]any, string) {
+	candidates := make([]map[string]any, 0)
+	for _, card := range ctx.Engine.getAllFieldCards(ctx.Engine.State.Players[ctx.PlayerID]) {
+		if card == nil || card.Card == nil || reducibleElementLoad(card, model.ElementEarth) <= 0 {
+			continue
+		}
+		info := candidateInfo(card, "field", "own")
+		info["load_element"] = model.ElementEarth
+		candidates = append(candidates, info)
+	}
+	return candidates, "没有可移除的地负载"
+}

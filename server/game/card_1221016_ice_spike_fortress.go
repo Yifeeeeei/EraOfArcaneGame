@@ -23,6 +23,12 @@ func (Card1221016IceSpikeFortress) OnDamaged(ctx *EffectContext, event DamageEve
 	if len(candidates) == 0 {
 		return nil
 	}
+	for _, c := range candidates {
+		c["action_label"] = "冻结 1"
+		if u := ctx.Engine.findUnitByInstanceID(c["instance_id"].(string)); u != nil && u.Statuses[StatusFreeze] > 0 {
+			c["action_label"] = "伤害 1"
+		}
+	}
 	ctx.Engine.SetPendingAction(ctx.PlayerID, "ice_spike_fortress",
 		"冰刺堡垒:选择法力范围内1个敌人冻结1，若已冻结则造成1点伤害", candidates, 1, 1,
 		func(selected []string) {

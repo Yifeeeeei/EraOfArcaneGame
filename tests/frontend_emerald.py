@@ -24,7 +24,7 @@ async def exercise(browser):
     api('/api/test-room/elements', dict(room_id=room,player=owner,mode='set',elements={'地':4}))
     await add(room, owner, '2411101', 'hand')
     await defender.locator('.hand-card[data-card-number="2411101"]').click()
-    await defender.get_by_role('menuitem', name='使用 / 装备', exact=True).click()
+    await defender.locator('[data-placing-equipment]').click()
     await payment(defender)
     await commit(defender)
     await defender.wait_for_function('window.__arcaneDebug.gameState.value.you.shield === 2')
@@ -33,8 +33,8 @@ async def exercise(browser):
                                           statuses={'眩晕':3}, mode='replace'))
     unit = defender.locator('.my-board .unit-cell.occupied').first
     await unit.locator('.status-badge.is-suppressed').first.wait_for()
-    await unit.locator('.unit-img').click()
-    await defender.get_by_role('menuitem', name=re.compile('^消耗')).first.wait_for()
+    await unit.locator('.unit-img').click(button="right")
+    await defender.locator('.detail-actions').get_by_role('button', name=re.compile('^消耗')).first.wait_for()
     await defender.keyboard.press('Escape')
     await defender.get_by_role('button', name='结束回合', exact=True).click()
     await commit(defender)
@@ -75,7 +75,7 @@ async def exercise(browser):
     await defender.get_by_text('护盾破裂', exact=False).first.wait_for()
     assert await defender.locator('.public-log .log-entry[data-tone="loss"]').count() == 1
     assert '生命 −1' in await defender.locator('.public-log .log-entry[data-tone="loss"]').inner_text()
-    await defender.get_by_role('button',name='本地记录',exact=True).click()
+    await defender.get_by_role('button',name='操作记录',exact=True).click()
     text = await defender.locator('.local-log').inner_text()
     assert '获得护盾 2' in text and 'undefined' not in text
     await defender.get_by_role('button',name='公开事件',exact=True).click()

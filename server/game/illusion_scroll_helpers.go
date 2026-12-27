@@ -110,11 +110,12 @@ func (e *Engine) allUnitPositionsForPlayer(boardPlayerID int, viewerID int) []ma
 		for row := 0; row < 3; row++ {
 			pos := Position{Col: col, Row: row}
 			candidates = append(candidates, map[string]any{
-				"instance_id": positionSelectionID(pos),
-				"name":        fmt.Sprintf("位置 (%d,%d)", col, row),
-				"zone":        "unit_position",
-				"side":        side,
-				"position":    pos,
+				"instance_id":  positionSelectionID(pos),
+				"name":         fmt.Sprintf("位置 (%d,%d)", col, row),
+				"zone":         "unit_position",
+				"side":         side,
+				"target_owner": boardPlayerID,
+				"position":     pos,
 			})
 		}
 	}

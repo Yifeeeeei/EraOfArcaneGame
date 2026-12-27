@@ -229,6 +229,41 @@ func TestRoyalAuditInfernoSeparatesDefenseFromBurnPrevention(t *testing.T) {
 	}
 }
 
+func TestPrayerExplicitCounterPlacement(t *testing.T) {
+	e := setupEffectTest(t)
+	p := e.State.Players[0]
+	prayer := NewCardInstance(baseCard(t, "2521110"), 0, 1)
+	ordinary := NewCardInstance(baseCard(t, "2121005"), 0, 1)
+	p.Hand = []*CardInstance{prayer, ordinary}
+	p.Elements[model.ElementLight] = 1
+	old := NewCardInstance(baseCard(t, "2021006"), 0, 1)
+	old.SlotIndex, old.IsHorizontal = 0, true
+	p.Equipment[0] = old
+	play := func(card *CardInstance, normal bool, replace string) error {
+		return e.HandleAction(0, ActionMessage{Action: "use_item", Data: map[string]any{
+			"instance_id": card.InstanceID, "set_counter": true, "normal_use": normal, "replace_id": replace,
+		}})
+	}
+	if play(ordinary, false, "") == nil || play(prayer, true, "") == nil || play(prayer, false, old.InstanceID) == nil {
+		t.Fatal("invalid card, conflicting modes and a tapped replacement must be rejected")
+	}
+	if len(p.Hand) != 2 || p.Equipment[0] != old || e.State.PendingAction != nil {
+		t.Fatal("invalid placement must leave both cards in hand and the existing equipment untouched")
+	}
+	old.IsHorizontal = false
+	if err := play(prayer, false, old.InstanceID); err != nil {
+		t.Fatal(err)
+	}
+	if e.State.PendingAction != nil || p.Equipment[0] != prayer || !prayer.IsSetCounter ||
+		len(p.Hand) != 1 || p.Hand[0] != ordinary || p.Elements[model.ElementLight] != 1 {
+		t.Fatal("explicit placement must replace the requested slot without a second choice or payment")
+	}
+	hidden := e.playerStateToInfo(p, false)["equipment"].([]any)[0].(map[string]any)
+	if hidden["is_hidden"] != true || hidden["number"] != nil {
+		t.Fatal("opponent should not see the set card")
+	}
+}
+
 func TestRoyalAuditPrayerNormalUseAndFreeCounterHaveDifferentRewards(t *testing.T) {
 	for _, mode := range []string{"normal", "set"} {
 		e := setupEffectTest(t)

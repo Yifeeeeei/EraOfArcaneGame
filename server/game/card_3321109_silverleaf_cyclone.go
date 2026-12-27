@@ -6,6 +6,10 @@ func (Card3321109SilverleafCyclone) ID() string { return "3321109" }
 
 func (Card3321109SilverleafCyclone) Name() string { return "银叶旋风" }
 
+func (Card3321109SilverleafCyclone) BoardAuraActive(ctx *EffectContext) bool {
+	return ctx.Engine.State.CardEnteredGraveyardThisTurn
+}
+
 func (b Card3321109SilverleafCyclone) ModifyIntrinsicSpellStats(ctx *EffectContext, stats *SpellStats) {
 	b.PowerAfterScrolls(ctx, stats, 0)
 }

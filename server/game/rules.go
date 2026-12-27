@@ -1051,6 +1051,9 @@ func (e *Engine) allowsSameSpellExtraTarget(ps *PlayerState, skill *CardInstance
 	if ps == nil || skill == nil || skill.Card == nil {
 		return false
 	}
+	if repeatAdditionalTargets(skill) {
+		return true
+	}
 	if e.spellTargetGrants(ps.PlayerID, skill, SpellTarget{}).AllowSameExtraTarget {
 		return true
 	}

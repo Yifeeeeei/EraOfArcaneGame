@@ -20,9 +20,7 @@ func (Card4611002Fuye) OnUltimate(ctx *EffectContext) error {
 		applyFuyeUltimate(ctx.Target)
 		return nil
 	}
-	candidates := ctx.Engine.friendlyUnits(ctx.PlayerID, false, func(card *CardInstance) bool {
-		return card != nil && card.Card != nil && card.Card.IsCompanion() && !card.IsHorizontal
-	})
+	candidates, _ := (Card4611002Fuye{}).activationChoices(ctx)
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -79,4 +77,11 @@ func (e *Engine) destroyFuyeDoomedCardAfterExert(card *CardInstance) {
 	}
 	delete(card.Statuses, fuyeDeathAfterExertStatus)
 	e.destroyUnitWithCause(card, card.OwnerID, "fuye_exert")
+}
+
+func (Card4611002Fuye) activationChoices(ctx *EffectContext) ([]map[string]any, string) {
+	candidates := ctx.Engine.friendlyUnits(ctx.PlayerID, false, func(card *CardInstance) bool {
+		return card != nil && card.Card != nil && card.Card.IsCompanion() && !card.IsHorizontal
+	})
+	return candidates, "没有可选的竖置伙伴"
 }

@@ -39,7 +39,7 @@ async def exercise(browser):
     api("/api/test-room/elements", dict(room_id=room, player=owner, mode="set", elements={"无": 10}))
     await add(room, owner, "2011001", "hand")
     await defender.locator('.hand-card[data-card-number="2011001"]').click()
-    await defender.get_by_role("menuitem", name="使用 / 装备", exact=True).click()
+    await defender.locator('[data-placing-equipment]').click()
     await payment(defender)
     await commit(defender)
     await defender.locator(".pending-card-name", has_text="雷击").click()
@@ -48,8 +48,7 @@ async def exercise(browser):
     host = staff((await state(defender))["you"])
     bound = host["bound_skills"][0]
     assert bound["number"] == "3321002"
-    await defender.locator(f'[data-slot-lane="my-equipment"] [data-instance-id="{host["instance_id"]}"] .slot-img').click()
-    await defender.get_by_role("menuitem", name="放大查看", exact=True).click()
+    await defender.locator(f'[data-slot-lane="my-equipment"] [data-instance-id="{host["instance_id"]}"] .slot-img').click(button="right")
     detail = defender.get_by_role("dialog", name="大法师之杖")
     await detail.get_by_role("button", name="雷击", exact=True).wait_for()
     await detail.locator(".close-btn").click()
@@ -126,7 +125,6 @@ async def exercise(browser):
         await button("完成强化 → 透支").click()
         await hero.click()
         await expect_draft(hand=True, boost=bound_id, overexert=True)
-        await button("核对付款 →").click()
         assert await submit.is_enabled()
         assert await defender.locator("#hand").bounding_box() == dock
         assert not await defender.locator(".context-menu").count()
@@ -147,7 +145,7 @@ async def exercise(browser):
     assert await original.get_attribute("data-defense-role") == "主防"
     await scroll.click()
     await expect_draft(skill=True, boost=scroll_id)
-    await button("4 · 付款").click()
+    await button("3 · 透支").click()
     assert await submit.is_enabled()
     await defender.screenshot(path=str(OUT / "bound-payment-1440.png"), animations="disabled")
     await button("1 · 主防").click()
@@ -186,10 +184,10 @@ async def exercise(browser):
     await check_unspent()
     assert (await state(defender))["you"]["hero"]["current_life"] < you["hero"]["current_life"]
     await end_turn(attacker, defender)
-    await defender.locator(".my-board .unit-img").first.click()
-    await defender.locator(".context-menu").wait_for()
+    await defender.locator(".my-board .unit-img").first.click(button="right")
+    await defender.locator(".card-detail-modal").wait_for()
     assert not errors, errors
-    print("PASS bound skill and scroll exchange, automatic and manual reconnect, no-defense cost and restored menus", room, flush=True)
+    print("PASS bound skill and scroll exchange, automatic and manual reconnect, no-defense cost and restored card details", room, flush=True)
 
 
 async def run():

@@ -70,7 +70,7 @@
       <p>{{ journey.prologue }}</p>
       <p v-if="journey.departure">{{ journey.departure }}</p>
       <journey-power v-if="journey.power" :power="journey.power">
-        <button type="button" class="plain" data-hero-info @click="inspect(deck.hero)">人物详情　›</button>
+        <button type="button" class="plain" data-hero-info @click="inspect(deck.hero)" @contextmenu.prevent.stop="inspect(deck.hero)">人物详情　›</button>
       </journey-power>
       <fieldset v-if="book.wins" class="difficulty" :disabled="busy">
         <legend>挑战难度</legend>
@@ -140,7 +140,7 @@
       </div>
     </article>
     <footer class="party">
-      <button class="portrait" @click="inspect(s.hero)">
+      <button class="portrait" @click="inspect(s.hero)" @contextmenu.prevent.stop="inspect(s.hero)">
         <illustration :number="s.hero"></illustration>
         <span>{{ journey.heroName }}<small>{{ journey.heroTitle }}</small></span>
       </button>
@@ -171,7 +171,7 @@
             <span v-for="(label,kind) in {main:'主卡',skills:'技能'}" :key="kind">
               <b>{{ label }}</b>
               <span class="pack-names">
-                <span v-for="row in packList(id,kind)" :key="row.number">{{ cards[row.number].name }}{{ row.count>1?' ×'+row.count:'' }}</span>
+                <span v-for="row in packList(id,kind)" @contextmenu.prevent.stop="inspect(row.number)" :key="row.number">{{ cards[row.number].name }}{{ row.count>1?' ×'+row.count:'' }}</span>
               </span>
             </span>
           </span>
@@ -280,8 +280,8 @@
         <journey-power v-if="journey.power" :power="journey.power" :aided="s?.lamp==='aid'"></journey-power>
         <p v-else>{{ journey.mechanic }}</p>
         <p v-if="ready">
-          <button class="mini-btn" v-if="deck" @click="inspect(deck.hero)">{{ journey.heroName }}</button>
-          <button class="mini-btn" @click="inspect('3501001')" v-if="river&&cards['3501001']">团结的希望</button>
+          <button class="mini-btn" v-if="deck" @click="inspect(deck.hero)" @contextmenu.prevent.stop="inspect(deck.hero)">{{ journey.heroName }}</button>
+          <button class="mini-btn" @click="inspect('3501001')" @contextmenu.prevent.stop="inspect('3501001')" v-if="river&&cards['3501001']">团结的希望</button>
         </p>
       </template>
       <template v-else>
@@ -330,7 +330,7 @@
             </div>
           </div>
           <nav class="tactic-cards" aria-label="查阅敌方卡牌">
-            <button v-for="num in nodes[chart].cards" :key="num" @click="inspect(num)" :data-adventure-card="num">
+            <button v-for="num in nodes[chart].cards" :key="num" @click="inspect(num)" @contextmenu.prevent.stop="inspect(num)" :data-adventure-card="num">
               <illustration :number="num"></illustration>{{ cards[num].name }}　›
             </button>
           </nav>
@@ -351,7 +351,7 @@
         <p v-if="shownRelic" class="relic-rule">{{ shownRelic.text }}</p>
         <p v-else class="pack-note">{{ claiming ? '本次可得 4 张主卡与 2 张技能' : '候选牌池 · 每包抽取 4 张主卡与 2 张技能' }}　·　◆ 必得</p>
         <div v-if="shownPack" class="pack-spread" :class="{pool:!claiming}">
-          <button v-for="(num,i) in packCards" :key="i" @click="inspect(num)" :data-adventure-card="num">
+          <button v-for="(num,i) in packCards" :key="i" @click="inspect(num)" @contextmenu.prevent.stop="inspect(num)" :data-adventure-card="num">
             <img :src="image(cards[num])" alt="" @error="imageError">
             <span>{{ shownPack.guaranteed.includes(num)?'◆ ':'' }}{{ cards[num].name }}</span>
             <small>{{ cardLine(num) }}</small>
@@ -465,7 +465,7 @@
   <dialog id="camp" aria-label="牌组整备" @cancel.prevent="closeCamp">
     <template v-if="team && deck">
       <header><h2>{{ editable?'牌组整备':phase==='intro'?'初始牌组':'旅途牌组' }}</h2>
-        <button class="mini-btn" @click="inspect(deck.hero)">{{ journey.heroName }}</button>
+        <button class="mini-btn" @click="inspect(deck.hero)" @contextmenu.prevent.stop="inspect(deck.hero)">{{ journey.heroName }}</button>
         <button @click="closeCamp" aria-label="关闭">×</button></header>
       <div class="dialog-body">
         <aside class="saddle">
@@ -475,7 +475,7 @@
             <h4>{{ journey.heroName }} · {{ journey.heroTitle }}</h4>
             <p>生命 {{ cards[deck.hero].life }}　负载 {{ cost(cards[deck.hero].elements_gain) }}</p>
             <p v-if="river" class="caption">蕾曦娅入场时，将技能池中的「希望呼唤」替换为「团结的希望」。</p>
-            <button v-else class="plain" @click="inspect(deck.hero)">旅程能力 · {{ journey.power?.name }}　›</button>
+            <button v-else class="plain" @click="inspect(deck.hero)" @contextmenu.prevent.stop="inspect(deck.hero)">旅程能力 · {{ journey.power?.name }}　›</button>
           </div>
           <nav v-else class="tabs" aria-label="筛选行囊">
             <button v-for="(label,kind) in {all:'全部',main:'主卡',skills:'技能'}" :key="kind"
@@ -483,7 +483,7 @@
           </nav>
           <p class="caption" v-if="team.bag.length&&!sortedBag.length">暂无{{ bagFilter==='main'?'主卡':'技能' }}</p>
           <div class="deck-line" :class="{selected:incoming===row.number}" v-for="row in sortedBag" :key="row.number">
-            <button class="card-name" @click="inspect(row.number)" :data-adventure-card="row.number">
+            <button class="card-name" @click="inspect(row.number)" @contextmenu.prevent.stop="inspect(row.number)" :data-adventure-card="row.number">
               <illustration :number="row.number"></illustration>
               <span>{{ cards[row.number].name }}<small>{{ cardLine(row.number) }}</small></span>
               <small>×{{ row.count }}</small>
@@ -504,13 +504,13 @@
             <button :aria-pressed="zone==='skills'" @click="setZone('skills')">技能池 · {{ team.skills.length }}</button>
           </nav>
           <div class="roster-instruction" v-if="incoming">
-            <button class="plain" @click="inspect(incoming)">换入「{{ cards[incoming].name }}」</button>
+            <button class="plain" @click="inspect(incoming)" @contextmenu.prevent.stop="inspect(incoming)">换入「{{ cards[incoming].name }}」</button>
             <span>选择换下的牌</span>
             <button class="plain" @click="clearChoice">取消</button>
           </div>
           <div class="roster-cards" :class="{choosing:!!incoming}">
             <div class="deck-line" :class="{equipped:added.includes(row.number)}" v-for="row in groups(team[zone])" :key="row.number">
-              <button class="card-name" @click="inspect(row.number)" :data-adventure-card="row.number">
+              <button class="card-name" @click="inspect(row.number)" @contextmenu.prevent.stop="inspect(row.number)" :data-adventure-card="row.number">
                 <illustration :number="row.number"></illustration>
                 <span>{{ cards[row.number].name }}<small>{{ cardLine(row.number) }}</small></span>
                 <small>×{{ row.count }}</small>

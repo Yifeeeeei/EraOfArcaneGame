@@ -27,7 +27,7 @@ func (Card4411001Whitebeard) OnBeforeDraw(ctx *EffectContext) error {
 		if len(selected) == 0 {
 			return
 		}
-		if ctx.Engine.searchDeckToHand(ctx.PlayerID, selected[0]) {
+		if ctx.Engine.searchDeckToHand(ctx.PlayerID, selected[0], ctx.Source) {
 			ps := ctx.Engine.State.Players[ctx.PlayerID]
 			ps.SkipNextDraw = true
 			ps.drewAtTurnStart = true

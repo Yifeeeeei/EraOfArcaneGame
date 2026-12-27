@@ -42,7 +42,7 @@ func (Card4511002Ailimer) HasActiveUltimate(card *CardInstance) bool {
 }
 
 func (Card4511002Ailimer) OnUltimate(ctx *EffectContext) error {
-	candidates := ctx.Engine.nonHeroFieldCardCandidates(ctx.PlayerID)
+	candidates, _ := (Card4511002Ailimer{}).activationChoices(ctx)
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -52,4 +52,9 @@ func (Card4511002Ailimer) OnUltimate(ctx *EffectContext) error {
 		}
 	})
 	return nil
+}
+
+func (Card4511002Ailimer) activationChoices(ctx *EffectContext) ([]map[string]any, string) {
+	candidates := ctx.Engine.nonHeroFieldCardCandidates(ctx.PlayerID)
+	return candidates, "没有可移除的非人物牌"
 }

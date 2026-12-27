@@ -1,0 +1,186 @@
+/* The top corners are values. The action row is independent of them,
+   so choosing a target or spending a card never shifts its load. */
+.board-commands {
+    position:absolute;
+    inset:0;
+    z-index:6;
+    container:commands / size;
+    pointer-events:none;
+}
+.field-reserve {
+    position:absolute;
+    inset:0 0 auto auto;
+    display:flex;
+    align-items:center;
+    flex-wrap:wrap;
+    justify-content:flex-end;
+    gap:2px 6px;
+    padding:4px 5px 5px 12px;
+    max-width:calc(100% - 50px);
+    background:linear-gradient(-110deg,#080705f5 2%,#100e0bd9 66%,transparent);
+    color:#fff2cf;
+    text-shadow:0 1px 3px #000,0 0 2px #000;
+}
+.field-load {display:inline-flex;align-items:center;gap:2px}
+.field-load img {width:16px;height:16px;display:block;filter:drop-shadow(0 1px 1px #000)}
+.board-commands .load-total {display:none}
+.board-grid .unit-cell .unit-overlay:has(.unit-atk) {
+    left:43px;
+    right:auto;
+    top:4px;
+}
+.board-grid .unit-cell .status-badges,
+.board-grid .unit-cell .unit-overlay:has(.unit-atk) + .status-badges {
+    left:4px;
+    top:25px;
+    max-width:calc(100% - 10px);
+}
+.board-grid .unit-cell:has(.unit-atk) .field-reserve {max-width:calc(100% - 86px)}
+.slot .field-reserve {max-width:100%;padding:3px 3px 4px 6px;gap:2px 4px}
+.slots .slot:has(.field-reserve) .status-badges {top:23px}
+.field-controls {
+    position:absolute;
+    right:4px;
+    bottom:18px;
+    display:flex;
+    gap:3px;
+    align-items:center;
+    max-width:calc(100% - 8px);
+}
+.field-controls .field-command {
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    pointer-events:auto;
+    cursor:pointer;
+    white-space:nowrap;
+    min-width:0;
+    height:clamp(18px,22cqh,25px);
+    padding:0 7px;
+    border:1px solid #b89b65c2;
+    background:linear-gradient(#342a1bef,#14110ef5);
+    box-shadow:0 1px 4px #0008;
+    color:#ffdfa2;
+    text-shadow:0 1px 2px #080605;
+    font:600 11px/1.2 var(--font-display);
+}
+.field-controls [data-command="ultimate"] {color:#ffd498;border-color:#e5ae61;background:linear-gradient(#5c301af5,#2f150df7)}
+.field-controls .field-command[aria-disabled="true"] {
+    cursor:help;
+    color:#b8afa0;
+    background:#12110feb;
+    border-color:#726955;
+    box-shadow:none;
+}
+.field-controls .field-command[aria-disabled="false"]:is(:hover,:focus-visible) {
+    background:linear-gradient(#ffe6ac,#d7ac6d);
+    color:#1b130a;
+    border-color:#fff0c7;
+    text-shadow:none;
+}
+.field-controls .field-command:focus-visible {outline:2px solid #fff2bb;outline-offset:1px}
+.slot .field-controls {
+    left:2px;
+    right:2px;
+    bottom:18px;
+    max-width:none;
+    justify-content:center;
+    gap:2px;
+}
+.slot .field-command {padding-inline:3px}
+.slot:has(.slot-combat-stats) .field-controls {bottom:33px}
+@container commands (max-width:205px) {
+    .field-controls .field-command {padding-inline:3px;font-size:10px}
+    .field-reserve {gap:2px 4px;padding:3px 3px 4px 7px}
+    .field-load {gap:1px}
+    .field-load img {width:14px;height:14px}
+    .many-elements .field-load {display:none}
+    .many-elements .load-total {display:inline}
+}
+@container commands (max-width:120px) {
+    .field-load img {width:13px;height:13px}
+    .field-reserve {gap:1px 2px;padding-inline:4px 2px}
+}
+@container commands (max-width:56px) {
+    .field-controls .field-command {padding-inline:1px}
+}
+@container commands (max-height:76px) {
+    .unit-cell .field-controls {bottom:15px}
+    .field-controls .field-command {height:16px}
+}
+/* Keep both corners on the same type scale, including the compact load total. */
+.board-grid .unit-cell .unit-life-badge,.team-unit .unit-life-badge,.field-reserve {
+    font:700 12px/14px var(--font-display);
+    font-variant-numeric:lining-nums tabular-nums;
+}
+@media (min-width:1351px) {
+    .board-grid .unit-cell :is(.unit-life-badge,.field-reserve) {
+        font-size:14px;
+        line-height:16px;
+        padding-top:4px;
+    }
+}
+.board-grid .unit-cell .unit-life-badge,.team-unit .unit-life-badge {
+    top:0;
+    left:0;
+    right:auto;
+    border:0;
+    border-radius:0;
+    padding:4px 12px 5px 5px;
+    gap:2px;
+    background:linear-gradient(110deg,#080705f5 2%,#100e0bd9 66%,transparent);
+    text-shadow:0 1px 3px #000,0 0 2px #000;
+    color:#fff2cf;
+}
+.board-grid .unit-cell .unit-life-badge svg {
+    width:16px;
+    height:16px;
+    filter:drop-shadow(0 1px 1px #000);
+}
+.board-grid .unit-cell .unit-atk {
+    border:0;
+    padding:0 4px;
+    line-height:16px;
+    background:#151007db;
+}
+.my-board [data-slot-lane="my-skills"] .field-controls {top:2px;bottom:auto}
+.my-board [data-slot-lane="my-skills"] .slot:has(.field-controls) .status-badges {top:28px}
+@media (max-width:1350px) {
+    .board-grid .unit-cell .unit-life-badge {padding:3px 7px 4px 4px}
+    .board-grid .unit-cell .field-reserve {padding-top:3px}
+    .board-grid .unit-cell .unit-life-badge svg {width:14px;height:14px}
+}
+.team-unit .unit-life-badge {padding:2px 6px 2px 3px}
+.team-unit .team-unit-attack {left:30px;right:auto;top:2px}
+.team-unit .field-reserve {padding:2px 3px;max-width:calc(100% - 28px)}
+.team-unit:has(.team-unit-attack) .field-reserve {max-width:calc(100% - 52px)}
+.team-unit .status-badges,.team-unit:has(.team-unit-attack) .status-badges {top:19px;max-width:calc(100% - 4px)}
+.team-slot .board-commands {position:static;container:none}
+.team-slot .field-reserve {position:static;flex-wrap:nowrap;padding:0;background:none;font-size:11px;line-height:12px}
+.team-slot .field-load img {width:11px;height:11px}
+.team-slot .many-elements .field-load {display:none}
+.team-slot .many-elements .load-total {display:inline}
+/* The aura is a steady reflected light behind the name, never a target outline. */
+:is(.slot,.unit-cell):has(> .board-commands.has-aura) > :is(.board-card-label,.slot-card-name) {
+    color:#ffedb2;
+    background:radial-gradient(ellipse at bottom,#7d5521ab,transparent 72%),
+        linear-gradient(transparent,#191208e8 56%,#140f08);
+}
+:is(.slot,.unit-cell):has(> .board-commands.has-aura) > :is(.board-card-label,.slot-card-name)::before {
+    content:"✧";
+    margin-right:2px;
+    color:#ffe08f;
+    text-shadow:0 0 4px #f7ae3b,0 0 10px #dda94c;
+}
+@media (max-width:820px), (max-width:1099px) and (pointer:coarse) {
+    .board-grid .unit-cell .unit-overlay:has(.unit-atk) {left:34px;top:2px}
+    .board-grid .unit-cell:has(.unit-atk) .field-reserve {max-width:calc(100% - 62px)}
+    .board-grid .unit-cell .status-badges,
+    .board-grid .unit-cell .unit-overlay:has(.unit-atk) + .status-badges {top:20px;left:1px}
+    .field-reserve {padding:2px;max-width:calc(100% - 32px)}
+    .board-grid .unit-cell :is(.unit-life-badge,.field-reserve) {padding-top:2px}
+    .slot .field-reserve {font-size:11px;line-height:12px}
+    .field-load img {width:12px;height:12px}
+}
+
+.detail-actions:empty {display:none}

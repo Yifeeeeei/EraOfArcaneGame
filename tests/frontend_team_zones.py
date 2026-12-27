@@ -68,10 +68,10 @@ async def check(browser):
 
     api('/api/test-room/elements', dict(room_id=room,player=actor,mode='set',elements={'暗':30,'无':30}))
     await add(room, actor, '3601101', 'skill_slot')
-    await a.locator('.my-board .team-slot', has_text='鲜血盛宴').click()
-    await a.get_by_role('menuitem',name='绑定',exact=True).click()
+    await a.locator('.my-board .team-slot', has_text='鲜血盛宴').click(button="right")
+    await a.locator('.detail-actions').get_by_role('button',name='绑定',exact=True).click()
     await commit(a)
-    await a.locator('.pending-candidates .pending-card').first.click()
+    await a.locator('.my-board .team-unit [data-pick]').click()
     await a.get_by_role('button', name='确认选择', exact=True).click()
     await payment(a)
     await commit(a)
@@ -82,6 +82,8 @@ async def check(browser):
         assert '绑定于' in await page.locator(bound).get_attribute('title')
         if page is not a:
             await page.locator(bound).click()
+            assert not await page.locator('.card-detail-modal').count()
+            await page.locator(bound).click(button="right")
             await page.locator('.card-detail-modal').wait_for()
             assert not await page.locator('.card-detail-modal .detail-actions').count()
             await page.keyboard.press('Escape')
@@ -113,8 +115,8 @@ async def check(browser):
                 return r.bottom <= box.bottom && r.top >= box.top;
             });
         }""")
-        await a.locator(bound).click()
-        await a.get_by_role('menuitem',name='施放',exact=True).wait_for()
+        await a.locator(bound).click(button="right")
+        await a.locator('.detail-actions').get_by_role('button',name='施放',exact=True).wait_for()
         await a.keyboard.press('Escape')
     await a.locator('.my-board button.deck').click()
     await a.locator('.pile-modal').wait_for()

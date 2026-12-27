@@ -52,6 +52,15 @@ func (e *Engine) unitCandidates(seat int, side string, includeHero bool, predica
 	return candidates
 }
 
+func (e *Engine) companionsInRange(id int, pierce bool, filter func(*CardInstance) bool) []map[string]any {
+	valid := func(c *CardInstance) bool {
+		return c.Card.IsCompanion() && c.Position != nil && (filter == nil || filter(c))
+	}
+	return append(e.alliedUnits(id, false, valid), e.enemyUnits(id, false, func(c *CardInstance) bool {
+		return valid(c) && e.isInSpellRangeOn(id, c.OwnerID, c.Position.Col, c.Position.Row, pierce)
+	})...)
+}
+
 func (e *Engine) enemyUnits(playerID int, includeHero bool, predicate func(*CardInstance) bool) []map[string]any {
 	candidates := make([]map[string]any, 0)
 	for _, seat := range e.enemySeats(playerID) {
@@ -282,15 +291,15 @@ func (e *Engine) findEnemySkill(playerID int, id string) *CardInstance {
 	return nil
 }
 
-func (e *Engine) searchDeckToHand(playerID int, instanceID string) bool {
-	return e.searchDeckCardToHand(playerID, instanceID) != nil
+func (e *Engine) searchDeckToHand(playerID int, instanceID string, source ...*CardInstance) bool {
+	return e.searchDeckCardToHand(playerID, instanceID, source...) != nil
 }
 
-func (e *Engine) searchDeckCardToHand(playerID int, instanceID string) *CardInstance {
-	return e.searchDeckCardToHandThen(playerID, instanceID, nil)
+func (e *Engine) searchDeckCardToHand(playerID int, instanceID string, source ...*CardInstance) *CardInstance {
+	return e.searchDeckCardToHandThen(playerID, instanceID, nil, source...)
 }
 
-func (e *Engine) searchDeckCardToHandThen(playerID int, instanceID string, afterSearch func(*CardInstance)) *CardInstance {
+func (e *Engine) searchDeckCardToHandThen(playerID int, instanceID string, afterSearch func(*CardInstance), source ...*CardInstance) *CardInstance {
 	ps := e.State.Players[playerID]
 	for i, card := range ps.Deck {
 		if card != nil && card.InstanceID == instanceID && canFlipOrSearchCard(card) {
@@ -301,7 +310,7 @@ func (e *Engine) searchDeckCardToHandThen(playerID int, instanceID string, after
 				if afterSearch != nil {
 					afterSearch(card)
 				}
-			})
+			}, source...)
 			return card
 		}
 	}

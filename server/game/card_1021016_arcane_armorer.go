@@ -19,7 +19,7 @@ func (Card1021016ArcaneArmorer) OnEnter(ctx *EffectContext) error {
 		candidates, 1, 1,
 		func(selected []string) {
 			if len(selected) > 0 {
-				ctx.Engine.searchDeckToHand(ctx.PlayerID, selected[0])
+				ctx.Engine.searchDeckToHand(ctx.PlayerID, selected[0], ctx.Source)
 			}
 		})
 	return nil

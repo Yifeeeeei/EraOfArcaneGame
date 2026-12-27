@@ -146,6 +146,7 @@
               v-for="card in pageCards"
               :key="card.number"
               class="catalog-card"
+              @contextmenu.prevent.stop="fullCard=card"
               :class="{selected:selected?.number===card.number}"
               :data-card-number="card.number"
             >
@@ -242,6 +243,7 @@
               v-for="row in draftRows"
               :key="row.number"
               class="draft-row"
+              @contextmenu.prevent.stop="fullCard=row.card"
             >
               <button
                 class="draft-row-name"
@@ -300,6 +302,7 @@
           ×</button
         ><button
           class="inspector-full-image"
+          @contextmenu.prevent.stop="fullCard=selected"
           @click="fullCard=selected"
           :aria-label="'放大 '+selected.name"
         >

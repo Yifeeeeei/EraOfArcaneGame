@@ -312,9 +312,7 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 	resolveCastAfterTap := func() {
 		e.commitSpellSacrifices(playerID, sacrifices)
 		e.runResolution("cast after sacrifice", func() {
-			e.applyCoralBellyFirstSpellAttackBonus(playerID, skill)
-			powerTargets := append([]SpellTarget{target}, extraTargets...)
-			totalPower, powerSources, powerBonuses := e.commitAttackSpellPower(playerID, skill, boostSources, powerTargets...)
+			spell := e.commitAttackSpell(playerID, skill, target, boostSources, extraTargets)
 			if len(extraTargets) > 0 {
 				e.consumeNextDriveSpellExtraTarget(ps, skill)
 			} else if consumeNextExtraTargetModifier {
@@ -330,20 +328,17 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 				"attacker":    playerID,
 				"purpose":     string(skillPurposeAttack),
 				"skill":       cardToInfo(skill),
-				"target":      target,
-				"power":       totalPower,
+				"target":      spell.Target,
+				"power":       spell.TotalPower,
 				"boost_count": len(boostSources),
 				"is_sorcery":  isSorcery,
 			}
 			if handSource != nil {
 				spellCastData["spell_scroll"] = true
 			}
-			spell := &SpellCast{AttackerID: playerID, Skill: skill, Target: target,
-				TotalPower: totalPower, PowerSources: powerSources, BoostSkills: boostSources, ExtraTargets: extraTargets,
-				attackPowerBonuses: powerBonuses}
 			if !isSorcery {
 				spellCastData["affected_positions"] = e.pendingSpellAffectedPositions(spell)
-				spellCastData["power_sources"] = powerSources
+				spellCastData["power_sources"] = spell.PowerSources
 			}
 			e.emit(GameEvent{
 				Type:   "spell_cast",
@@ -379,6 +374,21 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 	}
 	e.resolveSpellTapCosts(playerID, tapCosts, continueCast)
 	return nil
+}
+
+// Lock the declared shape before spending one-use modifiers. The cells and
+// occupants are still resolved on the live board when the spell hits.
+func (e *Engine) commitAttackSpell(playerID int, skill *CardInstance, target SpellTarget, boosts []*CardInstance, extras []SpellTarget) *SpellCast {
+	e.applyCoralBellyFirstSpellAttackBonus(playerID, skill)
+	if isCombatSpellCard(skill.Card) {
+		target.Area = e.spellAreaForTarget(skill, target)
+	}
+	targets := append([]SpellTarget{target}, extras...)
+	power, sources, bonuses := e.commitAttackSpellPower(playerID, skill, boosts, targets...)
+	return &SpellCast{
+		AttackerID: playerID, Skill: skill, Target: target, BoostSkills: boosts, ExtraTargets: extras,
+		TotalPower: power, PowerSources: sources, attackPowerBonuses: bonuses,
+	}
 }
 
 // A missed attack can waive the cooldown it actually incurred, without
@@ -425,8 +435,7 @@ func (e *Engine) startFreeSpellCastNoBoost(playerID int, skill *CardInstance, ta
 	skill = spellBeforeMastery(skill)
 	e.advanceMasteryForUsedSkills(playerID, skill)
 
-	e.applyCoralBellyFirstSpellAttackBonus(playerID, skill)
-	totalPower, powerSources, powerBonuses := e.commitAttackSpellPower(playerID, skill, nil, target)
+	spell := e.commitAttackSpell(playerID, skill, target, nil, nil)
 
 	isSorcery := isSorcerySkill(skill.Card)
 	e.recordSpellCast(playerID, skill)
@@ -436,8 +445,8 @@ func (e *Engine) startFreeSpellCastNoBoost(playerID int, skill *CardInstance, ta
 		"attacker":    playerID,
 		"purpose":     string(skillPurposeAttack),
 		"skill":       cardToInfo(skill),
-		"target":      target,
-		"power":       totalPower,
+		"target":      spell.Target,
+		"power":       spell.TotalPower,
 		"boost_count": 0,
 		"is_sorcery":  isSorcery,
 		"free_cast":   true,
@@ -445,8 +454,6 @@ func (e *Engine) startFreeSpellCastNoBoost(playerID int, skill *CardInstance, ta
 	for key, value := range extraData {
 		spellCastData[key] = value
 	}
-	spell := &SpellCast{AttackerID: playerID, Skill: skill, Target: target,
-		TotalPower: totalPower, PowerSources: powerSources, attackPowerBonuses: powerBonuses}
 	if !isSorcery {
 		spellCastData["affected_positions"] = e.pendingSpellAffectedPositions(spell)
 	}

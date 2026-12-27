@@ -129,17 +129,20 @@ async def battle(browser):
         await heard(page, 'air-cast')
     skill = next(c for c in (await state(b))['you']['skills'] if c and c['number'] == '3321002')
     await b.locator(f'[data-defense-card="{skill["instance_id"]}"]:visible').first.click()
-    await b.get_by_role('button', name='4 · 付款', exact=True).click()
+    await b.get_by_role('button', name='3 · 透支', exact=True).click()
     await b.locator('[data-defense-action="submit"]').click()
     for page in pages:
         await heard(page, 'block')
         ids = await page.evaluate('sounds.map(s => s.id)')
         assert ids.count('prompt') == int(page is b) and ids.count('block') == 1 and 'air-hit' not in ids, ids
     await add(room, actor, '3611101', 'skill_slot')
+    await a.locator('.my-board .slot', has_text='红月').click(button='right')
+    await a.get_by_role('dialog', name='红月', exact=True).wait_for()
+    await a.keyboard.press('Escape')
+    for page in pages:
+        assert not await page.evaluate('sounds.some(s => s.id === "legend-moon" || s.id === "garden")')
     await select_cast(a, '红月')
-    await a.get_by_role('button', name='准备施放', exact=True).click()
     await payment(a)
-    await commit(a)
     for page in pages:
         await heard(page, 'legend-moon')
         await heard(page, 'garden')

@@ -158,7 +158,7 @@ func searchDeckToHandByPredicateWithResult(ctx *EffectContext, actionType string
 	ctx.Engine.SetPendingAction(ctx.PlayerID, actionType, prompt, candidates, 1, 1,
 		func(selected []string) {
 			if len(selected) > 0 {
-				ctx.Engine.searchDeckCardToHandThen(ctx.PlayerID, selected[0], afterSearch)
+				ctx.Engine.searchDeckCardToHandThen(ctx.PlayerID, selected[0], afterSearch, ctx.Source)
 			}
 		})
 }

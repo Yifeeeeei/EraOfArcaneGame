@@ -62,10 +62,13 @@ func (e *Engine) handleMulligan(playerID int, action ActionMessage) error {
 }
 
 // startGame begins the actual game
-func (e *Engine) startGame() {
+func (e *Engine) startGame() { e.startGameAt(1) }
+
+// Authored openings must use the same round for triggers, events and state.
+func (e *Engine) startGameAt(round int) {
 	e.State.CurrentTurn = e.State.FirstPlayer
-	e.State.TurnNumber = 1
-	e.State.IsFirstTurn = true
+	e.State.TurnNumber = round
+	e.State.IsFirstTurn = round == 1
 
 	e.emit(GameEvent{
 		Type:   "game_start",

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright
 
-from frontend_match import add, api, commit, payment, select_cast, start, state
+from frontend_match import add, api, commit, confirm_card_action, payment, select_cast, start, state
 
 
 async def exercise(browser):
@@ -53,6 +53,8 @@ async def exercise(browser):
 
     submit = defender.locator('[data-defense-action="submit"]')
     cost = defender.locator('[data-defense-summary="cost"] strong').first
+    async def charges():
+        return await cost.locator('.cost-pip').evaluate_all('nodes => nodes.map(n=>n.title)')
     power = defender.locator('[data-defense-summary="power"] strong').first
     await verify()
     await card(skill).click()
@@ -60,51 +62,58 @@ async def exercise(browser):
     assert await card(skill).get_attribute("data-defense-role") == "主防"
     await card(skill).click()
     await verify(skill)
-    skill_cost = await cost.inner_text()
+    skill_cost = await charges()
     await card(scroll).focus()
     await defender.keyboard.press("Enter")
     await verify(skill, scroll)
     assert await card(scroll).get_attribute("data-defense-role") == "强化"
+    assert await card(scroll).locator(".fan-face .hand-spell-role").inner_text() == "防御强化"
+    assert not await card(scroll).locator(".card-confirm").count()
     assert await power.inner_text() == "8"
-    combined = await cost.inner_text()
+    combined = await charges()
     assert all(token in combined for token in ("大气1", "奥术1", "火焰2")), combined
     await card(scroll).click()
     await verify(skill)
-    assert await cost.inner_text() == skill_cost
+    assert await charges() == skill_cost
     await card(scroll).click()
     await button("完成强化 → 透支").click()
     await card(hero).click()
     await verify(skill, scroll, hero)
-    await button("核对付款 →").click()
     await button("减少气").click()
     assert await submit.is_disabled()
     await button("1 · 主防").click()
     assert await card(scroll).get_attribute("aria-pressed") == "false"
     await card(scroll).click()
     await verify(scroll)
-    assert set((await cost.inner_text()).split()) == {"火焰2", "奥术1"}
+    assert await card(scroll).locator(".fan-face .hand-spell-role").inner_text() == "主防"
+    await card(scroll).click()
+    await verify()
+    assert not await card(scroll).locator(".hand-spell-role,.card-confirm").count()
+    await card(scroll).click()
+    await verify(scroll)
+    assert set(await charges()) == {"火焰2", "奥术1"}
     await card(skill).click()
     await verify(scroll, skill)
     assert await power.inner_text() == "8"
     await card(skill).click()
     await verify(scroll)
-    await button("4 · 付款").click()
+    await button("3 · 透支").click()
     assert await submit.is_enabled()
     await button("1 · 主防").click()
     await card(scroll).click()
     await verify()
     assert await power.inner_text() == "0"
-    assert await button("4 · 付款").is_disabled()
+    assert await button("3 · 透支").is_disabled()
     await card(skill).click()
     await card(scroll).click()
-    await button("取消本地选择").click()
+    await button("取消选择").click()
     await verify()
     assert (await state(defender))["revision"] == before["revision"]
     assert not await defender.evaluate('window.__sent.some(m => m.action === "defend")')
 
     await card(skill).click()
     await card(scroll).click()
-    await button("4 · 付款").click()
+    await button("3 · 透支").click()
     assert await submit.is_enabled()
     await submit.dblclick()
     await defender.wait_for_function('window.__arcaneDebug.gameState.value.phase === "main"')
@@ -138,9 +147,11 @@ async def exercise_multiple_boosts(browser):
     assert await attacker.locator('[data-attack-summary="main"]').inner_text() == "主攻 · 冰锥术"
     total = attacker.locator('[data-attack-summary="power"] strong')
     assert await total.inner_text() == "3"
-    assert not await attacker.locator(f'.my-board [data-instance-id="{spells["3221002"]}"] .boost-btn').count()
+    assert not await attacker.locator(f'.my-board [data-instance-id="{spells["3221002"]}"][data-can-boost]').count()
     boost = attacker.locator(f'.my-board [data-instance-id="{spells["3221003"]}"]')
-    await boost.locator(".boost-btn").click()
+    assert await boost.get_attribute("aria-pressed") == "false"
+    assert not await boost.locator("button").count()
+    await boost.click()
     assert "威5" in await boost.inner_text()
     assert await total.inner_text() == "8"
     await scroll.focus()
@@ -152,7 +163,7 @@ async def exercise_multiple_boosts(browser):
     await ledger.get_by_role("button", name="取消强化 火流星卷轴").click()
     assert await ledger.locator("button").count() == 1
     assert await total.inner_text() == "8"
-    assert await boost.locator(".boost-btn").get_attribute("aria-pressed") == "true"
+    assert await boost.get_attribute("aria-pressed") == "true"
     await scroll.focus()
     await attacker.locator(".fan-boost").click()
     assert await total.inner_text() == "13"
@@ -181,7 +192,7 @@ async def exercise_multiple_boosts(browser):
     assert await power.inner_text() == "9"
     await slot("3221103").click()  # 水镜壁 grants a shield only as a successful main
     assert await power.inner_text() == "13"
-    await defender.get_by_role("button", name="4 · 付款", exact=True).click()
+    await defender.get_by_role("button", name="3 · 透支", exact=True).click()
     await defender.locator('[data-defense-action="submit"]').click()
     await defender.wait_for_function('window.__arcaneDebug.gameState.value.phase === "main"')
     data = await defender.evaluate('window.__sent.filter(m => m.action === "defend").at(-1).data')
@@ -206,13 +217,12 @@ async def exercise_free_boost(browser):
         await add(room, actor, number, "skill_slot")
     api("/api/test-room/elements", dict(room_id=room, player=actor, mode="set", elements={"无": 2}))
     await attacker.wait_for_function('window.__arcaneDebug.gameState.value.you.elements["无"] === 2')
-    await attacker.locator('.hand-card[data-card-number="2021015"]').click()
-    await attacker.get_by_role("menuitem", name="使用 / 装备", exact=True).click()
+    await confirm_card_action(attacker.locator('.hand-card[data-card-number="2021015"]'), '使用')
     await payment(attacker)
     await commit(attacker)
     assert sum((await state(attacker))["you"]["elements"].values()) == 0
     await select_cast(attacker, "雷击")
-    await attacker.locator(".my-board .slot").filter(has_text="静电脉冲").locator(".boost-btn").click()
+    await attacker.locator(".my-board .slot").filter(has_text="静电脉冲").click()
     assert await attacker.locator('[data-attack-summary="power"] strong').inner_text() == "6"
     await attacker.locator(".opponent-board .unit-img").first.click()
     assert not await attacker.evaluate("window.__arcaneDebug.paymentRequest.value")
@@ -269,15 +279,18 @@ async def exercise_oracle_support(browser, companion, bonus, *, boost=False):
     await card.click()
     assert await card.get_attribute("data-defense-role") == ("强化" if boost else "主防")
     await defender.get_by_text("待选择支援", exact=True).first.wait_for()
-    await defender.get_by_role("button", name="4 · 付款", exact=True).click()
+    await defender.get_by_role("button", name="3 · 透支", exact=True).click()
     await defender.locator('[data-defense-action="submit"]').click()
     unit = before["units"][0][0]
-    support = defender.locator(".pending-card").filter(has_text=unit["name"])
+    support = defender.locator(f'.my-board .unit-cell[data-instance-id="{unit["instance_id"]}"] [data-pick]')
     await support.wait_for()
-    assert f"+{bonus} 威" in await support.inner_text()
+    assert not (await support.inner_text()).strip()
+    label = await support.get_attribute("aria-label")
+    assert unit["name"] in label and f"+{bonus} 威" in label
     assert (await state(defender))["you"]["elements"]["光"] == 30
     await support.click()
-    await defender.get_by_role("button", name="确认选择", exact=True).click()
+    assert f"+{bonus} 威" in await defender.locator("#decision").inner_text()
+    await defender.locator("#decision .choice-submit").click()
     await commit(defender)
     await defender.wait_for_function('window.__arcaneDebug.gameState.value.phase === "main"')
     you = (await state(defender))["you"]
@@ -285,6 +298,53 @@ async def exercise_oracle_support(browser, companion, bonus, *, boost=False):
     assert you["units"][0][0]["current_life"] == unit["current_life"]
     assert not errors, errors
     print("PASS Oracle Glory chose support before payment and blocked the attack", room, bonus, flush=True)
+    for page in pages:
+        await page.context.close()
+
+
+async def exercise_surplus_load(browser):
+    # Moonlight costs two light. A spare light is not another way to pay.
+    room, pages, errors = await start(browser)
+    actor = (await state(pages[0]))["current_turn"]
+    attacker, defender = pages[actor], pages[1 - actor]
+    await add(room, actor, "3121015", "skill_slot")
+    await add(room, 1 - actor, "3521013", "skill_slot")
+    await add(room, 1 - actor, "1521006", "unit", col=0, row=0)
+    await add(room, 1 - actor, "1521002", "unit", col=2, row=0)
+    api("/api/test-room/elements", dict(room_id=room, player=1-actor, mode="set", elements={"光": 0}))
+    api("/api/test-room/elements", dict(room_id=room, player=actor, mode="set", elements={"气": 1, "火": 1}))
+    await attacker.wait_for_function('window.__arcaneDebug.gameState.value.you.elements["火"] === 1')
+    await select_cast(attacker, "焚风")
+    await attacker.locator('.opponent-board .unit-cell[data-col="0"][data-row="0"]').click()
+    await payment(attacker)
+    await commit(attacker)
+    await defender.wait_for_function("window.__arcaneDebug.showDefenseWindow.value")
+    flower = defender.locator('.my-board .unit-cell[data-col="0"][data-row="0"]')
+    titan = defender.locator('.my-board .unit-cell[data-col="2"][data-row="0"]')
+    moon = defender.locator('.my-board .slot', has_text="月之辉")
+    submit = defender.locator('[data-defense-action="submit"]')
+    assert await titan.locator(".board-commands.has-aura").count() == 1
+    await moon.click()
+    await flower.click()
+    assert await submit.is_disabled()
+    assert not await defender.locator(".defense-payment").count()
+    await titan.click()
+    for step, available in enumerate((3, 2, 3)):
+        if step:
+            await flower.click()
+        assert await submit.is_enabled()
+        assert not await defender.locator(".defense-payment").count()
+        assert await defender.locator('[data-defense-summary="cost"] strong').last.locator(f'[title="光辉{available}"]').count()
+    await submit.click()
+    await defender.wait_for_function('window.__arcaneDebug.gameState.value.phase === "main"')
+    sent = await defender.evaluate('window.__sent.filter(m=>m.action==="defend")')
+    assert len(sent) == 1 and sent[0]["data"]["payment"] == {"光": 2}, sent
+    assert len(sent[0]["data"]["overexert_ids"]) == 2
+    you = (await state(defender))["you"]
+    assert not you["elements"].get("光", 0)
+    assert you["units"][0][0]["is_horizontal"] and you["units"][2][0]["is_horizontal"]
+    assert not errors, errors
+    print("PASS exact and surplus light pay two, shortage blocks, no unused load retained", room, flush=True)
     for page in pages:
         await page.context.close()
 
@@ -297,6 +357,7 @@ async def run():
         browser = await pw.chromium.launch(executable_path=exe)
         try:
             await exercise(browser)
+            await exercise_surplus_load(browser)
             await exercise_multiple_boosts(browser)
             await exercise_free_boost(browser)
             await exercise_oracle_support(browser, None, 0)

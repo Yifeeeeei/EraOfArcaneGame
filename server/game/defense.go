@@ -502,7 +502,7 @@ func (e *Engine) finishDefenseResult(playerID int, defenseSuccess bool) {
 				"target_player": e.targetBoard(spell.AttackerID, spell.Target),
 			},
 		})
-		if e.promptSpellMissOrCancelledCounters(spell.AttackerID, spell.Skill, spell.BoostSkills, spell.ExtraTargets, "defended") {
+		if e.promptSpellMissOrCancelledCounters(spell.AttackerID, spell.Skill, spell.Target, spell.BoostSkills, spell.ExtraTargets, "defended") {
 			return
 		}
 		e.removeStoredArchmageStaffSkillAfterUse(e.State.PendingSpell.AttackerID, e.State.PendingSpell.Skill)

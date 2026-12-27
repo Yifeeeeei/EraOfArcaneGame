@@ -3,8 +3,14 @@ from frontend_match import *
 async def stage(page,action,data):
  await page.evaluate('([action,data])=>window.__arcaneDebug.sendAction(action,data)',[action,data]); await commit(page)
 async def choose(page,index=0):
- await page.locator('.pending-card').nth(index).locator('.pending-card-name').click()
- await page.get_by_role('button',name='确认选择',exact=True).click()
+ if await page.locator('.pending-card').count():
+  await page.locator('.pending-card').nth(index).locator('.pending-card-name').click()
+  await page.get_by_role('button',name='确认选择',exact=True).click()
+ else:
+  candidate=(await state(page))['pending_action']['candidates'][index]
+  instance=candidate.get('source_instance_id') or candidate['instance_id']
+  await page.locator(f'#arena [data-instance-id="{instance}"] [data-pick]').click()
+  await page.locator('.choice-submit').click()
  await payment(page); await commit(page)
 async def run():
  from frontend_card_visibility import decision_views
@@ -56,7 +62,7 @@ async def run():
   assert (await state(b))['pending_action']['type']=='arcane_rune_skill'
   await choose(b)
   if (await state(b)).get('pending_action'):
-   await b.get_by_role('button',name='不选择 / 放弃发动',exact=True).click(); await commit(b)
+   await b.get_by_role('button',name='跳过',exact=True).click(); await commit(b)
   await b.wait_for_function('window.__arcaneDebug.showDefenseWindow.value')
   before=(await state(b))['revision']
   await b.get_by_role('button',name='选择响应牌',exact=True).click()
@@ -64,7 +70,6 @@ async def run():
    skill=next(c for c in (await state(b))['you']['skills'] if c and c['number']==number)
    await b.locator(f'[data-defense-card="{skill["instance_id"]}"][data-defense-status=eligible]:visible').first.click()
   await pick_skill('3221008')
-  await b.get_by_role('button',name='核对付款 →',exact=True).click()
   assert await b.locator('#hand').bounding_box()==dock
   await b.screenshot(path='agent-data/defense-steps/response-payment-1440.png')
   assert (await state(b))['revision']==before,'reaction click must not send immediately'
@@ -77,7 +82,6 @@ async def run():
    await pick_skill('3321002')
    await b.get_by_role('button',name='跳过强化 → 透支',exact=True).click()
    await b.locator('[data-defense-card="'+(await state(b))['you']['hero']['instance_id']+'"]:visible').first.click()
-   await b.get_by_role('button',name='核对付款 →',exact=True).click()
    await b.get_by_role('button',name='确认防御',exact=True).click()
    await payment(b); await commit(b)
   await a.wait_for_function('window.__arcaneDebug.gameState.value.phase === "main"')

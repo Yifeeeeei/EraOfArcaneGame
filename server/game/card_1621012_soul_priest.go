@@ -7,9 +7,7 @@ func (Card1621012SoulPriest) ID() string { return "1621012" }
 func (Card1621012SoulPriest) Name() string { return "灵魂祭司" }
 
 func (Card1621012SoulPriest) OnUltimate(ctx *EffectContext) error {
-	candidates := ctx.Engine.friendlyUnits(ctx.PlayerID, false, func(card *CardInstance) bool {
-		return card.Card.IsCompanion()
-	})
+	candidates, _ := (Card1621012SoulPriest{}).activationChoices(ctx)
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -27,4 +25,11 @@ func (Card1621012SoulPriest) OnUltimate(ctx *EffectContext) error {
 			}
 		})
 	return nil
+}
+
+func (Card1621012SoulPriest) activationChoices(ctx *EffectContext) ([]map[string]any, string) {
+	candidates := ctx.Engine.friendlyUnits(ctx.PlayerID, false, func(card *CardInstance) bool {
+		return card.Card.IsCompanion()
+	})
+	return candidates, "没有可献祭的伙伴"
 }

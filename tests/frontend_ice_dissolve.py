@@ -46,6 +46,14 @@ async def pending(page, kind):
     return (await state(page))['pending_action']
 
 
+async def show_list(page):
+    # The battle now prioritizes the field. Expand the list to verify the
+    # per-card cost and spell stats before testing an additional boost.
+    button = page.get_by_role('button', name='从列表选择', exact=True)
+    if await button.is_visible():
+        await button.click()
+
+
 async def choose(page, name, label):
     panel = page.locator('.pending-action-panel')
     revision = (await state(page))['revision']
@@ -78,7 +86,7 @@ async def battle(browser, extra_count, *, initial=False, defend=True):
     await select_cast(a, '火球术')
     if initial:
         ice = a.locator('.my-board .slot').filter(has=a.get_by_text('冰锥术', exact=True))
-        await ice.locator('.boost-btn').click()
+        await ice.click()
     await a.locator('.opponent-board .unit-cell[data-col="1"][data-row="1"]').click()
     await payment(a)
     await commit(a)
@@ -86,10 +94,10 @@ async def battle(browser, extra_count, *, initial=False, defend=True):
     await expect(incoming).to_contain_text(f'威力 {6 if initial else 3} · 攻击 1')
     await click(b, '选择响应牌')
     await pick_defense(b, '3221008')
-    await click(b, '核对付款 →')
     await click(b, '确认响应')
     if initial:
         await pending(b, 'ice_dissolve_power_source')
+        await show_list(b)
         await expect(b.locator('.pending-card-detail')).to_contain_text([
             '主法术 · 攻击 1 · 威力 3', '强化法术 · 攻击 1 · 威力 3',
         ])
@@ -113,7 +121,9 @@ async def battle(browser, extra_count, *, initial=False, defend=True):
         expected = {number for number, _, _ in unused[step:]}
         assert {c['number'] for c in choice['candidates']} == expected
         cost = {'水': '水纹', '气': '大气', '暗': '暗影'}[card[2]]
+        await show_list(a)
         option = panel.locator('.pending-card').filter(has_text=card[1])
+        await expect(option.locator('.cost-pip img')).to_have_count(1)
         await expect(option.locator('.pending-card-detail')).to_have_text(f'强化 +3 威 · 花费 {cost}1')
         if step == extra_count:
             await choose(a, None, '结束强化')
@@ -133,7 +143,6 @@ async def battle(browser, extra_count, *, initial=False, defend=True):
     if defend:
         await pick_defense(b, '3221004')
         await click(b, '跳过强化 → 透支')
-        await click(b, '核对付款 →')
         await expect(b.locator('[data-defense-summary="power"] strong')).to_have_text(['4', str(power)])
         await click(b, '确认防御')
     else:

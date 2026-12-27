@@ -75,12 +75,17 @@ func (Card2611002DemonContract) OnUseItem(ctx *EffectContext) error {
 }
 
 func (e *Engine) demonContractTargets(ps *PlayerState, sacrifice *CardInstance) []map[string]any {
-	return e.enemyUnits(ps.PlayerID, false, func(card *CardInstance) bool {
+	targets := e.enemyUnits(ps.PlayerID, false, func(card *CardInstance) bool {
 		return card.Card.IsCompanion() &&
 			card.Position != nil &&
 			e.isInSpellRangeOn(ps.PlayerID, card.OwnerID, card.Position.Col, card.Position.Row, false) &&
 			e.canPayCost(ps, demonContractExtraCost(sacrifice, card))
 	})
+	for _, c := range targets {
+		target := e.findUnitByInstanceID(c["instance_id"].(string))
+		c["preview_cost"] = demonContractExtraCost(sacrifice, target)
+	}
+	return targets
 }
 
 func resolveDemonContract(ctx *EffectContext, sacrifice *CardInstance, target *CardInstance) {

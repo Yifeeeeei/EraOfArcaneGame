@@ -264,6 +264,14 @@ func TestEverySupportedCardHasRunnablePrimaryAction(t *testing.T) {
 							NewCardInstance(cards.PlayableCardDB["3321006"], 0, engine.State.TurnNumber),
 						)
 					}
+					switch card.Number {
+					case "4011001":
+						ps.Hand = append(ps.Hand, NewCardInstance(cards.PlayableCardDB["1021002"], 0, 1))
+					case "4111101":
+						placeUnit(cards.PlayableCardDB["1121001"], 0, 0, 0, engine)
+					case "4211102":
+						engine.State.Players[1].Hero.Statuses[StatusFreeze] = 1
+					}
 					targetID := engine.State.Players[1].Hero.InstanceID
 					if card.Number == "4311003" && trigger.typ == TriggerUltimate {
 						placeUnit(cards.PlayableCardDB["1021001"], 0, 0, 0, engine)

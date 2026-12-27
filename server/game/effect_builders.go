@@ -319,7 +319,7 @@ func SearchDeckAndDraw(predicate func(*model.Card) bool) EffectHandler {
 	return func(ctx *EffectContext) error {
 		for _, c := range ctx.Engine.State.Players[ctx.PlayerID].Deck {
 			if canFlipOrSearchCard(c) && predicate(c.Card) {
-				ctx.Engine.searchDeckToHand(ctx.PlayerID, c.InstanceID)
+				ctx.Engine.searchDeckToHand(ctx.PlayerID, c.InstanceID, ctx.Source)
 				return nil
 			}
 		}

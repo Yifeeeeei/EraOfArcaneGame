@@ -29,7 +29,7 @@ async def exercise(browser):
     async def cast(name, board='opponent', boost=None):
         await select_cast(a, name)
         if boost:
-            await mine(boost).locator('.boost-btn').click()
+            await mine(boost).click()
             await expect(a.locator('.attack-power')).to_contain_text('主攻 4 ＋ 强化 3')
         await cell(board).click()
         await payment(a)
@@ -63,9 +63,13 @@ async def exercise(browser):
     await cast('歃血', boost='火球术')
     incoming = b.locator('.defense-incoming')
     await expect(incoming).to_contain_text('威力 7 · 攻击 2')
+    await expect(b.locator('.spell-sources')).to_contain_text('火球术')
+    for page in [a,b]:
+        await expect(page.locator('.slot[data-spell-role="主攻"]')).to_contain_text('歃血')
+        await expect(page.locator('.slot[data-spell-role="强化"]')).to_contain_text('火球术')
     for slot in (mine('歃血'), skill(b, 'opponent', '歃血')):
         await expect(slot.locator('.combat-stat')).to_have_text(['攻2', '威4'])
-    await incoming.click()
+    await incoming.click(button='right')
     await expect(b.locator('.card-detail-modal .combat-stat')).to_have_text(['攻击 2（+1）', '威力 4（+2）'])
     await b.locator('.card-detail-overlay').click(position={'x': 4, 'y': 4})
     await pass_defense()
@@ -79,7 +83,6 @@ async def exercise(browser):
     deer = (await state(a))['you']['units'][2][0]
     assert not deer['is_horizontal'] and not deer.get('used_this_turn')
     await cell('my', 2).locator('.unit-img').click()
-    await a.get_by_role('menuitem', name='消耗', exact=True).click()
     await commit(a)
     assert (await state(a))['you']['units'][2][0]['is_horizontal']
     await cast('自然回响')
@@ -104,17 +107,14 @@ async def exercise(browser):
     # Reset the spent spell via its own ability. The next-use bonus belongs to
     # this card, and must remain visible to both players even before selecting it.
     echo = (mine('自然回响'), skill(b, 'opponent', '自然回响'))
-    await echo[0].click()
-    await a.get_by_role('menuitem', name='回响', exact=True).click()
+    await echo[0].locator('[data-command="per_turn"]').click()
     await commit(a)
-    await a.locator('.pending-card').filter(has_text='凯尔特灵鹿').click()
-    await a.get_by_role('button', name='确认选择', exact=True).click()
+    await a.locator('.my-board .unit-cell').filter(has_text='凯尔特灵鹿').locator('[data-pick]').click()
+    await a.locator('.choice-submit').click()
     await commit(a)
     for page, slot in zip((a, b), echo):
         await expect(slot.locator('.combat-stat')).to_have_text(['攻1', '威5'])
         await slot.click(button='right')
-        if page is a:
-            await page.get_by_role('menuitem', name='放大查看', exact=True).click()
         await expect(page.locator('.card-detail-modal .combat-stat')).to_have_text(
             ['攻击 1', '下次使用威力 5（+2）'])
         await page.locator('.card-detail-overlay').click(position={'x': 4, 'y': 4})
@@ -141,8 +141,6 @@ async def exercise_shared_bonus(browser):
     api('/api/test-room/elements', dict(room_id=room, player=first, mode='set', elements={'水': 2}))
     await defender.wait_for_function('__arcaneDebug.gameState.value.you.elements["水"] === 2')
     await select_cast(defender, '纯净奥术')
-    await defender.get_by_role('button', name='准备施放', exact=True).click()
-    await commit(defender)
     await defender.locator('.pending-card[data-instance-id="水:2"]').click()
     await defender.get_by_role('button', name='确认选择', exact=True).click()
     await commit(defender)
@@ -160,9 +158,9 @@ async def exercise_shared_bonus(browser):
     await select_cast(attacker, '万火合一术')
     main = skill(attacker, 'my', '万火合一术')
     await expect(main.locator('.combat-stat')).to_have_text(['攻2', '威5'])
-    await skill(attacker, 'my', '联合施法').locator('.boost-btn').click()
+    await skill(attacker, 'my', '联合施法').click()
     await expect(main.locator('.combat-stat')).to_have_text(['攻3', '威5'])
-    await skill(attacker, 'my', '冰雹术').locator('.boost-btn').click()
+    await skill(attacker, 'my', '冰雹术').click()
     await expect(main.locator('.combat-stat')).to_have_text(['攻4', '威5'])
     await expect(attacker.locator('[data-attack-summary="attack"]')).to_contain_text('攻击 4')
     await expect(attacker.locator('.attack-power')).to_contain_text('主攻 5 ＋ 强化 5')
@@ -180,14 +178,13 @@ async def exercise_shared_bonus(browser):
     await expect(ice.locator('.combat-stat').last).to_have_text('威3')
     await expect(defender.locator('[data-defense-summary="power"] strong')).to_have_text(['9', '10'])
     await expect(defender.locator('[data-defense-summary="result"]')).to_contain_text('威力不足')
-    await defender.get_by_role('button', name='4 · 付款', exact=True).click()
+    await defender.get_by_role('button', name='3 · 透支', exact=True).click()
     await defender.locator('[data-defense-action="submit"]').click()
     await defender.wait_for_function('__arcaneDebug.gameState.value.phase === "main"')
     assert (await state(defender))['you']['hero']['current_life'] == 2
     await attacker.wait_for_function('__arcaneDebug.gameState.value.phase === "main"')
     # Hail was the only water spell used this turn, as an attack boost.
     await attacker.locator('.hand-card[data-card-number="2221110"]').click(button='right')
-    await attacker.get_by_role('menuitem', name='放大查看', exact=True).click()
     await expect(attacker.locator('.card-detail-modal .combat-stat').last).to_have_text('威力 3（+3）')
     assert not errors, errors
     print('PASS', room, 'attack by final power, joint casting, shared defense bonus and hand scroll')

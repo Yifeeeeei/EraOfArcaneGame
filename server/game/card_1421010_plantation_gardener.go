@@ -1,5 +1,7 @@
 package game
 
+import "fmt"
+
 type Card1421010PlantationGardener struct{ AlwaysActive }
 
 func (Card1421010PlantationGardener) ID() string { return "1421010" }
@@ -21,6 +23,13 @@ func (Card1421010PlantationGardener) OnPerTurn(ctx *EffectContext) error {
 	if ctx.Source.Statuses["地脉标记"] >= 2 {
 		ctx.Source.Statuses["地脉标记"] -= 2
 		ctx.Engine.drawCards(ctx.PlayerID, 1)
+	}
+	return nil
+}
+
+func (Card1421010PlantationGardener) ValidateAbility(ctx *EffectContext, _ EffectTrigger) error {
+	if ctx.Source.Statuses["地脉标记"] < 2 {
+		return fmt.Errorf("需要两个地脉标记")
 	}
 	return nil
 }

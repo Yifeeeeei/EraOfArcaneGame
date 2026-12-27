@@ -978,7 +978,7 @@ func spectatorGameEvent(event game.GameEvent) (game.GameEvent, bool) {
 	switch event.Type {
 	case "room_update", "seat_presence", "timeout", "game_setup", "game_start", "phase_change", "turn_start", "spell_cast", "spell_reaction",
 		"defense_success", "defense_delegated", "player_defeated", "spell_hit", "unit_attack", "unit_moved", "unit_destroyed",
-		"unit_returned", "game_over", "ability_used", "defense_attempt", "discard", "deck_reveal",
+		"unit_returned", "game_over", "ability_used", "defense_attempt", "discard", "deck_reveal", "search_reveal",
 		"use_item", "place_terrain", "consume", "counter_revealed", "item_cancelled",
 		"spell_hit_cancelled", "card_removed_from_game", "summon", "legendary_vfx":
 		return event, true

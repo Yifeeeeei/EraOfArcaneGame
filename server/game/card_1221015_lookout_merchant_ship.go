@@ -29,7 +29,7 @@ func (Card1221015LookoutMerchantShip) OnPerTurn(ctx *EffectContext) error {
 						}
 						ctx.Engine.moveHandCardToDeckBottom(ctx.PlayerID, selected[0])
 					})
-			})
+			}, ctx.Source)
 		})
 	return nil
 }

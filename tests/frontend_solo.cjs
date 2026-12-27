@@ -31,7 +31,7 @@ async function state(page) { return page.evaluate(() => window.__arcaneDebug?.ga
 async function commit(page) {
   await page.waitForFunction(() => !window.__arcaneDebug.actionBusy.value);
   if (await page.evaluate(() => !!window.__arcaneDebug.actionDraft.value)) {
-    await page.getByRole('button', { name: '确认提交', exact: true }).click();
+    await page.getByRole('button', { name: '确认行动', exact: true }).click();
   }
 }
 async function keep(page) {
@@ -72,14 +72,16 @@ async function instrument(page) {
 async function consume(page) {
   const s = await state(page);
   await page.locator(`.my-board .unit-cell[data-instance-id="${s.you.hero.instance_id}"] .unit-img`).click();
-  await page.locator('.context-menu').getByRole('menuitem', { name: '消耗', exact: true }).click();
   await commit(page);
   await page.waitForFunction(r => window.__arcaneDebug.gameState.value.revision > r, s.revision);
 }
 async function learnFireball(page) {
   const rev = (await state(page)).revision;
   await page.locator('.dock-tabs').getByRole('button', { name: '技能池', exact: true }).click();
-  await page.locator('.sp-card').filter({ hasText: '火球术' }).getByRole('button', { name: '学习', exact: true }).click();
+  const fireball = page.locator('.sp-card').filter({ hasText: '火球术' });
+  await fireball.click();
+  await fireball.locator('.card-confirm', {hasText:'学习'}).waitFor();
+  await fireball.click();
   await commit(page);
   await page.waitForFunction(r => window.__arcaneDebug.gameState.value.revision > r, rev);
   await page.locator('.dock-tabs button').first().click();
@@ -92,8 +94,15 @@ async function castFireball(page, target) {
   fs.writeFileSync(path.join(out, 'before-cast.json'), JSON.stringify(await state(page), null, 2));
   await page.screenshot({ path: path.join(out, 'before-cast.png') });
   await page.locator('.my-board .slot').filter({ has: page.locator('img[alt="火球术"]') }).click();
-  await page.locator('.context-menu').getByRole('menuitem', { name: '施放', exact: true }).click();
   await page.locator(`.opponent-board .unit-cell[data-instance-id="${target.instance_id}"]`).click();
+  await commit(page);
+}
+async function resolveFirstChoices(page, pending) {
+  const panel = page.locator('#decision .pending-action-panel');
+  const open = panel.getByRole('button', { name: '从列表选择', exact: true });
+  if (pending.min_select && await open.isVisible()) await open.click();
+  for (let i = 0; i < pending.min_select; i++) await panel.locator('.pending-card').nth(i).click();
+  await panel.getByRole('button', { name: /^(确认选择|跳过|确认发动)$/ }).click();
   await commit(page);
 }
 async function finishDiscard(page) {
@@ -119,9 +128,7 @@ async function waitOwnMain(page, allowFinished = false) {
         await page.getByRole('button', { name: '不防御', exact: true }).click();
         await commit(page);
       } else if (s.pending_action) {
-        for (let i = 0; i < s.pending_action.min_select; i++) await page.locator('.pending-card').nth(i).click();
-        await page.getByRole('button', { name: /^(确认选择|不选择 \/ 放弃发动)$/ }).click();
-        await commit(page);
+        await resolveFirstChoices(page, s.pending_action);
       }
     }
     await page.waitForTimeout(100);
@@ -260,9 +267,7 @@ async function multiplayer(browser) {
     for (const page of pages) {
       const pending = (await state(page)).pending_action;
       if (!pending) continue;
-      for (let i = 0; i < pending.min_select; i++) await page.locator('.pending-card').nth(i).click();
-      await page.getByRole('button', { name: /^(确认选择|不选择 \/ 放弃发动)$/ }).click();
-      await commit(page);
+      await resolveFirstChoices(page, pending);
     }
     if ((await state(a)).phase === 'main') break;
     await a.waitForTimeout(100);
@@ -293,9 +298,7 @@ async function settle(pages) {
         await page.getByRole('button', { name: '不防御', exact: true }).click();
         await commit(page);
       } else if (s.pending_action) {
-        for (let j = 0; j < s.pending_action.min_select; j++) await page.locator('.pending-card').nth(j).click();
-        await page.getByRole('button', { name: /^(确认选择|不选择 \/ 放弃发动)$/ }).click();
-        await commit(page);
+        await resolveFirstChoices(page, s.pending_action);
       }
     }
     const s = await state(pages[0]);
@@ -307,8 +310,10 @@ async function settle(pages) {
 async function useHand(page, n) {
   const c = (await state(page)).you.hand.find((c) => c.number === n);
   assert(c, 'missing ' + n);
-  await page.locator(`.hand-card[data-instance-id="${c.instance_id}"]`).click();
-  await page.locator('.context-menu').getByRole('menuitem', { name: '使用 / 装备', exact: true }).click();
+  const card = page.locator('.hand-card[data-instance-id="' + c.instance_id + '"]');
+  await card.click();
+  if (await card.locator('.card-confirm').count()) await card.click();
+  else if (await page.locator('[data-placing-equipment]').count()) await page.locator('[data-placing-equipment]').click();
   return c;
 }
 async function scrolls(browser) {
@@ -336,12 +341,16 @@ async function scrolls(browser) {
     assert(
       !(await a.locator(`.my-board [data-instance-id="${unit.instance_id}"]`).getAttribute('class'))
         .split(' ')
-        .includes('valid-target'),
+        .includes('spell-target'),
       'friendly unit marked as spell target',
     );
-    await panel.locator(`.pending-card[data-instance-id="${unit.instance_id}"] .pending-card-name`).click();
-    await panel.locator('.pending-card.selected').waitFor();
-    await a.screenshot({ path: path.join(out, 'scroll-consume-sidebar.png') });
+    const pick = a.locator(`.my-board .unit-cell[data-instance-id="${unit.instance_id}"] [data-pick]`);
+    assert(!(await pick.innerText()).trim(), 'target must not cover the card art');
+    await pick.hover();
+    await a.locator('#decision .choice-note').filter({hasText:'威力 +'}).waitFor();
+    await pick.click();
+    assert(await pick.getAttribute('aria-pressed') === 'true', 'tap source not selected');
+    await a.screenshot({ path: path.join(out, 'scroll-consume-field.png') });
     const enemy = (await state(a)).opponent.hero;
     await a.locator(`.opponent-board .unit-cell[data-instance-id="${enemy.instance_id}"]`).click();
     await commit(a);
@@ -407,7 +416,7 @@ async function scrolls(browser) {
       () => window.__arcaneDebug.gameState.value.pending_action?.type === 'fire_rebirth_scroll_position',
     );
     assert((await state(a)).you.elements['火'] === before - 2, 'counter failed to pay exactly two fire');
-    await a.locator('.pending-card[data-instance-id="pos:0:0"]').click();
+    await a.locator('.my-board .unit-cell[data-col="0"][data-row="0"] [data-pick]').click();
     await a.getByRole('button', { name: '确认选择', exact: true }).click();
     await commit(a);
     await settle(pages);
@@ -437,11 +446,11 @@ async function scrolls(browser) {
       (await a.locator('[data-defense-summary="result"]').innerText()).includes('消耗'),
       'tap cost omitted from defense summary',
     );
-    await a.getByRole('button', { name: '4 · 付款', exact: true }).click();
+    await a.getByRole('button', { name: '3 · 透支', exact: true }).click();
     await a.getByRole('button', { name: '确认防御', exact: true }).click();
     await commit(a);
     await a.waitForFunction(() => window.__arcaneDebug.gameState.value.pending_action?.type === 'spell_tap_cost');
-    await a.locator(`.pending-card[data-instance-id="${fire.instance_id}"] .pending-card-name`).click();
+    await a.locator(`.my-board .unit-cell[data-instance-id="${fire.instance_id}"] [data-pick]`).click();
     await a.getByRole('button', { name: '确认选择', exact: true }).click();
     await commit(a);
     await settle(pages);
@@ -454,7 +463,7 @@ async function scrolls(browser) {
     console.log(
       'PASS room ' +
         room +
-        ': sidebar tap selection, splash target, no sacrifice, own-turn skip, enemy-turn two-fire payment, single revival and discard, defense scroll tap and bonus',
+        ': on-board tap selection, splash target, no sacrifice, own-turn skip, enemy-turn two-fire payment, single revival and discard, defense scroll tap and bonus',
     );
     return room;
   } catch (e) {
@@ -519,12 +528,12 @@ async function scrollTapBatch(browser) {
     for (const scroll of scrolls) {
       await b.locator(`.hand-card[data-instance-id="${scroll.instance_id}"]`).click();
     }
-    await b.getByRole('button', { name: '4 · 付款', exact: true }).click();
+    await b.getByRole('button', { name: '3 · 透支', exact: true }).click();
     await b.getByRole('button', { name: '确认防御', exact: true }).click();
     await commit(b);
     for (const unit of units) {
       await b.waitForFunction(() => window.__arcaneDebug.gameState.value.pending_action?.type === 'spell_tap_cost');
-      await b.locator(`.pending-card[data-instance-id="${unit.instance_id}"] .pending-card-name`).click();
+      await b.locator(`.my-board .unit-cell[data-instance-id="${unit.instance_id}"] [data-pick]`).click();
       await b.getByRole('button', { name: '确认选择', exact: true }).click();
       await commit(b);
     }
@@ -541,7 +550,7 @@ async function scrollTapBatch(browser) {
     await a.waitForFunction(
       () => window.__arcaneDebug.gameState.value.pending_action?.type === 'lightning_rune_adjacent',
     );
-    await a.locator(`.pending-card[data-instance-id="${units[1].instance_id}"] .pending-card-name`).click();
+    await a.locator(`.opponent-board .unit-cell[data-instance-id="${units[1].instance_id}"] [data-pick]`).click();
     await a.getByRole('button', { name: '确认选择', exact: true }).click();
     await commit(a);
     await settle(pages);

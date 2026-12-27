@@ -74,3 +74,12 @@ func (Card2321102WindCycle) OnPerTurn(ctx *EffectContext) error {
 func (Card2321102WindCycle) AbilityRequiresTap(trigger EffectTrigger) bool {
 	return trigger == TriggerPerTurn
 }
+
+func (Card2321102WindCycle) ValidateAbility(ctx *EffectContext, _ EffectTrigger) error {
+	for _, card := range ctx.Engine.State.Players[ctx.PlayerID].Graveyard {
+		if card != nil && card.Card != nil && card.Card.Category == model.ElementAir {
+			return nil
+		}
+	}
+	return fmt.Errorf("弃牌堆没有大气卡牌")
+}

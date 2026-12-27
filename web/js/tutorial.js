@@ -1,22 +1,22 @@
 /* Presentation and input hints only. The engine independently enforces steps. */
 (function (root) {
   const lessons = [
-    { id: 'first-duel-v1', numeral: 'I', title: '第一场对局', art: '4111003',
-      topics: '元素 · 召唤 · 施法', hero: '梵天',
-      intro: '从手里的第一名学徒开始，消耗人物取得元素。让伙伴与装备提供负载，学会用法术攻破对手的防线。',
-      recap: '你已经完成召唤、装备、学习、攻防和弃牌。下一战，试着让两道法术合力迎击。' },
-    { id: 'power-v1', numeral: 'II', title: '突破防线', art: '3121002',
-      topics: '威与攻 · 强化 · 透支', hero: '梵天',
-      intro: '巴特尔竖起了寒冰屏障。把火球术叠在焚烧上，还是留着再打一次？先看对手能挡住多少威。',
-      recap: '强化提高威力，伤害通常取决于主攻。威力相同时主防成功。两次攻击都能命中时，分开施放可以分别造成伤害。' },
-    { id: 'lines-v1', numeral: 'III', title: '穿越前排', art: '3221005',
-      topics: '法力范围 · 溅射 · 穿透', hero: '贝莉',
-      intro: '两名守卫分立前排，芙雅夫人藏在阵后。观察九宫格里的空位，找到能同时命中三人的落点。',
-      recap: '溅射可以落在空格上，波及上下左右的单位，包括隐蔽单位。穿透能越过前排，单凭穿透仍不能指定隐蔽单位。' },
-    { id: 'timing-v1', numeral: 'IV', title: '回合之间', art: '4211102',
-      topics: '祈咒 · 冻结 · 人物绝技', hero: '索菲娅',
-      intro: '一朵莲花正在积攒水纹。让它在祈咒中成长，再抓住巴特尔被冻结的时机，发动索菲娅的绝技。',
-      recap: '祈咒在抽牌阶段结束时触发。回合末先尝试重置，再清算冻结。留住一次绝技，能把下一层冻结变成致胜伤害。' },
+    { id: 'fire-wind', numeral: 'I', title: '师父的第一课', art: '4311003',
+      topics: '消耗 · 召唤 · 学习 · 攻防', hero: '穆伶',
+      intro: '二十多年前，你还是龙卷火的弟子。演武将尽，让师父见识见识你新学习的技能。',
+      recap: '龙卷火笑了。「好！我倒要看看，你这阵风能走多远。」后来，他常常向弟子提起那位叛逆的徒弟和那场精彩的演武。' },
+    { id: 'fire-union', numeral: 'II', title: '万火归一', art: '4111001',
+      topics: '前排 · 威与攻 · 强化', hero: '龙卷火',
+      intro: '多年后，你率火焰门派众人攻上地脉山门。地脉掌门六枝召唤出树人守护在山门前。消灭他的防线，再用你引以为傲的万火合一破阵。',
+      recap: '地脉山门在火焰中化为灰烬。龙卷火转向他的大弟子：「替我去问问穆伶，她可愿归顺？」到了大气山门，梵天才知道，师父最骄傲的弟子就在眼前。' },
+    { id: 'fire-night', numeral: 'III', title: '第九夜', art: '4111003',
+      topics: '装备 · 强化防御 · 绝技 · 反击', hero: '梵天',
+      intro: '你前往大气山门，这才知道穆伶就是师父当年的第一位弟子，如今已经带她的门人撤走了。等回到宗门，发现王国的军队已围山九日，你独自推开师父的门。',
+      recap: '火光熄灭。天快亮时，梵天拾起师父的法杖，走向等候的弟子。「我，梵天，带领全火焰门派，将追随我们唯一的王。」' },
+    { id: 'dawn-duel', practice: true, numeral: '✦', title: '破晓', art: '3511010',
+      topics: '铺场 · 咒术 · 防御 · 连攻', hero: '蕾曦娅',
+      intro: '了解了基本操作之后，可以从破晓开始学习一套完整的战斗流程。破晓是一个特殊的法术，可以通过召唤伙伴来不断提高威力，并且可以攻击对方所有同属性单位。这套卡组就是通过先学习破晓，不断召唤伙伴强化破晓，再通过破晓连放来取得胜利。',
+      recap: '先学破晓，再召唤伙伴。咒术可以增加负载或辅助防御。对手准备进攻或我们需要反攻时再学其他法术。准备连攻前，记得为多次释放破晓留足元素。' },
   ];
   function completed(id) {
     try { return localStorage.getItem('eraofarcane.tutorial.' + id) === 'complete'; }
@@ -31,10 +31,20 @@
   }
   function permits(course, action, id) {
     if (!course) return true;
-    if (course.failure || course.waiting || (course.reading && action !== 'tutorial_continue') || course.allowed?.action !== action) return false;
+    if (course.failure || course.waiting || (course.reading && action !== 'tutorial_continue')) return false;
+    const option = [course.allowed, course.alternative].find(a => a?.action === action);
+    if (!option) return false;
     if (!id) return true;
-    const data = course.allowed.data || {};
-    return data.instance_id === id || (data.skill_ids || []).includes(id) || (data.overexert_ids || []).includes(id) || (data.selected || []).includes(id);
+    if (action === 'consume' && course.consume_ids?.length) return course.consume_ids.includes(id);
+    const data = option.data || {};
+    return (action === 'summon' && course.summon_ids?.includes(id)) ||
+      (course.alternative?.action === action && course.alternative.data.instance_id === id) || data.instance_id === id || (data.skill_ids || []).includes(id) || (data.overexert_ids || []).includes(id) || (data.selected || []).includes(id);
+  }
+  function permitsTarget(course, owner, col, row) {
+    if (!course) return true;
+    const target = course.allowed?.data;
+    return permits(course, 'cast_spell') && target?.target_type === 'unit' && target.target_owner === owner &&
+      target.target_col === col && target.target_row === row;
   }
   function defenseHint(course, step, selected = [], overexert = [], boosts = [], name = () => '') {
     if (course?.allowed?.action !== 'defend' || course.reading || course.waiting) return null;
@@ -46,77 +56,149 @@
     const canReview = canAdvance && !source;
     const button = '.tutorial-defense-choice', forward = '.defense-step-actions .step-advance';
     const choose = (title, text, cardId, choiceLabel) => ({
-      title, text, instruction: '点击右侧「' + choiceLabel + '」。', cardId, choiceLabel, selector: button,
+      title, text, instruction: '点击「' + choiceLabel + '」。', cardId, choiceLabel, selector: button,
     });
     let hint;
     if (step === 0) {
-      hint = choose('① 防御 · 选择主防法术', '主防只能选一道。选好后再看是否需要强化。', main, '选择' + name(main));
+      hint = choose('① 防御 · 选择主防法术', '主防法术只能选择一个。选好后再看是否需要强化。', main, '选择' + name(main));
     } else if (step === 1 && boost) {
-      hint = choose('② 强化 · 补足防御威力', '主防威力还不够。加入这道法术，让总威力追平来袭法术。', boost, '强化' + name(boost));
+      hint = choose('② 强化 · 补足防御威力', '主防威力还不够。强化这个法术，让总威力达到攻击法术的威力。', boost, '强化' + name(boost));
     } else if (step === 1) {
       const next = required.length ? '完成强化' : '跳过强化';
       hint = { title: required.length ? '② 强化 · 威力已足够' : '② 强化：本次跳过',
-        text: '防御威力达到来袭威力就能挡下攻击。接下来选择提供元素的卡牌。',
-        instruction: '点击右侧「' + next + ' → 透支」。', selector: forward };
+        text: '防御威力达到攻击威力就能挡下攻击。接下来选择提供元素的卡牌。',
+        instruction: '点击「' + next + ' → 透支」。', selector: forward };
     } else if (step === 2 && source) {
-      hint = choose('③ 透支 · ' + overexert.length + ' / ' + sources.length, '透支提供防御所需的元素。提交防御后，这些卡牌会横置。', source, '透支' + name(source));
-    } else if (step === 2) {
-      hint = { title: '③ 透支 · 已选好', text: sources.map(name).join('、') + '已选中。请核对元素和费用。',
-        instruction: '点击右侧「核对付款 →」。', selector: forward };
+      hint = choose('③ 透支 · ' + overexert.length + ' / ' + sources.length, '透支提供防御法术所需的元素，然后这些卡牌会横置。', source, '透支' + name(source));
     } else {
-      hint = { title: '④ 付款 · 核对后提交', text: '确认主防、强化和透支来源。提交时才会支付费用并结算。',
+      hint = { title: '③ 透支 · 确认防御', text: (sources.length ? sources.map(name).join('、') + '已选中。' : '') + '确认防御时才会透支并支付元素。',
         instruction: '检查总威力与费用，点击「确认防御」。', selector: '[data-defense-action="submit"]' };
     }
-    return { ...hint, canAdvance, canReview, step };
+    // The first lesson coaches each choice inside one defense window. Once
+    // all sources are selected, the live payment summary replaces the cue.
+    const cue = course.defense_cues?.length
+      ? (step === 2 && !source ? hint : course.defense_cues[step])
+      : null;
+    const instruction = cue?.instruction || (step === 0 && course.instruction) || hint.instruction;
+    return { ...hint, cue, instruction, canAdvance, canReview, step };
   }
   function highlight(course, defense, boostID) {
     document.querySelectorAll('.tutorial-focus').forEach((node) => node.classList.remove('tutorial-focus'));
-    if (!course || course.waiting || course.completed) return;
+    if (!course || course.waiting || course.completed || course.focus === 'finish') return;
     const selectors = [];
     if (defense?.selector) selectors.push(defense.selector);
+    const {action, data = {}} = course.allowed || {};
+    const byID = id => `[data-instance-id="${CSS.escape(id)}"]`;
     const cardId = defense ? defense.cardId : boostID || course.card_id;
-    if (cardId) selectors.push(`[data-instance-id="${CSS.escape(cardId)}"]`);
+    if (course.consume_ids?.length) {
+      selectors.push('[data-consume-all]', ...course.consume_ids.map(byID));
+    } else if (action === 'resolve_action' && data.selected?.length) {
+      for (const id of data.selected) selectors.push('.pending-action-panel ' + byID(id));
+    } else if (cardId) selectors.push(byID(cardId));
     const focus = {
       board: '.boards-wrapper', elements: '.player-panel.is-active .elem-grid',
-      hand: '.hand-dock', skills: '.skill-pool-panel', hero: '.hero-row',
+      hand: '.hand-dock', skill_tab: '[data-tutorial-skills]', skills: '.skill-pool-panel', hero: '.hero-row',
       opponent: '.opponent-board', end_turn: '.btn-end-turn',
       mulligan: '[data-tutorial-keep]', incoming: '.defense-incoming', pending: '.pending-action-panel', no_defend: '[data-defense-action="no_defend"]',
     };
-    if (!course.card_id && focus[course.focus]) selectors.push(focus[course.focus]);
-    const data = course.allowed?.data || {};
-    if (course.allowed?.action === 'summon') selectors.push(`.my-board .unit-cell[data-col="${data.col}"][data-row="${data.row}"]`);
-    if (course.allowed?.action === 'use_ability') selectors.push('.action-btn.ultimate');
+    if ((!selectors.length || course.focus === 'incoming') && focus[course.focus]) selectors.push(focus[course.focus]);
+    if (course.summon_ids) {
+      selectors.push(...course.summon_ids.map(byID));
+    } else if (action === 'summon') selectors.push(`.my-board .unit-cell[data-col="${data.col}"][data-row="${data.row}"]`);
+    if (action === 'use_ability') selectors.push('.action-btn.ultimate:not(:disabled)', '.my-board ' + byID(data.instance_id) + ' [data-command="ultimate"]');
     if (boostID) selectors.push('.tutorial-add-boost');
-    if (course.allowed?.action === 'cast_spell' && !boostID && (!data.boost_ids?.length || document.querySelector('[data-attack-summary]'))) selectors.push(`.opponent-board .unit-cell[data-col="${data.target_col}"][data-row="${data.target_row}"]`);
+    if (action === 'cast_spell' && data.target_type === 'unit' && !boostID && (!data.boost_ids?.length || document.querySelector('[data-attack-summary]'))) {
+      const board = data.target_owner === 0 ? '.my-board' : '.opponent-board';
+      selectors.push(`${board} .unit-cell[data-col="${data.target_col}"][data-row="${data.target_row}"]`);
+    }
     for (const selector of selectors) document.querySelectorAll(selector).forEach((node) => node.classList.add('tutorial-focus'));
   }
+  // Dramatized scenes sit on a single reading step. Skipping dialogue
+  // acknowledges that step only, never a move or a payment.
+  const scenes = {
+    'fire-wind': [
+      ['4111001', '龙卷火', '你这丫头，拜在火焰门下，日日往山口跑。说说，今天又跟风学了什么？'],
+      ['4311003', '穆伶', '师父，方才那一招，您也退了半步。'],
+      ['4111001', '龙卷火', '半步？再退半步，为师就要跌下演武台了。'],
+      ['4111001', '龙卷火', '我只剩一点生命值。接住我这卷火流星，然后再用你的雷击击败我。'],
+    ],
+    'fire-union': [
+      ['4111003', '梵天', '师尊总说，他的第一位弟子，学什么都比我快。'],
+      ['4111003', '梵天', '今日攻上地脉山门，只盼师尊也能夸我一句。'],
+      ['tutorial-six', '六枝', '龙卷火，你看看脚下。你烧过的地方，连一条下山的路都没给我的弟子留下。'],
+      ['4111001', '龙卷火', '让他们放下法杖，归入我的门下。我便给他们一条生路。'],
+      ['tutorial-six', '六枝', '那就请你先过我这一关。'],
+    ],
+    'fire-night': [
+      ['4111003', '梵天', '我奉师命前来劝降。临走时，师父还问起他最得意的那位弟子现在如何了。', '数日前 · 大气山门'],
+      ['4311003', '穆伶', '二十多年前，我趁夜跑出了师门。没想到这么久了，他还拿我的故事吓唬你们。', '数日前 · 大气山门'],
+      ['4311003', '穆伶', '梵天，如今王国的学院年年都能教出成百的法师。你师父自恃练出了万火合一就天下无敌，就算赢了六大门派，接下来又当如何呢？', '数日前 · 大气山门'],
+      ['4111003', '梵天', '那晚，师弟们还在庆功，凯尔特王国的军旗就出现在山脚下。'],
+      ['4111001', '龙卷火', '明早我的力量就能恢复。梵天，等我施展万火合一术，你还像上次一样，用你的火焰来帮助我。'],
+      ['4111003', '梵天', '师尊，山下那样的军队，王国还能再派出十支。明日就算打赢这一仗，我们的弟子还能回来几个？'],
+      ['4111001', '龙卷火', '连你也要走？好。接住这一招，你便不再是我的弟子！'],
+    ],
+  };
   const component = {
-    data: () => ({ answer: null }),
+    props: { course: Object, busy: Boolean, defense: Object, error: String },
+    emits: ['continue', 'locate'],
+    data: () => ({ page: 0, answer: null }),
     computed: {
-      lesson() { return lessons.find(l => l.id === this.course.lesson_id) || lessons[0]; },
-      answered() { return !this.course.question || this.answer === this.course.question.correct; },
+      lesson() { return lessons.find(l => l.id === this.course.lesson_id); },
+      correct() { return this.answer === this.course.question?.correct; },
+      promptText() {
+        if (this.defense?.cue) return this.defense.cue.text;
+        if (!this.course.question || this.answer === null) return this.course.text;
+        return this.correct ? this.course.question.explanation : this.course.instruction || this.course.text;
+      },
+      lines() { return scenes[this.course.lesson_id] || []; },
+      line() { return this.course.index === 0 ? this.lines[this.page] : null; },
     },
-    watch: { 'course.id'() { this.answer = null; } },
-    props: { course: Object, busy: Boolean, defense: Object, error: String }, emits: ['continue', 'locate', 'restart', 'exit'],
-    template: `<section id="tutorial-guide" class="tutorial-guide" aria-label="新手教程指引" aria-live="polite">
-      <div class="tutorial-eyebrow">{{ lesson.numeral }}　{{ lesson.title }}</div>
-      <div class="tutorial-progress"><span :style="{width:(100*(course.index+1)/course.total)+'%'}"></span></div>
-      <small>{{ course.chapter }} · {{ course.index+1 }} / {{ course.total }}</small>
-      <h2>{{ course.title }}</h2><p v-if="course.text">{{ course.text }}</p>
-      <fieldset v-if="course.question" class="tutorial-question" :disabled="busy" aria-label="实战判断">
-        <button v-for="(label,i) in course.question.options" :key="i" :data-tutorial-answer="i" :aria-pressed="answer===i"
-          :disabled="answered" :class="{'is-right':answer===i&&answered, 'is-wrong':answer===i&&!answered}" @click="answer=i">{{ label }}</button>
-        <p v-if="answer!==null" role="status">{{ answered ? course.question.explanation : '再看看场上的牌，换一个答案试试。' }}</p>
-      </fieldset>
-      <p v-if="defense || course.instruction" class="tutorial-instruction">{{ defense ? defense.instruction : course.instruction }}</p>
-      <p v-if="course.failure || error" class="notice-error" role="alert">{{ course.failure || error }}</p>
-      <button v-if="course.reading && !course.failure" data-tutorial-continue class="btn btn-primary" :disabled="busy || !answered" @click="$emit('continue')">继续</button>
-      <button v-else-if="!course.waiting && !course.failure" data-tutorial-locate data-inspect class="btn" @click="$emit('locate')">定位当前操作</button>
-      <p v-else-if="course.waiting" class="tutorial-wait">对手正在按规则行动…</p>
-      <div class="tutorial-tools"><button class="mini-btn" data-inspect @click="$emit('restart')">从头开始</button><button class="mini-btn" data-inspect @click="$emit('exit')">退出教程</button></div>
+    methods: {
+      portrait() { return root.ArcaneUI.artAttrs({ number: this.line[0], type: '人物' }); },
+      imageError(event) { root.ArcaneUI.imageError(event); },
+      syncScene() {
+        this.page = 0;
+        this.answer = null;
+        if (this.course.reading && this.line && !this.$refs.scene?.open) this.$refs.scene?.showModal();
+      },
+    },
+    mounted() { this.syncScene(); },
+    watch: { 'course.id': { handler: 'syncScene', flush: 'post' } },
+    template: `<section id="tutorial-guide" data-inspect class="tutorial-guide" aria-label="教学指引">
+      <dialog v-if="course.reading && line" ref="scene" class="tutorial-scene" aria-labelledby="scene-title" @cancel.prevent>
+        <div class="tutorial-dialogue">
+          <div class="tutorial-portrait"><img :key="line[0]" v-bind="portrait()" alt="" @error="imageError"></div>
+          <div class="tutorial-script">
+            <small>{{ lesson.numeral }}　{{ lesson.title }}　/　{{ line[3] || course.chapter }}</small>
+            <div aria-live="polite"><h2 id="scene-title">{{ line[1] }}</h2><p>{{ line[2] }}</p></div>
+            <p v-if="course.failure || error" role="alert">{{ course.failure || error }}</p>
+            <footer>
+              <button class="mini-btn" :disabled="!page" @click="page--">上一句</button>
+              <small>{{ page + 1 }} / {{ lines.length }}</small>
+              <button v-if="page+1 < lines.length" class="btn btn-primary" data-story-next @click="page++">下一句 →</button>
+              <button class="btn" :class="{'btn-primary':page+1===lines.length}" data-tutorial-continue :disabled="busy || !!course.failure" @click="$emit('continue')">{{ page+1===lines.length ? '进入战斗' : '跳过剧情' }}</button>
+            </footer>
+          </div>
+        </div>
+      </dialog>
+      <div class="tutorial-cue" aria-live="polite">
+        <strong><small v-if="lesson?.practice">{{ course.chapter }}</small>{{ defense?.cue?.title || course.title }}</strong>
+        <div><span>{{ promptText }}</span>
+        <b v-if="!course.waiting && !course.question">{{ defense?.instruction || course.instruction }}</b>
+        <div v-if="course.question" class="tutorial-options" role="group" :aria-label="course.title">
+          <button v-for="(option,i) in course.question.options" :key="i" class="mini-btn"
+                  :data-tutorial-option="i" :data-tutorial-answer="i" :aria-pressed="answer===i" :disabled="busy" @click="answer=i">{{ option }}</button>
+          <span v-if="answer!==null">{{ correct ? '✓ 答对了' : '再想想' }}</span>
+        </div>
+        <span v-if="course.failure || error" role="alert">{{ course.failure || error }}</span></div>
+        <button v-if="course.reading && !line && course.focus !== 'skill_tab'" class="btn btn-primary" data-tutorial-continue
+                :disabled="busy || !!course.failure || (!!course.question && !correct)" @click="$emit('continue')">继续</button>
+        <button v-else-if="!course.waiting && !course.reading && course.focus !== 'finish'" class="mini-btn" data-tutorial-locate @click="$emit('locate')">定位</button>
+      </div>
     </section>`,
   };
-  const api = { lessons, completed, finish, lessonURL, permits, defenseHint, highlight, component };
+  const api = { lessons, completed, finish, lessonURL, permits, permitsTarget, defenseHint, highlight, component };
   root.ArcaneTutorial = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window === 'undefined' ? globalThis : window);

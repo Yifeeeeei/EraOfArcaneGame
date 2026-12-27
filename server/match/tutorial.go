@@ -27,7 +27,7 @@ func (rm *RoomManager) CreateTutorialRoom(lesson string) (*Room, string, string,
 	owner := "learner_" + hex.EncodeToString(token[:])
 	seat := &tutorialSeat{owner: owner, lesson: lesson, deck: human}
 	r := rm.createConfiguredRoom(game.ModeDuel, false, seat, &RoomPlayer{
-		ID: "lesson_opponent", Name: "教学对手 · " + cards.PlayableCardDB[opponent.HeroID].Name, Deck: opponent, IsConnected: true, IsBot: true,
+		ID: "lesson_opponent", Name: game.TutorialOpponentName(lesson, cards.PlayableCardDB[opponent.HeroID].Name), Deck: opponent, IsConnected: true, IsBot: true,
 	})
 	if r == nil {
 		return nil, "", "", ErrRoomCapacity

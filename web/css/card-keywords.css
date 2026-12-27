@@ -11,10 +11,10 @@
 }
 .keyword-notes-heading { display: flex; align-items: baseline; gap: 8px; padding-bottom: 9px; border-bottom: 1px solid rgba(179,147,87,.23); color: #bfa16c; }
 .keyword-notes-heading h4 { margin: 0; color: #c9ac78; font-size: 14px; font-weight: 500; letter-spacing: .08em; }
-.keyword-notes-heading small { margin-left: auto; color: #918571; font-size: 11px; white-space: nowrap; }
 .keyword-notes dl { margin: 10px 0 0; }
-.keyword-notes dt { color: #c1ae8b; font-size: 13px; font-weight: 600; margin-top: 13px; }
+.keyword-notes dt { color: #dfc18b; font-size: 13px; font-weight: 600; margin-top: 10px; }
 .keyword-notes dt:first-child { margin-top: 0; }
-.keyword-notes dd { color: #a99f8e; font-size: 12px; line-height: 1.85; margin: 3px 0 0; font-family: "Microsoft YaHei", sans-serif; }
-.card-detail-info .keyword-notes { margin-top: 24px; }
+.keyword-notes dd { color: #c8bcaa; font-size: 12px; line-height: 1.7; margin: 3px 0 0; font-family: "Microsoft YaHei", sans-serif; }
+.fixed-inspector .keyword-notes { margin-top: 16px; padding: 10px; }
+.card-detail-info .keyword-notes { margin-top: 18px; }
 .card-detail-info .keyword-notes dd { font-size: 13px; }

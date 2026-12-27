@@ -13,6 +13,7 @@ var ErrUnknownLesson = errors.New("找不到这堂课，请从教程目录重新
 // rebuilt per room, with card roles bound only after the initial deal.
 type lessonPlan struct {
 	id, chapter     string
+	opening         func(*Engine) error
 	human, opponent *model.Deck
 	steps           []tutorialStep
 	bindings        []lessonBinding
@@ -24,10 +25,14 @@ type lessonBinding struct {
 }
 
 func makeLesson(id string) (*lessonPlan, error) {
-	human, opponent := TutorialDecks()
-	l := &lessonPlan{id: id, human: human, opponent: opponent}
+	l := &lessonPlan{id: id}
 	switch id {
-	case TutorialLessonID:
+	case TutorialLessonID, "fire-union", "fire-night":
+		fireStory(l)
+	case "dawn-duel":
+		dawnLesson(l)
+	case "first-duel-v1":
+		l.human, l.opponent = legacyTutorialDecks()
 		firstLesson(l)
 	case "power-v1":
 		l.Chapter("突破防线")
@@ -36,6 +41,7 @@ func makeLesson(id string) (*lessonPlan, error) {
 		l.Chapter("穿越前排")
 		linesLesson(l)
 	case "timing-v1":
+		_, l.opponent = legacyTutorialDecks()
 		l.Chapter("回合之间")
 		timingLesson(l)
 	default:
@@ -82,11 +88,19 @@ func (l *lessonPlan) bind(e *Engine) error {
 		}
 	}
 	e.tutorial = t
+	if l.opening != nil {
+		return l.opening(e)
+	}
 	return nil
 }
 
 func lessonData(d map[string]any) func(*Engine) map[string]any {
 	return func(*Engine) map[string]any { return d }
+}
+func lessonAbility(role string) func(*Engine) map[string]any {
+	return func(e *Engine) map[string]any {
+		return map[string]any{"instance_id": e.tutorial.roles[role], "ability_type": "ultimate"}
+	}
 }
 func lessonCard(role string, pay map[string]int) func(*Engine) map[string]any {
 	return func(e *Engine) map[string]any {
@@ -98,7 +112,9 @@ func lessonCard(role string, pay map[string]int) func(*Engine) map[string]any {
 	}
 }
 
-func (l *lessonPlan) Chapter(name string) { l.chapter = name }
+func (l *lessonPlan) Chapter(name string)  { l.chapter = name }
+func (l *lessonPlan) explain(text string)  { l.steps[len(l.steps)-1].text = text }
+func (l *lessonPlan) instruct(text string) { l.steps[len(l.steps)-1].instruction = text }
 func (l *lessonPlan) step(s tutorialStep) {
 	s.id = fmt.Sprintf("%s-%03d", l.id, len(l.steps)+1)
 	s.chapter = l.chapter
@@ -114,8 +130,11 @@ func (l *lessonPlan) Op(title, role, action string, data func(*Engine) map[strin
 	l.step(tutorialStep{player: 1, title: title, card: role, action: action, data: data})
 }
 func (l *lessonPlan) Open(text string) {
+	l.openWithTitle("保留起手", text)
+}
+func (l *lessonPlan) openWithTitle(title, text string) {
 	keep := lessonData(map[string]any{"keep": true})
-	l.Move("保留起手", text, "点击「保留手牌」。", "mulligan", "", "mulligan", keep)
+	l.Move(title, text, "点击「保留手牌」。", "mulligan", "", "mulligan", keep)
 	l.Op("对手保留手牌", "", "mulligan", keep)
 }
 func (l *lessonPlan) play(player int, title, hint, focus, role, action string, data func(*Engine) map[string]any) {
@@ -126,10 +145,10 @@ func (l *lessonPlan) play(player int, title, hint, focus, role, action string, d
 	l.Move(title, "", hint, focus, role, action, data)
 }
 func (l *lessonPlan) Consume(player int, role, name string) {
-	l.play(player, "消耗"+name, "点击高亮卡牌，选择「消耗」。", "card", role, "consume", lessonCard(role, nil))
+	l.play(player, "消耗"+name, "点击高亮卡牌以消耗。", "card", role, "consume", lessonCard(role, nil))
 }
 func (l *lessonPlan) Learn(player int, role, name string, pay map[string]int) {
-	l.play(player, "学习"+name, "在技能池中选择高亮法术，点击「学习」。", "skills", role, "learn_skill", lessonCard(role, pay))
+	l.play(player, "学习"+name, "点选技能池中高亮的法术，牌上出现「学习」后再点一次。", "skills", role, "learn_skill", lessonCard(role, pay))
 }
 func (l *lessonPlan) Summon(player int, role, name string, col, row int, pay map[string]int) {
 	l.play(player, "召唤"+name, "选择「召唤」，再点击高亮的空格。", "summon", role, "summon", func(e *Engine) map[string]any {

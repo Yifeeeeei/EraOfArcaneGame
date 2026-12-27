@@ -135,8 +135,13 @@ async def run():
     first_id=await a.locator('.sp-card').first.get_attribute('data-instance-id')
     await next_page.click()
     assert first_id!=await a.locator('.sp-card').first.get_attribute('data-instance-id')
-   await a.locator('.sp-card').last.get_by_role('button',name='查看',exact=True).scroll_into_view_if_needed()
-   assert await a.locator('.sp-card').last.get_by_role('button',name='查看',exact=True).is_visible()
+   last=a.locator('.sp-card').last
+   assert not await a.locator('.sp-card > .mini-btn').count()
+   await last.scroll_into_view_if_needed()
+   name=await last.locator('.sp-name').inner_text()
+   await last.click(button='right')
+   assert await a.locator('.card-detail-modal h3').inner_text()==name
+   await a.locator('.card-detail-modal .close-btn').click()
    await a.locator('.dock-tabs button').first.click()
    await reset_zones(a)
    dimensions=await a.evaluate('''()=>Object.fromEntries(['#hand','#arena','#decision','.unit-img','.hand-card-img'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return[s,{x:r.x,y:r.y,width:r.width,height:r.height}]}))''')

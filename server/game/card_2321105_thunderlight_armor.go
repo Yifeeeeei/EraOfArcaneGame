@@ -6,6 +6,16 @@ func (Card2321105ThunderlightArmor) ID() string { return "2321105" }
 
 func (Card2321105ThunderlightArmor) Name() string { return "雷光战铠" }
 
+func (Card2321105ThunderlightArmor) BoardAuraActive(ctx *EffectContext) bool {
+	count := 0
+	for _, item := range ctx.Engine.State.Players[ctx.PlayerID].Equipment {
+		if item != nil && !item.IsSetCounter && ctx.Engine.isThunderlightItem(item) {
+			count++
+		}
+	}
+	return count >= 3
+}
+
 func (Card2321105ThunderlightArmor) ModifySpellStats(ctx *EffectContext, stats *SpellStats) {
 	skill := ctx.Target
 	if skill == nil || !isCombatSpellCard(skill.Card) {

@@ -14,7 +14,7 @@ func newLesson(t *testing.T) *Engine {
 	SetCardDB(cards.PlayableCardDB)
 	RegisterAllCardEffects()
 	e := NewEngine("lesson-regression", nil)
-	if err := e.SetupTutorialGame("新玩家"); err != nil {
+	if err := e.SetupTutorialLesson("新玩家", "first-duel-v1"); err != nil {
 		t.Fatal(err)
 	}
 	return e
@@ -150,7 +150,7 @@ func TestLessonPlaythrough(t *testing.T) {
 	}
 	SetCardDB(cards.PlayableCardDB)
 	RegisterAllCardEffects()
-	for _, id := range []string{TutorialLessonID, "power-v1", "lines-v1", "timing-v1"} {
+	for _, id := range []string{"first-duel-v1", "power-v1", "lines-v1", "timing-v1"} {
 		t.Run(id, func(t *testing.T) {
 			e := NewEngine("lesson-"+id, nil)
 			if err := e.SetupTutorialLesson("学员", id); err != nil {

@@ -239,23 +239,9 @@
 }
 .compact-dock .learnable .sp-face { border-color: var(--arcane-green); }
 .compact-dock .sp-card .sp-name {
-  height: calc(var(--tray) - 34px);
   color: var(--arcane-gold-bright);
-  padding-bottom: 3px;
   font-size: 11px;
 }
-.compact-dock .skill-pool-grid .sp-card { flex-flow: row; align-items: end; gap: 2px; padding: 0 3px 6px; }
-.compact-dock .skill-pool-grid .sp-card > .mini-btn {
-  position: relative;
-  inset: auto;
-  flex: 1;
-  padding: 0 2px;
-  min-height: 23px;
-  font-size: 11px;
-  background: #181614;
-  border-color: var(--arcane-line);
-}
-.compact-dock .learnable > .mini-btn:last-of-type { color: var(--arcane-gold-bright); border-color: var(--arcane-gold); }
 .compact-dock .hand-card .defense-inspect {
   pointer-events: auto;
   position: absolute;

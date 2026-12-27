@@ -319,6 +319,11 @@ type Card2521103RedAgateChalice struct{ AlwaysActive }
 
 func (Card2521103RedAgateChalice) ID() string   { return "2521103" }
 func (Card2521103RedAgateChalice) Name() string { return "红玛瑙圣杯" }
+
+func (Card2521103RedAgateChalice) BoardAuraActive(ctx *EffectContext) bool {
+	return redAgateChaliceSetComplete(ctx.Engine, ctx.PlayerID)
+}
+
 func (Card2521103RedAgateChalice) ModifyElementsGain(ctx *EffectContext, target *CardInstance, gains map[string]int) {
 	if ctx == nil || ctx.Engine == nil || target == nil || target.Card == nil || !redAgateChaliceSetComplete(ctx.Engine, ctx.PlayerID) {
 		return

@@ -13,7 +13,7 @@ func (Card1221108HeartLotusMirrorMage) MatchesSpellCast(ctx *EffectContext) bool
 func (Card1221108HeartLotusMirrorMage) OnSpellCast(ctx *EffectContext) error {
 	if ctx.Target != nil && ctx.Target.Card != nil && isFriendlySpellCast(ctx) &&
 		hasCardTag(ctx.Target.Card, "创造") && useTriggeredTurn(ctx.Source) {
-		promptWaterDivination(ctx.Engine, ctx.PlayerID)
+		promptWaterDivination(ctx.Engine, ctx.PlayerID, ctx.Source)
 	}
 	return nil
 }

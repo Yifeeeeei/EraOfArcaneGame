@@ -33,6 +33,12 @@ func (e *Engine) handleUseAbility(playerID int, action ActionMessage) error {
 	}
 
 	var trigger EffectTrigger
+	if abilityType == "" {
+		abilityType = "per_turn"
+	}
+	if abilityType != "ultimate" && abilityType != "per_turn" {
+		return fmt.Errorf("unknown ability type")
+	}
 	if abilityType == "ultimate" {
 		trigger = TriggerUltimate
 		if !cardHasActiveUltimate(card) {
@@ -102,6 +108,24 @@ func (e *Engine) handleUseAbility(playerID int, action ActionMessage) error {
 		}
 	}
 
+	activation := &abilityActivation{card: card, abilityType: abilityType, playerID: playerID}
+	if _, ok := cardBehavior(card).(stagedAbility); ok && e.State.PendingAction != nil && e.State.PendingAction.PlayerID == playerID {
+		e.State.PendingAction.activation = activation
+		return nil
+	}
+	e.commitAbility(activation)
+	e.checkWinCondition()
+	return nil
+}
+
+type abilityActivation struct {
+	card        *CardInstance
+	abilityType string
+	playerID    int
+}
+
+func (e *Engine) commitAbility(a *abilityActivation) {
+	card, abilityType, playerID := a.card, a.abilityType, a.playerID
 	if abilityType == "ultimate" {
 		card.UltimateUsed = true
 	} else {
@@ -118,6 +142,4 @@ func (e *Engine) handleUseAbility(playerID int, action ActionMessage) error {
 		},
 	})
 
-	e.checkWinCondition()
-	return nil
 }

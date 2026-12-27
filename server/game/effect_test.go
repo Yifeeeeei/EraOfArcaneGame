@@ -9851,7 +9851,7 @@ func TestRoyalConflictNaturalEchoResetsAndGrantsSameExtraTarget(t *testing.T) {
 	support := placeUnit(baseCard(t, "1421101"), 0, 0, 0, engine)
 	setElementsGain(support, map[string]int{model.ElementEarth: 2})
 
-	if err := (Card3421104NaturalEcho{}).OnPerTurn(&EffectContext{Engine: engine, Source: echo, PlayerID: 0, OpponentID: 1}); err != nil {
+	if err := engine.HandleAction(0, ActionMessage{Action: "use_ability", Data: map[string]any{"instance_id": echo.InstanceID, "ability_type": "per_turn"}}); err != nil {
 		t.Fatalf("3421104 per-turn: %v", err)
 	}
 	if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "natural_echo_remove_load" {
@@ -11835,7 +11835,7 @@ func TestRoyalConflictCounterWindHoleScrollReflectsMissedOrCancelledSingleSpell(
 	target := placeUnit(baseCard(t, "1021001"), 0, 0, 0, engine)
 	target.CurrentLife = 10
 
-	prompted := engine.promptSpellMissOrCancelledCounters(0, original, []*CardInstance{boost}, nil, "test_cancelled")
+	prompted := engine.promptSpellMissOrCancelledCounters(0, original, SpellTarget{}, []*CardInstance{boost}, nil, "test_cancelled")
 	if !prompted || engine.State.PendingAction == nil || engine.State.PendingAction.Type != "counter_trigger" {
 		t.Fatalf("2321111 should prompt after a non-area enemy spell is cancelled, prompted=%v pending=%+v", prompted, engine.State.PendingAction)
 	}
@@ -11903,7 +11903,7 @@ func TestRoyalConflictCounterWindHoleScrollReflectsMissedOrCancelledSingleSpell(
 	blockedP1.Elements[model.ElementAir] = 2
 	placeUnit(baseCard(t, "1021001"), 0, 0, 0, blockedEngine)
 	areaSpell := readySkill(baseCard(t, "3221001"), 0)
-	if prompted := blockedEngine.promptSpellMissOrCancelledCounters(0, areaSpell, nil, nil, "test_cancelled"); prompted {
+	if prompted := blockedEngine.promptSpellMissOrCancelledCounters(0, areaSpell, SpellTarget{}, nil, nil, "test_cancelled"); prompted {
 		t.Fatalf("2321111 should not trigger for area spells, pending=%+v", blockedEngine.State.PendingAction)
 	}
 }

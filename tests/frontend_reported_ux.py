@@ -55,21 +55,21 @@ async def run():
   raven = (await state(a))['you']['units'][0][0]
   api('/api/test-room/card-state', dict(room_id=room, player=actor, instance_id=raven['instance_id'], horizontal=False))
   await a.wait_for_function('!window.__arcaneDebug.gameState.value.you.units[0][0].is_horizontal')
-  await a.locator('.my-board .unit-img[alt="渡鸦信使"]').click()
-  await a.get_by_role('menuitem', name='消耗取元素', exact=True).wait_for()
-  await a.get_by_role('menuitem', name='消耗抽牌', exact=True).wait_for()
+  await a.locator('.my-board .unit-img[alt="渡鸦信使"]').click(button="right")
+  await a.locator('.detail-actions').get_by_role('button', name='消耗取元素', exact=True).wait_for()
+  await a.locator('.detail-actions').get_by_role('button', name='消耗抽牌', exact=True).wait_for()
   hand_count = len((await state(a))['you']['hand']); revision = (await state(a))['revision']
-  await a.get_by_role('menuitem', name='消耗抽牌', exact=True).click()
+  await a.locator('.detail-actions').get_by_role('button', name='消耗抽牌', exact=True).click(); await commit(a)
   await a.wait_for_function('r=>window.__arcaneDebug.gameState.value.revision>r', arg=revision)
   assert len((await state(a))['you']['hand']) == hand_count + 1
   assert (await state(a))['you']['units'][0][0]['is_horizontal']
   assert await a.evaluate('window.__sent.filter(m=>m.action==="use_ability").length') == 1
   api('/api/test-room/card-state', dict(room_id=room, player=actor, instance_id=raven['instance_id'], horizontal=False))
   await a.wait_for_function('!window.__arcaneDebug.gameState.value.you.units[0][0].is_horizontal')
-  await a.locator('.my-board .unit-img[alt="渡鸦信使"]').click()
+  await a.locator('.my-board .unit-img[alt="渡鸦信使"]').click(button="right")
   revision = (await state(a))['revision']; hand_count = len((await state(a))['you']['hand'])
   air_before = (await state(a))['you']['elements'].get('气', 0)
-  await a.get_by_role('menuitem', name='消耗取元素', exact=True).click()
+  await a.locator('.detail-actions').get_by_role('button', name='消耗取元素', exact=True).click()
   await a.wait_for_function('r=>window.__arcaneDebug.gameState.value.revision>r', arg=revision)
   assert (await state(a))['you']['elements']['气'] == air_before + 1
   assert len((await state(a))['you']['hand']) == hand_count
@@ -80,13 +80,12 @@ async def run():
    api('/api/test-room/elements', dict(room_id=room, player=owner, mode='set', elements={e:30 for e in ['火','水','气','地','光','暗','无']}))
   await a.wait_for_function('window.__arcaneDebug.gameState.value.you.elements["气"]===30')
   await a.locator('.dock-tabs').get_by_role('button', name='技能池', exact=True).click()
-  await a.locator('.sp-card').filter(has_text='雷击').get_by_role('button', name='学习', exact=True).click()
+  await confirm_card_action(a.locator('.sp-card').filter(has_text='雷击'), '学习')
   await payment(a); await commit(a)
   skill = next(c for c in (await state(a))['you']['skills'] if c and c['name']=='雷击')
   api('/api/test-room/card-state', dict(room_id=room, player=actor, instance_id=skill['instance_id'], horizontal=False, statuses={'冷却':0}))
   await add(room, 1-actor, '1021011', 'unit', col=0, row=0)
   await a.locator('.my-board .slot').filter(has=a.locator('img[alt="雷击"]')).click()
-  await a.get_by_role('menuitem', name='施放', exact=True).click()
   await a.locator('.opponent-board .unit-img[alt="屠魔者杀手"]').click()
   await payment(a); await commit(a)
   await b.wait_for_function('window.__arcaneDebug.showDefenseWindow.value')
@@ -94,7 +93,7 @@ async def run():
   await b.evaluate('window.__sent=[]')
   for width, height in [(1440,1000), (1024,768)]:
    await b.set_viewport_size(dict(width=width, height=height))
-   incoming = b.get_by_role('button', name='查看详情').filter(has_text='来袭：')
+   incoming = b.locator('.spell-brief .defense-incoming').filter(has_text='雷击')
    await incoming.focus(); await b.keyboard.press('Enter')
    await b.get_by_role('dialog', name='雷击', exact=True).wait_for()
    assert '使用费用' in await b.locator('.card-detail-info').inner_text()

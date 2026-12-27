@@ -7,9 +7,7 @@ func (Card1021109ChurchEnvoy) ID() string { return "1021109" }
 func (Card1021109ChurchEnvoy) Name() string { return "教廷特使" }
 
 func (Card1021109ChurchEnvoy) OnUltimate(ctx *EffectContext) error {
-	candidates := ctx.Engine.friendlyUnits(ctx.PlayerID, true, hasAnyNegativeStatus)
-	candidates = append(candidates, ctx.Engine.friendlyEquipment(ctx.PlayerID, hasAnyNegativeStatus)...)
-	candidates = append(candidates, ctx.Engine.friendlySkillsIncludingBound(ctx.PlayerID, hasAnyNegativeStatus)...)
+	candidates, _ := (Card1021109ChurchEnvoy{}).activationChoices(ctx)
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -29,4 +27,11 @@ func (Card1021109ChurchEnvoy) OnUltimate(ctx *EffectContext) error {
 			ctx.Engine.clearNegativeStatuses(ctx.Engine.findFriendlyCardIncludingBound(ctx.PlayerID, id))
 		})
 	return nil
+}
+
+func (Card1021109ChurchEnvoy) activationChoices(ctx *EffectContext) ([]map[string]any, string) {
+	candidates := ctx.Engine.friendlyUnits(ctx.PlayerID, true, hasAnyNegativeStatus)
+	candidates = append(candidates, ctx.Engine.friendlyEquipment(ctx.PlayerID, hasAnyNegativeStatus)...)
+	candidates = append(candidates, ctx.Engine.friendlySkillsIncludingBound(ctx.PlayerID, hasAnyNegativeStatus)...)
+	return candidates, "没有可净化的友方卡牌"
 }

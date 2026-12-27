@@ -35,7 +35,7 @@ func (Card3501001UnitedHope) OnSpellCast(ctx *EffectContext) error {
 				ctx.Engine.shuffleDeck(ctx.PlayerID)
 				return
 			}
-			ctx.Engine.searchDeckToHand(ctx.PlayerID, selected[0])
+			ctx.Engine.searchDeckToHand(ctx.PlayerID, selected[0], ctx.Source)
 		})
 	return nil
 }

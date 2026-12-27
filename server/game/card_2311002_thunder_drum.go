@@ -1,5 +1,7 @@
 package game
 
+import "fmt"
+
 import (
 	"eraofarcane/model"
 )
@@ -70,5 +72,12 @@ func (Card2311002ThunderDrum) OnPerTurn(ctx *EffectContext) error {
 				ctx.Engine.addTemporaryModifier(ctx.PlayerID, TemporaryModifier{Type: TempModCurrentTurnElementHitStatus, Element: model.ElementAir, Status: StatusStun, Amount: 1, ExpiresTurn: ctx.Engine.State.TurnNumber})
 			}
 		})
+	return nil
+}
+
+func (Card2311002ThunderDrum) ValidateAbility(ctx *EffectContext, _ EffectTrigger) error {
+	if thunderDrumMarks(ctx.Source) < 3 {
+		return fmt.Errorf("需要三个标记")
+	}
 	return nil
 }

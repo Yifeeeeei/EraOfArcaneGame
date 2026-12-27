@@ -10,6 +10,16 @@ func (Card3021106ArcaneFlow) ID() string { return "3021106" }
 
 func (Card3021106ArcaneFlow) Name() string { return "奥能流贯" }
 
+func (Card3021106ArcaneFlow) BoardAuraActive(ctx *EffectContext) bool {
+	// Do not signal the element of a face-down item.
+	for _, item := range ctx.Engine.State.Players[ctx.PlayerID].Equipment {
+		if item != nil && item.IsSetCounter {
+			return false
+		}
+	}
+	return friendlyFieldHasOnlyArcaneCards(ctx.Engine, ctx.PlayerID)
+}
+
 func (Card3021106ArcaneFlow) ModifySpellStats(ctx *EffectContext, stats *SpellStats) {
 	if ctx == nil || ctx.Source == nil || ctx.Target == nil || ctx.Source != ctx.Target {
 		return

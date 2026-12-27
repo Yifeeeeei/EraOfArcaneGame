@@ -9,6 +9,11 @@ type Card1311102CloudTopTradingHouse struct{ AlwaysActive }
 
 func (Card1311102CloudTopTradingHouse) ID() string   { return "1311102" }
 func (Card1311102CloudTopTradingHouse) Name() string { return "云顶商行 克罗斯" }
+
+func (Card1311102CloudTopTradingHouse) BoardAuraActive(ctx *EffectContext) bool {
+	return len(ctx.Engine.State.Players[ctx.PlayerID].Deck) == 0
+}
+
 func (Card1311102CloudTopTradingHouse) DrawFromEmptyDeck(ctx *EffectContext, n int, complete func([]*CardInstance)) {
 	maxDraw := min(n, len(ctx.Engine.State.Players[ctx.OpponentID].Deck))
 	if maxDraw <= 0 {

@@ -6,6 +6,10 @@ func (Card1421113RockWallMonk) ID() string { return "1421113" }
 
 func (Card1421113RockWallMonk) Name() string { return "岩壁修道士" }
 
+func (Card1421113RockWallMonk) BoardAuraActive(ctx *EffectContext) bool {
+	return ctx.Source.UsedThisTurn < perTurnLimit(ctx.Source) && !playerHasLearnedSpell(ctx.Engine.State.Players[ctx.PlayerID])
+}
+
 func (Card1421113RockWallMonk) MatchesIncomingHit(ctx *EffectContext) bool {
 	if ctx == nil || ctx.Engine == nil || ctx.Source == nil || ctx.ExtraData == nil {
 		return false

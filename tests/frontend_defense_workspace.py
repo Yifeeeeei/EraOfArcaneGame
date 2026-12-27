@@ -35,7 +35,7 @@ async def run():
     await b.locator('.hand-card').first.focus()
     await b.keyboard.press('Home')
     page=index//(await b.locator('.hand-card').count())
-    await click(f'手牌第 {page+1} 页有候选 · 定位')
+    await click(f'查看第 {page+1} 页可选手牌')
    await boostcard.focus();await b.keyboard.press('Enter')
    assert await boostcard.get_attribute('data-defense-role')=='强化'
   unit=b.locator(f'[data-defense-card="{hero}"]')
@@ -49,32 +49,44 @@ async def run():
    await click('完成强化 → 透支');await shot('overexert',w)
    assert await unit.get_attribute('data-defense-status')=='eligible'
    await unit.focus();await b.keyboard.press('Enter');await b.wait_for_function('id=>window.__arcaneDebug.defenseOverexertSelected.value.includes(id)',arg=hero)
-   await click('核对付款 →');await shot('payment',w)
+   assert await b.locator('.defense-steps button').count()==3
+   await shot('payment',w)
    await click('3 · 透支');await unit.click();await shot('back',w)
    assert await b.evaluate('window.__arcaneDebug.defenseOverexertSelected.value.length')==0
    await click('1 · 主防');await card.click()
    assert await b.evaluate('window.__arcaneDebug.defenseBoostSelected.value.length')==0
    assert (await state(b))['revision']==before
    assert await b.evaluate('window.__sent.filter(m=>m.action!=="client_log").length')==0
-   await click('取消本地选择')
+   await click('取消选择')
   # A server revision invalidates old selections even while the defense remains open.
   await card.click();await choose_boost();await click('完成强化 → 透支');await unit.click()
   api('/api/test-room/elements',dict(room_id=room,player=1-actor,mode='set',elements={e:30 for e in ['火','水','气','地','光','暗','无']}))
   await b.wait_for_function('rev=>window.__arcaneDebug.gameState.value.revision>rev',arg=before)
   assert await b.evaluate('["defenseSelected","defenseBoostSelected","defenseOverexertSelected"].every(k=>window.__arcaneDebug[k].value.length===0)')
-  await card.click();await choose_boost();await click('完成强化 → 透支');await unit.click()
-  await click('核对付款 →')
+  await card.click();await choose_boost();await unit.click()
+  assert await b.get_by_role('button',name='3 · 透支').get_attribute('aria-current')=='step'
+  assert await unit.get_attribute('data-defense-role')=='透支'
+  assert await b.locator('[data-spell-role="主防"]').count()==1
+  assert await b.locator('[data-spell-role="防御强化"]').count()==1
+  assert await b.locator('.slot[data-spell-role]').evaluate_all('''slots => slots.length >= 2 && slots.every(slot => {
+   const role = getComputedStyle(slot, '::before')
+   return parseFloat(role.top) <= 4 && role.content.includes(slot.dataset.spellRole)
+  })''')
   summary=await b.locator('.defense-live-summary').inner_text()
   assert await b.locator('[data-defense-summary="power"] strong').first.inner_text() == '8', summary
-  for cost in ['大气1','奥术1','火焰2']:assert cost in summary,summary
-  row=b.locator('.defense-payment > span').filter(has_text='气').first
+  for cost in ['大气1','奥术1','火焰2']:assert await b.locator(f'.defense-live-summary [title="{cost}"]').count()>=1,summary
+  row=b.locator('[data-payment-element="气"]')
   await row.get_by_role('button',name='减少气').click();assert await b.locator('[data-defense-action="submit"]').is_disabled()
-  await row.get_by_role('button',name='增加气').click();assert not await b.locator('[data-defense-action="submit"]').is_disabled()
+  # Substitute arcane for the air pip and make sure the server receives the edited payment.
+  await b.get_by_role('button',name='增加无',exact=True).click()
+  assert await b.locator('[data-defense-action="submit"]').is_enabled()
   before=(await state(b))['revision'];await b.locator('[data-defense-action="submit"]').evaluate('(e)=>{e.click();e.click()}')
   await b.wait_for_function('r=>window.__arcaneDebug.gameState.value.revision>r',arg=before)
   sent=await b.evaluate('window.__sent.filter(m=>m.action==="defend")');assert len(sent)==1
   assert sent[0]['data']['skill_ids']==[skill] and sent[0]['data']['boost_ids']==[boost] and sent[0]['data']['overexert_ids']==[hero]
-  assert sum(sent[0]['data']['payment'].values())==4
+  assert {k:v for k,v in sent[0]['data']['payment'].items() if v} == {'无':2,'火':2}, sent
+  remaining=(await state(b))['you']['elements']
+  assert remaining['气']==30 and remaining['无']==28 and remaining['火']==28, remaining
   assert (await state(b))['phase']=='main'
   assert not errors,errors
   print('PASS steps: invariant dock at 1440/1366/1024 normal/overexert/defense/boost/back/payment; original-card mouse+keyboard; hand pagination; no intermediate sends; revision invalidation; editable payment; one submission')

@@ -25,7 +25,7 @@ func TestGameHTMLFriendlyUnitImageCanSelectFriendlySpellTarget(t *testing.T) {
 		t.Fatalf("read game.html: %v", err)
 	}
 	html := string(content)
-	want := `@click.stop="handleUnitImageClick(mySlot, col, row, getMyUnit(col, row), $event)"`
+	want := `@click.stop="handleUnitImageClick(mySlot, col, row, getMyUnit(col, row))"`
 	if !strings.Contains(html, want) {
 		t.Fatalf("friendly unit image should route through handleUnitImageClick so friendly spell targets work")
 	}
@@ -130,9 +130,9 @@ func TestGameHTMLInteractionWindowsUseUnifiedReadableCards(t *testing.T) {
 		"class=\"interaction-detail-link\"",
 		"class=\"overlay card-detail-overlay\"",
 		"@mouseenter=\"candidate.number && previewCard(candidate)\"",
-		"@contextmenu.prevent=\"showInteractionCardContextMenu($event)\"",
-		"@contextmenu.prevent.stop=\"candidate.number && showCardContextMenu($event, candidate, 'interaction')\"",
-		"showInteractionCardContextMenu,",
+		"@contextmenu.prevent.stop=\"inspectDefenseCard($event)\"",
+		"@contextmenu.prevent.stop=\"candidate.number && showCardDetail(candidate)\"",
+		"inspectDefenseCard,",
 	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("interaction windows should share readable interaction UI, missing %q", want)
@@ -212,14 +212,19 @@ func TestGameHTMLCompositeCostsUseSequentialPlannerAndActionAcknowledgement(t *t
 	if err != nil {
 		t.Fatalf("read game.html: %v", err)
 	}
-	html := string(content)
+	commands, err := os.ReadFile("../../web/js/board-actions.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(append(content, commands...))
 	for _, want := range []string{
 		"/* ACTION_COST_PLAN_START */",
 		"function attackActionCost(mainSkill, boostIDs, targetKey)",
 		"myState.value.attack_target_costs?.[mainSkill.instance_id]?.[targetKey]",
 		"function defenseActionCost()",
 		"ArcaneActionCostPlan.planActionCost(entries, myState.value.temp_modifiers || [])",
-		"missingCostText(attackActionCost(entry.card, []))",
+		"castCost:attackActionCost",
+		"ctx.missingCostText(ctx.castCost(card,[]))",
 		"!canPayAttackAction(skill, [])",
 		"function reactionActionCost(skill)",
 		"defensePaymentCost(entry.card, entry.kind)",
