@@ -344,7 +344,16 @@
                 if (card) previewCard(card);
                 await nextTick();
                 ArcaneTutorial.highlight(course, tutorialDefenseHint.value, tutorialBoost.value?.instance_id);
-                const focus = (tutorialDefenseHint.value?.selector && document.querySelector(tutorialDefenseHint.value.selector)) || [...document.querySelectorAll('.tutorial-focus')].find(node => node.getClientRects().length);
+                // Hand, skill and equipment rows scroll horizontally on phones.
+                const source = document.querySelector(':is(.my-board .slot,.hand-card,.sp-card).tutorial-focus');
+                if (source && (mobileViewport.matches || source.parentElement.scrollWidth > source.parentElement.clientWidth)) {
+                    source.scrollIntoView({block:'nearest',inline:'center'});
+                }
+                const preferred = tutorialDefenseHint.value?.selector || (course.consume_ids?.length && '[data-consume-all]') ||
+                    (selectedHandCard.value && '.my-board :is([data-placing-equipment],.summon-target)') ||
+                    (selectedMainSpell.value && !tutorialBoost.value && '.unit-cell.spell-target');
+                const focus = (preferred && document.querySelector(preferred)) || source ||
+                    [...document.querySelectorAll('.tutorial-focus')].find(node => node.getClientRects().length);
                 if (scroll) focus?.scrollIntoView({block:'nearest',inline:'nearest'});
             }
             const mySlot = ref(-1);
@@ -2072,12 +2081,8 @@
                     else if (selectedSkill.value) castSpellAt(col, row, ownerSlot);
                     return;
                 }
-                if (tutorial.value && activeTargetSpell()) {
-                    const d = tutorial.value.allowed?.data || {};
-                    if (tutorialBoost.value || ownerSlot !== d.target_owner || col !== d.target_col || row !== d.target_row) return;
-                }
-                if (ownerSlot === mySlot.value && selectedHandCard.value && isHandCompanionCard(selectedHandCard.value) && canSummonAt(col, row)) {
-                    summonCard(selectedHandCard.value, col, row);
+                if (ownerSlot === mySlot.value && isHandCompanionCard(selectedHandCard.value)) {
+                    if (canSummonAt(col, row)) summonCard(selectedHandCard.value, col, row);
                     return;
                 }
                 if (ownerSlot === mySlot.value && selectedHandCard.value && selectedHandCard.value.is_terrain) {
@@ -2365,6 +2370,7 @@
             function consumeAllCandidates() {
                 const terrain = (myState.value.terrain || []).flat().filter(Boolean);
                 return [...allMyFieldCards(), ...terrain].filter(card =>
+                    (!tutorial.value || tutorial.value.consume_ids?.includes(card.instance_id)) &&
                     !card.is_hidden && !card.hidden && !card.is_set_counter &&
                     canConsumeUnit(card) && totalPositiveLoad(card) > 0
                 );
@@ -2376,7 +2382,7 @@
                     !state.pending_action && !state.pending_spell && !incomingDrawOffer.value;
             }
 
-            const canStartConsumeAll = computed(() => !tutorial.value && !consumeSequence.value &&
+            const canStartConsumeAll = computed(() => (!tutorial.value || tutorial.value.consume_ids?.length) && !consumeSequence.value &&
                 canContinueConsumeAll() && !actionBusy.value && !session.unknown &&
                 workspaceMode.value === 'idle' && !armedAction.value && !selectedHandCard.value && !selectedAttacker.value &&
                 !selectedMainSpell.value && consumeAllCandidates().length > 0);
@@ -2465,6 +2471,7 @@
             function boardSpellTarget(board, owner, col, row) {
                 const spell = activeTargetSpell();
                 if (!spell || !board) return false;
+                if (tutorial.value && (tutorialBoost.value || !ArcaneTutorial.permitsTarget(tutorial.value, owner, col, row))) return false;
                 if (spell.preparation === 'fire_consume' && !flameArrayConsumeCandidates.value.some(c => c.instance_id === selectedSpellScrollConsumeId.value)) return false;
                 if (spell.preparation === 'companion_support' && !selectedSpellScrollSupportId.value) return false;
                 const side = owner === myBoardOwnerID() ? 'own' : boardSide(owner) === 'own' ? 'ally' : 'enemy';
@@ -3757,6 +3764,7 @@
             const pendingSelectionValid = computed(() => {
                 const action = pendingAction.value;
                 if (!action) return false;
+                if (tutorial.value && tutorial.value.allowed?.data?.selected?.length !== pendingSelected.value.length) return false;
                 if (entryDevour.value) return entryDevour.value.valid;
                 if (action.ui?.kind === 'allocation' && pendingSelected.value.length &&
                     (allocatedTotal.value !== action.ui.total || pendingSelected.value.some(id =>
@@ -4166,12 +4174,12 @@
                 });
             }
             function showFieldCommands() {
-                return !isSpectator && compactDock.value && workspaceMode.value === 'idle' && gameState.value?.phase === 'main' &&
+                return !isSpectator && (compactDock.value || currentLesson.value?.practice) && workspaceMode.value === 'idle' && gameState.value?.phase === 'main' &&
                     !armedAction.value && !selectedMainSpell.value && !selectedAttacker.value && !selectedHandCard.value;
             }
             function boardActions(card, zone, own = false) {
                 return ArcaneBoardActions.controls(card, zone, {
-                    show:own && showFieldCommands(),
+                    show:own && showFieldCommands() && (!currentLesson.value?.practice || tutorialAllows('use_ability', card)),
                     reason:commandReason, abilityLabel, elements:ELEMENT_ORDER, element:elemFull, icon:getElementIcon,
                     limited:own && gameState.value?.hero_consume_limited && card?.instance_id === myState.value?.hero?.instance_id,
                     aura:c => !c.aura_inactive && !activeStatus(c,'石化') && !c.statuses?.['月霞光环已失效'] &&
@@ -4802,7 +4810,7 @@
                     return;
                 }
                 await locateTutorial(innerWidth >= 1100);
-                if (mobileViewport.matches && !tutorial.value?.reading && !tutorial.value?.waiting && !tutorialDefenseHint.value) openMobileSection('tutorial-guide');
+                if (mobileViewport.matches && !tutorial.value?.waiting && !tutorialDefenseHint.value && !consumeSequence.value) openMobileSection('tutorial-guide');
             });
             watch([workspaceMode, () => pendingAction.value?.decision_id], ([mode]) => {
                 if (!mobileViewport.matches || isSpectator) return;
@@ -4812,7 +4820,8 @@
             });
             watch([selectedHandCard, selectedAttacker, selectedMainSpell], ([card, attacker, spell]) => {
                 if (!mobileViewport.matches || workspaceMode.value !== 'idle' || !(card || attacker || spell)) return;
-                const section = spell && !skillNeedsTarget(spell) ? 'decision' : 'arena';
+                const section = spell && !skillNeedsTarget(spell) ? 'decision' :
+                    (tutorial.value && (card || spell && tutorial.value.allowed?.data?.target_owner === 0)) ? 'tutorial-guide' : 'arena';
                 if (mobileSection.value !== section) openMobileSection(section);
             });
             // Work in CSS pixels so operating-system display scaling is already

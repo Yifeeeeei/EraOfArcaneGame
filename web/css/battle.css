@@ -2789,7 +2789,7 @@
     left: 2px; top: 21px; max-width: 96%; max-height: 16px;
   }
   .game-layout .fixed-inspector, .game-layout .decision-workspace { padding: 9px; }
-  .match-page:has(.is-team-match), .match-page.tutorial-mode { height: auto; overflow: auto; }
+  .match-page:has(.is-team-match) { height: auto; overflow: auto; }
 }
 @media (min-width: 821px) and (max-height: 690px) {
   .match-page { overflow: auto; }

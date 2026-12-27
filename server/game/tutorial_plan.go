@@ -29,6 +29,8 @@ func makeLesson(id string) (*lessonPlan, error) {
 	switch id {
 	case TutorialLessonID, "fire-union", "fire-night":
 		fireStory(l)
+	case "dawn-duel":
+		dawnLesson(l)
 	case "first-duel-v1":
 		l.human, l.opponent = legacyTutorialDecks()
 		firstLesson(l)

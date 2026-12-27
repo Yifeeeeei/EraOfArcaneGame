@@ -200,7 +200,7 @@
                     <nav>
                         <a class="btn" href="/?mode=tutorial">课程目录</a>
                         <button class="btn" :disabled="openingLesson" @click="restartTutorial">再练一次</button>
-                        <button v-if="nextLesson" data-tutorial-next class="btn btn-primary" :disabled="openingLesson" @click="openLesson(nextLesson.id)">下一章 · {{ nextLesson.title }}</button>
+                        <button v-if="nextLesson" data-tutorial-next class="btn btn-primary" :disabled="openingLesson" @click="openLesson(nextLesson.id)">{{ nextLesson.practice ? '卡组实战' : '下一章' }} · {{ nextLesson.title }}</button>
                         <a v-else class="btn btn-primary" href="/?mode=solo">单人练习</a>
                     </nav>
                 </div>
@@ -373,6 +373,7 @@
             <div class="sidebar-left" id="players">
                 <section v-if="tutorial && gameState.phase !== 'game_over'" class="tutorial-tools" data-inspect>
                     <strong>{{ currentLesson?.numeral }}　{{ currentLesson?.title }}</strong>
+                    <progress v-if="currentLesson?.practice" aria-label="实战进度" :value="tutorial.index" :max="tutorial.total"></progress>
                     <button class="mini-btn" @click="restartTutorial" :disabled="openingLesson">从头开始</button>
                     <button class="mini-btn" @click="returnToLobby">退出教程</button>
                 </section>
@@ -1372,7 +1373,7 @@
                 <div v-if="entryDevour" class="pending-info" role="status" aria-live="polite">{{ entryDevourProgress }}</div>
                 <div v-if="!directChoice" class="pending-actions">
                     <button v-if="canClearPending" class="btn" :disabled="actionBusy" @click="clearPendingChoice">取消选择</button>
-                    <button v-if="pendingAction.ui?.cancel_activation" class="btn" :disabled="actionBusy" @click="cancelActivation">取消发动</button>
+                    <button v-if="!tutorial && pendingAction.ui?.cancel_activation" class="btn" :disabled="actionBusy" @click="cancelActivation">取消发动</button>
                     <button @click="submitPendingAction()" class="btn btn-success" :class="{'choice-submit':fieldDecision && compactDock}"
                             :disabled="!pendingSelectionValid || actionBusy || !!expandedChoice">
                         {{ pendingConfirmLabel() }}
@@ -1609,8 +1610,8 @@
                 <button v-if="isMyTurn && gameState.phase === 'main'" @click="endTurn" class="btn btn-primary btn-end-turn" :disabled="!!consumeSequence || actionBusy || workspaceMode !== 'idle' || !tutorialAllows('end_turn')">{{ isTeamMatch ? '结束出牌' : '结束回合' }}</button>
                 <button v-else-if="isTeamMatch && !isSpectator && gameState.you?.turn_ready && gameState.phase==='main'" type="button" class="btn" @click="resumeTeamTurn" :disabled="actionBusy">继续出牌</button>
                 <div v-else class="turn-waiting">{{ decisionOwnerLabel }}</div>
-                <button v-if="!tutorial && isMyTurn && gameState.phase === 'main'" type="button" class="btn" data-inspect @click="toggleConsumeAll"
-                        :disabled="!consumeSequence && !canStartConsumeAll" title="按人物、伙伴、装备、地形的顺序，逐张消耗有负载的卡牌">{{ consumeSequence ? '停止后续消耗' : '一键消耗' }}</button>
+                <button v-if="(!tutorial || tutorial.consume_ids?.length || consumeSequence) && isMyTurn && gameState.phase === 'main'" type="button" class="btn" data-consume-all data-inspect @click="toggleConsumeAll"
+                        :disabled="!consumeSequence && !canStartConsumeAll" :title="tutorial ? '逐张消耗本次标出的卡牌' : '按人物、伙伴、装备、地形的顺序，逐张消耗有负载的卡牌'">{{ consumeSequence ? '停止后续消耗' : '一键消耗' }}</button>
                 <div class="match-actions" v-if="canUseMatchActions">
                     <button v-if="!riverSeat" @click="offerDraw" class="btn-match-action draw" :disabled="outgoingDrawOffer">
                         {{ outgoingDrawOffer ? '等待和局回应' : '求和' }}

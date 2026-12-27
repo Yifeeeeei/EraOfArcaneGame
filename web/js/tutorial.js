@@ -13,6 +13,10 @@
       topics: '装备 · 强化防御 · 绝技 · 反击', hero: '梵天',
       intro: '你奉命劝降，才知道穆伶就是师父当年的第一位弟子。她带门人撤走了。如今王国围山九日，你独自推开师父的门。',
       recap: '火光熄灭。天快亮时，梵天拾起师父的法杖，走向等候的弟子。「我，梵天，带领全火焰门派，将追随我们唯一的王。」' },
+    { id: 'dawn-duel', practice: true, numeral: '✦', title: '破晓', art: '3511010',
+      topics: '铺场 · 咒术 · 防御 · 连攻', hero: '蕾曦娅',
+      intro: '用简化的光辉卡组与梵天打一整局。先学破晓，召唤伙伴积累负载。用月之辉挡下进攻，再借日轮法师的绝技连放两次破晓。',
+      recap: '先学破晓，再召唤伙伴。手牌接不上时，用光之祝福增加负载。对手准备进攻时再学月之辉，或用光之庇护保护关键伙伴。准备连攻前，记得为第二次破晓留足元素。' },
   ];
   function completed(id) {
     try { return localStorage.getItem('eraofarcane.tutorial.' + id) === 'complete'; }
@@ -31,9 +35,16 @@
     const option = [course.allowed, course.alternative].find(a => a?.action === action);
     if (!option) return false;
     if (!id) return true;
+    if (action === 'consume' && course.consume_ids?.length) return course.consume_ids.includes(id);
     const data = option.data || {};
     return (action === 'summon' && course.summon_ids?.includes(id)) ||
       (course.alternative?.action === action && course.alternative.data.instance_id === id) || data.instance_id === id || (data.skill_ids || []).includes(id) || (data.overexert_ids || []).includes(id) || (data.selected || []).includes(id);
+  }
+  function permitsTarget(course, owner, col, row) {
+    if (!course) return true;
+    const target = course.allowed?.data;
+    return permits(course, 'cast_spell') && target?.target_type === 'unit' && target.target_owner === owner &&
+      target.target_col === col && target.target_row === row;
   }
   function defenseHint(course, step, selected = [], overexert = [], boosts = [], name = () => '') {
     if (course?.allowed?.action !== 'defend' || course.reading || course.waiting) return null;
@@ -45,7 +56,7 @@
     const canReview = canAdvance && !source;
     const button = '.tutorial-defense-choice', forward = '.defense-step-actions .step-advance';
     const choose = (title, text, cardId, choiceLabel) => ({
-      title, text, instruction: '点击右侧「' + choiceLabel + '」。', cardId, choiceLabel, selector: button,
+      title, text, instruction: '点击「' + choiceLabel + '」。', cardId, choiceLabel, selector: button,
     });
     let hint;
     if (step === 0) {
@@ -56,12 +67,15 @@
       const next = required.length ? '完成强化' : '跳过强化';
       hint = { title: required.length ? '② 强化 · 威力已足够' : '② 强化：本次跳过',
         text: '防御威力达到来袭威力就能挡下攻击。接下来选择提供元素的卡牌。',
-        instruction: '点击右侧「' + next + ' → 透支」。', selector: forward };
+        instruction: '点击「' + next + ' → 透支」。', selector: forward };
     } else if (step === 2 && source) {
       hint = choose('③ 透支 · ' + overexert.length + ' / ' + sources.length, '透支提供防御所需的元素。提交防御后，这些卡牌会横置。', source, '透支' + name(source));
     } else {
       hint = { title: '③ 透支 · 确认防御', text: (sources.length ? sources.map(name).join('、') + '已选中。' : '') + '确认防御时才会透支并支付元素。',
         instruction: '检查总威力与费用，点击「确认防御」。', selector: '[data-defense-action="submit"]' };
+    }
+    if (step === 0 && course.instruction && lessons.some(l => l.practice && l.id === course.lesson_id)) {
+      hint.instruction = course.instruction;
     }
     return { ...hint, canAdvance, canReview, step };
   }
@@ -70,22 +84,30 @@
     if (!course || course.waiting || course.completed || course.focus === 'finish') return;
     const selectors = [];
     if (defense?.selector) selectors.push(defense.selector);
+    const {action, data = {}} = course.allowed || {};
+    const byID = id => `[data-instance-id="${CSS.escape(id)}"]`;
     const cardId = defense ? defense.cardId : boostID || course.card_id;
-    if (cardId) selectors.push(`[data-instance-id="${CSS.escape(cardId)}"]`);
+    if (course.consume_ids?.length) {
+      selectors.push('[data-consume-all]', ...course.consume_ids.map(byID));
+    } else if (action === 'resolve_action' && data.selected?.length) {
+      for (const id of data.selected) selectors.push('.pending-action-panel ' + byID(id));
+    } else if (cardId) selectors.push(byID(cardId));
     const focus = {
       board: '.boards-wrapper', elements: '.player-panel.is-active .elem-grid',
       hand: '.hand-dock', skills: '.skill-pool-panel', hero: '.hero-row',
       opponent: '.opponent-board', end_turn: '.btn-end-turn',
       mulligan: '[data-tutorial-keep]', incoming: '.defense-incoming', pending: '.pending-action-panel', no_defend: '[data-defense-action="no_defend"]',
     };
-    if (!course.card_id && focus[course.focus]) selectors.push(focus[course.focus]);
-    const data = course.allowed?.data || {};
+    if ((!selectors.length || course.focus === 'incoming') && focus[course.focus]) selectors.push(focus[course.focus]);
     if (course.summon_ids) {
-      for (const id of course.summon_ids) selectors.push(`[data-instance-id="${CSS.escape(id)}"]`);
-    } else if (course.allowed?.action === 'summon') selectors.push(`.my-board .unit-cell[data-col="${data.col}"][data-row="${data.row}"]`);
-    if (course.allowed?.action === 'use_ability') selectors.push('.action-btn.ultimate');
+      selectors.push(...course.summon_ids.map(byID));
+    } else if (action === 'summon') selectors.push(`.my-board .unit-cell[data-col="${data.col}"][data-row="${data.row}"]`);
+    if (action === 'use_ability') selectors.push('.action-btn.ultimate:not(:disabled)', '.my-board ' + byID(data.instance_id) + ' [data-command="ultimate"]');
     if (boostID) selectors.push('.tutorial-add-boost');
-    if (course.allowed?.action === 'cast_spell' && !boostID && (!data.boost_ids?.length || document.querySelector('[data-attack-summary]'))) selectors.push(`.opponent-board .unit-cell[data-col="${data.target_col}"][data-row="${data.target_row}"]`);
+    if (action === 'cast_spell' && data.target_type === 'unit' && !boostID && (!data.boost_ids?.length || document.querySelector('[data-attack-summary]'))) {
+      const board = data.target_owner === 0 ? '.my-board' : '.opponent-board';
+      selectors.push(`${board} .unit-cell[data-col="${data.target_col}"][data-row="${data.target_row}"]`);
+    }
     for (const selector of selectors) document.querySelectorAll(selector).forEach((node) => node.classList.add('tutorial-focus'));
   }
   // Dramatized scenes sit on a single reading step. Skipping dialogue
@@ -117,9 +139,14 @@
   const component = {
     props: { course: Object, busy: Boolean, defense: Object, error: String },
     emits: ['continue', 'locate'],
-    data: () => ({ page: 0 }),
+    data: () => ({ page: 0, answer: null }),
     computed: {
       lesson() { return lessons.find(l => l.id === this.course.lesson_id); },
+      correct() { return this.answer === this.course.question?.correct; },
+      promptText() {
+        if (!this.course.question || this.answer === null) return this.course.text;
+        return this.correct ? this.course.question.explanation : this.course.instruction || this.course.text;
+      },
       lines() { return scenes[this.course.lesson_id] || []; },
       line() { return this.lines[this.page]; },
     },
@@ -128,6 +155,7 @@
       imageError(event) { root.ArcaneUI.imageError(event); },
       syncScene() {
         this.page = 0;
+        this.answer = null;
         if (this.course.reading && this.line && !this.$refs.scene?.open) this.$refs.scene?.showModal();
       },
     },
@@ -151,15 +179,22 @@
         </div>
       </dialog>
       <div class="tutorial-cue" aria-live="polite">
-        <strong>{{ course.title }}</strong>
-        <div><span>{{ course.text }}</span>
-        <b v-if="!course.waiting">{{ defense?.instruction || course.instruction }}</b>
+        <strong><small v-if="lesson?.practice">{{ course.chapter }}</small>{{ course.title }}</strong>
+        <div><span>{{ promptText }}</span>
+        <b v-if="!course.waiting && !course.question">{{ defense?.instruction || course.instruction }}</b>
+        <div v-if="course.question" class="tutorial-options" role="group" :aria-label="course.title">
+          <button v-for="(option,i) in course.question.options" :key="i" class="mini-btn"
+                  :data-tutorial-option="i" :data-tutorial-answer="i" :aria-pressed="answer===i" :disabled="busy" @click="answer=i">{{ option }}</button>
+          <span v-if="answer!==null">{{ correct ? '✓ 答对了' : '再想想' }}</span>
+        </div>
         <span v-if="course.failure || error" role="alert">{{ course.failure || error }}</span></div>
-        <button v-if="!course.waiting && !course.reading && course.focus !== 'finish'" class="mini-btn" data-tutorial-locate @click="$emit('locate')">定位</button>
+        <button v-if="course.reading && !line" class="btn btn-primary" data-tutorial-continue
+                :disabled="busy || !!course.failure || (!!course.question && !correct)" @click="$emit('continue')">继续</button>
+        <button v-else-if="!course.waiting && !course.reading && course.focus !== 'finish'" class="mini-btn" data-tutorial-locate @click="$emit('locate')">定位</button>
       </div>
     </section>`,
   };
-  const api = { lessons, completed, finish, lessonURL, permits, defenseHint, highlight, component };
+  const api = { lessons, completed, finish, lessonURL, permits, permitsTarget, defenseHint, highlight, component };
   root.ArcaneTutorial = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window === 'undefined' ? globalThis : window);

@@ -19,6 +19,8 @@ type tutorialQuestion struct {
 type tutorialStep struct {
 	alternative                                        int // forward offset to an interchangeable action
 	freeSummon                                         bool
+	groupConsume                                       bool
+	createdRole, createdNumber                         string // bound after a card creates a new hand card
 	question                                           *tutorialQuestion
 	id, chapter, title, text, instruction, focus, card string
 	player                                             int
@@ -188,12 +190,31 @@ func (e *Engine) tutorialStepAction(step tutorialStep) ActionMessage {
 	return ActionMessage{Action: action, Data: data, ExpectedRevision: &revision}
 }
 
-func (t *tutorialSession) isAlternative(step tutorialStep, action ActionMessage) bool {
-	if step.alternative == 0 {
-		return false
+// Only consecutive, explicitly grouped sources can be consumed in any order.
+// Each request still pays for exactly one normal consume action.
+func (t *tutorialSession) consumeGroup() []tutorialStep {
+	end := t.index
+	for end < len(t.steps) && t.steps[end].groupConsume {
+		end++
 	}
-	alt := t.steps[t.index+step.alternative]
-	return action.Action == alt.action && action.Data["instance_id"] == t.roles[alt.card]
+	return t.steps[t.index:end]
+}
+
+func (t *tutorialSession) alternativeOffset(step tutorialStep, action ActionMessage) int {
+	if step.groupConsume && action.Action == "consume" {
+		for i, candidate := range t.consumeGroup() {
+			if action.Data["instance_id"] == t.roles[candidate.card] {
+				return i
+			}
+		}
+	}
+	if step.alternative > 0 {
+		alt := t.steps[t.index+step.alternative]
+		if action.Action == alt.action && action.Data["instance_id"] == t.roles[alt.card] {
+			return step.alternative
+		}
+	}
+	return 0
 }
 
 func (e *Engine) validateTutorialAction(player int, action *ActionMessage) error {
@@ -214,10 +235,7 @@ func (e *Engine) validateTutorialAction(player int, action *ActionMessage) error
 		return fmt.Errorf("教学已结束")
 	}
 	step := t.steps[t.index]
-	expected := e.tutorialStepAction(step)
-	if t.isAlternative(step, *action) {
-		expected = e.tutorialStepAction(t.steps[t.index+step.alternative])
-	}
+	expected := e.tutorialStepAction(t.steps[t.index+t.alternativeOffset(step, *action)])
 	if player != step.player || action.Action != expected.Action {
 		return fmt.Errorf("请按当前教学提示操作：%s", step.title)
 	}
@@ -258,10 +276,23 @@ func (e *Engine) completeTutorialStep(player int, action ActionMessage) {
 		if step.freeSummon && action.Action == "summon" {
 			t.roles[step.card] = action.Data["instance_id"].(string)
 		}
-		if t.isAlternative(step, action) {
+		if step.createdRole != "" {
+			// Entry effects append to the hand. Prefer the fresh copy over
+			// any identical token that was already held.
+			for _, c := range slices.Backward(e.State.Players[player].Hand) {
+				if c.Card.Number == step.createdNumber {
+					t.roles[step.createdRole] = c.InstanceID
+					break
+				}
+			}
+			if t.roles[step.createdRole] == "" {
+				t.failure = "未找到本步产生的衍生牌"
+			}
+		}
+		if offset := t.alternativeOffset(step, action); offset > 0 {
 			// Defer the original action only after a successful alternative.
 			// Preserve its bindings and hints, but keep progress IDs monotonic.
-			next := &t.steps[t.index+step.alternative]
+			next := &t.steps[t.index+offset]
 			step.id, step.alternative = next.id, 0
 			*next = step
 		}
@@ -319,6 +350,13 @@ func (e *Engine) tutorialInfo(player int) any {
 	if step.player == 0 {
 		info["card_id"] = t.roles[step.card]
 		info["allowed"] = e.tutorialStepAction(step)
+		if step.groupConsume {
+			var ids []string
+			for _, s := range t.consumeGroup() {
+				ids = append(ids, t.roles[s.card])
+			}
+			info["consume_ids"] = ids
+		}
 		if step.freeSummon {
 			var ids []string
 			ps := e.State.Players[0]

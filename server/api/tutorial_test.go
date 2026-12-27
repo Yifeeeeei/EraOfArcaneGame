@@ -85,7 +85,7 @@ func TestTutorialSelectsAndPinsLesson(t *testing.T) {
 	srv, rm := setupTestServer(t)
 	defer srv.Close()
 	game.RegisterAllCardEffects()
-	for _, id := range []string{"unknown", "fire-wind", "fire-union", "fire-night", "first-duel-v1", "power-v1", "lines-v1", "timing-v1"} {
+	for _, id := range []string{"unknown", "fire-wind", "fire-union", "fire-night", "dawn-duel", "first-duel-v1", "power-v1", "lines-v1", "timing-v1"} {
 		t.Run(id, func(t *testing.T) {
 			resp, err := http.Post(srv.URL+"/api/tutorial/create?lesson_id="+id, "application/json", nil)
 			if err != nil {

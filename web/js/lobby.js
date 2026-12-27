@@ -34,7 +34,9 @@
         location.replace("/login.html");
       }
       const lessons = ArcaneTutorial.lessons;
+      const storyLessons = lessons.filter(l => !l.practice);
       const completedLessons = ref([]);
+      const storyCompleted = computed(() => storyLessons.filter(l => completedLessons.value.includes(l.id)).length);
       const lessonIndex = ref(0);
       const lesson = computed(() => lessons[lessonIndex.value]);
       function onPageShow(event) {
@@ -45,7 +47,7 @@
       }
       function refreshLessons() {
         completedLessons.value = lessons.filter(l => ArcaneTutorial.completed(l.id)).map(l => l.id);
-        lessonIndex.value = Math.max(0, lessons.findIndex(l => !completedLessons.value.includes(l.id)));
+        lessonIndex.value = Math.max(0, lessons.findIndex(l => !l.practice && !completedLessons.value.includes(l.id)));
       }
       function chooseLesson(index) {
         lessonIndex.value = index;
@@ -347,7 +349,7 @@
         if (value === 'tutorial') refreshLessons();
       });
       return {
-        mode, modeTitle, openMode, lessons, lesson, lessonIndex, chooseLesson, completedLessons,
+        mode, modeTitle, openMode, lessons, lesson, lessonIndex, chooseLesson, completedLessons, storyLessons, storyCompleted,
         savedMatches, resumeMatch, forgetMatch,
         cloud, account, interrupted, logout,
         crest: UI.crest,

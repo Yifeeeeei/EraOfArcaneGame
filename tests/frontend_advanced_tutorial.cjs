@@ -1,5 +1,6 @@
-/* Exercise the lobby, the three fire story chapters and lesson transitions through
- * visible controls. Use the same ARCANE_URL / ARCANE_CHROME as frontend_tutorial.cjs. */
+/* Exercise the three fire chapters and the independent Dawn duel through visible
+ * controls. Pass --dawn-only to enter the deck lesson with no earlier progress.
+ * Use the same ARCANE_URL / ARCANE_CHROME as frontend_tutorial.cjs. */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -7,6 +8,7 @@ const { chromium } = require('playwright');
 
 const base = process.env.ARCANE_URL || 'http://localhost:9090';
 const mobile = process.env.ARCANE_TUTORIAL_MOBILE === '1';
+const dawnOnly = process.argv.includes('--dawn-only');
 const out = path.resolve('agent-data/frontend-tutorial');
 fs.mkdirSync(out, { recursive: true });
 
@@ -23,7 +25,17 @@ fs.mkdirSync(out, { recursive: true });
     if (m.type === 'error' || (m.type === 'action_result' && !m.ok)) errors.push(m.message || m.type);
   }));
   const state = () => page.evaluate(() => window.__arcaneDebug?.gameState.value);
-  const shot = name => page.screenshot({path: path.join(out, (mobile ? 'advanced-mobile-' : 'advanced-') + name + '.png')});
+  async function shot(name, art) {
+    // Let the illustration and the hint settle, even when playing faster than a human.
+    if (art) await page.waitForFunction(selector => {
+      const images = [...document.querySelectorAll(selector)];
+      return images.length && images.every(img => img.naturalWidth > 0);
+    }, art, {timeout:3000}).catch(error => {
+      if (error.name !== 'TimeoutError') throw error; // remote artwork is optional
+    });
+    if (name.startsWith('dawn-')) await page.locator('.arcane-toast').waitFor({state: 'hidden'});
+    return page.screenshot({path: path.join(out, (mobile ? 'advanced-mobile-' : 'advanced-') + name + '.png')});
+  }
   const byID = id => `[data-instance-id="${id}"]`;
   const waitLesson = (id, index) => page.waitForFunction(([id, index]) => {
     const lesson = window.__arcaneDebug?.gameState.value?.tutorial;
@@ -32,7 +44,11 @@ fs.mkdirSync(out, { recursive: true });
   async function playCard(id, scope = '.my-board') {
     await page.locator(scope + ' ' + byID(id)).first().click();
     if (await page.locator('[data-placing-equipment]').count()) await page.locator('[data-placing-equipment]').click();
-    if (await page.locator('.sorcery-confirm').count()) await page.locator('.slot:has(.sorcery-confirm)').click();
+    const prompt = page.locator('.sorcery-confirm');
+    if (await prompt.count()) {
+      assert.equal(await prompt.innerText(), '释放');
+      await page.locator('.slot:has(.sorcery-confirm)').click();
+    }
   }
   async function submitIfNeeded(index) {
     // These decks spend a single element. Actions either submit immediately or
@@ -62,6 +78,23 @@ fs.mkdirSync(out, { recursive: true });
     switch (action) {
       case 'mulligan': return page.locator('[data-tutorial-keep]').click();
       case 'tutorial_continue':
+        if (c.lesson_id === 'dawn-duel') {
+          assert.equal(await page.locator('.tutorial-scene').count(), 0);
+          const proceed = page.locator('[data-tutorial-continue]');
+          if (c.question) {
+            assert(await proceed.isDisabled());
+            const { correct, options } = c.question;
+            const cue = page.locator('.tutorial-cue');
+            assert(c.instruction && !(await cue.innerText()).includes(c.instruction), 'keep the hint hidden until an attempt');
+            await page.locator(`[data-tutorial-option="${(correct + 1) % options.length}"]`).click();
+            assert(await proceed.isDisabled(), 'a missed answer should allow another attempt');
+            assert((await cue.innerText()).includes(c.instruction), 'a missed answer should explain what to reconsider');
+            await page.locator(`[data-tutorial-option="${correct}"]`).click();
+            assert((await page.locator('.tutorial-cue').innerText()).includes(c.question.explanation));
+            await shot('dawn-quiz-' + c.index);
+          }
+          return proceed.click();
+        }
         assert(!c.question);
         await page.locator('.tutorial-dialogue img').waitFor();
         await page.waitForFunction(() => document.querySelector('.tutorial-dialogue img')?.naturalWidth > 0);
@@ -77,7 +110,22 @@ fs.mkdirSync(out, { recursive: true });
         }
         await shot(c.lesson_id + '-intro');
         return page.locator('[data-tutorial-continue]').click();
-      case 'consume': return playCard(d.instance_id);
+      case 'consume':
+        if (c.consume_ids?.length > 1) {
+          if (dawnOnly && c.consume_ids.length === 4) {
+            // Take the last source first, then rejoin and batch the rest.
+            const tapped = c.consume_ids.at(-1);
+            await playCard(tapped);
+            await waitLesson(c.lesson_id, c.index + 1);
+            await page.reload();
+            await waitLesson(c.lesson_id, c.index + 1);
+            assert.deepEqual((await state()).tutorial.consume_ids.toSorted(), c.consume_ids.slice(0, -1).toSorted());
+            return;
+          }
+          await page.locator('[data-consume-all].tutorial-focus').click();
+          return waitLesson(c.lesson_id, c.index + c.consume_ids.length);
+        }
+        return playCard(d.instance_id);
       case 'summon':
         await playCard(d.instance_id, '.hand-cards');
         await page.locator(`.my-board .unit-cell[data-col="${d.col}"][data-row="${d.row}"]`).click();
@@ -86,8 +134,8 @@ fs.mkdirSync(out, { recursive: true });
         await playCard(d.instance_id, '.hand-cards');
         break;
       case 'learn_skill': {
-        await page.getByRole('button', {name:'技能池',exact:true}).click();
         const skill = page.locator('.sp-card' + byID(d.instance_id));
+        if (!await skill.isVisible()) await page.locator('#match-dock button').filter({hasText:'技能池'}).click();
         await skill.click();
         assert.equal(await skill.locator('.card-confirm').innerText(), '学习');
         await skill.click();
@@ -100,22 +148,93 @@ fs.mkdirSync(out, { recursive: true });
           await boost.click();
           assert.equal(await boost.getAttribute('aria-pressed'), 'true');
         }
-        await page.locator(`.opponent-board .unit-cell[data-col="${d.target_col}"][data-row="${d.target_row}"]`).click();
+        if (d.target_type !== 'none') {
+          const side = d.target_owner === 0 ? '.my-board' : '.opponent-board';
+          await page.locator(`${side} .unit-cell[data-col="${d.target_col}"][data-row="${d.target_row}"]`).click();
+        }
         break;
       case 'defend': return defend(d);
       case 'no_defend': return page.locator('[data-defense-action="no_defend"]').click();
       case 'end_turn': return page.locator('.btn-end-turn').click();
       case 'use_ability':
         assert.equal(d.ability_type, 'ultimate');
-        await page.locator('.action-btn.ultimate').click();
+        if (c.lesson_id === 'dawn-duel') {
+          await page.locator('.my-board ' + byID(d.instance_id) + ' [data-command="ultimate"]').click();
+        } else await page.locator('.action-btn.ultimate').click();
         break;
       case 'resolve_action':
-        await page.locator('.pending-action-panel ' + byID(d.selected[0])).click();
-        await page.locator('.pending-action-panel').getByRole('button', {name: /确认/}).last().click();
+        for (const selected of d.selected) await page.locator('.pending-action-panel ' + byID(selected)).click();
+        await page.locator('.pending-action-panel .pending-actions .btn-success').click();
         break;
       default: throw Error('Unexpected action ' + action);
     }
     await submitIfNeeded(c.index);
+  }
+  async function checkDawnStep(s, seen) {
+    const c = s.tutorial, { action, data } = c.allowed;
+    const guide = page.locator('#tutorial-guide .tutorial-cue');
+    assert(await guide.isVisible(), 'missing guide for ' + c.title);
+    if (c.text) assert((await guide.innerText()).includes(c.text), 'missing hint for ' + c.title);
+    const skill = id => s.you.skills.find(card => card?.instance_id === id);
+    const dawn = s.you.skills.find(card => card?.number === '3511010');
+    if (action === 'mulligan') {
+      assert.equal(s.phase, 'mulligan');
+      assert.equal(s.you.skills.filter(Boolean).length, 0);
+      assert.equal(s.you.units.flat().filter(Boolean).length, 1);
+      assert(s.you.hand.some(card => card.number === '1521011'), 'save Sunwheel Mage for the finishing turn');
+      await shot('dawn-opening', '.mulligan-cards img');
+    }
+    if (action === 'summon') assert(dawn, 'learn Dawn before building the board');
+    if (c.consume_ids?.length > 1) seen.add('batch');
+    if (c.question) seen.add('quiz');
+    if (action === 'defend' && skill(data.skill_ids[0])?.number === '3521013') {
+      assert(data.overexert_ids.length > 0);
+      seen.add('moonlight');
+    }
+    if (action === 'cast_spell') {
+      const spell = skill(data.instance_id);
+      // Playwright scrolls before a click. Check the cue already revealed
+      // the right card in the independently scrolling mobile skill row.
+      if (mobile) await page.waitForFunction(selector => {
+        const slot = document.querySelector(selector);
+        if (!slot) return false;
+        const card = slot.getBoundingClientRect(), row = slot.parentElement.getBoundingClientRect();
+        return card.left >= row.left - 1 && card.right <= row.right + 1;
+      }, '.my-board .slot.tutorial-focus' + byID(data.instance_id));
+      if (spell.number === '3021012') seen.add('tempering');
+      if (spell.number === '3521011') {
+        assert.equal(data.target_owner, 0);
+        assert(s.you.equipment.some(card => card?.number === '2521006'));
+        seen.add('shelter');
+        await shot('dawn-shelter');
+      }
+      if (spell === dawn) {
+        assert(dawn.power > 8 && !dawn.is_horizontal);
+        assert.equal(dawn.attack, 3);
+        assert.equal(s.opponent.hero.current_life, seen.has('reset') ? 3 : 6);
+        if (seen.has('reset')) {
+          assert(seen.has('dawn-' + s.turn_number), 'cast twice in the same turn');
+          seen.add('finisher');
+          await shot('dawn-finisher');
+        }
+        seen.add('dawn-' + s.turn_number);
+      }
+    }
+    if (action === 'resolve_action' && s.pending_action.type === 'blessing_of_light') {
+      const ally = s.you.units.flat().find(card => card?.instance_id === data.selected[0]);
+      assert(!ally.is_horizontal && ally.number === '1521006', 'bless the Flower of Life before tapping it');
+      seen.add('blessing');
+    }
+    if (action === 'equip') {
+      const flower = s.you.units.flat().find(card => card?.number === '1521006');
+      assert(flower.is_horizontal && flower.elements_gain['光'] === 2);
+      assert.equal(s.you.elements['光'], 6);
+    }
+    if (action === 'resolve_action' && s.pending_action.type === 'reset_skill') {
+      assert(dawn.is_horizontal && seen.has('use_ability'));
+      assert.deepEqual(data.selected, [dawn.instance_id]);
+      seen.add('reset');
+    }
   }
   async function play(id) {
     await waitLesson(id, 0);
@@ -133,21 +252,28 @@ fs.mkdirSync(out, { recursive: true });
         if (id === 'fire-wind') assert(seen.has('summon') && seen.has('learn_skill'));
         if (id === 'fire-union') assert(seen.has('boost'));
         if (id === 'fire-night') assert(seen.has('use_ability') && seen.has('equip') && seen.has('defend'));
+        if (id === 'dawn-duel') {
+          for (const step of ['mulligan', 'summon', 'equip', 'batch', 'quiz', 'moonlight', 'blessing', 'shelter', 'tempering', 'finisher'])
+            assert(seen.has(step), 'missing Dawn milestone: ' + step);
+          await page.locator('.tutorial-complete').waitFor();
+          await shot('dawn-victory');
+        }
         assert(await page.evaluate(id => ArcaneTutorial.completed(id), id));
         break;
       }
       if (!c.waiting) {
-        if (!restored && (c.allowed.action === 'defend' || c.alternative)) {
+        if (!restored && (c.allowed.action === 'defend' || (id !== 'dawn-duel' && c.alternative))) {
           restored = true;
           await page.reload();
           await waitLesson(id, c.index);
           assert.deepEqual((await state()).tutorial.allowed, c.allowed);
         }
-        if (c.alternative) c.allowed = c.alternative;
+        if (id === 'dawn-duel') await checkDawnStep(s, seen);
+        else if (c.alternative) c.allowed = c.alternative;
         seen.add(c.allowed.action);
         if (c.allowed.action === 'cast_spell' && c.allowed.data.boost_ids?.length) seen.add('boost');
         if (c.focus === 'finish') assert.equal(await page.locator('.tutorial-focus').count(), 0);
-        if (c.allowed.action === "summon") Object.assign(c.allowed.data, {instance_id:c.summon_ids[1], col:2, row:0});
+        if (id === 'fire-wind' && c.allowed.action === 'summon') Object.assign(c.allowed.data, {instance_id:c.summon_ids[1], col:2, row:0});
         if (c.lesson_id === 'fire-union' && c.index === 1) {
           const art = page.locator('.opponent-board .unit-img[src$="tutorial-six.png"]');
           await art.waitFor();
@@ -173,19 +299,31 @@ fs.mkdirSync(out, { recursive: true });
       ['multiplayer', 'solo', 'adventure', 'tutorial']);
     assert.deepEqual(await modes.locator('.mode-number').allTextContents(), ['I', 'II', 'III', 'IV']);
     await page.locator('[data-mode=tutorial]').click();
-    await page.locator('[data-tutorial-lesson="fire-wind"]').click();
-    await shot('catalog');
-    await page.locator('[data-tutorial-start]').click();
-    for (const id of ['fire-wind', 'fire-union', 'fire-night']) {
-      await play(id);
-      if (id !== 'fire-night') await page.locator('[data-tutorial-next]').click();
+    if (!dawnOnly) {
+      await page.locator('[data-tutorial-lesson="fire-wind"]').click();
+      await shot('catalog');
+      await page.locator('[data-tutorial-start]').click();
+      for (const id of ['fire-wind', 'fire-union', 'fire-night']) {
+        await play(id);
+        if (id !== 'fire-night') await page.locator('[data-tutorial-next]').click();
+      }
+      await page.getByRole('link', {name:'课程目录'}).click();
+      await page.locator('[data-tutorial-menu]').waitFor();
+      assert.equal(await page.locator('.lesson-mark').count(), 3);
+      assert.equal(await page.locator('[data-tutorial-lesson][aria-pressed=true]').getAttribute('data-tutorial-lesson'), 'fire-wind');
     }
+    const dawn = page.locator('[data-tutorial-lesson="dawn-duel"]');
+    await dawn.click();
+    assert.equal(await dawn.locator('.lesson-mark').count(), 0);
+    await shot('dawn-catalog', '.lesson-scene img');
+    await page.locator('[data-tutorial-start]').click();
+    await play('dawn-duel');
+    assert.equal(await page.locator('[data-tutorial-next]').count(), 0);
     await page.getByRole('link', {name:'课程目录'}).click();
-    await page.locator('[data-tutorial-menu]').waitFor();
-    assert.equal(await page.locator('.lesson-mark').count(), 3);
-    assert.equal(await page.locator('[data-tutorial-lesson][aria-pressed=true]').getAttribute('data-tutorial-lesson'), 'fire-wind');
+    await dawn.locator('.lesson-mark').waitFor();
+    assert.equal(await page.locator('.lesson-mark').count(), dawnOnly ? 1 : 4);
     assert.deepEqual(errors, []);
-    console.log('PASS advanced tutorial: mode order, three victories, alternate choices, reloads and lesson transitions');
+    console.log('PASS tutorial: ' + (dawnOnly ? 'standalone' : 'three fire chapters and') + ' Dawn duel, reload and completion');
   } catch (error) {
     await shot('failure').catch(() => {});
     console.error(errors, error, (await state())?.tutorial);

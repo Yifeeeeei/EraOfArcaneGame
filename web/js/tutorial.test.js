@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { permits, defenseHint } = require('./tutorial.js');
+const { permits, permitsTarget, defenseHint } = require('./tutorial.js');
 test('reading acknowledgements are possible while all game writes stay locked', () => {
   const course = { reading: true, allowed: { action: 'tutorial_continue' } };
   assert(permits(course, 'tutorial_continue'));
@@ -17,6 +17,9 @@ test('defense may select only the authored spell and tap source', () => {
 });
 test('defense guidance follows the selected card, skip, tap and final payment', () => {
   const course = { allowed: { action: 'defend', data: { skill_ids: ['shield'], overexert_ids: ['mask'] } } };
+  const dawn = { ...course, lesson_id:'dawn-duel', instruction:'月之辉主防，跳过强化，透支独角天马。' };
+  assert.equal(defenseHint(dawn,0).instruction,dawn.instruction);
+  assert.match(defenseHint(dawn,1,['shield']).instruction,/跳过强化/);
   assert.equal(defenseHint(course, 0).cardId, 'shield');
   assert.match(defenseHint(course, 1, ['shield']).instruction, /跳过强化/);
   assert.equal(defenseHint(course, 2, ['shield']).cardId, 'mask');
@@ -53,11 +56,14 @@ test('progress is per lesson, preserves the original key, and tolerates blocked 
     Object.defineProperty(globalThis, 'localStorage', { configurable:true, value:{
       getItem: id => store.get(id), setItem: (id, value) => store.set(id, value),
     } });
-    assert.deepEqual(lessons.map(l => completed(l.id)), [false,false,false]);
+    assert.deepEqual(lessons.map(l => completed(l.id)), [false,false,false,false]);
     finish('fire-night');
     finish('invalid');
     assert.equal(store.size, 2);
-    assert.deepEqual(lessons.map(l => completed(l.id)), [false,false,true]);
+    assert.deepEqual(lessons.map(l => completed(l.id)), [false,false,true,false]);
+    finish('dawn-duel');
+    assert.deepEqual(lessons.filter(l => l.practice).map(l => l.id), ['dawn-duel']);
+    assert.deepEqual(lessons.map(l => completed(l.id)), [false,false,true,true]);
     Object.defineProperty(globalThis, 'localStorage', { configurable:true, get() {throw Error('blocked');} });
     assert.doesNotThrow(() => finish('fire-union'));
     assert.equal(completed('fire-union'),false);
@@ -75,4 +81,25 @@ test('only the taught actions accept alternative cards', () => {
   assert(!permits(step,'learn_skill','right'));
   assert(!permits(step,'summon','bolt'));
   assert(!permits(step,'end_turn'));
+});
+
+test('grouped consumption accepts remaining sources in any order and excludes other units', () => {
+  const course = {allowed:{action:'consume', data:{instance_id:'hero'}}, consume_ids:['hero','angel']};
+  assert(permits(course,'consume','angel'));
+  assert(permits(course,'consume','hero'));
+  assert(!permits(course,'consume','horse'));
+  assert(!permits(course,'summon','angel'));
+  assert(!permits({...course,waiting:true},'consume','hero'));
+  assert(!permits({...course,consume_ids:['angel']},'consume','hero'));
+});
+
+test('only the expected side and square are available for a guided spell', () => {
+  const cast = data => ({allowed:{action:'cast_spell',data}});
+  const shelter = cast({target_type:'unit',target_owner:0,target_col:1,target_row:0});
+  assert(permitsTarget(shelter,0,1,0));
+  assert(!permitsTarget(shelter,1,1,0));
+  assert(!permitsTarget(shelter,0,1,1));
+  assert(!permitsTarget(cast({target_type:'none'}),0,1,0));
+  assert(permitsTarget(cast({target_type:'unit',target_owner:1,target_col:1,target_row:1}),1,1,1));
+  assert(permitsTarget(null,1,1,1));
 });

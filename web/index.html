@@ -70,7 +70,7 @@
           <button class="mode-choice" data-mode="tutorial" @click="openMode('tutorial')">
             <img class="mode-art" src="assets/hall/4511103.webp" alt="" fetchpriority="high">
             <span class="mode-number" aria-hidden="true">IV</span>
-            <span class="mode-copy"><small>FIRST STEPS</small><strong>新手教程</strong><span>烈火之门派 · 三章学会对战</span></span>
+            <span class="mode-copy"><small>FIRST STEPS</small><strong>新手教程</strong><span>烈火之门派 · 破晓实战</span></span>
           </button>
         </nav>
       </main>
@@ -204,23 +204,26 @@
           </div>
           <section v-else class="tutorial-entry surface" data-tutorial-menu>
             <div class="lesson-list">
-              <div class="lesson-heading">烈火之门派 <span>已完成 {{ completedLessons.length }} / {{ lessons.length }}</span></div>
-              <button v-for="(item,index) in lessons" :key="item.id" class="lesson-row" :disabled="busy"
-                :data-tutorial-lesson="item.id" :aria-pressed="lesson.id===item.id" @click="chooseLesson(index)">
-                <span class="lesson-number">{{ item.numeral }}</span>
-                <span><strong>{{ item.title }}</strong><small>{{ item.topics }}</small></span>
-                <span class="lesson-mark" v-if="completedLessons.includes(item.id)" aria-label="已完成">✓</span>
-              </button>
+              <div class="lesson-heading">烈火之门派 <span>已完成 {{ storyCompleted }} / {{ storyLessons.length }}</span></div>
+              <template v-for="(item,index) in lessons" :key="item.id">
+                <div v-if="index===storyLessons.length" class="lesson-heading lesson-practice-heading">新手推荐卡组 <span>完整对战</span></div>
+                <button class="lesson-row" :disabled="busy"
+                  :data-tutorial-lesson="item.id" :aria-pressed="lesson.id===item.id" @click="chooseLesson(index)">
+                  <span class="lesson-number">{{ item.numeral }}</span>
+                  <span><strong>{{ item.title }}</strong><small>{{ item.topics }}</small></span>
+                  <span class="lesson-mark" v-if="completedLessons.includes(item.id)" aria-label="已完成">✓</span>
+                </button>
+              </template>
             </div>
             <article class="lesson-preview" :key="lesson.id">
               <div class="lesson-scene">
                 <img v-if="cards[lesson.art]" v-bind="artAttrs(cards[lesson.art])" alt="" @error="imageError">
-                <div><small>第{{ ['一','二','三'][lessonIndex] }}章　·　{{ lesson.hero }}</small>
+                <div><small>{{ lesson.practice ? '卡组实战' : '第' + ['一','二','三'][lessonIndex] + '章' }}　·　{{ lesson.hero }}</small>
                   <h2>{{ lesson.title }}</h2></div>
               </div>
               <p>{{ lesson.intro }}</p>
               <div v-if="error" class="notice-error" role="alert">{{ error }}</div>
-              <footer><span>基础包 · 预设战局</span>
+              <footer><span>基础包 · {{ lesson.practice ? '完整对战' : '预设战局' }}</span>
                 <button class="btn btn-primary" data-tutorial-start @click="startTutorial" :disabled="busy">{{ busy ? '正在准备…' : completedLessons.includes(lesson.id) ? '再练一次' : '开始练习' }}</button>
               </footer>
             </article>
