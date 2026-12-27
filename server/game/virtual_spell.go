@@ -63,8 +63,7 @@ func (e *Engine) startVirtualSpellCastNoBoost(playerID int, skill *CardInstance,
 		}
 	}
 	e.notifySkillUseCommitted(playerID, skill)
-	e.applyCoralBellyFirstSpellAttackBonus(playerID, skill)
-	totalPower, powerSources, powerBonuses := e.commitAttackSpellPower(playerID, skill, nil, target)
+	spell := e.commitAttackSpell(playerID, skill, target, nil, nil)
 
 	isSorcery := isSorcerySkill(skill.Card)
 	skill.usePayment = map[string]int{}
@@ -74,8 +73,8 @@ func (e *Engine) startVirtualSpellCastNoBoost(playerID int, skill *CardInstance,
 		"cast_player":  playerID,
 		"attacker":     playerID,
 		"skill":        cardToInfo(skill),
-		"target":       target,
-		"power":        totalPower,
+		"target":       spell.Target,
+		"power":        spell.TotalPower,
 		"boost_count":  0,
 		"is_sorcery":   isSorcery,
 		"virtual_cast": true,
@@ -85,8 +84,7 @@ func (e *Engine) startVirtualSpellCastNoBoost(playerID int, skill *CardInstance,
 	}
 	e.emit(GameEvent{Type: "spell_cast", Player: -1, Data: spellCastData})
 	e.triggerEffects(TriggerOnSpellCast, skill, nil, spellCastData)
-	e.dispatchPreparedSpell(&SpellCast{AttackerID: playerID, Skill: skill, Target: target,
-		TotalPower: totalPower, PowerSources: powerSources, attackPowerBonuses: powerBonuses}, spellCastData, true)
+	e.dispatchPreparedSpell(spell, spellCastData, true)
 	return nil
 }
 
@@ -129,8 +127,7 @@ func (e *Engine) startVirtualSpellCastWithBoosts(playerID int, skill *CardInstan
 	for _, boost := range boostSkills {
 		e.notifySkillUseCommitted(playerID, boost)
 	}
-	e.applyCoralBellyFirstSpellAttackBonus(playerID, skill)
-	totalPower, powerSources, powerBonuses := e.commitAttackSpellPower(playerID, skill, boostSkills, target)
+	spell := e.commitAttackSpell(playerID, skill, target, boostSkills, nil)
 	isSorcery := isSorcerySkill(skill.Card)
 	skill.usePayment = map[string]int{}
 	e.recordSpellAttack(playerID, skill)
@@ -139,8 +136,8 @@ func (e *Engine) startVirtualSpellCastWithBoosts(playerID int, skill *CardInstan
 		"cast_player":  playerID,
 		"attacker":     playerID,
 		"skill":        cardToInfo(skill),
-		"target":       target,
-		"power":        totalPower,
+		"target":       spell.Target,
+		"power":        spell.TotalPower,
 		"boost_count":  len(boostSkills),
 		"boost_skills": boostSkills,
 		"is_sorcery":   isSorcery,
@@ -151,7 +148,6 @@ func (e *Engine) startVirtualSpellCastWithBoosts(playerID int, skill *CardInstan
 	}
 	e.emit(GameEvent{Type: "spell_cast", Player: -1, Data: spellCastData})
 	e.triggerEffects(TriggerOnSpellCast, skill, nil, spellCastData)
-	e.dispatchPreparedSpell(&SpellCast{AttackerID: playerID, Skill: skill, Target: target,
-		TotalPower: totalPower, PowerSources: powerSources, BoostSkills: boostSkills, attackPowerBonuses: powerBonuses}, spellCastData, true)
+	e.dispatchPreparedSpell(spell, spellCastData, true)
 	return nil
 }

@@ -165,15 +165,14 @@ func (e *Engine) payAndCastSketchSpell(playerID int, skill *CardInstance, target
 	e.consumeNextSkillUseModifiers(ps, skill)
 	// Sketch Scroll casts without consuming the skill, so it gains no use mastery.
 	e.notifySkillUseCommitted(playerID, skill)
-	e.applyCoralBellyFirstSpellAttackBonus(playerID, skill)
-	totalPower, powerSources, powerBonuses := e.commitAttackSpellPower(playerID, skill, nil, target)
+	spell := e.commitAttackSpell(playerID, skill, target, nil, nil)
 	isSorcery := isSorcerySkill(skill.Card)
 	spellCastData := map[string]any{
 		"cast_player": playerID,
 		"attacker":    playerID,
 		"skill":       cardToInfo(skill),
-		"target":      target,
-		"power":       totalPower,
+		"target":      spell.Target,
+		"power":       spell.TotalPower,
 		"boost_count": 0,
 		"is_sorcery":  isSorcery,
 		"via":         "sketch_scroll",
@@ -183,7 +182,7 @@ func (e *Engine) payAndCastSketchSpell(playerID int, skill *CardInstance, target
 	e.triggerEffects(TriggerOnSpellCast, skill, nil, spellCastData)
 	if isSorcery {
 		resolveSorcery := func() {
-			e.resolveSpellHit(playerID, skill, target, nil, nil)
+			e.resolveSpellHit(playerID, skill, spell.Target, nil, nil)
 		}
 		if e.triggerSpellCastFieldEffectsWithContinuation(playerID, skill, spellCastData, resolveSorcery) {
 			return nil
@@ -191,15 +190,7 @@ func (e *Engine) payAndCastSketchSpell(playerID int, skill *CardInstance, target
 		resolveSorcery()
 		return nil
 	}
-	e.State.PendingSpell = &SpellCast{
-		AttackerID:         playerID,
-		Skill:              skill,
-		Target:             target,
-		TotalPower:         totalPower,
-		PowerSources:       powerSources,
-		attackPowerBonuses: powerBonuses,
-		BoostSkills:        nil,
-	}
+	e.State.PendingSpell = spell
 	e.capturePriorSpellCasts(e.State.PendingSpell)
 	openDefenseWindow := func() {
 		if e.State.PendingSpell == nil {

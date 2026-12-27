@@ -11835,7 +11835,7 @@ func TestRoyalConflictCounterWindHoleScrollReflectsMissedOrCancelledSingleSpell(
 	target := placeUnit(baseCard(t, "1021001"), 0, 0, 0, engine)
 	target.CurrentLife = 10
 
-	prompted := engine.promptSpellMissOrCancelledCounters(0, original, []*CardInstance{boost}, nil, "test_cancelled")
+	prompted := engine.promptSpellMissOrCancelledCounters(0, original, SpellTarget{}, []*CardInstance{boost}, nil, "test_cancelled")
 	if !prompted || engine.State.PendingAction == nil || engine.State.PendingAction.Type != "counter_trigger" {
 		t.Fatalf("2321111 should prompt after a non-area enemy spell is cancelled, prompted=%v pending=%+v", prompted, engine.State.PendingAction)
 	}
@@ -11903,7 +11903,7 @@ func TestRoyalConflictCounterWindHoleScrollReflectsMissedOrCancelledSingleSpell(
 	blockedP1.Elements[model.ElementAir] = 2
 	placeUnit(baseCard(t, "1021001"), 0, 0, 0, blockedEngine)
 	areaSpell := readySkill(baseCard(t, "3221001"), 0)
-	if prompted := blockedEngine.promptSpellMissOrCancelledCounters(0, areaSpell, nil, nil, "test_cancelled"); prompted {
+	if prompted := blockedEngine.promptSpellMissOrCancelledCounters(0, areaSpell, SpellTarget{}, nil, nil, "test_cancelled"); prompted {
 		t.Fatalf("2321111 should not trigger for area spells, pending=%+v", blockedEngine.State.PendingAction)
 	}
 }

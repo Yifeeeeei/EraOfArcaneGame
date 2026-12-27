@@ -23,6 +23,7 @@ func (AlwaysActive) HasActiveCounter(*CardInstance) bool { return true }
 type CounterEvent struct {
 	Trigger       EffectTrigger
 	Card          *CardInstance
+	SpellTarget   SpellTarget
 	PlayerID      int
 	Power         int
 	Damage        int
@@ -73,8 +74,9 @@ func (e *Engine) counterContext(source *CardInstance, trigger EffectTrigger, car
 	preventDamage, _ := data["prevent_damage"].(*bool)
 	cancelHit, _ := data["cancel_spell_hit"].(*bool)
 	purpose, _ := data["purpose"].(string)
+	target, _ := data["target"].(SpellTarget)
 	return &CounterContext{Engine: e, Source: source, payload: data, Event: CounterEvent{
-		Trigger: trigger, Card: card, PlayerID: actor,
+		Trigger: trigger, Card: card, PlayerID: actor, SpellTarget: target,
 		Power: spellPowerFromData(data), Damage: damageFromData(data), DrawCount: drawCountFromData(data),
 		DefenderID: intFromData(data, "defender", -1), LearnedSkill: boolFromData(data, "learned_skill"),
 		BoostUse: boolFromData(data, "boost_use"), DefenseSkills: spellInstancesFromData(data, "defense_skills"),

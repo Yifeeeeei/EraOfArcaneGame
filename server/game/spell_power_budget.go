@@ -24,8 +24,15 @@ func (e *Engine) allocateSpellPowerBonuses(playerID int, mains, boosts []*CardIn
 				switch {
 				case nextPowerBonusApplies(modifier, card, purpose):
 					allocated[card.InstanceID] += modifier.Amount
+				case modifier.Type == TempModNextSkillUseAttackBonus && purpose == skillPurposeAttack:
+					// Reserve a shared attack bonus for the main spell until hit
+					// or miss. A boost (even one added later) must not spend it.
+					if commit && modifier.RemainingUses == 1 && modifier.TargetInstanceID == "" {
+						ps.TempModifiers[i].TargetInstanceID = card.InstanceID
+					}
+					continue
 				case modifier.Type == TempModNextSkillUseAttackBonus && !modifier.mainAttackOnly &&
-					purpose != skillPurposeAttack && modifier.matchesSpellInstance(card):
+					modifier.matchesSpellInstance(card):
 					// Only a main attack carries its attack bonus to damage
 					// resolution. A boost or defense still consumes this use.
 				default:
