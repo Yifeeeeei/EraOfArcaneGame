@@ -68,6 +68,12 @@ async def start(browser, from_workbench=False, init_script=None):
     return room,pages,errors
 async def add(room,player,num,zone,**kwargs):
     api('/api/test-room/add-card',dict(room_id=room,player=player,card_number=num,zone=zone,count=1,**kwargs))
+async def confirm_card_action(card, label):
+    await card.click()
+    hint = card.locator('.card-confirm')
+    await hint.wait_for()
+    assert await hint.inner_text() == label
+    await card.click()
 async def select_cast(page, name):
     slot = page.locator('.my-board .slot').filter(has=page.get_by_text(name,exact=True))
     await slot.click()
@@ -214,7 +220,7 @@ async def main():
         await watch_slot_placements(page)
     # Learn via visible skill pool, exercising exact editable payment.
     await a.locator('.dock-tabs').get_by_role('button',name='技能池',exact=True).click()
-    await a.locator('.sp-card').filter(has_text='雷击').get_by_role('button',name='学习',exact=True).click()
+    await confirm_card_action(a.locator('.sp-card').filter(has_text='雷击'), '学习')
     await payment(a); await commit(a)
     await a.locator('.dock-tabs button').first.click()
     learned_index,skill=next((i,c) for i,c in enumerate((await state(a))['you']['skills']) if c and c['name']=='雷击')

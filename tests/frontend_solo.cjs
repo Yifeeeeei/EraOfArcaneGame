@@ -78,7 +78,10 @@ async function consume(page) {
 async function learnFireball(page) {
   const rev = (await state(page)).revision;
   await page.locator('.dock-tabs').getByRole('button', { name: '技能池', exact: true }).click();
-  await page.locator('.sp-card').filter({ hasText: '火球术' }).getByRole('button', { name: '学习', exact: true }).click();
+  const fireball = page.locator('.sp-card').filter({ hasText: '火球术' });
+  await fireball.click();
+  await fireball.locator('.card-confirm', {hasText:'学习'}).waitFor();
+  await fireball.click();
   await commit(page);
   await page.waitForFunction(r => window.__arcaneDebug.gameState.value.revision > r, rev);
   await page.locator('.dock-tabs button').first().click();
@@ -307,8 +310,10 @@ async function settle(pages) {
 async function useHand(page, n) {
   const c = (await state(page)).you.hand.find((c) => c.number === n);
   assert(c, 'missing ' + n);
-  await page.locator(`.hand-card[data-instance-id="${c.instance_id}"]`).click();
-  if (await page.locator('[data-placing-equipment]').count()) await page.locator('[data-placing-equipment]').click();
+  const card = page.locator('.hand-card[data-instance-id="' + c.instance_id + '"]');
+  await card.click();
+  if (await card.locator('.card-confirm').count()) await card.click();
+  else if (await page.locator('[data-placing-equipment]').count()) await page.locator('[data-placing-equipment]').click();
   return c;
 }
 async function scrolls(browser) {

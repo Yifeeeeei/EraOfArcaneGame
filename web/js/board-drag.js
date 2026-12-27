@@ -80,6 +80,7 @@
             ghost.style.setProperty('--lift-x', (bounds.left - down.clientX + width + gap) + 'px');
             ghost.style.setProperty('--lift-y', (bounds.top - down.clientY + height * .88) + 'px');
             const copy = face.cloneNode(true);
+            copy.querySelector('.card-confirm')?.remove();
             copy.querySelector('.fan-card-status > span, .sp-name').textContent = name;
             // cloneNode copies the image's current source but not Vue's
             // listeners. Retain preview fallback if a request is in flight.

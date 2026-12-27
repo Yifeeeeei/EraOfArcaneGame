@@ -63,7 +63,9 @@ async def check(browser):
     await trap.focus()
     await check_detail(a, trap, "奥术符文")
     await trap.click()
-    await a.locator('[data-slot-lane="my-equipment"] .slot:not(.occupied)').first.click()
+    assert await trap.locator('.card-confirm').inner_text() == '盖放'
+    assert not await b.locator(".opponent-board .set-card-back").count()
+    await trap.click()
     hidden = b.locator(".opponent-board .set-card-back")
     for button in ("left", "middle", "right"):
         await hidden.click(button=button)
@@ -117,7 +119,7 @@ async def check(browser):
     await a.evaluate("window.__sent=[]")
     assert not await lane.locator('[data-command="cast"]').count()
     await sorcery.click()
-    assert await sorcery.locator(".sorcery-confirm").is_visible()
+    assert await sorcery.locator(".sorcery-confirm").inner_text() == "释放"
     assert not await a.locator(".context-menu,.card-detail-modal").count()
     await check_detail(a, sorcery, "冥想")
     assert await sorcery.locator(".sorcery-confirm").is_visible()

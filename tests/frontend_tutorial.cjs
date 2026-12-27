@@ -121,7 +121,10 @@ const assert = (ok, why) => { if (!ok) throw Error(why); };
         await playCard(d.instance_id,'.hand-cards');
         await reviewAndPay(d);
       } else if (a.action === 'learn_skill') {
-        await page.locator(`.sp-card[data-instance-id="${d.instance_id}"]`).getByRole('button',{name:'学习',exact:true}).click();
+        const skill = page.locator(`.sp-card[data-instance-id="${d.instance_id}"]`);
+        await skill.click();
+        assert(await skill.locator('.card-confirm').innerText() === '学习', 'missing learn prompt');
+        await skill.click();
         await reviewAndPay(d);
       } else if (a.action === 'cast_spell') {
         await playCard(d.instance_id);

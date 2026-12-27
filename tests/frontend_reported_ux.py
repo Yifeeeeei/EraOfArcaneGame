@@ -80,7 +80,7 @@ async def run():
    api('/api/test-room/elements', dict(room_id=room, player=owner, mode='set', elements={e:30 for e in ['火','水','气','地','光','暗','无']}))
   await a.wait_for_function('window.__arcaneDebug.gameState.value.you.elements["气"]===30')
   await a.locator('.dock-tabs').get_by_role('button', name='技能池', exact=True).click()
-  await a.locator('.sp-card').filter(has_text='雷击').get_by_role('button', name='学习', exact=True).click()
+  await confirm_card_action(a.locator('.sp-card').filter(has_text='雷击'), '学习')
   await payment(a); await commit(a)
   skill = next(c for c in (await state(a))['you']['skills'] if c and c['name']=='雷击')
   api('/api/test-room/card-state', dict(room_id=room, player=actor, instance_id=skill['instance_id'], horizontal=False, statuses={'冷却':0}))

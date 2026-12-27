@@ -193,16 +193,21 @@
                     return steps;
                 }
                 if (card.type === '技能') {
-                    const steps = ['打开下方技能池，点击卡牌学习，或拖入技能区。', '技能进入下方技能槽，回合末重置为竖置后可操作。'];
+                    const steps = ['在技能池选中一张牌，再点「学习」，或拖入技能区。', '技能进入下方技能槽，回合末重置为竖置后可操作。'];
                     if (isDefenseSkill(card)) steps.push('对手施放可防御法术时，防御窗口会列出这张技能，点击选择后确认防御。');
-                    if (isSorcery(card)) steps.push('点击已学咒术，再点同一张牌确认施放。');
+                    if (isSorcery(card)) steps.push('选中已学咒术，再点牌上的「释放」。');
                     else if (!isDefenseSkill(card)) steps.push('点击已学法术，按需选择强化和目标。');
                     if (!isSorcery(card)) steps.push('这类法术会打开对手防御窗口；无人防御时正常命中。');
                     return steps;
                 }
                 if (card.type === '道具') {
                     if (isTerrain(card)) return ['在手牌中点击这张地形牌。', '点击己方没有地形的高亮格子，也可点击该格的单位。', '地形会显示在该格底层，单位可叠放在上面。'];
-                    if (isConsumable(card)) return ['在手牌中点击这张消耗品。', '有多种用法时，选择本次要用的效果。', '使用后进入弃牌堆，并在日志中显示。'];
+                    if (String(card.tag || '').split('-').includes('法术卷轴')) {
+                        const steps = ['防御时点选卷轴作为主防或强化，最后确认防御。'];
+                        if (card.can_attack) steps.unshift('主攻时点选卷轴，按提示选择目标或确认使用。');
+                        return steps;
+                    }
+                    if (isConsumable(card)) return ['选中手牌，再点牌上的「使用」或「盖放」。', '有多种用法时，从菜单选择本次效果。'];
                     return ['在手牌中点击这张装备。', '点击高亮的装备区，或直接把手牌拖进去。', '装备会进入装备槽，后续按卡面效果操作。'];
                 }
                 return ['查看卡牌详情。'];

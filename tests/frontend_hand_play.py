@@ -3,7 +3,7 @@ import asyncio
 import os
 
 from frontend_board_drag import drag
-from frontend_match import add, api, async_playwright, start, state
+from frontend_match import add, api, async_playwright, commit, confirm_card_action, payment, start, state
 
 
 async def play(browser):
@@ -27,7 +27,7 @@ async def play(browser):
     async def cancel():
         await page.keyboard.press('Escape')
         await page.locator('#decision').get_by_role('button', name='取消选择', exact=True).click()
-        assert not await page.locator('.card-detail-modal, .context-menu, [data-placing-equipment], .summon-target').count()
+        assert not await page.locator('.card-detail-modal, .context-menu, .card-confirm, [data-placing-equipment], .summon-target').count()
 
     await elements({'暗':4})
     knight = await hand('1021004')
@@ -70,6 +70,8 @@ async def play(browser):
     prayer = await hand('2521110')
     await prayer.click()
     assert await active.count() == 1 and not await page.locator('.context-menu').count()
+    assert await prayer.locator('.fan-face .card-confirm').inner_text() == '盖放'
+    assert not await page.evaluate('window.__sent.some(m=>m.action==="use_item")')
     await cancel()
     await elements({'光':2})
     modes = page.get_by_role('menu', name='选择使用方式')
@@ -84,9 +86,8 @@ async def play(browser):
     assert not await modes.count()
     assert not await page.evaluate('window.__sent.some(m=>m.action==="use_item")')
     await prayer.click()
+    # Choosing a specific mode is already the second deliberate click.
     await modes.get_by_role('menuitem', name='免费盖放').click()
-    assert not await page.evaluate('window.__sent.some(m=>m.action==="use_item")')
-    await active.locator('.slot').first.click()
     await page.wait_for_function('window.__arcaneDebug.gameState.value.you.equipment[1]?.is_set_counter')
     assert (await state(page))['you']['elements']['光'] == 2
     await other.wait_for_function('window.__arcaneDebug.gameState.value.opponent.equipment[1]?.is_hidden')
@@ -106,28 +107,110 @@ async def play(browser):
     await elements({'气':5, '火':8})
     await page.locator('.dock-tabs').get_by_role('button', name='技能池', exact=True).click()
     skill = page.locator('.sp-card[data-card-number="3321002"]')
+    assert not await page.locator('.sp-card > button').count()
+    await skill.click()
+    assert await skill.locator('.sp-face .card-confirm').inner_text() == '学习'
     await skill.click(button='right')
     await page.locator('.card-detail-modal').wait_for()
     await page.keyboard.press('Escape')
+    assert await skill.locator('.card-confirm').is_visible()
+    await cancel()
+    await skill.press('Enter')
+    await skill.dispatch_event('keydown', {'key':'Enter', 'repeat':True})
+    assert not await page.evaluate('window.__sent.some(m=>m.action==="learn_skill")')
     await skill.click()
     await page.wait_for_function('window.__arcaneDebug.gameState.value.you.skills[0]?.number==="3321002"')
     await page.locator('.dock-tabs button').filter(has_text='手牌').click()
     await add(room, seat, '3121001', 'skill_slot')
     scroll = await hand('2121003')
+    await scroll.click()
+    assert await scroll.locator('.fan-face .hand-spell-role').inner_text() == '主攻'
+    assert not await page.locator('.card-confirm').count()
+    assert await page.locator('.opponent-board .spell-target').count()
+    await scroll.click()
+    assert not await page.locator('.spell-target, .hand-spell-role').count()
     await page.locator('[data-slot-lane="my-skills"] .slot', has_text='火球术').click()
+    assert await scroll.get_attribute('data-can-boost')
     await scroll.click()
     assert await scroll.evaluate('n=>n.classList.contains("boost-selected")')
+    assert await scroll.locator('.fan-face .hand-spell-role').inner_text() == '强化'
     await scroll.click()
     assert not await scroll.evaluate('n=>n.classList.contains("boost-selected")')
+    await cancel()
+    ward = await hand('2121009')
+    await ward.click()
+    assert not await page.locator('.spell-target, .card-confirm, .hand-spell-role').count()
     assert not await page.locator('.context-menu, .card-detail-modal').count()
     assert not errors, errors
-    print('PASS skill pool learning, scroll boost toggle')
+    print('PASS skill pool learning, scroll main and boost toggles, defense-only scroll')
+
+    # Two identical consumables must never confirm one another or open payment on first click.
+    await elements({'无':2})
+    await hand('2021015')
+    await hand('2021015')
+    items = page.locator('.hand-card[data-card-number="2021015"]')
+    await items.first.click()
+    assert await items.first.locator('.card-confirm').inner_text() == '使用'
+    await items.last.click()
+    assert not await items.first.locator('.card-confirm').count()
+    assert await items.last.locator('.card-confirm').inner_text() == '使用'
+    await items.last.click(button='right')
+    await page.locator('.card-detail-modal').wait_for()
+    await cancel()
+    await items.first.click()
+    await page.locator('.dock-tabs button', has_text='技能池').click()
+    await page.locator('.dock-tabs button', has_text='手牌').click()
+    assert not await page.locator('.card-confirm, .payment-token').count()
+    assert await page.evaluate('window.__sent.filter(m=>m.action==="use_item").length') == 3
+    await items.first.click()
+    await items.first.click()
+    await page.locator('.payment-token').first.wait_for()
+    assert not await page.locator('.card-confirm').count()
+    assert await page.evaluate('window.__sent.filter(m=>m.action==="use_item").length') == 3
+    await payment(page)
+    await page.wait_for_function('window.__arcaneDebug.gameState.value.you.hand.filter(c=>c.number==="2021015").length===1')
+    assert (await state(page))['you']['elements']['无'] == 0
+    assert await page.evaluate('window.__sent.filter(m=>m.action==="use_item").length') == 4
+    assert not errors, errors
+    print('PASS consumable identity, inspection, cancellation, tab change, exactly one submission')
+
+
+async def mirror_scroll(browser):
+    # Copying a prior spell starts on the server. A single click must not pay for the scroll.
+    room, pages, errors = await start(browser)
+    seat = (await state(pages[0]))['current_turn']
+    a, b = pages[seat], pages[1-seat]
+    await add(room, seat, '3221002', 'skill_slot')
+    await add(room, seat, '2221104', 'hand')
+    api('/api/test-room/elements', dict(room_id=room, player=seat, mode='set', elements={'水':12}))
+    await a.wait_for_function('window.__arcaneDebug.gameState.value.you.elements["水"]===12')
+    mirror = a.locator('.hand-card[data-card-number="2221104"]')
+    await mirror.click()
+    assert not await mirror.locator('.card-confirm').count()
+    await a.locator('.my-board .slot', has_text='冰锥术').click()
+    await a.locator('.opponent-board .unit-img').first.click()
+    await payment(a)
+    await commit(a)
+    await b.get_by_role('button', name='不防御', exact=True).click()
+    await commit(b)
+    await a.wait_for_function("""() => {
+        const state=window.__arcaneDebug.gameState.value;
+        return state.phase==='main' && state.you.hand.some(c=>c.number==='2221104' && c.can_attack);
+    }""")
+    await confirm_card_action(mirror, '使用')
+    await payment(a)
+    await a.locator('#decision').get_by_text('选择复制法术「冰锥术」的目标', exact=True).wait_for()
+    sent = await a.evaluate('window.__sent.filter(m=>m.action==="use_item").map(m=>m.data)')
+    assert len(sent) == 1 and 'boost_ids' not in sent[0] and 'target_col' not in sent[0]
+    assert not errors, errors
+    print('PASS mirror scroll waits for a copy, confirmation, then the copied spell target')
 
 
 async def run():
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(executable_path=os.environ.get('ARCANE_CHROMIUM', '/usr/bin/chromium'))
         await play(browser)
+        await mirror_scroll(browser)
         await browser.close()
 
 

@@ -129,7 +129,7 @@ func (l *lessonPlan) Consume(player int, role, name string) {
 	l.play(player, "消耗"+name, "点击高亮卡牌，选择「消耗」。", "card", role, "consume", lessonCard(role, nil))
 }
 func (l *lessonPlan) Learn(player int, role, name string, pay map[string]int) {
-	l.play(player, "学习"+name, "在技能池中选择高亮法术，点击「学习」。", "skills", role, "learn_skill", lessonCard(role, pay))
+	l.play(player, "学习"+name, "点选技能池中高亮的法术，牌上出现「学习」后再点一次。", "skills", role, "learn_skill", lessonCard(role, pay))
 }
 func (l *lessonPlan) Summon(player int, role, name string, col, row int, pay map[string]int) {
 	l.play(player, "召唤"+name, "选择「召唤」，再点击高亮的空格。", "summon", role, "summon", func(e *Engine) map[string]any {

@@ -1514,14 +1514,6 @@
   text-overflow: ellipsis;
   order: 2;
 }
-.sp-card > .mini-btn:first-of-type {
-  position: absolute;
-  right: 4px;
-  top: 4px;
-  font-size: 8px;
-  min-height: 20px;
-  padding: 0 4px;
-}
 .sp-cost {
   font-size: 9px;
   order: 3;
@@ -1529,15 +1521,6 @@
 .sp-cost img {
   width: 13px;
   height: 13px;
-}
-.sp-card > .mini-btn:last-of-type {
-  order: 4;
-  min-height: 23px;
-  font-size: 9px;
-  padding: 1px;
-}
-.sp-learn-hint {
-  display: none;
 }
 .test-tools-panel {
   padding: 0 4px;

@@ -3,7 +3,7 @@ import asyncio
 import os
 
 from playwright.async_api import async_playwright, expect
-from frontend_match import add, api, commit, payment, start, state
+from frontend_match import add, api, commit, confirm_card_action, payment, start, state
 
 
 async def exercise(browser):
@@ -16,7 +16,7 @@ async def exercise(browser):
     await a.locator('.my-board .unit-cell[data-col="2"][data-row="0"] .unit-img').click()
     await commit(a)
     await add(room, owner, '2421105', 'hand')
-    await a.locator('.hand-card[data-card-number="2421105"]').click()
+    await confirm_card_action(a.locator('.hand-card[data-card-number="2421105"]'), '使用')
     await payment(a)
     await commit(a)
     choices = a.locator('.pending-card:visible')

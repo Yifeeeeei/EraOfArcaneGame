@@ -43,7 +43,7 @@ func firstLesson(l *lessonPlan) {
 	l.Consume(0, "hero", "梵天")
 	l.Consume(0, "mask", "火焰面甲")
 	l.Consume(0, "apprentice", "巫师的学徒")
-	l.Move("学习爆焰一击", "从技能池学习法术，放进五个技能位中的一个。学习花 5 火，今后每次施放只花 3 火。", "选择高亮的「学习」。支付 5 火，留下 1 奥术。", "skills", "blast", "learn_skill", lessonCard("blast", fire(5)))
+	l.Move("学习爆焰一击", "从技能池学习法术，放进五个技能位中的一个。学习花 5 火，今后每次施放只花 3 火。", "点选爆焰一击，牌上出现「学习」后再点一次。支付 5 火，留下 1 奥术。", "skills", "blast", "learn_skill", lessonCard("blast", fire(5)))
 	l.Move("用奥术学习防御法术", "烈焰护体的「防御」表示只能用于主防或强化防御。和爆焰一击一样，它会横置入场，等回合结束重置。", "学习烈焰护体，用 1 奥术支付 1 火。", "skills", "shield", "learn_skill", lessonCard("shield", map[string]int{"无": 1}))
 	l.End(0)
 	ice()

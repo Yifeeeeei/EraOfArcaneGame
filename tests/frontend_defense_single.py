@@ -5,7 +5,7 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright
 
-from frontend_match import add, api, commit, payment, select_cast, start, state
+from frontend_match import add, api, commit, confirm_card_action, payment, select_cast, start, state
 
 
 async def exercise(browser):
@@ -67,6 +67,8 @@ async def exercise(browser):
     await defender.keyboard.press("Enter")
     await verify(skill, scroll)
     assert await card(scroll).get_attribute("data-defense-role") == "强化"
+    assert await card(scroll).locator(".fan-face .hand-spell-role").inner_text() == "防御强化"
+    assert not await card(scroll).locator(".card-confirm").count()
     assert await power.inner_text() == "8"
     combined = await charges()
     assert all(token in combined for token in ("大气1", "奥术1", "火焰2")), combined
@@ -81,6 +83,12 @@ async def exercise(browser):
     assert await submit.is_disabled()
     await button("1 · 主防").click()
     assert await card(scroll).get_attribute("aria-pressed") == "false"
+    await card(scroll).click()
+    await verify(scroll)
+    assert await card(scroll).locator(".fan-face .hand-spell-role").inner_text() == "主防"
+    await card(scroll).click()
+    await verify()
+    assert not await card(scroll).locator(".hand-spell-role,.card-confirm").count()
     await card(scroll).click()
     await verify(scroll)
     assert set(await charges()) == {"火焰2", "奥术1"}
@@ -209,7 +217,7 @@ async def exercise_free_boost(browser):
         await add(room, actor, number, "skill_slot")
     api("/api/test-room/elements", dict(room_id=room, player=actor, mode="set", elements={"无": 2}))
     await attacker.wait_for_function('window.__arcaneDebug.gameState.value.you.elements["无"] === 2')
-    await attacker.locator('.hand-card[data-card-number="2021015"]').click()
+    await confirm_card_action(attacker.locator('.hand-card[data-card-number="2021015"]'), '使用')
     await payment(attacker)
     await commit(attacker)
     assert sum((await state(attacker))["you"]["elements"].values()) == 0

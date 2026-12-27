@@ -89,9 +89,13 @@ fs.mkdirSync(out, { recursive: true });
       case 'equip':
         await playCard(d.instance_id, '.hand-cards');
         break;
-      case 'learn_skill':
-        await page.locator('.sp-card' + byID(d.instance_id)).getByRole('button', {name: '学习', exact: true}).click();
+      case 'learn_skill': {
+        const skill = page.locator('.sp-card' + byID(d.instance_id));
+        await skill.click();
+        assert.equal(await skill.locator('.card-confirm').innerText(), '学习');
+        await skill.click();
         break;
+      }
       case 'cast_spell':
         await playCard(d.instance_id);
         for (const id of d.boost_ids || []) {

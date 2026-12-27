@@ -229,7 +229,6 @@
   .hand-bar .hand-card .fan-face { width: 100%; height: 100%; transform: none; }
   .hand-bar .fan-art { height: 96px; }
   .hand-bar .fan-boost { position: static; min-height: 44px; }
-  .sidebar-right .sp-card .mini-btn { min-height: 40px; }
 
   .match-page .context-menu {
     inset: auto max(10px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom))
