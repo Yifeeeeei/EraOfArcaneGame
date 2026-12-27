@@ -20,9 +20,8 @@
     background:linear-gradient(-110deg,#080705f5 2%,#100e0bd9 66%,transparent);
     color:#fff2cf;
     text-shadow:0 1px 3px #000,0 0 2px #000;
-    font:600 12px/16px var(--font-display);
 }
-.field-load {display:inline-flex;align-items:center;gap:2px;font:600 14px/1 Georgia,serif}
+.field-load {display:inline-flex;align-items:center;gap:2px}
 .field-load img {width:16px;height:16px;display:block;filter:drop-shadow(0 1px 1px #000)}
 .board-commands .load-total {display:none}
 .board-grid .unit-cell .unit-overlay:has(.unit-atk) {
@@ -93,7 +92,7 @@
 @container commands (max-width:205px) {
     .field-controls .field-command {padding-inline:3px;font-size:10px}
     .field-reserve {gap:2px 4px;padding:3px 3px 4px 7px}
-    .field-load {gap:1px;font-size:12px}
+    .field-load {gap:1px}
     .field-load img {width:14px;height:14px}
     .many-elements .field-load {display:none}
     .many-elements .load-total {display:inline}
@@ -109,7 +108,18 @@
     .unit-cell .field-controls {bottom:15px}
     .field-controls .field-command {height:16px}
 }
-/* Mirror the load and life readouts without a second border over the art. */
+/* Keep both corners on the same type scale, including the compact load total. */
+.board-grid .unit-cell .unit-life-badge,.team-unit .unit-life-badge,.field-reserve {
+    font:700 12px/14px var(--font-display);
+    font-variant-numeric:lining-nums tabular-nums;
+}
+@media (min-width:1351px) {
+    .board-grid .unit-cell :is(.unit-life-badge,.field-reserve) {
+        font-size:14px;
+        line-height:16px;
+        padding-top:4px;
+    }
+}
 .board-grid .unit-cell .unit-life-badge,.team-unit .unit-life-badge {
     top:0;
     left:0;
@@ -121,7 +131,6 @@
     background:linear-gradient(110deg,#080705f5 2%,#100e0bd9 66%,transparent);
     text-shadow:0 1px 3px #000,0 0 2px #000;
     color:#fff2cf;
-    font:600 14px/16px Georgia,serif;
 }
 .board-grid .unit-cell .unit-life-badge svg {
     width:16px;
@@ -137,17 +146,17 @@
 .my-board [data-slot-lane="my-skills"] .field-controls {top:2px;bottom:auto}
 .my-board [data-slot-lane="my-skills"] .slot:has(.field-controls) .status-badges {top:28px}
 @media (max-width:1350px) {
-    .board-grid .unit-cell .unit-life-badge {font-size:12px;line-height:14px;padding:3px 7px 4px 4px}
+    .board-grid .unit-cell .unit-life-badge {padding:3px 7px 4px 4px}
+    .board-grid .unit-cell .field-reserve {padding-top:3px}
     .board-grid .unit-cell .unit-life-badge svg {width:14px;height:14px}
 }
-.team-unit .unit-life-badge {padding:2px 6px 2px 3px;font-size:12px;line-height:14px}
+.team-unit .unit-life-badge {padding:2px 6px 2px 3px}
 .team-unit .team-unit-attack {left:30px;right:auto;top:2px}
 .team-unit .field-reserve {padding:2px 3px;max-width:calc(100% - 28px)}
 .team-unit:has(.team-unit-attack) .field-reserve {max-width:calc(100% - 52px)}
 .team-unit .status-badges,.team-unit:has(.team-unit-attack) .status-badges {top:19px;max-width:calc(100% - 4px)}
 .team-slot .board-commands {position:static;container:none}
-.team-slot .field-reserve {position:static;flex-wrap:nowrap;padding:0;background:none}
-.team-slot .field-load {font-size:11px}
+.team-slot .field-reserve {position:static;flex-wrap:nowrap;padding:0;background:none;font-size:11px;line-height:12px}
 .team-slot .field-load img {width:11px;height:11px}
 .team-slot .many-elements .field-load {display:none}
 .team-slot .many-elements .load-total {display:inline}
@@ -169,7 +178,8 @@
     .board-grid .unit-cell .status-badges,
     .board-grid .unit-cell .unit-overlay:has(.unit-atk) + .status-badges {top:20px;left:1px}
     .field-reserve {padding:2px;max-width:calc(100% - 32px)}
-    .field-load {font-size:11px}
+    .board-grid .unit-cell :is(.unit-life-badge,.field-reserve) {padding-top:2px}
+    .slot .field-reserve {font-size:11px;line-height:12px}
     .field-load img {width:12px;height:12px}
 }
 

@@ -512,7 +512,7 @@
   fill: #e07960;
 }
 .unit-life-badge strong {
-  font-weight: 500;
+  font-weight: inherit;
 }
 .board-card-label {
   position: absolute;

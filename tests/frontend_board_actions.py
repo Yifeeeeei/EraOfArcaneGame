@@ -25,9 +25,16 @@ async def run():
         assert await reserve.locator('.field-load').count() == 2
         cast = a.locator('[data-slot-lane="my-skills"] .slot.occupied').first
         assert '缺' in await cast.get_attribute('title')
-        for w, h in [(920, 760), (1366, 768), (1920, 1080)]:
+        for w, h in [(390, 844), (920, 760), (1366, 768), (1920, 1080)]:
             await a.set_viewport_size(dict(width=w, height=h))
             for page, side in [(a, ".my-board"), (b, ".opponent-board")]:
+                # Hero and companion values share a scale. Equipment can use smaller digits.
+                values = page.locator(side+' .unit-cell :is(.unit-life-badge strong, .field-load, .load-total):visible')
+                styles = await values.evaluate_all("""nodes=>[...new Set(nodes.map(node=>{
+                    const s=getComputedStyle(node);
+                    return [s.fontFamily, s.fontSize, s.fontWeight, s.lineHeight, s.fontVariantNumeric].join('|');
+                }))]""")
+                assert len(styles) == 1, (w, side, styles)
                 assert await page.locator(side+" .unit-cell.occupied").evaluate_all("""nodes=>nodes.every(node=>{
                     const bounds=node.getBoundingClientRect();
                     const life=node.querySelector('.unit-life-badge').getBoundingClientRect();
