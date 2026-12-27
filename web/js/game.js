@@ -325,11 +325,18 @@
                 }
             }
             function continueTutorial() { sendAction('tutorial_continue', {}, null, true); }
+            function openSkillPool(mobile = false) {
+                if (mobile) openMobileSection('match-dock', 'skills');
+                else railTab.value = 'skills';
+                if (tutorial.value?.focus === 'skill_tab' && !actionBusy.value && tutorialAllows('tutorial_continue')) {
+                    continueTutorial();
+                }
+            }
             async function locateTutorial(scroll = true) {
                 const course = tutorial.value;
                 if (!course) return;
                 if (course.focus === 'skills' || course.allowed?.action === 'learn_skill') railTab.value = 'skills';
-                else if (course.focus === 'hand' || ['summon','equip'].includes(course.allowed?.action)) railTab.value = 'hand';
+                else if (['hand','skill_tab'].includes(course.focus) || ['summon','equip'].includes(course.allowed?.action)) railTab.value = 'hand';
                 const id = tutorialDefenseHint.value?.cardId || tutorialBoost.value?.instance_id || course.card_id;
                 const card = findVisibleCard(id);
                 const inHand = myHand.value.findIndex(c => c.instance_id === id);
@@ -2955,6 +2962,12 @@
                     const panel = document.querySelector('.defense-panel .decision-scroll');
                     if (panel) panel.scrollTop = 0;
                 }
+                if (mobileViewport.matches && hint && (hint.selector !== previous?.selector || hint.cardId !== previous?.cardId)) {
+                    // Wait for the decision section to open before revealing the next button.
+                    requestAnimationFrame(() => {
+                        if (tutorialDefenseHint.value === hint) document.querySelector(hint.selector)?.scrollIntoView({block:'nearest', inline:'nearest'});
+                    });
+                }
             });
             const defensePickMode = ref('normal');
             const locatedDefenseID = ref(''), defenseLocateMessage = ref('');
@@ -4912,7 +4925,7 @@
                 dragAttrs, startCardDrag,
                 waitingRules, baseOnly, clockItems: timers.items, timeoutReason, publicOnly, restoreWaiting,
                 replayMode, playback, play:playback.view, playbackTurn, savedReplay, recording, saveReplay,
-                tutorial, currentLesson, nextLesson, openLesson, openingLesson, lessonError, tutorialDefenseHint, tutorialBoost, tutorialAllows, continueTutorial, locateTutorial, restartTutorial,
+                tutorial, currentLesson, nextLesson, openLesson, openingLesson, lessonError, tutorialDefenseHint, tutorialBoost, tutorialAllows, continueTutorial, openSkillPool, locateTutorial, restartTutorial,
                 crest: ArcaneUI.crest, artAttrs: ArcaneUI.artAttrs, showInspector, defenseReactionCard, resultDismissed, resultRevealTimer, revealResult, copyRoomLink, returnToLobby,
                 adventure, journeyForecast, relicState, riverBook, riverTitle, riverPlace, riverSeat, homeURL, riverReturn, toggleRiverAid, powerReady, invokePower,
                 waitingHero, waitingCounts, playerName, resultKind, resultTitle, resultMotto, resultHero, resultSummary, slotStyle,

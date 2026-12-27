@@ -16,7 +16,15 @@ type tutorialQuestion struct {
 	Explanation string   `json:"explanation"`
 }
 
+// A defense is a single game action, but the player builds it in three stages.
+type tutorialCue struct {
+	Title       string `json:"title"`
+	Text        string `json:"text"`
+	Instruction string `json:"instruction"`
+}
+
 type tutorialStep struct {
+	defenseCues                                        []tutorialCue
 	alternative                                        int // forward offset to an interchangeable action
 	freeSummon                                         bool
 	groupConsume                                       bool
@@ -350,6 +358,10 @@ func (e *Engine) tutorialInfo(player int) any {
 	if step.player == 0 {
 		info["card_id"] = t.roles[step.card]
 		info["allowed"] = e.tutorialStepAction(step)
+		if len(step.defenseCues) > 0 {
+			first := tutorialCue{Title: step.title, Text: step.text, Instruction: step.instruction}
+			info["defense_cues"] = append([]tutorialCue{first}, step.defenseCues...)
+		}
 		if step.groupConsume {
 			var ids []string
 			for _, s := range t.consumeGroup() {

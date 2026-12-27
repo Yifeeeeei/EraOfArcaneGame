@@ -358,7 +358,7 @@
             <a href="#arena" :aria-current="mobileSection === 'arena' ? 'location' : null" @click.prevent="openMobileSection('arena')">战场</a>
             <a v-if="!publicOnly" href="#hand" :aria-current="mobileSection === 'hand' ? 'location' : null" @click.prevent="openMobileSection('hand', 'hand')">手牌</a>
             <a v-if="isSpectator" href="#battle-log" :aria-current="mobileSection === 'battle-log' ? 'location' : null" @click.prevent="openMobileSection('battle-log')">记录</a>
-            <a v-else href="#match-dock" :aria-current="mobileSection === 'match-dock' ? 'location' : null" @click.prevent="openMobileSection('match-dock', 'skills')">技能池</a>
+            <a v-else href="#match-dock" data-tutorial-skills :aria-current="mobileSection === 'match-dock' ? 'location' : null" @click.prevent="openSkillPool(true)">技能池</a>
             <a v-if="!isSpectator" href="#decision" :aria-current="mobileSection === 'decision' ? 'location' : null" :class="{ 'decision-needed': !!decisionCue }" @click.prevent="openMobileSection('decision')">{{ decisionCue ? '待操作' : '决策' }}</a>
             <button v-if="adventure?.next && gameState.phase !== 'game_over'" type="button"
                     class="journey-quick" :disabled="!powerReady || !connected" @click="invokePower">
@@ -1018,7 +1018,7 @@
             </aside>
             <nav id="match-dock" class="dock-tabs" aria-label="手牌与技能池">
                 <button data-inspect @click="railTab = 'hand'" :aria-pressed="railTab === 'hand'">{{ publicOnly ? '隐藏手牌' : '手牌 ' + myHand.length }}</button>
-                <button v-if="!isSpectator" data-inspect @click="railTab = 'skills'" :aria-pressed="railTab === 'skills'">技能池</button>
+                <button v-if="!isSpectator" data-inspect data-tutorial-skills @click="openSkillPool()" :aria-pressed="railTab === 'skills'">技能池</button>
                 <button v-if="!compactDock" data-inspect @click="openMobileSection('battle-log')">记录</button>
                 <button v-if="isTestRoom && !isSpectator" data-inspect @click="railTab = 'tools'" :aria-pressed="railTab === 'tools'">测试</button>
             </nav>
@@ -1157,7 +1157,16 @@
                     <button v-for="(label,index) in ['主防','强化','透支']" :aria-current="defenseStep===index?'step':null" :disabled="(index>0 && !defenseSelected.length && !defenseScrollSelected.length && !defenseReactionCard) || (index===1 && !!defenseReactionCard) || (tutorialDefenseHint && index>=2 && !tutorialDefenseHint.canAdvance)" @click="goDefenseStep(index)">{{ index+1 }} · {{ label }}</button>
                 </nav>
                 <div class="decision-scroll">
-                <section v-if="tutorialDefenseHint" class="tutorial-defense-coach" aria-live="polite"><small>本教程 · 当前操作</small><h3>{{ tutorialDefenseHint.title }}</h3><p>{{ tutorialDefenseHint.text }}</p><button v-if="tutorialDefenseHint.cardId" class="btn tutorial-defense-choice" :disabled="actionBusy" @click="pickDefenseCard(tutorialDefenseHint.cardId)">{{ tutorialDefenseHint.choiceLabel }}</button></section>
+                <section v-if="tutorialDefenseHint" class="tutorial-defense-coach" aria-live="polite">
+                    <small>本教程 · 当前操作</small>
+                    <h3>{{ tutorialDefenseHint.title }}</h3>
+                    <p v-if="!compactDock && (tutorialDefenseHint.cue || tutorialDefenseHint.step === 0)" class="tutorial-mobile-cue">
+                        {{ tutorialDefenseHint.cue?.text || tutorial.text }}
+                        <b>{{ tutorialDefenseHint.instruction }}</b>
+                    </p>
+                    <p v-else>{{ tutorialDefenseHint.text }}</p>
+                    <button v-if="tutorialDefenseHint.cardId" class="btn tutorial-defense-choice" :disabled="actionBusy" @click="pickDefenseCard(tutorialDefenseHint.cardId)">{{ tutorialDefenseHint.choiceLabel }}</button>
+                </section>
                 <p v-else-if="defensePickMode==='normal'" class="defense-instruction" aria-live="polite">{{ defenseInstruction }}</p>
                 <div v-if="!tutorialDefenseHint && defenseStepCandidates.length" class="mobile-defense-cards" aria-label="当前可选牌">
                     <div v-for="{card} in defenseStepCandidates" @contextmenu.prevent.stop="showCardDetail(card)" :key="card.instance_id">

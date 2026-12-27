@@ -104,7 +104,9 @@ const assert = (ok, why) => { if (!ok) throw Error(why); };
         checkedHelp = true;
       }
       const a = c.allowed, d = a.data || {};
-      if (a.action === 'tutorial_continue') {
+      if (c.focus === 'skill_tab') {
+        await page.locator('#match-dock [data-tutorial-skills]').click();
+      } else if (a.action === 'tutorial_continue') {
         if (c.question) {
           assert(await page.locator('[data-tutorial-continue]').isDisabled(), 'question was already answered');
           await page.locator(`[data-tutorial-answer="${c.question.correct}"]`).click();

@@ -1,11 +1,21 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { permits, permitsTarget, defenseHint } = require('./tutorial.js');
+const { permits, permitsTarget, defenseHint, component } = require('./tutorial.js');
 test('reading acknowledgements are possible while all game writes stay locked', () => {
   const course = { reading: true, allowed: { action: 'tutorial_continue' } };
   assert(permits(course, 'tutorial_continue'));
   assert(!permits(course, 'end_turn'));
   assert(!permits({ ...course, waiting: true }, 'tutorial_continue'));
+});
+test('only the opening reading plays the story, even when reloading a later page', () => {
+  for (const lesson_id of ['fire-wind', 'fire-union', 'fire-night']) {
+    const course = { lesson_id, reading:true, index:0 };
+    const lines = component.computed.lines.call({course});
+    const line = () => component.computed.line.call({course, lines, page:0});
+    assert.ok(line());
+    course.index++;
+    assert.equal(line(), null);
+  }
 });
 test('defense may select only the authored spell and tap source', () => {
   const course = { allowed: { action: 'defend', data: { skill_ids: ['shield'], overexert_ids: ['mask'] } } };
@@ -31,6 +41,23 @@ test('defense guidance follows the selected card, skip, tap and final payment', 
   assert.equal(selected.selector, '[data-defense-action="submit"]');
   assert.equal(defenseHint({ ...course, reading: true }, 0), null);
   assert.equal(defenseHint(null, 0), null);
+});
+
+test('guided defense updates the lesson with each selection and the final payment', () => {
+  const defense_cues = ['主防','跳过强化','透支'].map(title => ({ title, text:title + '说明', instruction:title + '操作' }));
+  const course = { defense_cues, instruction:'初始指令', allowed:{action:'defend', data:{skill_ids:['spell'], overexert_ids:['unit']}} };
+  for (const step of [0,1,2]) {
+    const defense = defenseHint(course, step, step ? ['spell'] : []);
+    assert.equal(defense.cue.title, defense_cues[step].title);
+    assert.equal(component.computed.promptText.call({course, defense}), defense_cues[step].text);
+    assert.equal(defense.instruction, defense_cues[step].instruction);
+  }
+  const final = defenseHint(course, 2, ['spell'], ['unit'], [], () => '面具');
+  assert.match(final.cue.text, /面具已选中/);
+  assert.match(final.instruction, /确认防御/);
+  const night = { ...course, lesson_id:'fire-night', defense_cues:undefined };
+  assert.equal(defenseHint(night, 0).instruction, night.instruction);
+  assert.match(defenseHint(night, 1, ['spell']).instruction, /跳过强化/);
 });
 
 test('reserve the main, boost, and all three distinct tap sources before review', () => {

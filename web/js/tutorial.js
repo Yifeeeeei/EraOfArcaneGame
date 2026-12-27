@@ -3,20 +3,20 @@
   const lessons = [
     { id: 'fire-wind', numeral: 'I', title: '师父的第一课', art: '4311003',
       topics: '消耗 · 召唤 · 学习 · 攻防', hero: '穆伶',
-      intro: '二十多年前，你还是龙卷火的弟子。演武将尽，师父手中却多了一卷法术。接住它，再让他见识你的雷击。',
-      recap: '龙卷火笑了。「好！我倒要看看，你这阵风能走多远。」后来，他常向弟子提起这场演武，却再也没提起她的名字。' },
+      intro: '二十多年前，你还是龙卷火的弟子。演武将尽，让师父见识见识你新学习的技能。',
+      recap: '龙卷火笑了。「好！我倒要看看，你这阵风能走多远。」后来，他常常向弟子提起那位叛逆的徒弟和那场精彩的演武。' },
     { id: 'fire-union', numeral: 'II', title: '万火归一', art: '4111001',
       topics: '前排 · 威与攻 · 强化', hero: '龙卷火',
-      intro: '多年后，你率火焰门派攻上地脉山门。六枝守在树人身后。引出他的壁垒，再合众人之火破阵。',
-      recap: '地脉山门化为灰烬。龙卷火转向大弟子。「替我去问穆伶，她可愿归顺？」到了大气山门，梵天才知道，师父最骄傲的弟子就在眼前。' },
+      intro: '多年后，你率火焰门派众人攻上地脉山门。地脉掌门六枝召唤出树人守护在山门前。消灭他的防线，再用你引以为傲的万火合一破阵。',
+      recap: '地脉山门在火焰中化为灰烬。龙卷火转向他的大弟子：「替我去问问穆伶，她可愿归顺？」到了大气山门，梵天才知道，师父最骄傲的弟子就在眼前。' },
     { id: 'fire-night', numeral: 'III', title: '第九夜', art: '4111003',
       topics: '装备 · 强化防御 · 绝技 · 反击', hero: '梵天',
-      intro: '你奉命劝降，才知道穆伶就是师父当年的第一位弟子。她带门人撤走了。如今王国围山九日，你独自推开师父的门。',
+      intro: '你前往大气山门，这才知道穆伶就是师父当年的第一位弟子，如今已经带她的门人撤走了。等回到宗门，发现王国的军队已围山九日，你独自推开师父的门。',
       recap: '火光熄灭。天快亮时，梵天拾起师父的法杖，走向等候的弟子。「我，梵天，带领全火焰门派，将追随我们唯一的王。」' },
     { id: 'dawn-duel', practice: true, numeral: '✦', title: '破晓', art: '3511010',
       topics: '铺场 · 咒术 · 防御 · 连攻', hero: '蕾曦娅',
-      intro: '用简化的光辉卡组与梵天打一整局。先学破晓，召唤伙伴积累负载。用月之辉挡下进攻，再借日轮法师的绝技连放两次破晓。',
-      recap: '先学破晓，再召唤伙伴。手牌接不上时，用光之祝福增加负载。对手准备进攻时再学月之辉，或用光之庇护保护关键伙伴。准备连攻前，记得为第二次破晓留足元素。' },
+      intro: '了解了基本操作之后，可以从破晓开始学习一套完整的战斗流程。破晓是一个特殊的法术，可以通过召唤伙伴来不断提高威力，并且可以攻击对方所有同属性单位。这套卡组就是通过先学习破晓，不断召唤伙伴强化破晓，再通过破晓连放来取得胜利。',
+      recap: '先学破晓，再召唤伙伴。咒术可以增加负载或辅助防御。对手准备进攻或我们需要反攻时再学其他法术。准备连攻前，记得为多次释放破晓留足元素。' },
   ];
   function completed(id) {
     try { return localStorage.getItem('eraofarcane.tutorial.' + id) === 'complete'; }
@@ -60,24 +60,27 @@
     });
     let hint;
     if (step === 0) {
-      hint = choose('① 防御 · 选择主防法术', '主防只能选一道。选好后再看是否需要强化。', main, '选择' + name(main));
+      hint = choose('① 防御 · 选择主防法术', '主防法术只能选择一个。选好后再看是否需要强化。', main, '选择' + name(main));
     } else if (step === 1 && boost) {
-      hint = choose('② 强化 · 补足防御威力', '主防威力还不够。加入这道法术，让总威力追平来袭法术。', boost, '强化' + name(boost));
+      hint = choose('② 强化 · 补足防御威力', '主防威力还不够。强化这个法术，让总威力达到攻击法术的威力。', boost, '强化' + name(boost));
     } else if (step === 1) {
       const next = required.length ? '完成强化' : '跳过强化';
       hint = { title: required.length ? '② 强化 · 威力已足够' : '② 强化：本次跳过',
-        text: '防御威力达到来袭威力就能挡下攻击。接下来选择提供元素的卡牌。',
+        text: '防御威力达到攻击威力就能挡下攻击。接下来选择提供元素的卡牌。',
         instruction: '点击「' + next + ' → 透支」。', selector: forward };
     } else if (step === 2 && source) {
-      hint = choose('③ 透支 · ' + overexert.length + ' / ' + sources.length, '透支提供防御所需的元素。提交防御后，这些卡牌会横置。', source, '透支' + name(source));
+      hint = choose('③ 透支 · ' + overexert.length + ' / ' + sources.length, '透支提供防御法术所需的元素，然后这些卡牌会横置。', source, '透支' + name(source));
     } else {
       hint = { title: '③ 透支 · 确认防御', text: (sources.length ? sources.map(name).join('、') + '已选中。' : '') + '确认防御时才会透支并支付元素。',
         instruction: '检查总威力与费用，点击「确认防御」。', selector: '[data-defense-action="submit"]' };
     }
-    if (step === 0 && course.instruction && lessons.some(l => l.practice && l.id === course.lesson_id)) {
-      hint.instruction = course.instruction;
-    }
-    return { ...hint, canAdvance, canReview, step };
+    // The first lesson coaches each choice inside one defense window. Once
+    // all sources are selected, the live payment summary replaces the cue.
+    const cue = course.defense_cues?.length
+      ? (step === 2 && !source ? hint : course.defense_cues[step])
+      : null;
+    const instruction = cue?.instruction || (step === 0 && course.instruction) || hint.instruction;
+    return { ...hint, cue, instruction, canAdvance, canReview, step };
   }
   function highlight(course, defense, boostID) {
     document.querySelectorAll('.tutorial-focus').forEach((node) => node.classList.remove('tutorial-focus'));
@@ -94,7 +97,7 @@
     } else if (cardId) selectors.push(byID(cardId));
     const focus = {
       board: '.boards-wrapper', elements: '.player-panel.is-active .elem-grid',
-      hand: '.hand-dock', skills: '.skill-pool-panel', hero: '.hero-row',
+      hand: '.hand-dock', skill_tab: '[data-tutorial-skills]', skills: '.skill-pool-panel', hero: '.hero-row',
       opponent: '.opponent-board', end_turn: '.btn-end-turn',
       mulligan: '[data-tutorial-keep]', incoming: '.defense-incoming', pending: '.pending-action-panel', no_defend: '[data-defense-action="no_defend"]',
     };
@@ -117,22 +120,22 @@
       ['4111001', '龙卷火', '你这丫头，拜在火焰门下，日日往山口跑。说说，今天又跟风学了什么？'],
       ['4311003', '穆伶', '师父，方才那一招，您也退了半步。'],
       ['4111001', '龙卷火', '半步？再退半步，为师就要跌下演武台了。'],
-      ['4111001', '龙卷火', '我只剩一点生命。接住这卷火流星，再用你的雷击赢我一次。'],
+      ['4111001', '龙卷火', '我只剩一点生命值。接住我这卷火流星，然后再用你的雷击击败我。'],
     ],
     'fire-union': [
-      ['4111003', '梵天', '师尊总说，他的第一位弟子，学什么都比我快。我入门时，那个人早已走了。'],
-      ['4111003', '梵天', '今日攻上地脉山门，我只盼师尊也能夸我一句。'],
-      ['tutorial-six', '六枝', '龙卷火，看看脚下。你烧过的地方，连一条下山的路都没给我的弟子留。'],
-      ['4111001', '龙卷火', '让他们放下法杖，归入我的门下。我便给他们一条路。'],
+      ['4111003', '梵天', '师尊总说，他的第一位弟子，学什么都比我快。'],
+      ['4111003', '梵天', '今日攻上地脉山门，只盼师尊也能夸我一句。'],
+      ['tutorial-six', '六枝', '龙卷火，你看看脚下。你烧过的地方，连一条下山的路都没给我的弟子留下。'],
+      ['4111001', '龙卷火', '让他们放下法杖，归入我的门下。我便给他们一条生路。'],
       ['tutorial-six', '六枝', '那就请你先过我这一关。'],
     ],
     'fire-night': [
-      ['4111003', '梵天', '我奉师命去大气门派劝降。临走时，穆伶掌门问起师父最得意的那位弟子。', '数日前 · 大气山门'],
+      ['4111003', '梵天', '我奉师命前来劝降。临走时，师父还问起他最得意的那位弟子现在如何了。', '数日前 · 大气山门'],
       ['4311003', '穆伶', '二十多年前，我趁夜跑出了师门。没想到这么久了，他还拿我的故事吓唬你们。', '数日前 · 大气山门'],
-      ['4311003', '穆伶', '梵天，王国的学院年年都能教出成百的法师。你师父赢了六大门派，接下来呢？', '数日前 · 大气山门'],
-      ['4111003', '梵天', '师尊率众赶到时，山上已经空了。那晚，师弟们还在庆功，凯尔特的军旗就出现在山脚下。'],
-      ['4111001', '龙卷火', '明早我的力量就能恢复。梵天，等我施展万火合一术，你还像上次一样，把火交给我。'],
-      ['4111003', '梵天', '师尊，山下那支军队，王国还能再派十支。明日这一仗，我们的弟子能回来几个？'],
+      ['4311003', '穆伶', '梵天，如今王国的学院年年都能教出成百的法师。你师父自恃练出了万火合一就天下无敌，就算赢了六大门派，接下来又当如何呢？', '数日前 · 大气山门'],
+      ['4111003', '梵天', '那晚，师弟们还在庆功，凯尔特王国的军旗就出现在山脚下。'],
+      ['4111001', '龙卷火', '明早我的力量就能恢复。梵天，等我施展万火合一术，你还像上次一样，用你的火焰来帮助我。'],
+      ['4111003', '梵天', '师尊，山下那样的军队，王国还能再派出十支。明日就算打赢这一仗，我们的弟子还能回来几个？'],
       ['4111001', '龙卷火', '连你也要走？好。接住这一招，你便不再是我的弟子！'],
     ],
   };
@@ -144,11 +147,12 @@
       lesson() { return lessons.find(l => l.id === this.course.lesson_id); },
       correct() { return this.answer === this.course.question?.correct; },
       promptText() {
+        if (this.defense?.cue) return this.defense.cue.text;
         if (!this.course.question || this.answer === null) return this.course.text;
         return this.correct ? this.course.question.explanation : this.course.instruction || this.course.text;
       },
       lines() { return scenes[this.course.lesson_id] || []; },
-      line() { return this.lines[this.page]; },
+      line() { return this.course.index === 0 ? this.lines[this.page] : null; },
     },
     methods: {
       portrait() { return root.ArcaneUI.artAttrs({ number: this.line[0], type: '人物' }); },
@@ -179,7 +183,7 @@
         </div>
       </dialog>
       <div class="tutorial-cue" aria-live="polite">
-        <strong><small v-if="lesson?.practice">{{ course.chapter }}</small>{{ course.title }}</strong>
+        <strong><small v-if="lesson?.practice">{{ course.chapter }}</small>{{ defense?.cue?.title || course.title }}</strong>
         <div><span>{{ promptText }}</span>
         <b v-if="!course.waiting && !course.question">{{ defense?.instruction || course.instruction }}</b>
         <div v-if="course.question" class="tutorial-options" role="group" :aria-label="course.title">
@@ -188,7 +192,7 @@
           <span v-if="answer!==null">{{ correct ? '✓ 答对了' : '再想想' }}</span>
         </div>
         <span v-if="course.failure || error" role="alert">{{ course.failure || error }}</span></div>
-        <button v-if="course.reading && !line" class="btn btn-primary" data-tutorial-continue
+        <button v-if="course.reading && !line && course.focus !== 'skill_tab'" class="btn btn-primary" data-tutorial-continue
                 :disabled="busy || !!course.failure || (!!course.question && !correct)" @click="$emit('continue')">继续</button>
         <button v-else-if="!course.waiting && !course.reading && course.focus !== 'finish'" class="mini-btn" data-tutorial-locate @click="$emit('locate')">定位</button>
       </div>

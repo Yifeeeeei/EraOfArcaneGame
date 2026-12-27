@@ -97,6 +97,11 @@ func (l *lessonPlan) bind(e *Engine) error {
 func lessonData(d map[string]any) func(*Engine) map[string]any {
 	return func(*Engine) map[string]any { return d }
 }
+func lessonAbility(role string) func(*Engine) map[string]any {
+	return func(e *Engine) map[string]any {
+		return map[string]any{"instance_id": e.tutorial.roles[role], "ability_type": "ultimate"}
+	}
+}
 func lessonCard(role string, pay map[string]int) func(*Engine) map[string]any {
 	return func(e *Engine) map[string]any {
 		d := map[string]any{"instance_id": e.tutorial.roles[role]}
@@ -107,7 +112,9 @@ func lessonCard(role string, pay map[string]int) func(*Engine) map[string]any {
 	}
 }
 
-func (l *lessonPlan) Chapter(name string) { l.chapter = name }
+func (l *lessonPlan) Chapter(name string)  { l.chapter = name }
+func (l *lessonPlan) explain(text string)  { l.steps[len(l.steps)-1].text = text }
+func (l *lessonPlan) instruct(text string) { l.steps[len(l.steps)-1].instruction = text }
 func (l *lessonPlan) step(s tutorialStep) {
 	s.id = fmt.Sprintf("%s-%03d", l.id, len(l.steps)+1)
 	s.chapter = l.chapter
@@ -123,8 +130,11 @@ func (l *lessonPlan) Op(title, role, action string, data func(*Engine) map[strin
 	l.step(tutorialStep{player: 1, title: title, card: role, action: action, data: data})
 }
 func (l *lessonPlan) Open(text string) {
+	l.openWithTitle("保留起手", text)
+}
+func (l *lessonPlan) openWithTitle(title, text string) {
 	keep := lessonData(map[string]any{"keep": true})
-	l.Move("保留起手", text, "点击「保留手牌」。", "mulligan", "", "mulligan", keep)
+	l.Move(title, text, "点击「保留手牌」。", "mulligan", "", "mulligan", keep)
 	l.Op("对手保留手牌", "", "mulligan", keep)
 }
 func (l *lessonPlan) play(player int, title, hint, focus, role, action string, data func(*Engine) map[string]any) {

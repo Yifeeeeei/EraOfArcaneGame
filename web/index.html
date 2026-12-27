@@ -70,7 +70,7 @@
           <button class="mode-choice" data-mode="tutorial" @click="openMode('tutorial')">
             <img class="mode-art" src="assets/hall/4511103.webp" alt="" fetchpriority="high">
             <span class="mode-number" aria-hidden="true">IV</span>
-            <span class="mode-copy"><small>FIRST STEPS</small><strong>新手教程</strong><span>烈火之门派 · 破晓实战</span></span>
+            <span class="mode-copy"><small>FIRST STEPS</small><strong>新手教程</strong><span>从零开始学习奥术纪元</span></span>
           </button>
         </nav>
       </main>
@@ -206,7 +206,7 @@
             <div class="lesson-list">
               <div class="lesson-heading">烈火之门派 <span>已完成 {{ storyCompleted }} / {{ storyLessons.length }}</span></div>
               <template v-for="(item,index) in lessons" :key="item.id">
-                <div v-if="index===storyLessons.length" class="lesson-heading lesson-practice-heading">新手推荐卡组 <span>完整对战</span></div>
+                <div v-if="index===storyLessons.length" class="lesson-heading lesson-practice-heading">卡组实战 <span>完整对战</span></div>
                 <button class="lesson-row" :disabled="busy"
                   :data-tutorial-lesson="item.id" :aria-pressed="lesson.id===item.id" @click="chooseLesson(index)">
                   <span class="lesson-number">{{ item.numeral }}</span>

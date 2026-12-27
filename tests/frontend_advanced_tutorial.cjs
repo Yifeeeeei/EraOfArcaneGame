@@ -58,13 +58,21 @@ fs.mkdirSync(out, { recursive: true });
     const submit = page.getByRole('button', {name: '确认行动', exact: true});
     if (await submit.isVisible()) await submit.click();
   }
-  async function defend(d) {
+  async function defend(d, cues) {
     const choose = page.locator('.tutorial-defense-choice');
     const advance = page.locator('.defense-step-actions .step-advance');
+    async function checkCue(step) {
+      if (!cues) return;
+      const guide = await page.locator(mobile ? '.tutorial-defense-coach .tutorial-mobile-cue' : '.tutorial-cue').innerText();
+      assert(guide.includes(cues[step].text) && guide.includes(cues[step].instruction), 'wrong defense cue at stage ' + step);
+    }
     assert.equal(d.skill_ids.length, 1);
+    await checkCue(0);
     await choose.click();
+    await checkCue(1);
     for (const id of d.boost_ids || []) await choose.click();
     await advance.click();
+    await checkCue(2);
     for (const _ of d.overexert_ids) {
       assert(await page.locator('[data-defense-action="submit"]').isDisabled(), 'payment unlocked before enough sources were tapped');
       await choose.click();
@@ -78,9 +86,16 @@ fs.mkdirSync(out, { recursive: true });
     switch (action) {
       case 'mulligan': return page.locator('[data-tutorial-keep]').click();
       case 'tutorial_continue':
-        if (c.lesson_id === 'dawn-duel') {
+        if (c.focus !== 'scene') {
           assert.equal(await page.locator('.tutorial-scene').count(), 0);
           const proceed = page.locator('[data-tutorial-continue]');
+          if (c.text) assert((await page.locator('.tutorial-cue').innerText()).includes(c.text), 'missing text for ' + c.title);
+          if (c.focus === 'skill_tab') {
+            assert.equal(await proceed.count(), 0);
+            const tab = page.locator(mobile ? 'a[data-tutorial-skills]' : '#match-dock [data-tutorial-skills]');
+            assert(await tab.evaluate(el => el.classList.contains('tutorial-focus')));
+            return tab.click();
+          }
           if (c.question) {
             assert(await proceed.isDisabled());
             const { correct, options } = c.question;
@@ -95,6 +110,7 @@ fs.mkdirSync(out, { recursive: true });
           }
           return proceed.click();
         }
+        assert.equal(c.index, 0);
         assert(!c.question);
         await page.locator('.tutorial-dialogue img').waitFor();
         await page.waitForFunction(() => document.querySelector('.tutorial-dialogue img')?.naturalWidth > 0);
@@ -103,7 +119,11 @@ fs.mkdirSync(out, { recursive: true });
         const next = page.locator('[data-story-next]');
         await next.click();
         await page.getByRole('button', {name:'上一句'}).click();
-        while (await next.isVisible()) await next.click();
+        if (!mobile || c.lesson_id !== 'fire-union') {
+          while (await next.isVisible()) await next.click();
+        } else {
+          assert.equal(await page.locator('[data-tutorial-continue]').innerText(), '跳过剧情');
+        }
         if (c.lesson_id === 'fire-union') {
           assert.equal((await state()).opponent.hero.number, 'tutorial-six');
           await page.locator('.opponent-board img[src$="tutorial-six.png"]').first().waitFor();
@@ -153,7 +173,7 @@ fs.mkdirSync(out, { recursive: true });
           await page.locator(`${side} .unit-cell[data-col="${d.target_col}"][data-row="${d.target_row}"]`).click();
         }
         break;
-      case 'defend': return defend(d);
+      case 'defend': return defend(d, c.defense_cues);
       case 'no_defend': return page.locator('[data-defense-action="no_defend"]').click();
       case 'end_turn': return page.locator('.btn-end-turn').click();
       case 'use_ability':
@@ -178,6 +198,7 @@ fs.mkdirSync(out, { recursive: true });
     const skill = id => s.you.skills.find(card => card?.instance_id === id);
     const dawn = s.you.skills.find(card => card?.number === '3511010');
     if (action === 'mulligan') {
+      assert.equal(c.title, '起手换牌');
       assert.equal(s.phase, 'mulligan');
       assert.equal(s.you.skills.filter(Boolean).length, 0);
       assert.equal(s.you.units.flat().filter(Boolean).length, 1);
