@@ -32,7 +32,12 @@ func (j *lobbyBotJournal) SaveViews(_ string, views []ViewReplay) error {
 
 func startInvitedBotMatch(t *testing.T, rm *RoomManager, mode game.MatchMode, grace int) (*Room, PlayerSeat) {
 	t.Helper()
-	room, err := rm.CreateMultiplayerRoom(RoomRequest{Mode: mode, DisconnectSeconds: &grace}, false)
+	return startTimedBotMatch(t, rm, mode, 0, grace)
+}
+
+func startTimedBotMatch(t *testing.T, rm *RoomManager, mode game.MatchMode, turn, grace int) (*Room, PlayerSeat) {
+	t.Helper()
+	room, err := rm.CreateMultiplayerRoom(RoomRequest{Mode: mode, TurnSeconds: turn, DisconnectSeconds: &grace}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,12 +122,13 @@ func TestInvitedBotsPauseAndReleaseEmptyRooms(t *testing.T) {
 func TestInvitedBotInFirstSeatResumesAfterReconnect(t *testing.T) {
 	rm := duelTestServer(t, t.TempDir(), 0)
 	bot.Install(t)
-	room, human := startInvitedBotMatch(t, rm, game.ModeDuel, 0)
+	room, human := startTimedBotMatch(t, rm, game.ModeDuel, 60, 300)
 	defer rm.RemoveRoom(room.ID)
 	room.stopBot()
 	<-room.botDone
 	seat := room.Players[0]
 	ai := roomBot{slot: 0, id: seat.ID, ctx: t.Context(), remote: seat.opponent.Session()}
+	clockAction(t, human, "mulligan", map[string]any{"keep": true})
 	human.Disconnect()
 	if room.playBotAction(room.Engine, ai) {
 		t.Fatal("a bot alone in seat 0 cannot act")
@@ -136,15 +142,85 @@ func TestInvitedBotInFirstSeatResumesAfterReconnect(t *testing.T) {
 	}
 }
 
+func TestInvitedBotChoiceClockResumesWithRemainingTime(t *testing.T) {
+	rm := duelTestServer(t, t.TempDir(), 0)
+	bot.Install(t)
+	synctest.Test(t, func(t *testing.T) {
+		room, human := startTimedBotMatch(t, rm, game.ModeDuel, 60, 300)
+		defer rm.RemoveRoom(room.ID)
+		// Submit the bot's reply directly to keep HTTP outside the fake clock.
+		room.stopBot()
+		<-room.botDone
+		advanceClock(60) // both seats keep their opening hand
+		engine := room.Engine
+		active := engine.ClockState().Turn
+		advanceClock(7)
+		resolved := false
+		engine.SetPendingAction(0, "choice", "choose", []map[string]any{{"instance_id": "ok"}}, 1, 1, func([]string) { resolved = true })
+		room.BroadcastState()
+		advanceClock(10)
+		assertClock(t, room, "choice", []int{0}, 50)
+		human.Disconnect()
+		advanceClock(61)
+		if engine.ClockState().Kind != "choice" || rm.GetRoom(room.ID) != room {
+			t.Fatal("offline player won by timing out a paused bot")
+		}
+		room.BroadcastState()
+		assertClock(t, room, "", nil, 0)
+		advanceClock(3)
+		if _, err := room.ResumePlayer("user:alice", nil); err != nil {
+			t.Fatal(err)
+		}
+		assertClock(t, room, "choice", []int{0}, 50)
+		advanceClock(49)
+		_, done, err := room.playSeatAction(engine, 0, game.ActionMessage{
+			Action: "resolve_action", Data: map[string]any{"selected": []any{"ok"}},
+		})
+		if err != nil || !done || !resolved {
+			t.Fatalf("bot could not finish its choice on reconnect: %v", err)
+		}
+		assertClock(t, room, "turn", []int{active}, 53)
+	})
+}
+
+func TestInvitedBotSharedClockStillCountsHumanTime(t *testing.T) {
+	rm := duelTestServer(t, t.TempDir(), 0)
+	bot.Install(t)
+	synctest.Test(t, func(t *testing.T) {
+		room, human := startTimedBotMatch(t, rm, game.ModeTeams, 60, 300)
+		defer rm.RemoveRoom(room.ID)
+		room.stopBot()
+		<-room.botDone
+		human.Disconnect()
+		advanceClock(12)
+		assertClock(t, room, "mulligan", []int{0, 1, 2, 3}, 48)
+		returned, err := room.ResumePlayer("user:alice", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clockAction(t, returned, "mulligan", map[string]any{"keep": true})
+		returned.Disconnect()
+		advanceClock(61)
+		if _, err := room.ResumePlayer("user:alice", nil); err != nil {
+			t.Fatal(err)
+		}
+		assertClock(t, room, "mulligan", []int{0, 2, 3}, 48)
+	})
+}
+
 func TestInvitedBotHonorsDisconnectGraceBeforeCleanup(t *testing.T) {
 	rm := duelTestServer(t, t.TempDir(), 0)
 	bot.Install(t)
 	j := &lobbyBotJournal{}
 	rm.SetJournal(j)
 	synctest.Test(t, func(t *testing.T) {
-		room, human := startInvitedBotMatch(t, rm, game.ModeDuel, 300)
+		room, human := startTimedBotMatch(t, rm, game.ModeDuel, 60, 300)
 		defer rm.RemoveRoom(room.ID)
 		human.Disconnect()
+		// A new AI decision while vacant must not start a competing clock.
+		room.Engine.SetPendingAction(0, "choice", "choose", []map[string]any{{"instance_id": "ok"}}, 1, 1, func([]string) {})
+		room.BroadcastState()
+		assertClock(t, room, "", nil, 0)
 		advanceClock(299)
 		if rm.GetRoom(room.ID) != room {
 			t.Fatal("vacancy cut the disconnect grace period short")
