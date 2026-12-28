@@ -83,7 +83,7 @@
         previous = last;
       } catch { /* A damaged temporary record cannot block reconnect. */ }
     }
-    return {
+    const recording = {
       event(evt) {
         if (evt.player === -1 && !["state_sync","room_update","seat_presence","game_setup"].includes(evt.type)) {
           queued.push({type:evt.type,player:-1,data:evt.data || {}});
@@ -121,6 +121,25 @@
           steps:tape.frames.length, partial:tape.frames.some(f => f.gap)}};
       },
     };
+    if (pageScope === null) {
+      // The first resumed view may arrive before account lookup finishes.
+      // Queue recording work, not gameplay, so restore uses the correct draft
+      // key before any new frame becomes the recording's starting point.
+      const pending = [];
+      let bound = false;
+      for (const name of ["event","interrupted","snapshot","suspend"]) {
+        const operation = recording[name];
+        recording[name] = (...args) => {
+          if (bound) return operation(...args);
+          pending.push(() => operation(...args));
+        };
+      }
+      initialScope.then(() => {
+        bound = true;
+        for (const operation of pending.splice(0)) operation();
+      });
+    }
+    return recording;
   }
 
   async function open() {

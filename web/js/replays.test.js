@@ -2,6 +2,9 @@ const {test} = require("node:test");
 const assert = require("node:assert/strict");
 const replay = require("./replays.js");
 const rooms = require("./room-ui.js");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
 
 const beginning = {
   game_id:"5681", revision:1, turn_number:0, phase:"mulligan",
@@ -64,6 +67,57 @@ test("a refresh restores only the previous visit to the same room in this tab", 
     second.suspend(0);
     assert.equal(cache.size,0);
   }
+});
+
+function browserReplay(cache) {
+  let resolve;
+  const identity = new Promise(done=>resolve=done);
+  const context = vm.createContext({
+    window:{},
+    sessionStorage:{getItem:k=>cache.get(k),setItem:(k,v)=>cache.set(k,v),removeItem:k=>cache.delete(k)},
+    fetch:()=>identity,
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname,"replays.js"),"utf8"),context);
+  return {api:context.ArcaneReplays, bind:async username=>{
+    resolve({ok:true,status:200,json:async()=>({username})});
+    await new Promise(setImmediate);
+  }};
+}
+
+test("reload waits for account binding before restoring the earlier recording",async()=>{
+  const key="eraofarcane.replay.draft.v1.account.alice";
+  const cache=new Map([[key,JSON.stringify({binding:"original",slot:0,at:Date.now(),
+    tape:{format:1,frames:[{patch:[beginning],events:[],gap:false}]}})]]);
+  const browser=browserReplay(cache);
+  const r=browser.api.recorder("original");
+  r.event({type:"turn_start",player:-1,data:{turn_number:1}});
+  r.snapshot({...beginning,revision:2,phase:"main",turn_number:1},0);
+  r.snapshot(end,0);
+  assert.throws(()=>r.finish({slot:0}));
+  assert(cache.has(key));
+  await browser.bind("alice");
+  const {meta,tape}=r.finish({slot:0});
+  assert.equal(meta.partial,false);
+  assert.equal(meta.steps,3);
+  const frames=browser.api.framesOf(tape);
+  assert.deepEqual(Array.from(frames,f=>f.state.phase),["mulligan","main","game_over"]);
+  assert.deepEqual(Array.from(frames[1].events,e=>e.type),["turn_start"]);
+  assert.equal(cache.has(key),false);
+});
+
+test("pending account binding never restores a different account's draft",async()=>{
+  const key="eraofarcane.replay.draft.v1.account.alice";
+  const draft=JSON.stringify({binding:"original",slot:0,at:Date.now(),
+    tape:{format:1,frames:[{patch:[beginning],events:[],gap:false}]}});
+  const cache=new Map([[key,draft]]);
+  const browser=browserReplay(cache);
+  const r=browser.api.recorder("original");
+  r.snapshot({...beginning,revision:2,phase:"main"},0);
+  r.snapshot(end,0);
+  await browser.bind("bob");
+  assert.equal(r.finish({slot:0}).meta.steps,2);
+  assert.equal(r.finish({slot:0}).meta.partial,true);
+  assert.equal(cache.get(key),draft);
 });
 
 test("the public view stays public and missing turns are flagged",()=>{
