@@ -23,6 +23,7 @@ services:
         condition: service_healthy
     volumes:
       - adventure:/data
+      - ./agent-data/art-release/assets:/etc/arcane-art:ro
     stop_grace_period: 10m15s
   web:
     build: ./web

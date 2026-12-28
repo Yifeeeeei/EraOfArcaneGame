@@ -42,7 +42,7 @@ func (c *Cloud) Begin(room string, mode game.MatchMode, seats []match.JournalSea
 	return id, tx.Commit()
 }
 
-func (c *Cloud) Record(id string, seq uint64, slot int, command json.RawMessage, requestID string, revision uint64, result *game.GameEvent, check *match.ReplayCheck) error {
+func (c *Cloud) Record(id string, seq uint64, slot int, command json.RawMessage, requestID string, revision uint64, result *game.GameEvent, check *match.ReplayCheck, views []match.ViewReplay) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	tx, err := c.db.BeginTx(ctx, nil)
@@ -63,6 +63,14 @@ func (c *Cloud) Record(id string, seq uint64, slot int, command json.RawMessage,
 		raw, err := json.Marshal(result.Data)
 		if err != nil {
 			return err
+		}
+		art := replayArtVersion()
+		for _, view := range views {
+			_, err = tx.ExecContext(ctx, `INSERT INTO match_replays(match_id,slot,format_version,server_version,card_version,art_version,turns,steps,partial,tape)
+    VALUES($1,$2,1,$3,$4,$5,$6,$7,$8,$9)`, id, view.Slot, c.buildID, replayCardVersion(), art, view.Turns, view.Steps, view.Partial, view.Gzip)
+			if err != nil {
+				return err
+			}
 		}
 		_, err = tx.ExecContext(ctx, "UPDATE matches SET status='finished',result=$2 WHERE id=$1", id, raw)
 		if err != nil {

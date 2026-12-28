@@ -41,3 +41,12 @@
   .archive-entry strong { font-size:16px; }
   .archive-actions { grid-column:1/-1; justify-content:flex-end; }
 }
+
+.archive-tabs,.archive-filter,.archive-pages {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:18px 0}
+.archive-tabs [aria-pressed=true] {color:var(--arcane-gold-bright);border-color:var(--arcane-gold);background:#61462055}
+.archive-filter input {flex:1;min-width:150px}
+.archive-filter select {width:auto}
+.archive-pages {justify-content:center;color:var(--arcane-gold)}
+.archive-entry h2 small {color:var(--arcane-gold-bright)}
+.archive-entry .archive-actions small {max-width:230px}
+.battle-archive [role=alert] {color:#ffa18a}

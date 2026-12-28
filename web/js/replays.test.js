@@ -79,3 +79,21 @@ test("server deadlines use a zero floor and identify active and disconnected sea
   assert.equal(rooms.countdown(32000,c,[],0,true)[0].text,"席位1防御 0秒");
   assert.match(rooms.rules({version:"基础包",turn_seconds:60,disconnect_seconds:0}),/基础包.*60.*断线不限/);
 });
+
+test("portable files validate perspective, patches, completion and version",()=>{
+  const r=replay.recorder();
+  r.snapshot(beginning,0);
+  r.snapshot(end,0);
+  const file=JSON.parse(JSON.stringify(r.finish({slot:0,room:"5555",result:"胜利",type:"1v1"})));
+  assert.equal(replay.validateFile(file).meta.steps,2);
+  for (const change of [
+    f=>f.meta.slot=2, f=>f.tape.format=2, f=>f.tape.frames.pop(),
+    f=>f.tape.frames[1].patch=JSON.parse('{"__proto__":[{}]}'),
+    f=>f.tape.frames[1].patch.you={hand:{"9000000":[{}]}},
+    f=>f.tape.frames[1].events.push({type:"private",player:0})
+  ]) {
+    const other=structuredClone(file);
+    change(other);
+    assert.throws(()=>replay.validateFile(other));
+  }
+});
