@@ -17,6 +17,10 @@ services:
     build: ./server
     environment:
       DATABASE_URL: postgres://arcane:local-test-only@db:5432/arcane?sslmode=disable
+      ARCANE_BALANCE_VERSION: "${ARCANE_BALANCE_VERSION:-1.0}"
+      ARCANE_STAT_MIN: "${ARCANE_STAT_MIN:-10}"
+      ARCANE_STAT_WARN: "${ARCANE_STAT_WARN:-30}"
+      ARCANE_STAT_DELAY_DAYS: "${ARCANE_STAT_DELAY_DAYS:-1}"
       PUBLIC_ORIGIN: http://localhost:8080
     depends_on:
       db:

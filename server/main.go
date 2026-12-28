@@ -91,6 +91,7 @@ func main() {
 		}
 		defer cloud.Close()
 		go cloud.Monitor(ctx)
+		go cloud.RunStats(ctx)
 		handler = cloud.Handler(rm, *adventureDir)
 		if runtime.GOOS == "linux" {
 			if err := serveForks(ctx, rm); err != nil {

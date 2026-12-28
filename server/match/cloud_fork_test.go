@@ -24,7 +24,7 @@ func (j *forkJournal) Begin(room string, _ game.MatchMode, seats []JournalSeat, 
 	return "source", nil
 }
 
-func (j *forkJournal) Record(id string, _ uint64, slot int, cmd json.RawMessage, _ string, rev uint64, _ *game.GameEvent, check *ReplayCheck) error {
+func (j *forkJournal) Record(id string, _ uint64, slot int, cmd json.RawMessage, _ string, rev uint64, _ *game.GameEvent, check *ReplayCheck, usage *game.MatchUsage) error {
 	if id == "source" {
 		j.history.Steps = append(j.history.Steps, ReplayStep{Slot: slot, Command: cmd, Revision: rev, Check: *check})
 	}

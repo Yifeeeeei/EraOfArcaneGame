@@ -36,7 +36,7 @@ type failingArchive struct {
 	attempted       bool
 }
 
-func (j *failingArchive) Record(_ string, _ uint64, _ int, _ json.RawMessage, _ string, _ uint64, result *game.GameEvent, _ *ReplayCheck) error {
+func (j *failingArchive) Record(_ string, _ uint64, _ int, _ json.RawMessage, _ string, _ uint64, result *game.GameEvent, _ *ReplayCheck, usage *game.MatchUsage) error {
 	j.resultCommitted = result != nil
 	return nil
 }

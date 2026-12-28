@@ -451,3 +451,6 @@ See sections 7, 13 and 23 of the [core rules](docs/rules/core-rules.md).
 - Prayer names a fixed timing point on the owner's turn, between the draw step and main phase. It occurs even when draws are skipped or the deck is empty. Drawing cards never triggers prayer.
 - Devour applies to every entry, including free summons, revival and copies, unless the card explicitly waives devour. Validate materials and projected placement before spending them.
 - Black Robe Executor counts the sacrificed or devoured companion's current life immediately before leaving play.
+
+### Public statistics
+- Cloud players, including guests, open /stats.html. See docs/cloud-deployment.md under 公开环境统计. server/game/statistics.go tracks original instances only. server/api/stat_store.go indexes finished matches asynchronously. server/api/stat_query.go enforces publication limits before responding. Never put user identities, room IDs, individual decks or the internal match/slot keys in the public response. Do not apply publication limits when writing data.
