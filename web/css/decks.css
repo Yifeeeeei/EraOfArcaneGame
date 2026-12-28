@@ -258,12 +258,6 @@
   transform: none;
   filter: brightness(4) sepia(1);
 }
-.draft-hero > b {
-  font: 12px Cinzel;
-  margin-left: auto;
-  padding-right: 8px;
-  white-space: nowrap;
-}
 .draft-counts {
   display: flex;
   gap: 4px;

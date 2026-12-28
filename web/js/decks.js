@@ -148,8 +148,7 @@
       }
       function deckSummary(deck) {
         try {
-          const d = DS.parse(deck.code);
-          return `${d.main.length}/30 · ${d.skills.length}/10`;
+          return DS.sizeWarning(DS.parse(deck.code));
         } catch {
           return "格式异常";
         }
@@ -242,6 +241,8 @@
         }
       }
       async function validateCode(code) {
+        const warning = DS.sizeWarning(draft.value);
+        if (warning) throw Error(`请调整卡组（${warning}）`);
         await UI.request("/api/deck/validate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },

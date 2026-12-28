@@ -37,6 +37,13 @@
     if (d.extra?.length) p.push(d.extra.join(" "));
     return p.join(" // ");
   }
+  function sizeWarning(deck) {
+    const issues = [];
+    if (!deck.hero) issues.push("未选人物");
+    if (deck.main.length !== 30) issues.push(`主卡组 ${deck.main.length}/30`);
+    if (deck.skills.length !== 10) issues.push(`技能池 ${deck.skills.length}/10`);
+    return issues.join(" · ");
+  }
   function groups(ids) {
     const counts = new Map();
     for (const id of ids || []) counts.set(id, (counts.get(id) || 0) + 1);
@@ -110,6 +117,7 @@
     checkDerivedZones,
     parse,
     encode,
+    sizeWarning,
     groups,
     load,
     write,

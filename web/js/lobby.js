@@ -185,7 +185,6 @@
         loadingRooms = ref(false),
         roomError = ref(""),
         joinError = ref(""),
-        deckExpanded = ref(false),
         inspect = ref(null),
         showPreconstructed = ref(false);
       const url = new URL(location.href);
@@ -216,10 +215,6 @@
       });
       const selectedHero = computed(() => cards.value[selectedData.value.hero]);
       const selectedSoloHero = computed(() => cards.value[selectedSoloOpponent.value?.heroNumber]);
-      const selectedCounts = computed(
-        () =>
-          `人物 ${selectedData.value.hero ? 1 : 0} · 主卡组 ${selectedData.value.main.length}/30 · 技能 ${selectedData.value.skills.length}/10`,
-      );
       const selectedGroups = computed(() =>
         [
           { title: "主卡组", ids: selectedData.value.main },
@@ -243,6 +238,7 @@
         }
       }
       function chooseDeck() {
+        error.value = "";
         try {
           store = DS.load();
           store.selectedId = selectedId.value;
@@ -282,6 +278,8 @@
           error.value = "请先选择卡组";
           return false;
         }
+        const warning = DS.sizeWarning(DS.parse(selectedDeck.value.code));
+        if (warning) throw Error(`请调整卡组（${warning}）`);
         await UI.request("/api/deck/validate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -386,9 +384,6 @@
           loadingRooms.value = false;
         }
       }
-      function onKey(e) {
-        if (e.key === "Escape") inspect.value = null;
-      }
       function onStorage(e) {
         if (!cloud.value && e.key === ArcaneMatchSessions.KEY) savedMatches.value = ArcaneMatchSessions.list();
         if (!cloud.value && e.key?.startsWith("eraofarcane.solo.win.")) refreshWins();
@@ -413,7 +408,6 @@
           if (mode.value === "solo" && !document.hidden) loadBots();
           if (mode.value === 'multiplayer' && !document.hidden) refreshRooms();
         }, 10000);
-        document.addEventListener("keydown", onKey);
         window.addEventListener("storage", onStorage);
         try {
           cards.value = await UI.request("/api/cards");
@@ -424,7 +418,6 @@
       onUnmounted(() => {
         window.removeEventListener('pageshow', onPageShow);
         clearInterval(timer);
-        document.removeEventListener("keydown", onKey);
         window.removeEventListener("storage", onStorage);
         window.removeEventListener('popstate', onPopState);
       });
@@ -454,7 +447,6 @@
         selectedSoloOpponent,
         selectedSoloHero,
         selectedHero,
-        selectedCounts,
         selectedGroups,
         error,
         busy,
@@ -462,7 +454,6 @@
         joinRoomID,
         loadingRooms,
         roomError, joinError,
-        deckExpanded,
         inspect,
         showPreconstructed,
         saveName,

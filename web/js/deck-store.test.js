@@ -4,6 +4,15 @@ const DS = require("./deck-store.js");
 const catalog = require("../assets/preconstructed-decks.json");
 const recipe = catalog.decks.find((d) => d.id === "基础包/合一火");
 const code = recipe.deckCode;
+test("deck size hints only report incomplete or oversized zones", () => {
+  const deck = DS.parse(code);
+  assert.equal(DS.sizeWarning(deck), "");
+  deck.main.pop();
+  assert.equal(DS.sizeWarning(deck), "主卡组 29/30");
+  deck.hero = "";
+  deck.skills.push(deck.skills[0]);
+  assert.equal(DS.sizeWarning(deck), "未选人物 · 主卡组 29/30 · 技能池 11/10");
+});
 test("Composer prioritizes heroes and reserves the extra zone for derived cards", () => {
   assert.equal(DS.isDerived("4001001"), false);
   const d = DS.parse("4311003 // 1021001 // 3321002 // 1501001 3201002 2001101");

@@ -27,7 +27,7 @@
         >
         <nav class="site-nav">
           <a href="/" class="active">大厅</a><a href="/decks.html">卡组与图鉴</a
-          ><a href="/replays.html">战斗记录</a><a v-if="cloud" href="/stats.html">环境统计</a><a href="https://yifeeeeei.github.io/EraOfArcane/world/" target="_blank" rel="noopener">设定集 ↗</a><a v-if="!cloud" href="/card-test.html">测试台</a
+          ><a href="/replays.html">战斗记录</a><a v-if="cloud" href="/stats.html">环境统计</a><a href="https://yifeeeeei.github.io/EraOfArcane/world/" target="_blank" rel="noopener">设定集 ↗</a
           ><button v-if="account" class="btn lobby-account" @click="logout"><span>{{ account }}</span> · 退出</button
           ><button
             class="btn icon-btn"
@@ -84,7 +84,6 @@
             <div class="eyebrow">ERA OF ARCANE</div>
             <h1>{{ modeTitle }}</h1>
             <div class="welcome-rule"></div>
-            <p class="release-label">{{ mode === 'tutorial' ? '仅使用基础包' : '基础包 · 王权纷争' }}</p>
           </template>
           <div v-if="mode!=='tutorial'" class="surface" :class="{'solo-preparation':mode==='solo'}">
             <div v-if="mode==='solo'" class="solo-banner">
@@ -133,8 +132,9 @@
                 </option></select
               ><button
                 class="selected-deck"
-                @click="deckExpanded=!deckExpanded"
-                :aria-expanded="deckExpanded"
+                aria-haspopup="dialog"
+                :aria-label="'查看卡组　'+selectedDeck.name"
+                @click="$refs.deckPreview.showModal()"
               >
                 <div v-if="mode!=='solo'" class="deck-hero-art card-art">
                   <img
@@ -143,29 +143,42 @@
                     :alt="selectedHero?.name||'人物'"
                   />
                 </div>
-                <div>
-                  <strong>{{ mode==='solo' ? '查看卡组' : selectedDeck.name }}</strong
-                  ><span v-if="mode!=='solo'">{{ selectedHero?.name || '未选人物' }}</span
-                  ><small>{{ selectedCounts }}</small>
-                </div>
-                <span>⌄</span>
+                <strong>{{ mode==='solo' ? '查看卡组' : selectedHero?.name || '未选人物' }}</strong>
+                <span aria-hidden="true"><template v-if="mode!=='solo'">查看卡组</template> ›</span>
               </button>
-              <div v-if="deckExpanded" class="deck-peek">
-                <div v-for="group in selectedGroups" :key="group.title">
-                  <h3>{{ group.title }}</h3>
-                  <button
-                    v-for="row in group.cards"
-                    :key="row.number"
-                    @click="inspect=row.card"
-                  >
-                    <span>{{ row.card?.name||row.number }}</span
-                    ><b>×{{ row.count }}</b>
-                  </button>
-                </div>
-              </div>
+              <dialog ref="deckPreview" class="lobby-preview" aria-labelledby="deck-title"
+                      @click.self="$refs.deckPreview.close()">
+                <section class="arcane-dialog deck-dialog">
+                  <header>
+                    <h2 id="deck-title">{{ selectedDeck.name }}</h2>
+                    <button class="btn" aria-label="关闭卡组" autofocus @click="$refs.deckPreview.close()">×</button>
+                  </header>
+                  <div class="deck-peek">
+                    <section v-for="group in selectedGroups" :key="group.title">
+                      <h3>{{ group.title }}</h3>
+                      <button v-for="row in group.cards" :key="row.number" :disabled="!row.card"
+                              aria-haspopup="dialog" @click="inspect=row.card; $refs.cardPreview.showModal()">
+                        <span>{{ row.card?.name||row.number }}</span><b>×{{ row.count }}</b>
+                      </button>
+                    </section>
+                    <p v-if="!selectedGroups.length" class="empty-state">暂无卡牌</p>
+                  </div>
+                </section>
+              </dialog>
+              <dialog ref="cardPreview" class="lobby-preview" :aria-label="inspect?.name"
+                      @click.self="$refs.cardPreview.close()" @close="inspect=null">
+                <section class="arcane-dialog lobby-card-dialog">
+                  <button class="btn dialog-close" aria-label="关闭卡牌" autofocus @click="$refs.cardPreview.close()">×</button>
+                  <template v-if="inspect">
+                    <img :src="image(inspect)" @error="imageError" :alt="inspect.name" />
+                    <h2>{{ inspect.name }}</h2>
+                    <p>{{ inspect.description }}</p>
+                  </template>
+                </section>
+              </dialog>
             </template>
             <div v-else class="no-deck">
-              <a class="btn" href="/decks.html">新建或导入卡组</a
+              <a class="btn" href="/decks.html">新建卡组</a
               ><button
                 class="btn"
                 @click="error='';showPreconstructed=true"
@@ -220,7 +233,7 @@
             <div class="lesson-list">
               <div class="lesson-heading">烈火之门派 <span>已完成 {{ storyCompleted }} / {{ storyLessons.length }}</span></div>
               <template v-for="(item,index) in lessons" :key="item.id">
-                <div v-if="index===storyLessons.length" class="lesson-heading lesson-practice-heading">卡组实战 <span>完整对战</span></div>
+                <div v-if="index===storyLessons.length" class="lesson-heading lesson-practice-heading">卡组实战</div>
                 <button class="lesson-row" :disabled="busy"
                   :data-tutorial-lesson="item.id" :aria-pressed="lesson.id===item.id" @click="chooseLesson(index)">
                   <span class="lesson-number">{{ item.numeral }}</span>
@@ -237,7 +250,7 @@
               </div>
               <p>{{ lesson.intro }}</p>
               <div v-if="error" class="notice-error" role="alert">{{ error }}</div>
-              <footer><span>基础包 · {{ lesson.practice ? '完整对战' : '预设战局' }}</span>
+              <footer><span>{{ lesson.practice ? '完整对战' : '预设战局' }}</span>
                 <button class="btn btn-primary" data-tutorial-start @click="startTutorial" :disabled="busy">{{ busy ? '正在准备…' : completedLessons.includes(lesson.id) ? '再练一次' : '开始练习' }}</button>
               </footer>
             </article>
@@ -324,10 +337,6 @@
               </button>
             </div>
           </article>
-          <footer class="lobby-tools">
-            <a href="/decks.html?import=1">导入卡组</a
-            ><a href="/card-test.html">卡牌测试台 ↗</a>
-          </footer>
         </section>
         <section v-if="mode==='solo' && choosingOpponent" class="solo-browser" data-solo-menu>
           <button class="mode-back" @click="backToDeck" :disabled="busy">← 返回选择卡组</button>
@@ -383,29 +392,7 @@
         @close="showPreconstructed=false"
         @pick="usePreconstructed"
       ></preconstructed-picker>
-      <div
-        v-if="inspect"
-        class="arcane-dialog-backdrop"
-        @click.self="inspect=null"
-      >
-        <section
-          class="arcane-dialog lobby-card-dialog"
-          role="dialog"
-          aria-modal="true"
-          :aria-label="inspect.name"
-        >
-          <button
-            class="btn dialog-close"
-            aria-label="关闭"
-            @click="inspect=null"
-          >
-            ×</button
-          ><img :src="image(inspect)" @error="imageError" :alt="inspect.name" />
-          <h2>{{ inspect.name }}</h2>
-          <p>{{ inspect.description }}</p>
-        </section>
-      </div>
-      <footer class="lobby-footer">
+      <footer v-if="!mode" class="lobby-footer">
         <span>ERA OF ARCANE</span><a href="/decks.html">{{ decks.length }} 套本地卡组 ↗</a>
       </footer>
     </div>

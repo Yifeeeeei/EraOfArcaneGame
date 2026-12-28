@@ -214,8 +214,7 @@
               <img v-if="draftHero" v-bind="artAttrs(draftHero)" @error="imageError" alt="" />
               <img v-else class="hero-seal" src="assets/types/hero.png" alt="">
             </div>
-            <span>{{ draftHero?.name || '选择人物' }}</span
-            ><b>{{ draft.hero?'1/1':'0/1' }}</b>
+            <span>{{ draftHero?.name || '选择人物' }}</span>
           </button>
           <div class="draft-counts">
             <button @click="draftTab='main'" :aria-pressed="draftTab==='main'">
