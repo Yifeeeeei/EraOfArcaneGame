@@ -9,6 +9,7 @@ import (
 
 // Engine manages a single game instance
 type Engine struct {
+	usage            *MatchUsage
 	manualOrder      [2]bool
 	triggerBatch     *triggerBatch
 	triggerSequence  uint64
@@ -48,6 +49,9 @@ func NewEngine(gameID string, callback EventCallback) *Engine {
 
 // emit sends an event to clients and records it
 func (e *Engine) emit(event GameEvent) {
+	if e.usage != nil {
+		e.countEvent(event)
+	}
 	e.traceResolution("event", event.Type, e.activeFrame)
 	e.log = append(e.log, event)
 	if e.callback != nil {

@@ -29,6 +29,7 @@ func (b Card2411002EarthsplitterSword) OnConsume(ctx *EffectContext) error {
 			m.AreaOverride = SpellAreaColumn
 		}
 		ctx.Engine.addTemporaryModifier(ctx.PlayerID, m)
+		ctx.Engine.countCard(ctx.PlayerID, ctx.Source, "activate")
 	})
 	return nil
 }

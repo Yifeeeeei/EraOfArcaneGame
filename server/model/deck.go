@@ -79,7 +79,7 @@ func (d *Deck) Validate(cardDB map[string]*Card) error {
 		if !card.IsCompanion() && !card.IsItem() {
 			return fmt.Errorf("card %s (%s) cannot be in main deck", id, card.Type)
 		}
-		if card.HasTag("衍生") {
+		if card.IsDerived() {
 			return fmt.Errorf("derived card %s cannot be in initial main deck", id)
 		}
 		mainCounts[id]++
@@ -111,7 +111,7 @@ func (d *Deck) Validate(cardDB map[string]*Card) error {
 		if !card.IsSkill() {
 			return fmt.Errorf("card %s (%s) is not a skill", id, card.Type)
 		}
-		if card.HasTag("衍生") {
+		if card.IsDerived() {
 			return fmt.Errorf("derived skill %s cannot be in initial skill pool", id)
 		}
 		if card.HasTag("传奇") {
@@ -128,8 +128,12 @@ func (d *Deck) Validate(cardDB map[string]*Card) error {
 
 	// Check extra deck cards
 	for _, id := range d.ExtraDeck {
-		if _, ok := cardDB[id]; !ok {
+		card, ok := cardDB[id]
+		if !ok {
 			return fmt.Errorf("unknown card in extra deck: %s", id)
+		}
+		if !card.IsDerived() {
+			return fmt.Errorf("额外卡组只能放入衍生卡：%s", id)
 		}
 	}
 	return nil

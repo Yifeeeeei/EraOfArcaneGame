@@ -80,6 +80,7 @@ func (e *Engine) appendCardsToHand(playerID int, cards []*CardInstance) int {
 		if card == nil {
 			continue
 		}
+		e.countCard(playerID, card, "hand")
 		ps.Hand = append(ps.Hand, card)
 		added++
 	}
@@ -120,6 +121,9 @@ func (e *Engine) notifyCardDrawn(playerID int, card *CardInstance) {
 // Search is a draw with a specific private log entry. All observers see the
 // same draw, so the player can order search and draw effects together.
 func (e *Engine) recordDraw(playerID int, card *CardInstance, searched bool, after ...func()) {
+	if e.State.Phase != PhaseMulligan {
+		e.countCard(playerID, card, "hand")
+	}
 	if card == nil {
 		return
 	}

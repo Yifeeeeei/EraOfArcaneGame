@@ -9,6 +9,8 @@ type GameEvent struct {
 
 // ActionMessage is a player action received via WebSocket
 type ActionMessage struct {
+	// Set only by room timers. Never trust a client to classify the outcome.
+	AutomaticReason  string         `json:"-"`
 	ExpectedRevision *uint64        `json:"expected_revision,omitempty"`
 	Action           string         `json:"action"`
 	Data             map[string]any `json:"data"`

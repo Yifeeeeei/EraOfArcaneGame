@@ -109,7 +109,7 @@ func OpenCloud(ctx context.Context, dsn, origin string) (*Cloud, error) {
  AND NOT EXISTS (SELECT 1 FROM seats WHERE username=a.username)
  AND NOT EXISTS (SELECT 1 FROM deck_backups WHERE username=a.username);
  UPDATE matches SET status='interrupted' WHERE status='active';
- `)
+ `+statSchema)
 	}
 	if err != nil {
 		c.Close()
@@ -248,6 +248,7 @@ func (c *Cloud) Handler(rm *match.RoomManager, dir string) http.Handler {
 	mux.HandleFunc("POST /api/account/device/revoke", c.revokeDevice)
 	mux.HandleFunc("GET /api/account/me", c.me)
 	mux.HandleFunc("GET /api/account/solo-wins", c.soloWins)
+	mux.HandleFunc("GET /api/stats", c.statistics)
 	mux.HandleFunc("GET /api/account/replays", c.replayList)
 	mux.HandleFunc("GET /api/account/replays/{id}", c.replayDetail)
 	mux.HandleFunc("PUT /api/account/decks", c.decks)

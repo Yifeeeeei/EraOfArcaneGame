@@ -61,7 +61,7 @@ test("low-resolution backups default on and toggling them leaves gameplay alone"
   assert.equal(events.length, 0);
 });
 
-test("audio-only saves keep zero volume and are distinguishable from gameplay changes", () => {
+test("audio-only saves keep zero volume and are distinguishable from layout changes", () => {
   const { ui, events } = openTab();
   assert.equal(ui.save({ ...ui.preferences(), musicVolume: 0, sfxVolume: 0 }), true);
   assert.equal(ui.preferences().musicVolume, 0);
@@ -70,7 +70,7 @@ test("audio-only saves keep zero volume and are distinguishable from gameplay ch
   assert.equal(events[0].audioOnly, true);
   ui.save({ ...ui.preferences(), muted: true });
   assert.equal(events[1].audioOnly, true);
-  ui.save({ ...ui.preferences(), musicVolume: 10, manualTriggerOrder: true });
+  ui.save({ ...ui.preferences(), musicVolume: 10, largeText: true });
   assert.equal(events[2].audioOnly, false);
 });
 

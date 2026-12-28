@@ -27,7 +27,7 @@
         >
         <nav class="site-nav">
           <a href="/" class="active">大厅</a><a href="/decks.html">卡组与图鉴</a
-          ><a href="/replays.html">战斗记录</a><a href="https://yifeeeeei.github.io/EraOfArcane/world/" target="_blank" rel="noopener">设定集 ↗</a><a v-if="!cloud" href="/card-test.html">测试台</a
+          ><a href="/replays.html">战斗记录</a><a v-if="cloud" href="/stats.html">环境统计</a><a href="https://yifeeeeei.github.io/EraOfArcane/world/" target="_blank" rel="noopener">设定集 ↗</a><a v-if="!cloud" href="/card-test.html">测试台</a
           ><button v-if="account" class="btn lobby-account" @click="logout"><span>{{ account }}</span> · 退出</button
           ><button
             class="btn icon-btn"

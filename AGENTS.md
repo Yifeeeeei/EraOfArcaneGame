@@ -133,8 +133,11 @@ go run ./cmd/agent-player create-room
 ```
 
 Use `agent-player validate-deck` before connecting. Each player agent must run a
-separate persistent `agent-player connect` process with a distinct stable
-`player-id` and transcript path. In a regular room, both clients send
+separate persistent `agent-player connect --is-bot --bot-profile codex` process with a distinct stable
+`player-id` and transcript path. AI-operated clients must declare `is_bot: true`
+in the initial join frame and check the server acknowledgement. Use a stable
+non-personal strategy label. External agents remain ordinary network seats,
+never server-controlled bots. See the protocol for cloud session handling. In a regular room, both clients send
 `{"action":"room_ready","data":{"ready":true}}` before mulligan. Actions are
 newline-delimited JSON written to each client's stdin. `sample-deck` is available
 for a first smoke match.
@@ -217,6 +220,7 @@ Verified against all 738 supported cards:
 | --- | --- | --- |
 | digit 1 | card type | `1`=伙伴 `2`=道具 `3`=技能 `4`=人物 |
 | digit 2 | element | `0`=无 `1`=火 `2`=水 `3`=气 `4`=地 `5`=光 `6`=暗 |
+| digit 3 | derived card | `0` for derived cards after excluding heroes (digit 1 is `4`), matching ArcaneComposer. Only derived cards belong in the optional extra deck. |
 | digit 5 | card pack | `0`=基础包 `1`=王权纷争 |
 
 So `card_1121104_magma_fortress_chariot.go` is already legible as 伙伴 / 火 / 王权纷争 without opening it,
@@ -452,3 +456,7 @@ See sections 7, 13 and 23 of the [core rules](docs/rules/core-rules.md).
 - Prayer names a fixed timing point on the owner's turn, between the draw step and main phase. It occurs even when draws are skipped or the deck is empty. Drawing cards never triggers prayer.
 - Devour applies to every entry, including free summons, revival and copies, unless the card explicitly waives devour. Validate materials and projected placement before spending them.
 - Black Robe Executor counts the sacrificed or devoured companion's current life immediately before leaving play.
+
+### Public statistics
+- Live WebSocket games always resolve simultaneous triggers automatically. Keep legacy manual ordering in the engine for replay compatibility.
+- Cloud players, including guests, open /stats.html. See docs/cloud-deployment.md under 公开环境统计. server/game/statistics.go tracks original instances only. server/api/stat_store.go indexes finished matches asynchronously. server/api/stat_query.go enforces publication limits before responding. Never put user identities, room IDs, individual decks or the internal match/slot keys in the public response. Do not apply publication limits when writing data.

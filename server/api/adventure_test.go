@@ -122,7 +122,7 @@ func TestAdventurePrivateMatchAndResume(t *testing.T) {
 	// Wait for a stable point: the opponent has redrawn but the player still
 	// has an unresolved opening choice. A refresh must not replay the draw.
 	paused := readRoomEvent(t, conn, "state_sync", func(view map[string]any) bool {
-		return view["you"].(map[string]any)["manual_trigger_order"] == true && view["mulligan_done"].([]any)[1] == true
+		return view["you"].(map[string]any)["manual_trigger_order"] == false && view["mulligan_done"].([]any)[1] == true
 	})
 	conn.Close()
 	live := expedition(t, srv, r.Code, "enter", 2, 200)

@@ -10605,6 +10605,8 @@ func TestRoyalConflictJadeFacedSnowFoxMovesAndForcesRetarget(t *testing.T) {
 	p0.Elements[model.ElementFire] = 3
 	fox := placeUnit(baseCard(t, "1221114"), 1, 1, 0, engine)
 	other := placeUnit(baseCard(t, "1021001"), 1, 2, 0, engine)
+	engine.EnableStatistics([]MatchSeat{{}, {}}, []string{"", ""})
+	engine.usage.Seats[1].originals[fox.InstanceID] = fox.Card.Number
 
 	if err := engine.handleCastSpell(0, ActionMessage{Data: map[string]any{
 		"instance_id": spell.InstanceID,
@@ -10624,6 +10626,9 @@ func TestRoyalConflictJadeFacedSnowFoxMovesAndForcesRetarget(t *testing.T) {
 		t.Fatalf("snow fox should ask for movement, pending=%+v", engine.State.PendingAction)
 	}
 	resolvePendingSelection(t, engine, 1, positionSelectionID(Position{Col: 0, Row: 2}))
+	if x := engine.usage.Seats[1].Cards[fox.Card.Number]; x == nil || x.Activate != 1 {
+		t.Fatal("fox activation", x)
+	}
 	if p1.Elements[model.ElementWater] != 2 || !fox.UltimateUsed || fox.Position == nil || *fox.Position != (Position{Col: 0, Row: 2}) {
 		t.Fatalf("snow fox should move and gain water, elements=%v used=%v pos=%+v", p1.Elements, fox.UltimateUsed, fox.Position)
 	}

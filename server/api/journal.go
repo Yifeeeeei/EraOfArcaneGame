@@ -43,7 +43,7 @@ func (c *Cloud) Begin(room string, mode game.MatchMode, seats []match.JournalSea
 	return id, tx.Commit()
 }
 
-func (c *Cloud) Record(id string, seq uint64, slot int, command json.RawMessage, requestID string, revision uint64, result *game.GameEvent, check *match.ReplayCheck) error {
+func (c *Cloud) Record(id string, seq uint64, slot int, command json.RawMessage, requestID string, revision uint64, result *game.GameEvent, check *match.ReplayCheck, usage *game.MatchUsage) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	tx, err := c.db.BeginTx(ctx, nil)
@@ -65,7 +65,7 @@ func (c *Cloud) Record(id string, seq uint64, slot int, command json.RawMessage,
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE matches SET status='finished',result=$2 WHERE id=$1", id, raw)
+		_, err = tx.ExecContext(ctx, "UPDATE matches SET status='finished',result=$2,stat_payload=$3,stat_ended=now() WHERE id=$1", id, raw, c.statPayload(usage))
 		if err != nil {
 			return err
 		}

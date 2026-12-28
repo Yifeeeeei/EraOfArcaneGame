@@ -17,7 +17,7 @@ type JournalSeat struct {
 type Journal interface {
 	Interrupt(id string) error
 	Begin(room string, mode game.MatchMode, seats []JournalSeat, start *ReplayStart) (string, error)
-	Record(id string, seq uint64, slot int, command json.RawMessage, requestID string, revision uint64, result *game.GameEvent, check *ReplayCheck) error
+	Record(id string, seq uint64, slot int, command json.RawMessage, requestID string, revision uint64, result *game.GameEvent, check *ReplayCheck, usage *game.MatchUsage) error
 	SaveViews(id string, views []ViewReplay) error
 	LoadDuel(id string, seq uint64) (*DuelHistory, error)
 }
@@ -143,7 +143,14 @@ func (r *Room) recordAction(engine *game.Engine, slot int, action game.ActionMes
 		}
 		check = &ReplayCheck{Digest: digest, Rejected: err != nil}
 	}
-	if saveErr := r.journal.Record(r.matchID, r.sequence, slot, command, key.id, rev, result, check); saveErr != nil {
+	var usage *game.MatchUsage
+	if result != nil {
+		usage = engine.TakeStatistics()
+		if usage != nil {
+			usage.AutomaticReason = action.AutomaticReason
+		}
+	}
+	if saveErr := r.journal.Record(r.matchID, r.sequence, slot, command, key.id, rev, result, check, usage); saveErr != nil {
 		// An in-memory action cannot be rolled back. Fail closed and let startup
 		// mark unfinished matches interrupted rather than continuing a divergent game.
 		log.Fatal("match journal failed: ", saveErr)

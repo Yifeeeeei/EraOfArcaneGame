@@ -156,3 +156,16 @@ docker compose -f compose.aws.yaml ps
 - 不限制每个账号的对局数。单个视角设有资源保护，超过 10000 帧、32 MiB 未压缩帧或 8 MiB 压缩数据时仍保留战绩，不保存该视角的云回放。发布前应观察 PostgreSQL 容量、备份及结算延时。用 SELECT count(*), sum(octet_length(tape)) FROM match_replays 查询实际占用的回放内容字节数。
 - 分享文件是 gzip 压缩的 JSON，含 kind、version、meta 和 tape。包含该视角手牌和剩余牌库摘要，分享前需确认。导入仅写本机 IndexedDB。云模式按账号隔离本机收藏，无归属的旧收藏保留在原库，不自动分配给登录账号。文件可由分享者编辑，不作为比赛成绩证明。
 - 本地 Compose 启动后，用 ARCANE_SMOKE=1 运行 go test ./api -run TestCloudMatch -count=1 验证隔离和断线。配置 Playwright 和 ARCANE_CHROME 后，在仓库根运行 node tests/frontend_cloud_replay.cjs 验证重新登录、观看、导出和跨账号本地导入。可通过 REPLAY_SAMPLE 指定测试回放文件输出路径。
+
+## 公开环境统计
+
+外部 Agent 加入时自报 `is_bot=true`，可附带策略名 `bot_profile`，开局后锁定。席位统计的 `bot_source` 分为 human、builtin 和 external。内置与外部同名策略分别计算。外部策略名可通过 `side=bot` 或 `side=vsbot` 配合 `source=external&profile=codex` 精确查询，不返回外部名称列表。未声明的外部程序和旧记录中的普通账号无法自动识别。首次上线会将已有的机器人统计标为 builtin。
+
+大厅的「环境统计」打开 /stats.html。登录后包括游客均可使用 GET /api/stats。接口按席位统计，公开条件按独立对局数检查，返回汇总而不返回房间、对局、账号、卡组标识或单场数据。统计表的内部关联键仅供服务端使用。聚合与延迟可降低差分推断风险，不能提供数学上的匿名保证。
+
+- 普通 1v1 和 2v2 完赛时，战绩行附带一份去身份化计数。后台任务通过 match_stat_seats、match_stat_cards 和 stat_versions 建立统计，成功后清除临时计数。单局入库失败会回滚，按 5 秒起、最多 1 小时的间隔退避重试，期间继续处理其他对局。对局操作期间不增加数据库写入。可用 SELECT count(*) FROM matches WHERE status='finished' AND NOT stat_done 观察待处理数量。
+- 历史战绩由后台自动补录携带和胜负。旧记录用开局时间近似结束时间，平衡版本标为 legacy，详细计数和先手为空。教程、冒险、分叉及中断局不纳入公开数据。历史 AI 仅识别原有 bot_ 席位标记，不猜测策略。旧记录可能无法区分掉线与投降。按先后手分组时仅以先后手已知的席位为分母。低样本提示按各指标实际覆盖的独立对局数判断。
+- 携带量只计人物、主牌和技能，忽略卡组代码的额外区。原始实例在开局人物效果前登记。上手按原始卡牌实例去重，含最终保留的起手。伙伴和装备统计入场，技能统计学习与已承诺的施法（含防御、强化、响应），道具统计放置和使用。道具场均取放置与发动次数中的较大值，避免同一反制牌结算重复计数。额外来源按观察到的非原始实例记账，不归入原携带卡的使用。使用胜率只比较实际用过该卡的席位，不能解释为因果效果。
+- 支持 mode、side、order、profile、version、days、group 及最多三条 card 条件。例如 /api/stats?mode=1v1&side=pvp&card=own:4311003&card=enemy:3321002 按己方携带和对手携带筛选。used 与 enemyUsed 表示同局使用过，不表示同一时刻同时在场。2v2 的多个敌方条件必须由同一对手满足。
+- 生产部署先同步 compose.aws.yaml 中新增的 API 环境变量，再发布 API 和前端。ARCANE_BALANCE_VERSION 默认 1.0，改动平衡性或规则时由发布者指定新版本。构建和卡牌快照指纹独立记录。ARCANE_STAT_MIN 默认 10，ARCANE_STAT_WARN 默认 30，ARCANE_STAT_DELAY_DAYS 默认 1。按 UTC 完整日延迟，例如 3 日查询最晚含 1 日结束的对局。减少样本或延迟只影响公开查询，不能删除存储层记录。
+- 本地可设置 ARCANE_TEST_STATS_DSN 指向一次性 PostgreSQL 实例，在 server 下执行 go test ./api -run TestStatPostgres -count=1。浏览器检查用 node tests/frontend_stats.cjs，要求本地 Compose 和 Playwright。测试仅在浏览器中模拟可展示的榜单，不向真实战绩写演示数据。

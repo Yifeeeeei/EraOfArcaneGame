@@ -63,6 +63,9 @@ func (e *Engine) validateOwnCost(playerID int, skill *CardInstance, cost map[str
 }
 
 func (e *Engine) notifySkillUseCommitted(playerID int, skill *CardInstance) {
+	if e.usage != nil && skill != nil && skill.Card != nil && skill.Card.IsSkill() {
+		e.countCard(playerID, skill, "cast")
+	}
 	if skill != nil && skill.publicCopyDonorID != "" {
 		e.emitLegendaryVFX("learned_spell_copy", map[string]any{
 			"source_id": skill.InstanceID,

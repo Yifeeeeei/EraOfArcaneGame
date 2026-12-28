@@ -395,6 +395,13 @@ func (e *Engine) notifyCardEntered(playerID int, card *CardInstance, extraData m
 	if card == nil || playerID < 0 || playerID >= len(e.State.Players) {
 		return
 	}
+	if e.usage != nil && card.Card != nil {
+		if card.Card.IsSkill() {
+			e.countCard(playerID, card, "learn")
+		} else if card.Card.IsItem() {
+			e.countCard(playerID, card, "play")
+		}
+	}
 	if !e.manualTriggerOrder() {
 		for _, t := range own {
 			e.triggerEffects(t, card, nil, nil)
