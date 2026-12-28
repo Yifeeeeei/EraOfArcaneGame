@@ -6,13 +6,34 @@ import (
 	"encoding/json"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"eraofarcane/bot"
+	"eraofarcane/cards"
 	"eraofarcane/game"
+	"eraofarcane/model"
 )
+
+func TestStatsDeckZones(t *testing.T) {
+	s, _ := setupTestServer(t)
+	defer s.Close()
+	d, err := model.ParseDeckCode(testDeckCode + " // 4011001 1021001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = d.Validate(cards.PlayableCardDB); err != nil {
+		t.Fatal("extra zone:", err)
+	}
+	t.Log("extra zone accepted; chosen hero", d.HeroID)
+	d.MainDeck[0] = "4011001"
+	if err = d.Validate(cards.PlayableCardDB); err == nil {
+		t.Fatal("hero in main deck accepted")
+	}
+	t.Log("main deck rejected:", err)
+}
 
 func TestPublicStatsFilters(t *testing.T) {
 	s, _ := setupTestServer(t)
@@ -98,7 +119,7 @@ func TestStatPostgres(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		exec(`INSERT INTO seats VALUES($1,0,$2,'user:SECRET'),($1,1,$3,'user:SECRET2')`, id, testDeckCode, strings.ReplaceAll(testDeckCode, "3321002", "3321003"))
+		exec(`INSERT INTO seats VALUES($1,0,$2,'user:SECRET'),($1,1,$3,'user:SECRET2')`, id, testDeckCode+" // 4011001 1021001", strings.ReplaceAll(testDeckCode, "3321002", "3321003"))
 		if err = c.indexMatch(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -116,11 +137,17 @@ func TestStatPostgres(t *testing.T) {
 	if x.Games != 10 || x.Seats != 10 || x.Win != 100 {
 		t.Fatal(x)
 	}
+	if x := run("card=own:4011001"); x.Games != 0 {
+		t.Fatal("extra hero counted")
+	}
+	if x := run("group=copies&card=own:1021001"); len(x.Rows) != 1 || x.Rows[0].Key != "2" {
+		t.Fatal("extra copy counted", x)
+	}
 	found := false
 	for _, r := range x.Rows {
 		if r.Key == "3321002" {
 			found = true
-			if r.Metrics["mean"] != 2 || r.Metrics["first"] != 3 || r.Metrics["useWin"] != 100 {
+			if r.Metrics["mean"] != 2 || r.Metrics["first"] != 3 || r.Metrics["useWin"] != 100 || !slices.Contains(r.Low, "useWin") {
 				t.Fatal(r)
 			}
 		}
@@ -136,6 +163,9 @@ func TestStatPostgres(t *testing.T) {
 	for range 10 {
 		seed("legacy")
 		seed("bot")
+	}
+	if x := run("group=initiative"); x.Games != 10 || x.Seats != 20 || len(x.Rows) != 2 || x.Rows[0].Share != 50 || x.Rows[1].Share != 50 {
+		t.Fatal("unknown initiative counted", x)
 	}
 	if x := run("version=legacy"); x.Games != 10 || x.Rows[0].Metrics["mean"] != 0 {
 		t.Fatal(x)
@@ -160,7 +190,7 @@ func TestStatPostgres(t *testing.T) {
 		if e := db.QueryRow(`INSERT INTO matches(mode,status,started,result) VALUES('2v2','finished',$1,'{"winner":0}') RETURNING id`, cut.Add(-time.Hour)).Scan(&id); e != nil {
 			t.Fatal(e)
 		}
-		exec(`INSERT INTO seats VALUES($1,0,$2,'a'),($1,1,$2,'b'),($1,2,$2,'c'),($1,3,$3,'d')`, id, testDeckCode, strings.ReplaceAll(testDeckCode, "3321002", "3321003"))
+		exec(`INSERT INTO seats VALUES($1,0,$2,'a'),($1,1,$2,'b'),($1,2,$2,'c'),($1,3,$3,'d')`, id, testDeckCode+" // 4011001 1021001", strings.ReplaceAll(testDeckCode, "3321002", "3321003"))
 		if err = c.indexMatch(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -174,6 +204,15 @@ func TestStatPostgres(t *testing.T) {
 	if err = c.indexMatch(ctx); err != sql.ErrNoRows {
 		t.Fatal("work not consumed", err)
 	}
+	exec(`INSERT INTO matches(mode,status,started,stat_ended,stat_payload,result) VALUES('1v1','finished',now()-interval '30 days',now()-interval '30 days','{}','{"winner":"invalid"}')`)
+	if err = c.indexMatch(ctx); err == nil {
+		t.Fatal("invalid result silently consumed")
+	}
+	var pending int
+	if e := db.QueryRow("SELECT count(*) FROM matches WHERE NOT stat_done AND stat_retry_at>now() AND stat_failures=1").Scan(&pending); e != nil || pending != 1 {
+		t.Fatal(e, pending)
+	}
+	seed("recent")
 	if os.Getenv("ARCANE_STAT_VOLUME") == "1" {
 		// Fixed two-seat benchmark. Only the temporary tables on this connection
 		// are populated; synthetic rows are never imported into a game database.

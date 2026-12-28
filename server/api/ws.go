@@ -515,6 +515,11 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 				}
 				continue
 			}
+			// Old clients can still send their saved preference. Force automatic
+			// ordering at the live boundary; historical journals replay unchanged.
+			if action.Action == "set_trigger_order" {
+				action.Data = map[string]any{"manual": false}
+			}
 			room.LogClientAction(slot, playerID, action)
 
 			engine := room.EngineSnapshot()

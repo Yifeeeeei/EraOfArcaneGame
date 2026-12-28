@@ -1,5 +1,31 @@
 package game
 
+import "eraofarcane/model"
+
+// Classification for displaying a true zero, not permission to use a card.
+// Inspect a fresh field instance so ordinary load taps and passive effects
+// do not get presented as missed activations.
+func HasActivationMetric(c *model.Card) bool {
+	if c == nil {
+		return false
+	}
+	ci := newCardInstanceWithID(c, 0, 1, "metric")
+	ci.Position = &Position{}
+	if cardHasActivePerTurn(ci) || cardHasActiveUltimate(ci) || abilityRequiresTap(ci, TriggerPerTurn) {
+		return true
+	}
+	if !c.IsSkill() && cardHasActiveSpellReaction(ci) {
+		return true
+	}
+	if c.IsItem() {
+		if h, ok := cardBehavior(ci).(OnUseItemBehavior); ok && h.HasActiveUseItem(ci) {
+			return true
+		}
+		return isCounterTrapCard(c.Number) || isSpellScrollCard(c)
+	}
+	return false
+}
+
 // Detached counters only. Never serialize these in a player's view or replay digest.
 type CardUsage struct {
 	Hand, Play, Learn, Cast, Activate, Generated, First int
@@ -18,22 +44,30 @@ type MatchUsage struct {
 	Seats           []SeatUsage
 }
 
-// Called once, after setup and before publishing an ordinary cloud engine.
+// Called before setup. Capture actual instances before any opening effect.
 func (e *Engine) EnableStatistics(seats []MatchSeat, profiles []string) {
-	u := &MatchUsage{First: e.State.FirstPlayer, Seats: make([]SeatUsage, len(seats))}
+	u := &MatchUsage{Seats: make([]SeatUsage, len(seats))}
 	for i, s := range seats {
+		u.Seats[i] = SeatUsage{Bot: s.IsBot, Profile: profiles[i], Cards: map[string]*CardUsage{}, originals: map[string]string{}, seen: map[string]bool{}, inHand: map[string]bool{}}
+	}
+	e.usage = u
+}
+
+func (e *Engine) registerOriginals() {
+	if e.usage == nil {
+		return
+	}
+	e.usage.First = e.State.FirstPlayer
+	for i := range e.usage.Seats {
 		p := e.State.Players[i]
-		x := SeatUsage{Bot: s.IsBot, Profile: profiles[i], Cards: map[string]*CardUsage{}, originals: map[string]string{}, seen: map[string]bool{}, inHand: map[string]bool{}}
-		for _, zone := range [][]*CardInstance{{p.Hero}, p.Hand, p.Deck, p.SkillPool, p.ExtraDeck, p.Skills[:], p.Equipment[:]} {
+		for _, zone := range [][]*CardInstance{{p.Hero}, p.Deck, p.SkillPool} {
 			for _, c := range zone {
 				if c != nil && c.Card != nil {
-					x.originals[c.InstanceID] = c.Card.Number
+					e.usage.Seats[i].originals[c.InstanceID] = c.Card.Number
 				}
 			}
 		}
-		u.Seats[i] = x
 	}
-	e.usage = u
 }
 
 // Called under the room action serializer after a terminal event.

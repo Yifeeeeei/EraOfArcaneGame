@@ -39,7 +39,7 @@
           <form @submit.prevent="apply">
             <div class="line">
               <h2>对局范围</h2>
-              <button type="button" class="link" @click="reset">重置</button>
+              <button type="button" class="link" :disabled="busy" @click="reset">重置</button>
             </div>
             <div class="fields">
               <label
@@ -167,7 +167,7 @@
                           v-if="isCards"
                           class="card"
                           @click="focus(row.key)"
-                          title="以此卡查看搭配与对位"
+                          :disabled="busy" :title="group==='opponent'?'查看此对位':'查看己方搭配'"
                         >
                           <img
                             v-if="cards[row.key]"
@@ -186,7 +186,7 @@
                         <span v-if="key==='win'||key==='share'" class="rate" :style="{'--value':row[key]+'%'}"
                           >{{format(row,key)}}</span
                         ><span v-else>{{format(row,key)}}</span
-                        ><small v-if="key==='games'&&row.games<report.warning" class="warn">低样本</small>
+                        ><small v-if="(key==='games'&&row.games<report.warning)||(row.low?.includes(key)&&format(row,key)!=='—')" class="warn">低样本</small>
                       </td>
                     </tr>
                   </tbody>
@@ -204,13 +204,13 @@
             <details open>
               <summary>如何阅读数据</summary>
               <p>
-                点击卡名可将它设为己方条件，查看搭配。切换至「敌方对位」后，胜率仍按己方计算。按携带数量分析时，第一条条件须为「己方携带」。
+                点击卡牌榜卡名查看己方搭配，点击敌方对位榜卡名将其设为敌方条件。切换至「敌方对位」后，胜率仍按己方计算。按携带数量分析时，第一条条件须为「己方携带」。
               </p>
               <p>
                 携带率按统计席位计算。同一席位携带两张只计一次。对局数按场去重，平局计入分母。满编按构筑上限统计。
               </p>
               <p>
-                上手含换牌后保留的起手。伙伴入场、技能施放、道具放置或使用均算使用。学习和发动另计。使用胜率只看用出过的对局，容易受局势影响。首用为首次使用的平均回合，场均按有详细记录的携带席位计算。
+                上手含换牌后保留的起手。伙伴入场、技能施放、道具放置或使用均算使用。学习和发动另计。指标旁的低样本提示按该指标实际参与计算的对局数判断。使用胜率只看用出过的对局，容易受局势影响。首用为首次使用的平均回合，场均按有详细记录的携带席位计算。
               </p>
               <p>
                 历史对局只计可确认的指标。统计只追踪原始携带卡，不把额外生成或从对方获得的牌计为原卡使用。「—」表示不适用、缺少记录或样本受保护。数据按

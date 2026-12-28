@@ -15,6 +15,7 @@ import (
 
 	"eraofarcane/bot"
 	"eraofarcane/cards"
+	"eraofarcane/game"
 )
 
 // Public cohorts are fixed calendar windows, never arbitrary ranges. No
@@ -99,6 +100,9 @@ func (f statFilter) query(cut time.Time) (string, []any) {
 	args := []any{cut, f.mode}
 	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
 	where := "s.ended_at < $1 AND s.mode=$2"
+	if f.group == "initiative" {
+		where += " AND s.first_player IS NOT NULL"
+	}
 	if f.days > 0 {
 		where += " AND s.ended_at >= " + arg(cut.AddDate(0, 0, -f.days))
 	}
@@ -188,7 +192,7 @@ func (f statFilter) query(cut time.Time) (string, []any) {
 		source = ""
 	case "initiative":
 		key = "CASE WHEN first_player THEN 'first' ELSE 'second' END"
-		source = "WHERE first_player IS NOT NULL"
+		source = ""
 	case "copies":
 		if len(f.clauses) == 0 || !strings.HasPrefix(f.clauses[0], "own:") {
 			return "", nil
@@ -223,6 +227,7 @@ type statRow struct {
 	Seats   int                `json:"seats"`
 	Win     float64            `json:"win"`
 	Share   float64            `json:"share"`
+	Low     []string           `json:"low,omitempty"`
 	Metrics map[string]float64 `json:"metrics"`
 }
 type statReport struct {
@@ -267,7 +272,7 @@ func (n statCounts) public(min int) map[string]float64 {
 		if safe(n.learn, n.learns) {
 			out["learn"] = pct(n.learns, n.known)
 		}
-		if safe(n.active, n.activated) {
+		if n.active > 0 && safe(n.active, n.activated) {
 			out["activate"] = pct(n.activated, n.known)
 		}
 		if safe(n.used, n.uses) {
@@ -391,6 +396,21 @@ func (c *Cloud) aggregate(ctx context.Context, cut time.Time, stmt string, args 
 				x.Metrics["full"] = 100
 			} else if n.full == 0 || n.full >= min && (n.fullSeats == x.Seats || x.Seats-n.fullSeats >= min) {
 				x.Metrics["full"] = pct(n.fullSeats, x.Seats)
+			}
+		}
+		if n.detailed >= min && n.active == 0 && game.HasActivationMetric(cards.PlayableCardDB[x.Key]) {
+			x.Metrics["activate"] = 0
+		}
+		for _, metric := range []string{"hand", "learn", "activate", "use", "mean", "useWin", "first"} {
+			if _, ok := x.Metrics[metric]; !ok {
+				continue
+			}
+			sample := n.detailed
+			if metric == "useWin" || metric == "first" {
+				sample = n.used
+			}
+			if sample < out.Warning {
+				x.Low = append(x.Low, metric)
 			}
 		}
 		out.Rows = append(out.Rows, x)

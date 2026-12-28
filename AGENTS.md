@@ -453,4 +453,5 @@ See sections 7, 13 and 23 of the [core rules](docs/rules/core-rules.md).
 - Black Robe Executor counts the sacrificed or devoured companion's current life immediately before leaving play.
 
 ### Public statistics
+- Live WebSocket games always resolve simultaneous triggers automatically. Keep legacy manual ordering in the engine for replay compatibility.
 - Cloud players, including guests, open /stats.html. See docs/cloud-deployment.md under 公开环境统计. server/game/statistics.go tracks original instances only. server/api/stat_store.go indexes finished matches asynchronously. server/api/stat_query.go enforces publication limits before responding. Never put user identities, room IDs, individual decks or the internal match/slot keys in the public response. Do not apply publication limits when writing data.

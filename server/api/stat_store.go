@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"slices"
@@ -21,6 +22,8 @@ const statSchema = `
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS stat_payload bytea;
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS stat_done boolean NOT NULL DEFAULT false;
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS stat_ended timestamptz;
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS stat_retry_at timestamptz;
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS stat_failures integer NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS stat_work ON matches(stat_ended NULLS LAST,started) WHERE status='finished' AND NOT stat_done;
 CREATE TABLE IF NOT EXISTS stat_versions(
  id serial PRIMARY KEY, balance text NOT NULL, build text NOT NULL, cards text NOT NULL,
@@ -81,38 +84,58 @@ func (c *Cloud) RunStats(ctx context.Context) {
 	}
 }
 
-func (c *Cloud) indexMatch(ctx context.Context) error {
+func (c *Cloud) indexMatch(ctx context.Context) (retErr error) {
 	tx, err := c.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
-	var id, reason string
+	var id, reason, winnerText string
+	// Roll back partial seat/card rows first. A failed match retains its payload;
+	// defer only that match, even if the processing deadline has elapsed.
+	defer func() {
+		tx.Rollback()
+		if retErr == nil || id == "" || errors.Is(retErr, sql.ErrNoRows) {
+			return
+		}
+		retry, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		_, scheduleErr := c.db.ExecContext(retry, `UPDATE matches SET stat_retry_at=now()+make_interval(secs=>least(3600,5*(1<<least(stat_failures,10)))),stat_failures=stat_failures+1 WHERE id=$1 AND NOT stat_done`, id)
+		if scheduleErr != nil {
+			retErr = errors.Join(retErr, scheduleErr)
+		}
+	}()
 	var mode game.MatchMode
-	var winner int
+
 	var played, ended time.Time
 	var raw []byte
 	var legacy, fork bool
 	err = tx.QueryRowContext(ctx, `SELECT id,mode,started,coalesce(stat_ended,started),coalesce(result->>'reason',''),
- coalesce((result->>'winner')::int,-99),stat_payload,stat_ended IS NULL,
+ coalesce(result->>'winner',''),stat_payload,stat_ended IS NULL,
  EXISTS(SELECT 1 FROM duel_replays d WHERE d.match_id=m.id AND d.source_id IS NOT NULL)
- FROM matches m WHERE status='finished' AND NOT stat_done ORDER BY stat_ended NULLS LAST,started LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &mode, &played, &ended, &reason, &winner, &raw, &legacy, &fork)
+ FROM matches m WHERE status='finished' AND NOT stat_done AND (stat_retry_at IS NULL OR stat_retry_at<=now()) ORDER BY stat_ended NULLS LAST,started LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &mode, &played, &ended, &reason, &winnerText, &raw, &legacy, &fork)
 	if err != nil {
 		return err
 	}
 	finish := func() error {
-		if _, err := tx.ExecContext(ctx, "UPDATE matches SET stat_done=true,stat_payload=NULL WHERE id=$1", id); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE matches SET stat_done=true,stat_payload=NULL,stat_retry_at=NULL,stat_failures=0 WHERE id=$1", id); err != nil {
 			return err
 		}
 		return tx.Commit()
 	}
-	if fork || (!legacy && len(raw) == 0) || winner < -2 || winner > 1 || (mode != game.ModeDuel && mode != game.ModeTeams) {
+	if fork || (!legacy && len(raw) == 0) {
+		return finish()
+	}
+	winner, e := strconv.Atoi(winnerText)
+	if e != nil || winner < -2 || winner > 1 || winner == -1 {
+		return fmt.Errorf("invalid finished result for %s", id)
+	}
+	if mode != game.ModeDuel && mode != game.ModeTeams {
 		return finish()
 	}
 	env := statEnvelope{Balance: "legacy"}
 	if !legacy {
 		if json.Unmarshal(raw, &env) != nil || env.Usage == nil || len(env.Usage.Seats) != mode.Seats() {
-			return finish()
+			return fmt.Errorf("invalid statistics payload for %s", id)
 		}
 	}
 	if env.Usage != nil && env.Usage.AutomaticReason != "" {
@@ -137,13 +160,15 @@ func (c *Cloud) indexMatch(ctx context.Context) error {
 			return err
 		}
 		d, e := model.ParseDeckCode(code)
-		if lesson || e != nil || slot != len(seats) || slot >= mode.Seats() {
+		if lesson {
 			rows.Close()
 			return finish()
 		}
+		if e != nil || slot != len(seats) || slot >= mode.Seats() {
+			return fmt.Errorf("invalid seat for %s", id)
+		}
 		if _, e := strconv.Atoi(d.HeroID); e != nil {
-			rows.Close()
-			return finish()
+			return fmt.Errorf("invalid hero for %s", id)
 		}
 		u := game.SeatUsage{Bot: bot}
 		if !legacy {
@@ -156,7 +181,7 @@ func (c *Cloud) indexMatch(ctx context.Context) error {
 		return err
 	}
 	if len(seats) != mode.Seats() {
-		return finish()
+		return fmt.Errorf("missing seats for %s", id)
 	}
 	var version int
 	err = tx.QueryRowContext(ctx, `WITH added AS (INSERT INTO stat_versions(balance,build,cards) VALUES($1,$2,$3)
@@ -180,12 +205,13 @@ func (c *Cloud) indexMatch(ctx context.Context) error {
 			turns = env.Usage.Turns
 		}
 		counts := map[string]int{d.HeroID: 1}
-		for _, zone := range [][]string{d.MainDeck, d.SkillPool, d.ExtraDeck} {
+		for _, zone := range [][]string{d.MainDeck, d.SkillPool} {
 			slices.Sort(zone)
 			for _, n := range zone {
 				counts[n]++
 			}
 		}
+		d.ExtraDeck = nil // Extra zone entries do not count as constructed cards.
 		hash := sha256.Sum256([]byte(d.ToDeckCode()))
 		hero, _ := strconv.Atoi(d.HeroID)
 		_, err = tx.ExecContext(ctx, `INSERT INTO match_stat_seats(match_id,slot,team,hero_id,is_bot,has_bot,bot_profile,mode,result,first_player,turns,end_reason,version_id,played_at,ended_at,deck_hash,detailed)

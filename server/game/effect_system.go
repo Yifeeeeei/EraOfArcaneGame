@@ -398,7 +398,7 @@ func (e *Engine) notifyCardEntered(playerID int, card *CardInstance, extraData m
 	if e.usage != nil && card.Card != nil {
 		if card.Card.IsSkill() {
 			e.countCard(playerID, card, "learn")
-		} else if !card.Card.IsHero() {
+		} else if card.Card.IsItem() {
 			e.countCard(playerID, card, "play")
 		}
 	}

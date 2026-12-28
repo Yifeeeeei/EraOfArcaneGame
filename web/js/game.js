@@ -1802,17 +1802,6 @@
                 return true;
             }
 
-            // Settings never advance the game revision or replace a pending decision.
-            let orderPreferenceSynced = false;
-            function syncTriggerPreference(event) {
-                if (event?.audioOnly || restoreWaiting.value) return;
-                const current = gameState.value?.you?.manual_trigger_order;
-                if (isSpectator || typeof current !== 'boolean' || ws?.readyState !== WebSocket.OPEN) return;
-                const manual = !!window.ArcaneUI?.preferences?.().manualTriggerOrder;
-                orderPreferenceSynced = true;
-                if (manual !== current) ws.send(JSON.stringify({ action: 'set_trigger_order', data: { manual } }));
-            }
-
             function sendClientLog(level, message, data = {}) {
                 if (!ws || ws.readyState !== WebSocket.OPEN) return;
                 ws.send(JSON.stringify({
@@ -4465,10 +4454,11 @@
             }
 
             // WebSocket
+            let clearedLegacyTriggerOrder = false;
             const transport = ArcaneDecisions.matchTransport({
                 open() {
+                    clearedLegacyTriggerOrder = false;
                     error.value = '';
-                    orderPreferenceSynced = false;
                     ws = ArcaneMatchSessions.openSocket(params);
                     return ws;
                 },
@@ -4630,11 +4620,18 @@
                             ArcaneUI.toast(d.bot_error);
                         }
                         gameState.value = d;
+                        // Resumed saves may contain the old preference. Journal the reset
+                        // after replay verification, without replacing an existing choice.
+                        if (!clearedLegacyTriggerOrder && !isSpectator && !replayMode && !d.restore_waiting &&
+                            d.phase !== 'game_over' && d.you?.manual_trigger_order === true &&
+                            ws?.readyState === WebSocket.OPEN) {
+                            clearedLegacyTriggerOrder = true;
+                            ws.send(JSON.stringify({ action: 'set_trigger_order', data: { manual: false } }));
+                        }
                         try {
                             window.ArcaneAudio?.match(d, resultKind.value, previous);
                             window.ArcaneBattleAudio?.snapshot(d, previous, mySlot.value, isSpectator);
                         } catch (error) { sendClientLog('warn', 'audio_snapshot_failed', {error:String(error)}); }
-                        if (!orderPreferenceSynced) syncTriggerPreference();
                         if (isOwnPendingAction.value && d.pending_action.ui?.kind === 'trigger_order' &&
                             (!pendingSelected.value.length || !pendingSelected.value.every(id => pendingCandidateByID(id)))) {
                             resetTriggerOrder();
@@ -4854,7 +4851,6 @@
                     fitDesktopTable();
                     window.addEventListener('resize', fitDesktopTable);
                     window.addEventListener('error', onWindowError);
-                    window.addEventListener('arcane-preferences', syncTriggerPreference);
                     window.addEventListener('arcane-preferences', syncHandSettings);
                     window.addEventListener('unhandledrejection', onUnhandledRejection);
                     window.addEventListener('keydown', onMatchKeydown);
@@ -4911,7 +4907,6 @@
                     window.ArcaneAudio?.reset();
                     window.removeEventListener('resize', fitDesktopTable);
                     window.removeEventListener('error', onWindowError);
-                    window.removeEventListener('arcane-preferences', syncTriggerPreference);
                     window.removeEventListener('arcane-preferences', syncHandSettings);
                     window.removeEventListener('unhandledrejection', onUnhandledRejection);
                     window.removeEventListener('keydown', onMatchKeydown);

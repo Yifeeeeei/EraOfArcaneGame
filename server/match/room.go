@@ -695,6 +695,13 @@ func (r *Room) StartGame() error {
 
 	// Create engine with event callback
 	engine := r.newRoomEngine()
+	if r.journal != nil && r.adventure == nil && tutorial == nil && !r.TestMode {
+		profiles := make([]string, r.Capacity())
+		for i, p := range r.Players[:r.Capacity()] {
+			profiles[i] = p.botProfile
+		}
+		engine.EnableStatistics(seats[:r.Capacity()], profiles)
+	}
 	r.mu.Unlock()
 
 	// Setup game
@@ -734,13 +741,6 @@ func (r *Room) StartGame() error {
 		var start *ReplayStart
 		if humanDuel {
 			start = &ReplayStart{Setup: newDuelSetup(r.ID, r.Options, firstPlayer, engine, [2]game.MatchSeat(seats[:2]))}
-		}
-		if tutorial == nil && !r.TestMode {
-			profiles := make([]string, r.Capacity())
-			for i, p := range r.Players[:r.Capacity()] {
-				profiles[i] = p.botProfile
-			}
-			engine.EnableStatistics(seats[:r.Capacity()], profiles)
 		}
 		if err := r.saveStart(start); err != nil {
 			r.isStarting = false

@@ -28,6 +28,7 @@ const origin = "http://localhost:8080";
       seats: 32 - i * 3,
       share: [40, 36.3, 32.5, 28.8][i],
       win: [56.3, 55.2, 46.2, 52.2][i],
+      low: i === 1 ? ["useWin"] : [],
       metrics: {
         use: [100, 58.6, 53.8, 56.5][i],
         hand: [null, null, 100, 100][i],
@@ -72,6 +73,7 @@ const origin = "http://localhost:8080";
     }
     await page.locator(".tabs button").filter({ hasText: "技能" }).click();
     assert.equal(await page.locator("tbody tr").count(), 1);
+    assert.equal(await page.locator("tbody tr .warn").count(), 2);
     await page.locator(".card").first().click();
     await page.locator(".clause").waitFor();
     await page.locator(".scope").filter({ hasText: "己方携带" }).waitFor();
@@ -84,6 +86,20 @@ const origin = "http://localhost:8080";
     await page.locator("th").filter({ hasText: "己方胜率" }).waitFor();
     assert.deepEqual(args.getAll("card"), ["own:3321002", "enemy:4311003"]);
     assert.equal(args.get("group"), "opponent");
+    await page.locator("tbody .card").nth(2).click();
+    await page.locator("th").filter({ hasText: "携带胜率" }).waitFor();
+    assert.deepEqual(args.getAll("card"), ["own:3321002", "enemy:4311003", "enemy:1021001"]);
+    await page.getByLabel("分析方式").selectOption("copies");
+    await page.getByText("应用筛选").click();
+    await page.locator("tbody .card").first().waitFor({ state: "hidden" });
+    await page
+      .locator("select")
+      .filter({ has: page.locator('option[value="first"]') })
+      .selectOption("first");
+    await page.getByLabel("平衡版本").selectOption("1.0");
+    await page.getByText("应用筛选").click();
+    await page.locator(".scope").filter({ hasText: "1.0" }).waitFor();
+    assert(!/1\.0 张|first 张/.test(await page.locator(".scope").innerText()));
     await page.setViewportSize({ width: 390, height: 840 });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.deepEqual(errors, []);

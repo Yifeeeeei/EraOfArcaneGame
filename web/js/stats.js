@@ -104,8 +104,8 @@
         const n = value(r, k);
         return n == null ? "—" : ["games", "seats", "first", "mean"].includes(k) ? n : n + "%";
       }
-      function label(k) {
-        if (group.value === "copies") return k + " 张";
+      function label(k, dimension = group.value) {
+        if (dimension === "copies") return k + " 张";
         return { first: "先手方", second: "后手方", legacy: "历史未知" }[k] || k;
       }
       function sortBy(k) {
@@ -122,8 +122,8 @@
           const { clauses, ...opts } = form.value;
           const q = new URLSearchParams(opts);
           const summary = [opts.mode, sides[opts.side], +opts.days ? "近 " + opts.days + " 天" : "全部时间"];
-          if (opts.version) summary.push(label(opts.version));
-          if (opts.order) summary.push(label(opts.order));
+          if (opts.version) summary.push(label(opts.version, "version"));
+          if (opts.order) summary.push(label(opts.order, "initiative"));
           if (opts.profile) summary.push(report.value.profiles[opts.profile]);
           if (opts.group === "copies" && clauses[0]?.kind !== "own")
             throw Error("请将第一条条件设为己方携带。");
@@ -154,6 +154,7 @@
         }
       }
       function reset() {
+        if (busy.value) return;
         form.value = empty();
         apply();
       }
@@ -161,14 +162,16 @@
         const card = cards.value[id];
         if (!card || busy.value) return;
         const text = cardLabel(card);
+        const kind = group.value === "opponent" ? "enemy" : "own";
         const remaining = form.value.clauses.filter(
-          (c) => !(c.kind === "own" && [text, id, card.name].includes(c.text)),
+          (c) => !(c.kind === kind && [text, id, card.name].includes(c.text)),
         );
         if (remaining.length >= 3) {
           error.value = "已有三条条件，请先移除一条。";
           return;
         }
-        form.value.clauses = [{ kind: "own", text }, ...remaining];
+        form.value.clauses =
+          kind === "enemy" ? [...remaining, { kind, text }] : [{ kind, text }, ...remaining];
         form.value.group = "";
         apply();
       }
