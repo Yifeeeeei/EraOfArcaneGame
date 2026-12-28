@@ -102,7 +102,7 @@ func usage() {
   agent-player connect -room ID -player-id ID -name NAME (-deck CODE | -deck-file PATH | -sample-deck)
                        [-server URL] [-session-env NAME] [-is-bot [-bot-profile LABEL]] [-transcript PATH] [-all-events]
 
-AI-controlled clients must declare -is-bot. Never put account names in labels.
+AI-controlled clients must declare -is-bot. Use boolean flags without a separate value. Never put account names in labels.
   agent-player sample-deck
 
 The connect command prints JSONL envelopes for decision-relevant messages and
@@ -235,6 +235,11 @@ func connect(args []string) error {
 	allEvents := fs.Bool("all-events", false, "print every game event, not only decision-relevant messages")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	// flag stops at the first positional value, including a detached "true".
+	// Fail before dialing rather than silently skipping the remaining flags.
+	if fs.NArg() != 0 {
+		return errors.New("connect: unexpected positional arguments; use --is-bot or --is-bot=true, not --is-bot true")
 	}
 	if *room == "" || *playerID == "" || *name == "" {
 		return errors.New("-room, -player-id, and -name are required")

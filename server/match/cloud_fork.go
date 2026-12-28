@@ -99,7 +99,7 @@ func replayCloudDuel(h *DuelHistory) (room *Room, err error) {
 			return nil, fmt.Errorf("席位 %d 的账号或卡组不匹配", i)
 		}
 		seats[i] = game.MatchSeat{Name: p.Name, Deck: deck}
-		room.Players[i] = &RoomPlayer{ID: p.PlayerID, Name: p.Name, Deck: deck, Ready: true}
+		room.Players[i] = &RoomPlayer{ID: p.PlayerID, Name: p.Name, Deck: deck, Ready: true, agentProfile: s.AgentProfiles[i]}
 	}
 	if h.Seats[0].User == h.Seats[1].User {
 		return nil, errors.New("双方账号必须独立")

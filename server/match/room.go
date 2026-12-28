@@ -759,7 +759,8 @@ func (r *Room) StartGame() error {
 	}
 	humanDuel := r.Mode == game.ModeDuel && !r.TestMode && tutorial == nil && r.adventure == nil && !seats[0].IsBot && !seats[1].IsBot
 	if r.manager != nil && r.manager.duels != nil && humanDuel {
-		journal, err := r.manager.duels.start(r.ID, r.Options, firstPlayer, engine, [2]game.MatchSeat(seats[:2]))
+		setup := r.newDuelSetup(firstPlayer, engine, [2]game.MatchSeat(seats[:2]))
+		journal, err := r.manager.duels.start(setup)
 		if err != nil {
 			log.Printf("[DuelSave %s] cannot create journal: %v", r.ID, err)
 		}
@@ -768,7 +769,7 @@ func (r *Room) StartGame() error {
 	if r.journal != nil && r.adventure == nil {
 		var start *ReplayStart
 		if humanDuel {
-			start = &ReplayStart{Setup: newDuelSetup(r.ID, r.Options, firstPlayer, engine, [2]game.MatchSeat(seats[:2]))}
+			start = &ReplayStart{Setup: r.newDuelSetup(firstPlayer, engine, [2]game.MatchSeat(seats[:2]))}
 		}
 		if err := r.saveStart(start); err != nil {
 			r.isStarting = false

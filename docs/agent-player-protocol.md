@@ -73,6 +73,7 @@ go run ./cmd/agent-player sample-deck > /tmp/arcane-agent-deck.txt
 ```
 
 AI-controlled clients must declare `--is-bot` on their initial connection.
+Boolean options take no separate value. Write `--is-bot` or `--is-bot=true`.
 Use `--bot-profile codex` or another stable strategy label. Use 1–32 ASCII
 letters, digits, underscores or hyphens, starting with a letter or digit.
 The server lowercases the label and defaults to `external`. Never use an
@@ -85,6 +86,8 @@ Custom clients send `"is_bot": true, "bot_profile": "codex"` in their
 server does not acknowledge the declaration, stop before sending ready.
 The CLI enforces this when `--is-bot` is present.
 On reconnect keep the same declaration or omit both fields to inherit it.
+New local saves and cloud forks preserve each seat’s strategy. Older saves
+without this metadata cannot recover previously undeclared profiles.
 After start, changing it is rejected. Spectators omit both fields.
 
 For cloud connections use the existing authenticated account or guest

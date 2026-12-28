@@ -24,10 +24,11 @@ type duelJournal struct {
 	disabled bool
 }
 
-func newDuelSetup(roomID string, options RoomOptions, first int, engine *game.Engine, seats [2]game.MatchSeat) DuelSetup {
-	setup := DuelSetup{Version: duelVersion, GameID: roomID, Options: options, Seed: engine.ReplaySeed(), First: first}
+func (r *Room) newDuelSetup(first int, engine *game.Engine, seats [2]game.MatchSeat) DuelSetup {
+	setup := DuelSetup{Version: duelVersion, GameID: r.ID, Options: r.Options, Seed: engine.ReplaySeed(), First: first}
 	for i, seat := range seats {
 		setup.Names[i] = seat.Name
+		setup.AgentProfiles[i] = r.Players[i].agentProfile
 		d := *seat.Deck
 		d.MainDeck, d.SkillPool, d.ExtraDeck = slices.Clone(d.MainDeck), slices.Clone(d.SkillPool), slices.Clone(d.ExtraDeck)
 		setup.Decks[i] = d
@@ -35,9 +36,8 @@ func newDuelSetup(roomID string, options RoomOptions, first int, engine *game.En
 	return setup
 }
 
-func (s *duelStore) start(roomID string, options RoomOptions, first int, engine *game.Engine, seats [2]game.MatchSeat) (*duelJournal, error) {
-	setup := newDuelSetup(roomID, options, first, engine, seats)
-	id, err := s.reserve(roomID)
+func (s *duelStore) start(setup DuelSetup) (*duelJournal, error) {
+	id, err := s.reserve(setup.GameID)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +144,7 @@ func (rm *RoomManager) RestoreDuel(id string, round int, second bool) (DuelRetur
 		}
 		seats[i] = game.MatchSeat{Name: name, Deck: deck}
 		token := "p_" + rand.Text()
-		room.Players[i] = &RoomPlayer{ID: token, Name: name, Deck: deck, Ready: true}
+		room.Players[i] = &RoomPlayer{ID: token, Name: name, Deck: deck, Ready: true, agentProfile: setup.AgentProfiles[i]}
 		result.Names[i], result.Tokens[i] = name, token
 	}
 	j := &duelJournal{store: store, save: *save}

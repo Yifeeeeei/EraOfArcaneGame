@@ -59,6 +59,11 @@ func TestLegacyRecordedExtraZone(t *testing.T) {
 
 func startRecordedDuel(t *testing.T, rm *RoomManager, id string, test bool) (*Room, []PlayerSeat) {
 	t.Helper()
+	return startRecordedDuelWithProfiles(t, rm, id, test, [2]string{})
+}
+
+func startRecordedDuelWithProfiles(t *testing.T, rm *RoomManager, id string, test bool, profiles [2]string) (*Room, []PlayerSeat) {
+	t.Helper()
 	disconnect := 30
 	r, err := rm.CreateMultiplayerRoom(RoomRequest{RoomID: id, TurnSeconds: 60, DisconnectSeconds: &disconnect}, test)
 	if err != nil {
@@ -70,7 +75,7 @@ func startRecordedDuel(t *testing.T, rm *RoomManager, id string, test bool) (*Ro
 		if err != nil {
 			t.Fatal(err)
 		}
-		seats[i], err = r.JoinRoom(fmt.Sprintf("old-credential-%d", i), fmt.Sprintf("选手%d", i), deck, func(game.GameEvent) {})
+		seats[i], err = r.JoinRoomWithAgent(fmt.Sprintf("old-credential-%d", i), fmt.Sprintf("选手%d", i), deck, -1, profiles[i], func(game.GameEvent) {})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -97,9 +102,17 @@ func duelDigest(t *testing.T, r *Room) [32]byte {
 }
 
 func TestDuelRestoreBranchAfterRestart(t *testing.T) {
+	testDuelRestoreProfiles(t, [2]string{})
+}
+
+func TestDuelRestoreExternalAgents(t *testing.T) {
+	testDuelRestoreProfiles(t, [2]string{"codex", "other-agent"})
+}
+
+func testDuelRestoreProfiles(t *testing.T, profiles [2]string) {
 	dir := t.TempDir()
 	old := duelTestServer(t, dir, 10)
-	r, seats := startRecordedDuel(t, old, "1421", false)
+	r, seats := startRecordedDuelWithProfiles(t, old, "1421", false, profiles)
 	clockAction(t, seats[1], "mulligan", map[string]any{"keep": false})
 	clockAction(t, seats[0], "mulligan", map[string]any{"keep": true})
 	opening := duelDigest(t, r)
@@ -140,6 +153,12 @@ func TestDuelRestoreBranchAfterRestart(t *testing.T) {
 		t.Fatal("wrong replay boundaries", err)
 	}
 	original, _ := json.Marshal(save)
+	if save.Setup.AgentProfiles != profiles {
+		t.Fatal("controller metadata lost in save")
+	}
+	if profiles == [2]string{} && bytes.Contains(original, []byte("AgentProfiles")) {
+		t.Fatal("legacy checkpoint encoding changed")
+	}
 	if bytes.Contains(original, []byte("old-credential")) || bytes.Contains(original, []byte("private-request")) {
 		t.Fatal("credentials or request IDs retained")
 	}
@@ -172,12 +191,12 @@ func TestDuelRestoreBranchAfterRestart(t *testing.T) {
 	}
 	var synced [2]int
 	join := func(i int) PlayerSeat {
-		p, err := room.ResumePlayer(res.Tokens[i], func(ev game.GameEvent) {
+		p, err := room.ResumePlayerWithAgent(res.Tokens[i], profiles[i], func(ev game.GameEvent) {
 			if ev.Type == "state_sync" && ev.Data["restore_waiting"] == nil && ev.Data["game_id"] == room.ID {
 				synced[i]++
 			}
 		})
-		if err != nil || p.Slot != i {
+		if err != nil || p.Slot != i || p.AgentProfile != profiles[i] {
 			t.Fatal("wrong seat", err)
 		}
 		return p
@@ -214,6 +233,12 @@ func TestDuelRestoreBranchAfterRestart(t *testing.T) {
 	again, err := rm.RestoreDuel(branch, 2, false)
 	if err != nil || duelDigest(t, rm.GetRoom(again.RoomID)) != roundTwo {
 		t.Fatal("continuation not recoverable", err)
+	}
+	for i, token := range again.Tokens {
+		seat, err := rm.GetRoom(again.RoomID).ResumePlayer(token, func(game.GameEvent) {})
+		if err != nil || seat.AgentProfile != profiles[i] {
+			t.Fatal("second restore did not inherit profile", i, err)
+		}
 	}
 	unchanged, err := rm.duels.read(id)
 	raw, _ := json.Marshal(unchanged)

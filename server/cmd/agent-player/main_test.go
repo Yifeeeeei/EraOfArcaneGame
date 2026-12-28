@@ -4,8 +4,23 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestConnectRejectsUnparsedArguments(t *testing.T) {
+	for _, tail := range [][]string{
+		{"--sample-deck", "true", "--is-bot", "--bot-profile", "codex"},
+		{"--sample-deck", "--is-bot", "true", "--bot-profile", "codex"},
+		{"--sample-deck", "--isBot", "false"},
+		{"--sample-deck", "--", "--is-bot"},
+	} {
+		args := append([]string{"--server", "invalid://test", "--room", "1234", "--player-id", "test", "--name", "test"}, tail...)
+		if err := connect(args); err == nil || !strings.Contains(err.Error(), "unexpected positional") {
+			t.Errorf("%v: %v", tail, err)
+		}
+	}
+}
 
 func TestAgentAcknowledgement(t *testing.T) {
 	good := []byte(`{"type":"joined","data":{"is_bot":true,"bot_profile":"codex"}}`)
