@@ -384,7 +384,7 @@
         </button>
       </template>
       <template v-else-if="archiveTab==='endings'">
-        <p class="caption">已归来 {{ book.endings?.length||0 }} / {{ Object.keys(endings).length }}　·　点选已解锁结局，重读后记</p>
+        <p class="caption">已归来 {{ book.endings?.length||0 }} / {{ Object.keys(endings).length }}</p>
         <button class="pack-line" v-for="(p,id) in endings" :key="id" :disabled="!known('endings',id)" @click="epilogue(id)">
           <illustration v-if="known('endings',id)" :scene="p.scene"></illustration>
           <span v-else class="unseen">◇</span>
