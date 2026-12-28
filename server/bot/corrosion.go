@@ -87,6 +87,7 @@ type corrosionPosition struct {
 	dawnPosition
 	sources                                  []income
 	economy                                  development
+	bigEarth                                 bool
 	underFire, emergency, preparing, stalled bool
 	nextPower                                int
 	earth, dark, partners, beasts, strongest int
@@ -571,6 +572,10 @@ func (d corrosionPosition) earthLearn(c *card) int {
 		score = 710
 	case corRock:
 		score = 572
+	default:
+		if d.bigEarth {
+			score = d.bigEarthLearn(c)
+		}
 	}
 	if !d.economy.Committed && !d.stalled {
 		score -= 285

@@ -102,8 +102,8 @@
           if (token === winRequest) winStatus.value = "战绩暂不可用";
         }
       }
+      watch([choosingOpponent, cloud], refreshWins);
       watch(choosingOpponent, async active => {
-        refreshWins();
         if (active) soloOpponents.value = await ArcaneBotGuide.ratedProfiles();
       });
       async function nextSoloStep() {

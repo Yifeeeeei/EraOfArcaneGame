@@ -13,45 +13,28 @@ func (p *Policy) isContender() bool {
 }
 
 func (p *Policy) contenderKeep(s state) bool {
-	score := 0
-	earlyEarth := false
+	// bigearth's Base selects the corrosion policy, including its mulligan.
+	if p.profile == BigEarthProfileID {
+		return corrosionKeepsHand(s)
+	}
+	points, cheap, sources := 0, 0, 0
 	for _, c := range s.You.Hand {
 		if c == nil {
 			continue
 		}
-		switch p.profile {
-		case AirAggroProfileID:
-			switch c.Number {
-			case "1321002", "1321110", "2021101", "1021001":
-				score += 3
-			case "1321010", "1011103", "1321003", "2321007", "1321108":
-				score += 2
-			case "2321103", "1321102", "1321113":
-				score++
-			}
-		case BigEarthProfileID:
-			switch c.Number {
-			case corBear, corDeer, "1421005", "2421014":
-				score += 3
-				earlyEarth = earlyEarth || s.First != s.You.ID
-			case corRoot, corGardener, corSapling, corLizard:
-				score += 2
-				earlyEarth = true
-			case corCommunion, corMerchant, "1421015", "2421002", "1421013":
-				score++
-			}
-		case TournamentFireProfileID:
-			switch c.Number {
-			case "1121001", "2121001", "1121002":
-				score += 3
-			case "1021001", "1121108", "2121107":
-				score += 2
-			case "1121006", "1121014", "2121003":
-				score++
-			}
+		points += brahmaPlan.keep[c.Number]
+		if sum(c.Cost) <= 3 {
+			cheap++
+		}
+		if sum(c.Cost) <= 2 && sum(c.Gain) > 0 {
+			sources++
 		}
 	}
-	return score >= 5 && (p.profile != BigEarthProfileID || earlyEarth)
+	if p.profile == TournamentFireProfileID {
+		return points >= brahmaPlan.keepAt
+	}
+	// storm has keep_at=0 and follows genericKeepsHand.
+	return sources >= 2 || sources >= 1 && cheap >= 3
 }
 
 func (p *Policy) contenderMain(s state, opts map[string]game.DecisionCard) Decision {
@@ -62,12 +45,16 @@ func (p *Policy) contenderMain(s state, opts map[string]game.DecisionCard) Decis
 	air := p.profile == AirAggroProfileID
 	var moves dawnMoves
 	if air {
-		d.available = thunderAvailable(s, opts, "")
+		d.contenderAttacks(&moves, &stormPlan)
 		d.airAggro(&moves, p.cycled)
+		// As in genericMain, only the storm plan has a self-play policy.
+		// Rank complete plans before sorting or committing a payment.
+		d.stormOrder(moves)
+		moves = p.coachRank(d, moves, 100)
 	} else {
+		d.contenderAttacks(&moves, &brahmaPlan)
 		d.tournamentFire(&moves, p.cycled)
 	}
-	d.contenderAttacks(&moves, air)
 	sort.SliceStable(moves, func(i, j int) bool { return moves[i].score > moves[j].score })
 	if p.steps < 90 {
 		for _, m := range moves {
@@ -78,8 +65,20 @@ func (p *Policy) contenderMain(s state, opts map[string]game.DecisionCard) Decis
 					continue
 				}
 				a, ok = p.thunderFund(s, opts, thunderIntent{intent: m.intent})
+				if ok && a.Action == "cast_spell" && text(a.Data["instance_id"]) == dawnID(d.You.Skills, "3321007") {
+					// Each card costs another air inside resolution.
+					if pay := d.sourceWindIncome(); pay.Action != "" && !p.blocked[Fingerprint(pay)] {
+						a = pay
+					}
+				}
 			} else {
 				a, ok = p.fund(s, opts, m.move, m.cost)
+				if ok && (a.Action == "cast_spell" || a.Action == "use_item") && m.followUp == "fire-hit" && s.You.Hero != nil && opts[s.You.Hero.ID].CanUltimate {
+					activate := dawnAbility(s.You.Hero, "ultimate")
+					if !p.blocked[Fingerprint(activate)] {
+						return Decision{activate, "梵天在火焰法术命中前开启绝技"}
+					}
+				}
 			}
 			if ok {
 				return Decision{a, m.reason}
@@ -95,6 +94,9 @@ func (d dawnPosition) contenderLearn(moves *dawnMoves, cycled map[string]bool, p
 		if c != nil {
 			count++
 		}
+	}
+	if count >= d.You.SkillSlots && d.You.Hero != nil && d.You.Hero.Number == "4311001" {
+		return
 	}
 	for _, c := range d.You.Pool {
 		if c == nil || cycled[c.ID] || !d.options[c.ID].CanLearn || priorities[c.Number] <= 0 {
@@ -161,6 +163,7 @@ func (d dawnPosition) deployContender(moves *dawnMoves, c *card, score int) {
 			if load < 3 {
 				return
 			}
+			score += 30 - 24*load - 6*(len(ids)-1)
 			if d.payable(c.Cost) {
 				for _, u := range donors[:len(ids)] {
 					if d.options[u.ID].CanConsume {
@@ -181,65 +184,54 @@ func (d dawnPosition) deployContender(moves *dawnMoves, c *card, score int) {
 	}
 }
 
-func (d dawnPosition) contenderAttacks(moves *dawnMoves, air bool) {
+func (d dawnPosition) contenderAttacks(moves *dawnMoves, plan *contenderPlan) {
 	d.directStrikes(moves)
-	passion := dawnFind(d.You.spells(), firePassion)
-	chain := d.You.Hero != nil && d.You.Hero.Statuses["梵天火焰命中"] > 0 || passion != nil && passion.Statuses[game.StatusAbilityDuration] > 0
 	for _, c := range append(d.You.spells(), d.You.Hand...) {
-		if c == nil || c.Sorcery {
+		if c == nil || c.Sorcery || !d.options[c.ID].CanCast || c.Scroll && !d.options[c.ID].CanUseItem {
 			continue
 		}
-		o := d.options[c.ID]
-		if !o.CanCast || c.Scroll && !o.CanUseItem {
+		if c.Number == "2121112" && len(d.Opponent.units()) < 2 {
 			continue
 		}
-		for _, t := range o.Targets {
-			v := d.damageValue(t.Impacts)
-			bonus := 0
-			for _, hit := range t.Impacts {
-				if u := d.Opponent.find(hit.InstanceID); u != nil {
-					bonus += min(u.Life, hit.Burn)*35 + min(1, hit.Stun)*sum(u.Gain)*16
-					if u.Type == "人物" && hit.Damage > 0 {
-						bonus += 65
-					}
-				}
-			}
-			if v.points == 0 && bonus == 0 && d.Opponent.Shield == 0 {
+		for _, t := range d.options[c.ID].Targets {
+			v := plan.damage(d, c, t)
+			if !v.lethal && (v.points <= 0 || d.Suppressed && d.Opponent.Shield == 0) {
 				continue
 			}
-			score := 700 + min(390, 2*v.points+bonus) - 12*sum(t.Cost)
-			if air {
-				score += 115
-				if c.Number == "3321001" && t.ExtraTarget != nil {
-					score += 35
+			send := func(cost map[string]int, boosts []string, score int) {
+				if score <= 0 {
+					return
 				}
-			} else if chain {
-				// Spend the hit bonuses this turn, before buying more skills.
-				score += 420 - 30*sum(t.Cost)
-			}
-			if c.Scroll && !v.lethal {
-				score -= 65
-			}
-			if c.Number == "2121111" && !v.lethal {
-				score -= 200
-			}
-			var boosts []string
-			cost := t.Cost
-			if v.lethal {
-				score += 1200
-			}
-			if t.Power <= d.enemyDefense {
-				// Trade a cheap opener for the visible defense before spending
-				// the stronger spell. Commit boosts to a kill or a large hit.
-				score -= 60 + sum(t.Cost)*15
-				if v.lethal || v.points >= 65 {
-					if paid, ids, ok := d.attackBudget(c, t, 0, nil); ok {
-						cost, boosts = paid, ids
-						score += 90
-					}
+				move := dawnCast(c, t, nil, boosts)
+				if c.Scroll {
+					move.Action = "use_item"
+				}
+				moves.add(move, cost, score, "施放"+c.Name)
+				if c.Category == "火" && (t.Power > d.enemyDefense || len(boosts) > 0) {
+					(*moves)[len(*moves)-1].followUp = "fire-hit"
 				}
 			}
-			moves.add(dawnCast(c, t, nil, boosts), cost, score, "施放"+c.Name)
+			priority := plan.priority(d, v)
+			if t.Power > d.enemyDefense {
+				send(t.Cost, nil, priority-4*sum(t.Cost))
+				continue
+			}
+			if c.Scroll || !d.payable(t.Cost) {
+				continue
+			}
+			cost, boosts, ok := d.attackBudget(c, t, 0, nil)
+			if ok {
+				score := priority - 4*sum(cost) - plan.w(11)*len(boosts)
+				if plan == &stormPlan && !v.lethal {
+					score -= plan.w(26) * len(boosts)
+				}
+				send(cost, boosts, score)
+			}
+			if plan == &stormPlan && (!ok || !v.lethal) {
+				send(t.Cost, nil, plan.w(25)+min(120, v.points)-9*sum(t.Cost)-5*t.Power)
+			} else if !ok {
+				send(t.Cost, nil, plan.w(10)+min(150, v.points)-6*sum(t.Cost)-8*max(0, plan.w(6)-planLoad(d.You)))
+			}
 		}
 	}
 }

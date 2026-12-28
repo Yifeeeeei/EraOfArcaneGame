@@ -398,6 +398,9 @@ func TestDawnSummonsArchmageAtFrontUnlessLoadIsNeeded(t *testing.T) {
 			}
 			own.Elements[model.ElementLight] = 7
 
+			// Isolate placement from the learned choice between the two
+			// summons. The Archmage is the already planned follow-up here.
+			p.turn, p.dawnFollowUp = e.State.TurnNumber, mage.InstanceID
 			playDawnDecision(t, e, p, 0, "summon")
 			if mage.Position == nil || (mage.Position.Row == 0) != tc.wantFront {
 				t.Fatalf("expected Archmage on front row=%v, position=%v", tc.wantFront, mage.Position)

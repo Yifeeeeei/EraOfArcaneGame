@@ -144,6 +144,8 @@ func (p *Policy) NextWithTrace(observation game.DecisionObservation, trace *Econ
 				d = p.riverDefend(s, observation.Cards)
 			} else if p.profile == CorrosionProfileID || p.profile == BigEarthProfileID {
 				d = p.corrosionDefend(s, observation.Cards)
+			} else if p.isContender() {
+				d = p.contenderDefend(s, observation.Cards)
 			} else if p.profile == RedMoonProfileID {
 				d = p.redMoonDefend(s, observation.Cards)
 			} else if p.profile == DreamWaterProfileID {

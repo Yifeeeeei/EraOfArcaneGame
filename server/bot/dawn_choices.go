@@ -411,6 +411,10 @@ func (d dawnPosition) choiceValue(c *card, raw map[string]any, fallback int) int
 		}
 		return 0
 	case "life_flower_buff", "lone_star_guardian_life":
+		// ArcaneCoach zz_life.go protects against a sudden fire volley.
+		if d.Adventure.Node == "" && u.Type == "人物" && d.Opponent.Hero != nil && d.Opponent.Hero.Category == "火" {
+			return 1800
+		}
 		if d.healthNeeded(u) == u.Life {
 			if u.Type == "人物" {
 				return 1800

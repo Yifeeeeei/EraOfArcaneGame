@@ -41,6 +41,13 @@ func (p *Policy) contenderChoice(s state, opts map[string]game.DecisionCard) (De
 				continue
 			}
 			amount := 1
+			if pa.Type == "su_damage_enemy" {
+				score = airSingleHit(target)
+				if target.Type == "人物" && target.Position != nil && target.Life <= 3 && dawnFind(s.You.Hand, suSparrow) != nil && s.Opponent.front() == target.Position.Row {
+					score = 1000
+				}
+				break
+			}
 			if pa.Type == "sparrow_silverleaf_entry_damage" {
 				amount = min(3, s.You.Discarded)
 			}
@@ -67,8 +74,11 @@ func (p *Policy) contenderChoice(s state, opts map[string]game.DecisionCard) (De
 					score -= 500
 				}
 			case "su_discard_air", "discard_any", "lost_silverleaf_discard":
-				score = airDiscardPriority(c)
-				if pa.Type == "discard_any" && score >= 45 {
+				score = airDiscardPriority(s, c)
+				if pa.Type == "su_discard_air" && c.Number == suSparrow {
+					score -= 500
+				}
+				if pa.Type == "discard_any" && score > stormPlan.w(29) {
 					count++
 				}
 			case "goshawk_air_skill_buff":
@@ -131,7 +141,7 @@ func (p *Policy) contenderChoice(s state, opts map[string]game.DecisionCard) (De
 						score += 15
 					}
 				case AirAggroProfileID:
-					score = airDiscardPriority(c)
+					score = airDiscardPriority(s, c)
 				default:
 					return Decision{}, false
 				}

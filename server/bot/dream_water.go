@@ -206,6 +206,9 @@ func (p *Policy) dreamMain(s state, opts map[string]game.DecisionCard) Decision 
 	d.develop(p.cycled, add)
 	d.attackMoves(add)
 	d.refreshMoves(add)
+	for i := range moves {
+		p.applyCoachPriority(s, &moves[i].intent)
+	}
 	sort.SliceStable(moves, func(i, j int) bool { return moves[i].score > moves[j].score })
 	if p.steps < 100 {
 		for _, m := range moves {

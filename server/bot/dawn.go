@@ -228,13 +228,19 @@ func (p *Policy) dawnMain(s state, opts map[string]game.DecisionCard) Decision {
 		}
 		planned := c.ID == p.dawnFollowUp
 		if planned {
-			score = 990
+			// The previous spell cleared a friendly slot and prepaid this
+			// summon. Preserve that commitment across learned re-ranking.
+			score = 1000
 		}
 		if pos, ok := d.placement(c, ""); ok && (planned || d.lastSpaceUseful(c)) {
 			moves.add(dawnSummon(c, pos), c.Cost, score, "破晓光召唤："+c.Name)
 		}
 	}
 	d.addSelfClear(&moves)
+	if s.Adventure.Node == "" && p.encounter == "" {
+		moves = p.coachRank(d, moves, 100)
+		d.childBeforeHealer(moves)
+	}
 	sort.SliceStable(moves, func(i, j int) bool { return moves[i].score > moves[j].score })
 	if p.steps < 100 {
 		for _, m := range moves {
@@ -258,6 +264,38 @@ func (p *Policy) dawnMain(s state, opts map[string]game.DecisionCard) Decision {
 		}
 	}
 	return Decision{action("end_turn", nil), "破晓光结束回合，保留后续负载与防守"}
+}
+
+// ArcaneCoach zz_child.go applies this ordering after self-play scoring.
+// Keep an immediate rescue but use entry healing to trigger 神圣之子 when
+// possible. Its first life gain can also produce a light load.
+func (d dawnPosition) childBeforeHealer(moves dawnMoves) {
+	for _, u := range d.You.units() {
+		if u.Number == dawnChild && !u.UltimateUsed {
+			return
+		}
+	}
+	child, healer := -1, 0
+	for i, m := range moves {
+		if m.move.Action != "summon" || !d.payable(m.cost) {
+			continue
+		}
+		c := d.You.find(text(m.move.Data["instance_id"]))
+		if c == nil {
+			continue
+		}
+		switch c.Number {
+		case dawnChild:
+			child = i
+		case dawnFlower, dawnGuardian:
+			if m.score < 1000 {
+				healer = max(healer, m.score)
+			}
+		}
+	}
+	if child >= 0 && healer >= moves[child].score {
+		moves[child].score = healer + 1
+	}
 }
 
 func dawnSummon(c *card, pos game.Position) game.ActionMessage {

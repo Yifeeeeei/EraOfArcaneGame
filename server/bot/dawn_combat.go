@@ -656,6 +656,7 @@ func (p *Policy) dawnDefend(s state, opts map[string]game.DecisionCard) Decision
 	decline := Decision{action("no_defend", nil), "破晓光保留防守资源，当前没有值得抵消的伤害或状态"}
 	d := newDawnPosition(s, opts)
 	risk := d.incomingThreat()
+	risk = p.coachDefend(s, opts, risk, 35)
 	// Even a small leech hit can repeatedly move the opposing hero out
 	// of lethal range. Stop the life gain while a return shot is ready.
 	if p.encounter == "" && s.Adventure.Node == "" && s.Spell != nil && s.Spell.Skill != nil &&

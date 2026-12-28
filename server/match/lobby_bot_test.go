@@ -21,7 +21,7 @@ func (j *lobbyBotJournal) Begin(_ string, _ game.MatchMode, seats []JournalSeat,
 	return "bot-match", nil
 }
 
-func (*lobbyBotJournal) Record(string, uint64, int, json.RawMessage, string, uint64, *game.GameEvent, *ReplayCheck) error {
+func (*lobbyBotJournal) Record(string, uint64, int, json.RawMessage, string, uint64, *game.GameEvent, *ReplayCheck, *game.MatchUsage) error {
 	return nil
 }
 
