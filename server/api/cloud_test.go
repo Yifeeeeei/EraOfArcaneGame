@@ -87,7 +87,7 @@ func TestCloudMatch(t *testing.T) {
 		t.Fatal(backup)
 	}
 	call("/api/test-room/create", "{}", first, 403)
-	joinAt := func(id, playerID string, cookie *http.Cookie, resume bool, slot int) *websocket.Conn {
+	joinAt := func(id, playerID string, cookie *http.Cookie, resume bool, slot int) (*websocket.Conn, string) {
 		t.Helper()
 		header := http.Header{"Origin": {base}, "Cookie": {cookie.String()}}
 		ws, _, err := websocket.DefaultDialer.Dial("ws://localhost:8080/ws?join=frame&room="+id, header)
@@ -104,22 +104,23 @@ func TestCloudMatch(t *testing.T) {
 			if msg["code"] != "seat_expired" {
 				t.Fatal(msg)
 			}
-			return ws
+			return ws, ""
 		}
 		if msg["type"] != "joined" || msg["data"].(map[string]any)["slot"] != float64(slot) {
 			t.Fatal(msg)
 		}
-		return ws
+		token, _ := msg["data"].(map[string]any)["tutorial_leave_token"].(string)
+		return ws, token
 	}
 	_, lesson := call("/api/tutorial/create", "{}", first, 200)
 	lessonID, player := lesson["room_id"].(string), lesson["player_id"].(string)
-	learner := joinAt(lessonID, player, first, false, 0)
+	learner, token := joinAt(lessonID, player, first, false, 0)
 	pr163ReadStateSync(t, learner)
 	_, me := call("/api/account/me", "", first, 200)
 	if len(me["matches"].([]any)) != 0 {
 		t.Fatal("tutorial leaked into account history")
 	}
-	body := fmt.Sprintf(`{"room_id":%q,"player_id":%q}`, lessonID, player)
+	body := fmt.Sprintf(`{"room_id":%q,"player_id":%q,"tutorial_leave_token":%q}`, lessonID, player, token)
 	call("/api/tutorial/leave", body, nil, 401)
 	call("/api/tutorial/leave", body, first, 200)
 	joinAt(lessonID, player, first, true, -1)
@@ -133,7 +134,8 @@ func TestCloudMatch(t *testing.T) {
 	id := room["room_id"].(string)
 	join := func(cookie *http.Cookie, resume bool, slot int) *websocket.Conn {
 		t.Helper()
-		return joinAt(id, "same_untrusted_id", cookie, resume, slot)
+		ws, _ := joinAt(id, "same_untrusted_id", cookie, resume, slot)
+		return ws
 	}
 	a, b := join(first, false, 0), join(second, false, 1)
 	sendAction(t, a, "room_ready", map[string]any{"ready": true})

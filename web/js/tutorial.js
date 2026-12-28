@@ -140,7 +140,7 @@
     ],
   };
   const component = {
-    props: { course: Object, busy: Boolean, defense: Object, error: String },
+    props: { course: Object, connected: Boolean, busy: Boolean, defense: Object, error: String },
     emits: ['continue', 'locate'],
     data: () => ({ page: 0, answer: null }),
     computed: {
@@ -160,11 +160,20 @@
       syncScene() {
         this.page = 0;
         this.answer = null;
-        if (this.course.reading && this.line && !this.$refs.scene?.open) this.$refs.scene?.showModal();
+        this.syncDialog();
+      },
+      syncDialog() {
+        const dialog = this.$refs.scene;
+        if (!dialog) return;
+        if (!this.connected) dialog.close();
+        else if (!dialog.open) dialog.showModal();
       },
     },
     mounted() { this.syncScene(); },
-    watch: { 'course.id': { handler: 'syncScene', flush: 'post' } },
+    watch: {
+      'course.id': { handler: 'syncScene', flush: 'post' },
+      connected: { handler: 'syncDialog', flush: 'post' },
+    },
     template: `<section id="tutorial-guide" data-inspect class="tutorial-guide" aria-label="教学指引">
       <dialog v-if="course.reading && line" ref="scene" class="tutorial-scene" aria-labelledby="scene-title" @cancel.prevent>
         <div class="tutorial-dialogue">

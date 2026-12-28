@@ -117,9 +117,9 @@ func TestCloudTutorialRefreshAndExplicitLeave(t *testing.T) {
 		}
 		return info["room_id"], info["player_id"]
 	}
-	leave := func(user, roomID, playerID string) {
+	leave := func(user, roomID, playerID, token string) {
 		t.Helper()
-		body, _ := json.Marshal(map[string]string{"room_id": roomID, "player_id": playerID})
+		body, _ := json.Marshal(map[string]string{"room_id": roomID, "player_id": playerID, "tutorial_leave_token": token})
 		req := httptest.NewRequest("POST", "/api/tutorial/leave", strings.NewReader(string(body)))
 		res := httptest.NewRecorder()
 		handler.ServeHTTP(res, asUser(req, user))
@@ -140,6 +140,7 @@ func TestCloudTutorialRefreshAndExplicitLeave(t *testing.T) {
 	roomID, playerID := create()
 	defer rm.RemoveRoom(roomID)
 	ws := join(roomID, playerID, false)
+	token := readMessage(t, ws)["data"].(map[string]any)["tutorial_leave_token"].(string)
 	state := readRoomEvent(t, ws, "state_sync", nil)
 	if state["tutorial"].(map[string]any)["index"] != float64(0) || rm.GetRoom(roomID).RoomInfo()["match_id"] != nil {
 		t.Fatal("tutorial should open at step zero without a match ID")
@@ -151,14 +152,28 @@ func TestCloudTutorialRefreshAndExplicitLeave(t *testing.T) {
 		return view["tutorial"].(map[string]any)["index"] == float64(1)
 	})
 	ws.Close()
-	leave("someone-else", roomID, playerID)
-	leave("student", roomID, playerID+"-old")
+	leave("someone-else", roomID, playerID, token)
+	leave("student", roomID, playerID+"-old", token)
 	resumed := join(roomID, playerID, true)
-	if readRoomEvent(t, resumed, "state_sync", nil)["tutorial"].(map[string]any)["index"] != float64(1) {
+	current := readMessage(t, resumed)["data"].(map[string]any)["tutorial_leave_token"].(string)
+	if current == "" || current == token {
+		t.Fatal("reconnecting must rotate the tutorial leave token")
+	}
+	step := readRoomEvent(t, resumed, "state_sync", nil)
+	if step["tutorial"].(map[string]any)["index"] != float64(1) {
 		t.Fatal("refresh did not resume the in-memory lesson")
 	}
-	leave("student", roomID, playerID)
-	leave("student", roomID, playerID)
+	// A request from the displaced tab can arrive after the new socket joined.
+	leave("student", roomID, playerID, token)
+	leave("student", roomID, playerID, "")
+	if err := resumed.WriteJSON(map[string]any{"action": "tutorial_continue", "request_id": "next2", "expected_revision": step["revision"]}); err != nil {
+		t.Fatal(err)
+	}
+	readRoomEvent(t, resumed, "state_sync", func(view map[string]any) bool {
+		return view["tutorial"].(map[string]any)["index"] == float64(2)
+	})
+	leave("student", roomID, playerID, current)
+	leave("student", roomID, playerID, current)
 	if rm.GetRoom(roomID) != nil || readMessage(t, join(roomID, playerID, true))["code"] != "seat_expired" {
 		t.Fatal("explicit exit left a resumable seat")
 	}
@@ -166,7 +181,7 @@ func TestCloudTutorialRefreshAndExplicitLeave(t *testing.T) {
 	defer rm.RemoveRoom(next)
 	// A delayed leave or reconnect from a previous lesson must not affect
 	// a different attempt that happens to receive the same four-digit number.
-	leave("student", next, playerID)
+	leave("student", next, playerID, current)
 	if readRoomEvent(t, join(next, nextID, false), "state_sync", nil)["tutorial"].(map[string]any)["index"] != float64(0) {
 		t.Fatal("a new attempt did not start from the beginning")
 	}
@@ -175,7 +190,7 @@ func TestCloudTutorialRefreshAndExplicitLeave(t *testing.T) {
 	}
 	ordinary := rm.CreateRoom()
 	defer rm.RemoveRoom(ordinary.ID)
-	leave("student", ordinary.ID, playerID)
+	leave("student", ordinary.ID, playerID, current)
 	if rm.GetRoom(ordinary.ID) != ordinary {
 		t.Fatal("tutorial exit removed an ordinary room")
 	}

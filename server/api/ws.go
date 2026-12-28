@@ -401,16 +401,17 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 		}()
 
 		// Notify about joining
-		if err := wsc.writeHandshake(map[string]any{
-			"type": "joined",
-			"data": map[string]any{
-				"room_id":     roomID,
-				"slot":        slot,
-				"role":        join.Role,
-				"room":        room.RoomInfo(),
-				"reconnected": isReconnect,
-			},
-		}); err != nil {
+		joined := map[string]any{
+			"room_id":     roomID,
+			"slot":        slot,
+			"role":        join.Role,
+			"room":        room.RoomInfo(),
+			"reconnected": isReconnect,
+		}
+		if seat.TutorialLeaveToken != "" {
+			joined["tutorial_leave_token"] = seat.TutorialLeaveToken
+		}
+		if err := wsc.writeHandshake(map[string]any{"type": "joined", "data": joined}); err != nil {
 			wsc.recordFailure("join", err)
 			return
 		}

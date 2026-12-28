@@ -102,7 +102,7 @@
                 <div v-if="replayMode" class="scene-actions"><a :href="homeURL" class="btn">返回战斗记录</a></div>
                 <div v-else class="scene-actions">
                     <button v-if="gameState" data-reconnect class="btn btn-primary" @click="reloadMatch">重连并同步</button>
-                    <button v-if="tutorial && connectionStatus !== '此席位已在其他页面连接'" class="btn" @click="returnToLobby" :disabled="openingLesson">退出教程</button>
+                    <button v-if="tutorial && !tutorialSeatTaken" class="btn" @click="returnToLobby" :disabled="openingLesson">退出教程</button>
                     <a v-else :href="homeURL" class="btn">{{ riverSeat ? '返回旅程' : '返回大厅' }}</a>
                 </div>
                 <p v-if="gameState" class="connection-footnote">重连后请确认上一步是否生效。</p>
@@ -754,7 +754,7 @@
 
                     <!-- Divider -->
                     <div class="battlefield-divider vfx-moon-anchor">
-                        <tutorial-guide v-if="tutorial && gameState.phase !== 'game_over'" :course="tutorial" :defense="tutorialDefenseHint" :busy="actionBusy || openingLesson" :error="lessonError" @continue="continueTutorial" @locate="locateTutorial"></tutorial-guide>
+                        <tutorial-guide v-if="tutorial && gameState.phase !== 'game_over'" :course="tutorial" :connected="connected" :defense="tutorialDefenseHint" :busy="actionBusy || openingLesson" :error="lessonError" @continue="continueTutorial" @locate="locateTutorial"></tutorial-guide>
                         <span v-else-if="adventure?.next" class="journey-tools">
                             <span class="journey-turn">{{ gameState.turn_number }} · {{ isMyTurn ? '你的回合' : '对手回合' }}</span>
                             <button type="button" class="journey-forecast" @click="$refs.riverNotes.showModal()"

@@ -13,6 +13,7 @@ import (
 type tutorialSeat struct {
 	owner, lesson string
 	deck          *model.Deck
+	leaveToken    string // unique to the last connection, even after disconnect
 }
 
 // TutorialPlayerPrefix also identifies seats written by older cloud builds.
@@ -47,7 +48,7 @@ func (r *Room) IsTutorial() bool {
 
 // CloseTutorial discards only the requesting learner's session. Disconnects
 // alone keep it alive for refresh. A delayed request may see a reused number.
-func (rm *RoomManager) CloseTutorial(id, playerID, account string) {
+func (rm *RoomManager) CloseTutorial(id, playerID, account, leaveToken string) {
 	room := rm.GetRoom(id)
 	if room == nil {
 		return
@@ -55,7 +56,8 @@ func (rm *RoomManager) CloseTutorial(id, playerID, account string) {
 	room.seatMu.Lock()
 	defer room.seatMu.Unlock()
 	room.mu.Lock()
-	owned := room.tutorial != nil && room.tutorial.owner == playerID && room.owner == account
+	owned := room.tutorial != nil && room.tutorial.owner == playerID && room.owner == account &&
+		leaveToken != "" && room.tutorial.leaveToken == leaveToken
 	room.mu.Unlock()
 	if owned {
 		rm.removeRoom(room)

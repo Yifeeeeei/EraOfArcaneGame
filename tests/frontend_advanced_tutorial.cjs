@@ -14,8 +14,9 @@ fs.mkdirSync(out, { recursive: true });
 
 (async () => {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.ARCANE_CHROME || undefined });
-  const page = await browser.newPage({ viewport: mobile ? { width: 390, height: 844 } : { width: 1920, height: 1080 },
+  const context = await browser.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1920, height: 1080 },
     isMobile: mobile, hasTouch: mobile, ignoreHTTPSErrors: true });
+  const page = await context.newPage();
   page.setDefaultTimeout(12000);
   const errors = [];
   page.on('pageerror', err => errors.push(err.message));
@@ -37,7 +38,7 @@ fs.mkdirSync(out, { recursive: true });
     return page.screenshot({path: path.join(out, (mobile ? 'advanced-mobile-' : 'advanced-') + name + '.png')});
   }
   const byID = id => `[data-instance-id="${id}"]`;
-  const waitLesson = (id, index) => page.waitForFunction(([id, index]) => {
+  const waitLesson = (id, index, tab = page) => tab.waitForFunction(([id, index]) => {
     const lesson = window.__arcaneDebug?.gameState.value?.tutorial;
     return lesson?.lesson_id === id && lesson.index === index;
   }, [id, index]);
@@ -257,10 +258,71 @@ fs.mkdirSync(out, { recursive: true });
       seen.add('reset');
     }
   }
+  async function checkSceneReconnect() {
+    const scene = page.locator('.tutorial-scene[open]');
+    const line = scene.locator('.tutorial-script [aria-live] p');
+    const first = await line.innerText();
+    await scene.locator('[data-story-next]').click();
+    const second = await line.innerText();
+    assert.notEqual(first, second);
+    // A normal close suppresses automatic retries. The native story dialog
+    // must yield to both controls, then reopen at the original line.
+    await page.evaluate(() => window.__lessonSocket.close(1000));
+    const overlay = page.locator('.connection-overlay');
+    await overlay.getByRole('button', {name:'退出教程'}).click();
+    await page.getByRole('button', {name:'继续练习'}).click();
+    await Promise.all([page.waitForEvent('websocket'), overlay.locator('[data-reconnect]').click()]);
+    await overlay.waitFor({state:'hidden'});
+    assert.equal(await line.innerText(), second);
+  }
+  async function checkSeatTakeover() {
+    await page.locator('[data-tutorial-continue]').click();
+    await waitLesson('fire-wind', 1);
+    const replacement = await context.newPage();
+    replacement.setDefaultTimeout(12000);
+    replacement.on('pageerror', err => errors.push(err.message));
+    const leaves = [];
+    const record = req => {
+      if (req.method() === 'POST' && req.url().endsWith('/api/tutorial/leave')) leaves.push(req.url());
+    };
+    page.on('request', record);
+    try {
+      await page.getByRole('button', {name:'退出教程'}).click();
+      const staleLeave = await page.locator('[data-leave]').elementHandle();
+      // Duplicate this tab's private entry once, without sharing it in the URL.
+      await replacement.addInitScript(({url, fields, state}) => {
+        if (location.href !== url) return;
+        for (const [key, value] of fields) sessionStorage.setItem(key, value);
+        history.replaceState(state, '');
+      }, await page.evaluate(() => ({url:location.href, fields:Object.entries(sessionStorage), state:history.state})));
+      await replacement.goto(page.url());
+      await waitLesson('fire-wind', 1, replacement);
+      const overlay = page.locator('.connection-overlay');
+      await overlay.getByText('此席位已在其他页面连接').waitFor();
+      await page.locator('[data-leave]').waitFor({state:'detached'});
+      // Even an event queued on the old, detached button must be harmless.
+      await staleLeave.evaluate(button => button.click());
+      await overlay.getByRole('link', {name:'返回大厅'}).click();
+      await page.locator('[data-mode=tutorial]').waitFor();
+      await replacement.locator('[data-tutorial-continue]').click();
+      await waitLesson('fire-wind', 2, replacement);
+      assert.deepEqual(leaves, [], 'displaced tab tried to end the active lesson');
+      await replacement.getByRole('button', {name:'退出教程'}).click();
+      await replacement.locator('[data-leave]').click();
+      await replacement.locator('[data-mode=tutorial]').waitFor();
+    } finally {
+      page.off('request', record);
+      await replacement.close();
+    }
+    await page.locator('[data-mode=tutorial]').click();
+    await page.locator('[data-tutorial-lesson="fire-wind"]').click();
+    await page.locator('[data-tutorial-start]').click();
+  }
   async function checkTutorialExit() {
     const id = 'fire-wind';
     const waitForLeave = () => page.waitForResponse(r => r.url().endsWith('/api/tutorial/leave') && r.request().method() === 'POST');
     await waitLesson(id, 0);
+    await checkSceneReconnect();
     await page.locator('[data-tutorial-continue]').click();
     await waitLesson(id, 1);
     const entry = page.url();
@@ -289,6 +351,7 @@ fs.mkdirSync(out, { recursive: true });
     await page.getByRole('button', {name:'从头开始'}).click();
     assert((await restarting).ok());
     await waitLesson(id, 0);
+    await checkSeatTakeover();
   }
   async function play(id) {
     await waitLesson(id, 0);
@@ -357,6 +420,14 @@ fs.mkdirSync(out, { recursive: true });
     if (!dawnOnly) {
       await page.locator('[data-tutorial-lesson="fire-wind"]').click();
       await shot('catalog');
+      await page.evaluate(() => sessionStorage.setItem('testFirstLessonSocket', '1'));
+      await page.addInitScript(() => {
+        if (!sessionStorage.getItem('testFirstLessonSocket')) return;
+        sessionStorage.removeItem('testFirstLessonSocket');
+        window.WebSocket = class extends WebSocket {
+          constructor(...args) { super(...args); window.__lessonSocket = this; }
+        };
+      });
       await page.locator('[data-tutorial-start]').click();
       await checkTutorialExit();
       for (const id of ['fire-wind', 'fire-union', 'fire-night']) {
