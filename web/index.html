@@ -28,7 +28,7 @@
         <nav class="site-nav">
           <a href="/" class="active">大厅</a><a href="/decks.html">卡组与图鉴</a
           ><a href="/replays.html">战斗记录</a><a v-if="cloud" href="/stats.html">环境统计</a><a href="https://yifeeeeei.github.io/EraOfArcane/world/" target="_blank" rel="noopener">设定集 ↗</a><a v-if="!cloud" href="/card-test.html">测试台</a
-          ><button v-if="account" class="btn" @click="logout">{{ account }} · 退出</button
+          ><button v-if="account" class="btn lobby-account" @click="logout"><span>{{ account }}</span> · 退出</button
           ><button
             class="btn icon-btn"
             data-open-settings
@@ -73,14 +73,26 @@
           </button>
         </nav>
       </main>
-      <main v-else class="lobby-layout" :class="{'lobby-layout--tutorial':mode==='tutorial','lobby-layout--rooms':mode==='multiplayer'}">
-        <section class="lobby-welcome">
+      <main v-else class="lobby-layout" :class="{'lobby-layout--tutorial':mode==='tutorial','lobby-layout--rooms':mode==='multiplayer','solo-layout':mode==='solo','solo-prepare':mode==='solo' && !choosingOpponent}">
+        <section v-if="!choosingOpponent" class="lobby-welcome">
           <button class="mode-back" @click="openMode('')">← 返回大厅</button>
-          <div class="eyebrow">ERA OF ARCANE</div>
-          <h1>{{ modeTitle }}</h1>
-          <div class="welcome-rule"></div>
-          <p class="release-label">{{ mode === 'tutorial' ? '仅使用基础包' : '基础包 · 王权纷争' }}</p>
-          <div v-if="mode!=='tutorial'" class="entry-surface surface">
+          <header v-if="mode==='solo'" class="solo-heading">
+            <div><span class="eyebrow">单人模式　/　01</span><h1>准备出战</h1></div>
+            <span class="solo-steps"><b>选择卡组</b><i></i>选择对手</span>
+          </header>
+          <template v-else>
+            <div class="eyebrow">ERA OF ARCANE</div>
+            <h1>{{ modeTitle }}</h1>
+            <div class="welcome-rule"></div>
+            <p class="release-label">{{ mode === 'tutorial' ? '仅使用基础包' : '基础包 · 王权纷争' }}</p>
+          </template>
+          <div v-if="mode!=='tutorial'" class="surface" :class="{'solo-preparation':mode==='solo'}">
+            <div v-if="mode==='solo'" class="solo-banner">
+              <img v-if="selectedHero" :key="selectedHero.number" v-bind="artAttrs(selectedHero)" @error="imageError" alt="">
+              <img v-else src="assets/hall/4211003.webp" alt="">
+              <span v-if="selectedHero">{{ selectedHero.name }}</span>
+            </div>
+            <div class="entry-surface">
             <div v-if="savedMatches.length" class="saved-matches">
               <div class="section-title"><h2>继续对局</h2></div>
               <div v-for="seat in savedMatches" :key="seat.room+seat.player_id" class="saved-match">
@@ -124,7 +136,7 @@
                 @click="deckExpanded=!deckExpanded"
                 :aria-expanded="deckExpanded"
               >
-                <div class="deck-hero-art card-art">
+                <div v-if="mode!=='solo'" class="deck-hero-art card-art">
                   <img
                     v-bind="artAttrs(selectedHero)"
                     @error="imageError"
@@ -132,8 +144,8 @@
                   />
                 </div>
                 <div>
-                  <strong>{{ selectedDeck.name }}</strong
-                  ><span>{{ selectedHero?.name || '未选人物' }}</span
+                  <strong>{{ mode==='solo' ? '查看卡组' : selectedDeck.name }}</strong
+                  ><span v-if="mode!=='solo'">{{ selectedHero?.name || '未选人物' }}</span
                   ><small>{{ selectedCounts }}</small>
                 </div>
                 <span>⌄</span>
@@ -199,6 +211,10 @@
             >
               {{ busy?'正在准备…':'创建对局' }}
             </button>
+            <button v-else class="btn btn-primary enter-match" data-solo-next @click="nextSoloStep" :disabled="busy || !selectedDeck">
+              {{ busy ? '正在准备…' : '选择对手　→' }}
+            </button>
+            </div>
           </div>
           <section v-else class="tutorial-entry surface" data-tutorial-menu>
             <div class="lesson-list">
@@ -313,22 +329,50 @@
             ><a href="/card-test.html">卡牌测试台 ↗</a>
           </footer>
         </section>
-        <section v-if="mode==='solo'" class="solo-browser surface" data-solo-menu>
-          <h2><label for="solo-opponent">选择 AI 对手</label></h2>
-          <p v-if="botStatus" role="status" class="muted">{{ botStatus }}</p>
-          <select v-show="soloOpponents.length" id="solo-opponent" class="input-field" v-model="selectedSoloId" :disabled="busy">
-            <option v-if="!selectedSoloOpponent" disabled :value="selectedSoloId">原对手已下线，请重新选择</option>
-            <option v-for="opponent in soloOpponents" :key="opponent.id" :value="opponent.id">{{ opponent.name }}</option>
-          </select>
-          <div v-if="selectedSoloHero" :key="selectedSoloId" class="solo-opponent-cover">
-            <img v-bind="artAttrs(selectedSoloHero)" @error="imageError" :alt="selectedSoloHero.name">
+        <section v-if="mode==='solo' && choosingOpponent" class="solo-browser" data-solo-menu>
+          <button class="mode-back" @click="backToDeck" :disabled="busy">← 返回选择卡组</button>
+          <header class="solo-heading">
+            <div><span class="eyebrow">单人模式　/　02</span><h1>选择对手</h1></div>
+            <span v-if="soloOpponents.length" class="solo-progress" role="status">{{ winStatus || '已战胜　'+soloWins.length+' / '+soloOpponents.length }}</span>
+          </header>
+          <div v-if="botStatus" class="solo-status surface" role="status">
+            <p>{{ botStatus }}</p>
+            <div v-if="error" class="notice-error" role="alert">{{ error }}</div>
+            <button type="button" class="btn" @click="loadBots">刷新列表</button>
           </div>
-          <p class="solo-description" aria-live="polite">
-            {{ selectedSoloOpponent?.description }}
-            <span v-if="selectedSoloOpponent?.enhancement" class="solo-enhancement">{{ selectedSoloOpponent.enhancement }}</span>
-          </p>
-          <p v-if="!selectedDeck" class="muted solo-caption">请先选择出战卡组。</p>
-          <button class="btn btn-primary enter-match" @click="createRoom(true)" :disabled="busy || !selectedDeck || !selectedSoloOpponent" data-solo-start>{{ busy ? '正在准备…' : '开始单人对局' }}</button>
+          <div v-else class="solo-stage">
+            <div class="solo-roster" role="group" aria-label="AI 对手">
+              <button v-for="opponent in soloOpponents" :key="opponent.id" class="solo-rival"
+                :data-solo-id="opponent.id" :aria-pressed="opponent.id===selectedSoloId" :title="opponent.name"
+                :disabled="busy" @click="selectedSoloId=opponent.id;error=''">
+                <img v-if="cards[opponent.heroNumber]" v-bind="artAttrs(cards[opponent.heroNumber])" alt="" @error="imageError">
+                <span v-if="soloWins.includes(opponent.id)" class="solo-won">✓ 已战胜</span>
+                <span class="solo-rival-label">
+                  <strong><span>{{ opponent.name.split(' · ')[0] }}</span><em v-if="opponent.enhancement">强化</em></strong>
+                  <span v-if="opponent.stars" class="preconstructed-rating" role="img" :aria-label="'卡组强度 '+opponent.stars+' 星'">
+                    <i v-for="n in 5" :key="n" :class="{lit:n<=opponent.stars}"></i>
+                  </span>
+                </span>
+              </button>
+            </div>
+            <article class="solo-focus surface" aria-live="polite">
+              <div v-if="selectedSoloOpponent" class="solo-opponent-cover">
+                <img v-if="selectedSoloHero" :key="selectedSoloId" v-bind="artAttrs(selectedSoloHero)" @error="imageError" alt="">
+                <div><small v-if="selectedSoloOpponent.title">{{ selectedSoloOpponent.title }}</small>
+                  <h2>{{ selectedSoloOpponent.name.replace('（强化）','') }}</h2></div>
+              </div>
+              <p v-if="selectedSoloOpponent" class="solo-description">
+                {{ selectedSoloOpponent.description }}
+                <span v-if="selectedSoloOpponent.enhancement" class="solo-enhancement">强化 · {{ selectedSoloOpponent.enhancement }}</span>
+              </p>
+              <p v-else-if="!error" class="solo-description">原对手已下线，请重新选择。</p>
+              <footer>
+                <span class="solo-loadout">{{ playerName }}　·　{{ selectedDeck?.name || '请重新选择卡组' }}</span>
+                <div v-if="error" class="notice-error" role="alert">{{ error }}</div>
+                <button class="btn btn-primary enter-match" @click="createRoom(true)" :disabled="busy || !selectedDeck || !selectedSoloOpponent" data-solo-start>{{ busy ? '正在准备…' : '开始挑战' }}</button>
+              </footer>
+            </article>
+          </div>
         </section>
       </main>
       <preconstructed-picker

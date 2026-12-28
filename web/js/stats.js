@@ -125,7 +125,7 @@
           const summary = [opts.mode, sides[opts.side], +opts.days ? "近 " + opts.days + " 天" : "全部时间"];
           if (opts.version) summary.push(label(opts.version, "version"));
           if (opts.order) summary.push(label(opts.order, "initiative"));
-          if (opts.source) summary.push(opts.source === "external" ? "外部 Agent（自报）" : "内置 AI");
+          if (opts.source) summary.push(opts.source === "external" ? "外部 Agent（自报）" : "服务器 AI");
           if (opts.profile)
             summary.push(
               opts.source === "external" ? opts.profile.toLowerCase() : report.value.profiles[opts.profile],

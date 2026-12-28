@@ -11,6 +11,7 @@
         return Object.hasOwn(modeNames, params.get('mode')) ? params.get('mode') : params.has('room') ? 'multiplayer' : '';
       }
       const mode = ref(modeFromURL());
+      const choosingOpponent = ref(false);
       const savedMatches = ref([]);
       const cloud = ref(false), account = ref("");
       async function loadAccount() {
@@ -45,8 +46,12 @@
       const lesson = computed(() => lessons[lessonIndex.value]);
       function onPageShow(event) {
         if (!event.persisted) return;
-        if (cloud.value) loadAccount();
-        else savedMatches.value = ArcaneMatchSessions.list();
+        if (mode.value === "solo") loadBots();
+        if (cloud.value) loadAccount().then(refreshWins);
+        else {
+          savedMatches.value = ArcaneMatchSessions.list();
+          refreshWins();
+        }
         refreshLessons();
       }
       function refreshLessons() {
@@ -65,12 +70,18 @@
         if (next) url.searchParams.set('mode', next);
         else { url.searchParams.delete('mode'); url.searchParams.delete('room'); }
         history.pushState(null, '', url);
+        choosingOpponent.value = false;
         mode.value = next;
         window.ArcaneAudio?.play(next ? 'draw' : 'discard', { volume: 0.65 });
         error.value = '';
         window.scrollTo(0, 0);
       }
-      function onPopState() { mode.value = modeFromURL(); error.value = ''; }
+      function onPopState() {
+        mode.value = modeFromURL();
+        choosingOpponent.value = mode.value === 'solo' && !!history.state?.opponents &&
+          !!selectedDeck.value && !!playerName.value;
+        error.value = '';
+      }
       const soloOpponents = ref([]);
       const selectedSoloId = ref("");
       const botStatus = ref("正在读取 AI 列表…");
@@ -79,14 +90,53 @@
         if (loadingBots) return;
         loadingBots = true;
         try {
-          const profiles = await arcaneBotProfiles();
+          const profiles = await ArcaneBotGuide.profiles();
           soloOpponents.value = profiles;
           if (!selectedSoloId.value) selectedSoloId.value = profiles[0]?.id || "";
-          botStatus.value = profiles.length ? "" : "服务器暂未启用可用的 AI 对手。";
+          botStatus.value = profiles.length ? "" : "服务器暂无可用的 AI 对手。";
         } catch {
           botStatus.value = "无法读取 AI 对手，稍后自动重试。";
           soloOpponents.value = [];
         } finally { loadingBots = false; }
+      }
+      const soloWins = ref([]);
+      const winStatus = ref("");
+      let winRequest = 0;
+      async function refreshWins() {
+        const token = ++winRequest;
+        if (!choosingOpponent.value || !soloOpponents.value.length) return;
+        soloWins.value = [];
+        winStatus.value = "读取战绩中…";
+        try {
+          const ids = cloud.value
+            ? (await UI.request("/api/account/solo-wins")).wins
+            : ArcaneBotGuide.localWins(playerName.value, soloOpponents.value);
+          if (token !== winRequest) return;
+          soloWins.value = soloOpponents.value.filter(p => ids.includes(p.id)).map(p => p.id);
+          winStatus.value = "";
+        } catch {
+          if (token === winRequest) winStatus.value = "战绩暂不可用";
+        }
+      }
+      // A normal polling tick should not clear badges or requery the account.
+      const rosterKey = computed(() => soloOpponents.value.map(p => p.id).join("|"));
+      watch([choosingOpponent, cloud, rosterKey], refreshWins);
+      async function nextSoloStep() {
+        if (busy.value || mode.value !== "solo") return;
+        error.value = "";
+        busy.value = true;
+        try {
+          if (!await validate() || mode.value !== "solo") return;
+          history.pushState({opponents:true}, "", location.href);
+          choosingOpponent.value = true;
+          window.ArcaneAudio?.play("draw", {volume:0.65});
+          window.scrollTo(0, 0);
+          Vue.nextTick(() => document.querySelector(".solo-rival[aria-pressed=true]")?.focus({preventScroll:true}));
+        } catch (e) { error.value = e.message; }
+        finally { busy.value = false; }
+      }
+      function backToDeck() {
+        if (!busy.value) history.back();
       }
       const roomMode = ref("1v1");
       const customRoom = ref("");
@@ -225,7 +275,7 @@
       async function validate(limit) {
         if (!playerName.value.trim()) {
           error.value = "请输入玩家名称";
-          document.querySelector("#player-name").focus();
+          document.querySelector("#player-name")?.focus();
           return false;
         }
         if (!selectedDeck.value) {
@@ -286,6 +336,7 @@
             return;
           }
           if (!(await validate(solo ? "" : version.value))) return;
+          if (solo && !choosingOpponent.value) return;
           if (solo && selectedSoloOpponent.value?.id !== opponentID) {
             error.value = "所选 AI 已不可用，请重新选择对手。";
             return;
@@ -301,7 +352,12 @@
           joinRoomID.value = room.room_id;
           enter();
         } catch (e) {
-          error.value = e.message;
+          if (solo && e.message === "unknown AI profile") {
+            error.value = "所选 AI 已不可用，请重新选择对手。";
+            loadBots();
+          } else {
+            error.value = e.message;
+          }
         } finally {
           busy.value = false;
         }
@@ -335,6 +391,7 @@
       }
       function onStorage(e) {
         if (!cloud.value && e.key === ArcaneMatchSessions.KEY) savedMatches.value = ArcaneMatchSessions.list();
+        if (!cloud.value && e.key?.startsWith("eraofarcane.solo.win.")) refreshWins();
         if (e.key === DS.KEY) {
           try {
             store = DS.load();
@@ -346,7 +403,9 @@
         }
       }
       onMounted(async () => {
+        window.addEventListener('popstate', onPopState);
         await loadAccount();
+        if (history.state?.opponents) onPopState();
         if (mode.value === "solo") loadBots();
         window.addEventListener('pageshow', onPageShow);
         if (mode.value === 'multiplayer') { loadOptions(); refreshRooms(); }
@@ -356,7 +415,6 @@
         }, 10000);
         document.addEventListener("keydown", onKey);
         window.addEventListener("storage", onStorage);
-        window.addEventListener('popstate', onPopState);
         try {
           cards.value = await UI.request("/api/cards");
         } catch (e) {
@@ -388,7 +446,8 @@
         decks,
         selectedId,
         selectedDeck,
-        soloOpponents, botStatus,
+        soloOpponents, botStatus, loadBots,
+        soloWins, winStatus, choosingOpponent, nextSoloStep, backToDeck,
         selectedSoloId,
         roomMode, customRoom, options, version, versionsIncluded, turnSeconds, disconnectSeconds,
         optionsError, loadOptions, selectedRoom, roomRules: ArcaneRoomUI.rules,

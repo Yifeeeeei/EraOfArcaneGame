@@ -43,11 +43,14 @@ type Manifest struct {
 	Capabilities []Capability
 }
 type Listing struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Hero        string `json:"heroNumber"`
-	Description string `json:"description"`
-	Enhancement string `json:"enhancement,omitempty"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Hero         string `json:"heroNumber"`
+	Description  string `json:"description"`
+	Enhancement  string `json:"enhancement,omitempty"`
+	Recipe       string `json:"recipe,omitempty"`
+	Title        string `json:"title,omitempty"`
+	SupportsBase bool   `json:"supportsBase"`
 }
 type Profile struct {
 	Listing
@@ -162,7 +165,7 @@ func discover(ctx context.Context, s Service, balance string) ([]Profile, error)
 	var out []Profile
 	seen := map[string]bool{}
 	for _, o := range rows {
-		if !slug.MatchString(o.ID) || seen[o.ID] || strings.TrimSpace(o.Name) == "" || len(o.Name) > 120 || len(o.Description)+len(o.Enhancement) > 2048 || len(o.Code) > 4096 || len(o.Revision) > 128 {
+		if !slug.MatchString(o.ID) || seen[o.ID] || strings.TrimSpace(o.Name) == "" || len(o.Name) > 120 || len(o.Description)+len(o.Enhancement) > 2048 || len(o.Code) > 4096 || len(o.Revision) > 128 || len(o.Recipe) > 256 || len(o.Title) > 192 {
 			continue
 		}
 		d, e := model.ParseDeckCode(o.Code)
@@ -170,6 +173,9 @@ func discover(ctx context.Context, s Service, balance string) ([]Profile, error)
 			continue
 		}
 		seen[o.ID] = true
+		// The host checks every zone, including extra cards. Plugins cannot
+		// declare a Royal Conflict deck eligible for base-only rooms.
+		o.SupportsBase = d.Validate(cards.BaseCardDB) == nil
 		p := Profile{o.Listing, o.Code, o.Revision, s, o.ID}
 		if s.ID != "official-ai" {
 			p.ID = s.ID + "/" + o.ID

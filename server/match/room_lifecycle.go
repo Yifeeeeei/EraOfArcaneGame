@@ -36,11 +36,12 @@ func (rm *RoomManager) Drain(ctx context.Context) {
 // This also covers never-joined rooms and paused solo/tutorial matches.
 const roomIdleTimeout = 24 * time.Hour
 
-// A host can reuse a chosen number shortly after everyone leaves the lobby.
-// Keep a short grace period for navigation, refresh and seat changes.
-const customLobbyIdleTimeout = 30 * time.Second
-
 const (
+	// Leave time to refresh a lobby. Once playing, allow more than the
+	// longest disconnect grace period (5 minutes) before interrupting it.
+	emptyLobbyTimeout = 30 * time.Second
+	emptyMatchTimeout = 10 * time.Minute
+
 	cloudLobbyTimeout  = 15 * time.Minute
 	cloudMatchTimeout  = 30 * time.Minute
 	cloudResultTimeout = 5 * time.Minute
@@ -58,15 +59,25 @@ func (r *Room) refreshDeadlineLocked() {
 	} else if r.IsStarted {
 		timeout = cloudMatchTimeout
 	}
-	if r.idleTimer != nil {
-		r.idleTimer.Stop()
+	r.resetExpiryLocked(&r.activityTimer, timeout)
+}
+
+// Either clock can retire a room. Serialize expiry with joins and journal
+// writes, and ignore any callback invalidated while waiting for the locks.
+func (r *Room) resetExpiryLocked(clock **time.Timer, timeout time.Duration) {
+	if *clock != nil {
+		(*clock).Stop()
+		*clock = nil
+	}
+	if timeout == 0 {
+		return
 	}
 	var timer *time.Timer
 	timer = time.AfterFunc(timeout, func() {
 		r.seatMu.Lock()
 		defer r.seatMu.Unlock()
 		r.mu.Lock()
-		if r.closed || r.idleTimer != timer {
+		if r.closed || *clock != timer {
 			r.mu.Unlock()
 			return
 		}
@@ -74,7 +85,7 @@ func (r *Room) refreshDeadlineLocked() {
 		r.mu.Unlock()
 		r.manager.removeRoom(r)
 	})
-	r.idleTimer = timer
+	*clock = timer
 }
 
 // The socket writer is the sole receiver. A normal close is the zero value,
@@ -107,44 +118,30 @@ func finishConnection(done *chan ConnectionEnd, reason ConnectionEnd) {
 
 // Call with r.mu held. Reconnecting invalidates even an already-firing timer.
 func (r *Room) updateIdleTimerLocked() {
-	if r.journal != nil && !r.closed {
-		if r.idleTimer == nil {
-			r.refreshDeadlineLocked()
-		}
+	if r.closed || r.manager == nil {
+		r.resetExpiryLocked(&r.activityTimer, 0)
+		r.resetExpiryLocked(&r.idleTimer, 0)
 		return
 	}
-	// Spectators do not reserve a chosen number after the last human leaves
-	// before play. Neither initial navigation nor a live match uses this rule.
-	abandonedLobby := r.customNumber && r.hadHuman && !r.IsStarted && !r.isStarting
-	idle := r.manager != nil && !r.closed && !r.isFinished && (abandonedLobby || len(r.Spectators) == 0)
-	for _, p := range r.Players {
-		if p != nil && p.IsConnected && !p.IsBot {
-			idle = false
-		}
+	if r.journal != nil && r.activityTimer == nil {
+		r.refreshDeadlineLocked()
 	}
-	if !idle {
-		if r.idleTimer != nil {
-			r.idleTimer.Stop()
-			r.idleTimer = nil
-		}
+	if r.isFinished || r.hasHumanLocked() {
+		r.resetExpiryLocked(&r.idleTimer, 0)
 		return
 	}
-	if r.idleTimer == nil {
-		timeout := roomIdleTimeout
-		if abandonedLobby {
-			timeout = customLobbyIdleTimeout
+	if r.idleTimer != nil {
+		return // Spectator activity must not restart the timer.
+	}
+	if r.hadHuman && r.requiresReadyLocked() && !r.TestMode {
+		timeout := emptyLobbyTimeout
+		if r.IsStarted || r.isStarting {
+			timeout = emptyMatchTimeout
 		}
-		var timer *time.Timer
-		timer = time.AfterFunc(timeout, func() {
-			r.mu.Lock()
-			if r.idleTimer != timer {
-				r.mu.Unlock()
-				return
-			}
-			r.closed = true
-			r.mu.Unlock()
-			r.manager.removeRoom(r)
-		})
-		r.idleTimer = timer
+		r.resetExpiryLocked(&r.idleTimer, timeout)
+	} else if r.journal == nil {
+		// Keep the local resume window for practice, campaigns, lessons
+		// and the initial navigation from room creation to the first join.
+		r.resetExpiryLocked(&r.idleTimer, roomIdleTimeout)
 	}
 }

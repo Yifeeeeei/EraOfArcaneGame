@@ -10,14 +10,6 @@ const out = path.resolve('agent-data/frontend-solo');
 fs.mkdirSync(out, { recursive: true });
 const recipes = JSON.parse(fs.readFileSync('web/assets/preconstructed-decks.json', 'utf8'));
 const deck = recipes.decks.find(d => d.id === '王权纷争/快攻火').deckCode;
-const soloProfiles = {
-  'royal-fire-aggro-v1': { label: '快攻火', hero: '4111002' },
-  'royal-thunderlight-midrange-v1': { label: '雷光气', hero: '4311101' },
-  'royal-dawn-light-v1': { label: '破晓光', hero: '4511003' },
-  'royal-dream-water-v1': { label: '幻梦水', hero: '4211002', enhanced: '心海迷离' },
-  'royal-corrosion-earth-v1': { label: '腐蚀地', hero: '4411101', enhanced: '蔽天阵 血沙' },
-  'royal-red-moon-v1': { label: '红月暗', hero: '4611101', enhanced: '冷却减少 1' },
-};
 async function api(route, data) {
   const response = await fetch(base + route, data === undefined ? {} : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
@@ -135,15 +127,16 @@ async function waitOwnMain(page, allowFinished = false) {
   }
   throw Error('AI/human decision made no progress for 30s: ' + JSON.stringify(await state(page)));
 }
-async function solo(browser, profile = 'royal-fire-aggro-v1') {
-  const opponent = soloProfiles[profile];
+async function solo(browser, opponent, profiles) {
+  const profile = opponent.id;
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, ignoreHTTPSErrors: true });
   page.setDefaultTimeout(20000);
   await instrument(page);
-  await page.addInitScript(code => {
+  await page.addInitScript(({code, previous}) => {
     localStorage.setItem('eraofarcane.decks.v1', JSON.stringify({ version: 1, selectedId: 'review-fire', decks: [{ id: 'review-fire', name: '测试火预组', code }] }));
-    localStorage.setItem('playerName', '练习旅法师');
-  }, deck);
+    localStorage.setItem('eraofarcane.playerName', '练习旅法师');
+    localStorage.setItem('eraofarcane.solo.win.'+JSON.stringify(['练习旅法师',previous]), '1');
+  }, {code:deck, previous:profiles[0].id});
   await page.goto(base, { waitUntil: 'domcontentloaded' });
   await page.locator('[data-solo-open]').click();
   const name = page.locator('#player-name');
@@ -158,23 +151,41 @@ async function solo(browser, profile = 'royal-fire-aggro-v1') {
   });
   assert(await page.locator('.room-browser').count() === 0, 'single-player mode contains multiplayer rooms');
   assert(soloRequests === 0, 'opening single-player mode created a room');
-  const opponentMenu = page.locator('#solo-opponent');
-  for (const [id, { hero, enhanced }] of Object.entries(soloProfiles)) {
-    await opponentMenu.selectOption(id);
-    const selected = await opponentMenu.locator('option:checked').innerText();
-    assert(selected.includes('（强化）') === Boolean(enhanced), 'wrong enhancement label for ' + id);
-    if (enhanced) assert((await page.locator('.solo-description').innerText()).includes(enhanced), 'missing opponent rule for ' + id);
+  assert(await page.locator('.solo-rival').count() === 0, 'opponents on the deck selection page');
+  await page.locator('[data-solo-next]').click();
+  await page.locator('.solo-rival .solo-won').first().waitFor();
+  assert(await page.locator('.solo-rival').count() === profiles.length, 'incorrect roster size');
+  const rival = id => page.locator(`[data-solo-id="${id}"]`);
+  assert(await rival(profiles[0].id).locator('.solo-won').isVisible(), 'missing previous local victory');
+  for (const {id, name, heroNumber, enhancement, recipe, title} of profiles) {
+    const label = name.split(' · ')[0];
+    await rival(id).click();
+    const selected = await rival(id).innerText();
+    assert(selected.includes(label) && Boolean(await rival(id).locator('em').count()) === Boolean(enhancement), 'wrong label for ' + id);
+    const entry = recipes.decks.find(d => d.id === (recipe || (!id.includes('/') && '王权纷争/'+label)) && d.deckCode.startsWith(heroNumber+' '));
+    assert(await rival(id).locator('.lit').count() === (entry?.stars || 0), 'wrong strength for ' + id);
+    if (enhancement) assert((await page.locator('.solo-description').innerText()).includes(enhancement), 'missing opponent rule for ' + id);
+    if (title) assert((await page.locator('.solo-opponent-cover').innerText()).includes(title), 'missing opponent title');
     await page.waitForFunction(number => {
       const covers = document.querySelectorAll('.solo-opponent-cover img');
       return covers.length === 1 && covers[0].getAttribute('src').includes(`/${number}.`);
-    }, hero);
+    }, heroNumber);
   }
-  await opponentMenu.selectOption(profile);
-  assert((await opponentMenu.locator('option:checked').innerText()).includes(opponent.label), 'wrong selected AI');
+  await page.getByRole('button', {name:'← 返回选择卡组',exact:true}).click();
+  assert(await name.inputValue() === '练习旅法师', 'back lost the player name');
+  await name.fill('另一个玩家');
+  await page.locator('[data-solo-next]').click();
+  await page.locator('.solo-progress').waitFor();
+  assert(!await page.locator('.solo-won').count(), 'different player inherited local victories');
+  await page.goBack();
+  await name.fill('练习旅法师');
   await page.getByRole('button', {name:'← 返回大厅',exact:true}).click();
   assert(!(await page.locator('[data-solo-start]').isVisible()), 'AI setup is visible on the home menu');
   await page.locator('[data-solo-open]').focus();
   await page.keyboard.press('Enter');
+  await page.locator('[data-solo-next]').click();
+  await rival(profile).click();
+  assert(await rival(profile).getAttribute('aria-pressed') === 'true' && !soloRequests, 'rival selection created a match');
   await page.locator('[data-solo-start]').waitFor({ state: 'visible' });
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'AI selector overflows minimum lobby width');
   await page.screenshot({ path: path.join(out, 'solo-lobby.png') });
@@ -187,7 +198,7 @@ async function solo(browser, profile = 'royal-fire-aggro-v1') {
   let s = await state(page);
   const room = new URL(page.url()).searchParams.get('room');
   assert(!/[?&](player_id|deck_code|player_name)=/.test(page.url()), 'private seat fields in the page address');
-  assert(s.bot_opponent && s.opponent.hero.number === opponent.hero, 'wrong AI opponent');
+  assert(s.bot_opponent && s.local_bot_match && s.bot_profile === profile && s.opponent.hero.number === opponent.heroNumber, 'wrong AI opponent');
   assert(!s.opponent.hand && !s.opponent.skill_pool, 'hidden AI cards leaked');
   await page.screenshot({ path: path.join(out, 'solo-start.png') });
   await consume(page);
@@ -240,6 +251,36 @@ async function solo(browser, profile = 'royal-fire-aggro-v1') {
   await page.screenshot({ path: path.join(out, 'solo-result.png') });
   await page.close();
   console.log('PASS single player ' + profile + ': lobby, AI, mulligan, consume, learn, automatic defense, discard, reconnect, game over');
+  return room;
+}
+async function inviteOpponent(browser, profiles) {
+  const page = await browser.newPage({viewport:{width:1366,height:768}});
+  await instrument(page);
+  await page.addInitScript(code => {
+    localStorage.setItem('eraofarcane.decks.v1', JSON.stringify({version:1, selectedId:'fire', decks:[{id:'fire',name:'快攻火',code}]}));
+    localStorage.setItem('eraofarcane.playerName','房主');
+  }, deck);
+  await page.goto(base+'/?mode=multiplayer', {waitUntil:'domcontentloaded'});
+  const button = name => page.getByRole('button', {name, exact:true});
+  await button('创建对局').click();
+  await button('添加 AI').waitFor();
+  assert(!await button('移至此席').count(), '1v1 must not allow team seat changes');
+  const first = profiles.at(-2).id, second = profiles.at(-1).id;
+  for (const id of [first, second]) {
+    await button('添加 AI').click();
+    await page.locator('select[name=profile]').selectOption(id);
+    await button('添加').click();
+    await button('移除 AI').waitFor();
+    if (id === first) await button('移除 AI').click();
+  }
+  await button('准备').click();
+  await button('保留手牌').waitFor();
+  const s = await state(page);
+  assert(s.local_bot_match && s.bot_profile === second, 'wrong invited AI');
+  assert(!(await page.evaluate(() => window.__wireErrors)).length, 'AI invitation rejected');
+  const room = new URL(page.url()).searchParams.get('room');
+  await page.close();
+  console.log('PASS 1v1 invitation: add, remove, change opponent, ready');
   return room;
 }
 async function multiplayer(browser) {
@@ -592,48 +633,51 @@ async function scrollTapBatch(browser) {
   }
 }
 
-async function removedOpponent(browser) {
+async function removedOpponent(browser, profiles) {
   const page = await browser.newPage();
   let release;
   const pending = new Promise(resolve => { release = resolve; });
   try {
-    let creating = false, requests = 0;
-    const selected = 'royal-thunderlight-midrange-v1';
+    await instrument(page);
+    const selected = profiles[1].id;
+    let available = [], requests = 0;
     await page.addInitScript(code => {
       localStorage.setItem('eraofarcane.decks.v1', JSON.stringify({version:1, selectedId:'test', decks:[{id:'test', name:'测试', code}]}));
-      localStorage.setItem('playerName', '测试');
+      localStorage.setItem('eraofarcane.playerName', '测试');
     }, deck);
-    await page.route('**/api/bots', async route => {
-      const response = await route.fetch();
-      const profiles = await response.json();
-      await route.fulfill({ json: creating ? profiles.filter(p => p.id !== selected) : profiles });
-    });
-    await page.route('**/api/deck/validate', async route => {
-      creating = true;
-      await pending;
-      await route.continue();
-    });
+    await page.route('**/api/bots', route => route.fulfill({json:available}));
     await page.route('**/api/solo/create', route => { requests++; return route.abort(); });
     await page.goto(base, {waitUntil:'domcontentloaded'});
     await page.locator('[data-solo-open]').click();
-    await page.locator('#player-name').fill('测试');
-    await page.locator('#solo-opponent').selectOption(selected);
+    await page.locator('[data-solo-next]').click();
+    await page.getByText('服务器暂无可用的 AI 对手。', {exact:true}).waitFor();
+    assert(!await page.locator('[data-solo-start]').count(), 'no service but can start a match');
+    available = profiles;
+    await page.getByRole('button', {name:'刷新列表'}).click();
+    await page.locator(`[data-solo-id="${selected}"]`).click();
+    await page.route('**/api/deck/validate', async route => {
+      available = profiles.filter(p => p.id !== selected);
+      await pending;
+      await route.continue();
+    });
     await page.locator('[data-solo-start]').click();
-    await page.waitForFunction(() => document.querySelector('#solo-opponent option:checked')?.disabled);
+    await page.getByText('原对手已下线，请重新选择。', {exact:true}).waitFor();
     release();
     await page.getByText('所选 AI 已不可用，请重新选择对手。', {exact:true}).waitFor();
     assert(requests === 0, 'created a room with a different opponent');
     assert(await page.locator('[data-solo-start]').isDisabled(), 'unavailable AI still selectable');
-    console.log('PASS removed opponent during deck validation');
+    console.log('PASS no plugins, refresh, removed opponent during deck validation');
   } finally { release(); await page.close(); }
 }
 
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.ARCANE_CHROME ? { executablePath: process.env.ARCANE_CHROME } : {}) });
   try {
-    const rooms = [];
-    await removedOpponent(browser);
-    for (const profile of Object.keys(soloProfiles)) rooms.push(await solo(browser, profile));
+    const profiles = await api('/api/bots');
+    assert(profiles.length >= 2, 'start the official AI plugin before testing');
+    await removedOpponent(browser, profiles);
+    const rooms = [await inviteOpponent(browser, profiles)];
+    for (const opponent of profiles.filter(p => !p.id.includes('/'))) rooms.push(await solo(browser, opponent, profiles));
     rooms.push(await multiplayer(browser), await scrolls(browser), await scrollTapBatch(browser));
     assert(errors.length === 0, errors.join('\n'));
     fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify({ passed: true, rooms, page_errors: errors }, null, 2));

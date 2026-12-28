@@ -83,6 +83,7 @@ func OpenCloud(ctx context.Context, dsn, origin string) (*Cloud, error) {
  match_id uuid REFERENCES matches, slot int, username text REFERENCES accounts, player_id text NOT NULL,
  name text NOT NULL, deck text NOT NULL, PRIMARY KEY(match_id,slot)
  );
+ ALTER TABLE seats ADD COLUMN IF NOT EXISTS bot_profile text;
  CREATE TABLE IF NOT EXISTS match_replays (
  match_id uuid NOT NULL, slot int NOT NULL, format_version int NOT NULL,
  server_version text NOT NULL, card_version text NOT NULL, art_version text NOT NULL,
@@ -246,6 +247,7 @@ func (c *Cloud) Handler(rm *match.RoomManager, dir string) http.Handler {
 	mux.HandleFunc("POST /api/account/device/refresh", c.refreshDevice)
 	mux.HandleFunc("POST /api/account/device/revoke", c.revokeDevice)
 	mux.HandleFunc("GET /api/account/me", c.me)
+	mux.HandleFunc("GET /api/account/solo-wins", c.soloWins)
 	mux.HandleFunc("GET /api/stats", c.statistics)
 	mux.HandleFunc("GET /api/account/replays", c.replayList)
 	mux.HandleFunc("GET /api/account/replays/{id}", c.replayDetail)

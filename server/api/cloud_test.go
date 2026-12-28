@@ -210,4 +210,64 @@ func TestCloudMatch(t *testing.T) {
 			t.Fatal("missing result")
 		}
 	}
+
+	const progress = "/api/account/solo-wins"
+	call(progress, "", nil, 401)
+	_, empty := call(progress, "", first, 200)
+	if wins, ok := empty["wins"].([]any); !ok || len(wins) != 0 {
+		t.Fatal("counted human matches as practice", empty)
+	}
+	// The standard Compose stack does not include a plugin. The optional
+	// overlay exercises the same endpoints with real, dynamically listed AI.
+	req, _ = http.NewRequest("GET", base+"/api/bots", nil)
+	req.AddCookie(first)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var opponents []struct{ ID string }
+	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&opponents) != nil {
+		t.Fatal("invalid opponent list", resp.Status)
+	}
+	if len(opponents) == 0 {
+		t.Log("no opponent plugin configured")
+		return
+	}
+	profile := opponents[0].ID
+	// The two account seats share a team. Opposing AI seats have no username,
+	// but the archive must still classify this as a team match.
+	_, team := call("/api/room/create", `{"mode":"2v2"}`, first, 200)
+	teamID := team["room_id"].(string)
+	captain, _ := joinAt(teamID, "captain", first, false, 0)
+	ally, _ := joinAt(teamID, "ally", second, false, 1)
+	for _, slot := range []int{2, 3} {
+		sendAction(t, captain, "room_add_bot", map[string]any{"seat": slot, "profile": profile})
+	}
+	for _, conn := range []*websocket.Conn{captain, ally} {
+		sendAction(t, conn, "room_ready", map[string]any{"ready": true})
+	}
+	readRoomEvent(t, captain, "state_sync", nil)
+	sendAction(t, captain, "surrender_team", nil)
+	sendAction(t, ally, "surrender_team", nil)
+	readRoomEvent(t, captain, "state_sync", func(data map[string]any) bool { return data["phase"] == "game_over" })
+	_, mixed := call(archive+"?q="+teamID, "", first, 200)
+	teams := mixed["records"].([]any)
+	if len(teams) != 1 || teams[0].(map[string]any)["type"] != "2v2" {
+		t.Fatal("AI opponents changed team replay type", mixed)
+	}
+	_, practice := call("/api/room/create", `{"mode":"1v1"}`, first, 200)
+	duelist, _ := joinAt(practice["room_id"].(string), "practice", first, false, 0)
+	sendAction(t, duelist, "room_add_bot", map[string]any{"seat": 1, "profile": profile})
+	sendAction(t, duelist, "room_ready", map[string]any{"ready": true})
+	started := readRoomEvent(t, duelist, "state_sync", nil)
+	if started["bot_profile"] != profile || started["local_bot_match"] != nil {
+		t.Fatal("expected server-tracked 1v1 opponent")
+	}
+	sendAction(t, duelist, "surrender", nil)
+	readRoomEvent(t, duelist, "state_sync", func(data map[string]any) bool { return data["phase"] == "game_over" })
+	_, defeated := call(progress, "", first, 200)
+	if wins, ok := defeated["wins"].([]any); !ok || len(wins) != 0 {
+		t.Fatal("counted a human win, team match or surrender as a solo win", defeated)
+	}
 }
