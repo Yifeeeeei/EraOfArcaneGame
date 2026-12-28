@@ -17,15 +17,36 @@
         loadError = ref("");
       const controller = new AbortController();
       const opener = document.activeElement;
-      const groups = computed(() => [
-        "全部",
-        ...new Set((catalog.value?.decks || []).map((d) => d.id.split("/")[0])),
-      ]);
-      const recipes = computed(() =>
-        (catalog.value?.decks || []).filter(
-          (d) => group.value === "全部" || d.id.split("/")[0] === group.value,
-        ),
+      const entries = computed(() =>
+        (catalog.value?.decks || []).map((recipe) => {
+          const category = recipe.id.split("/")[0];
+          // Keep the published name intact when importing a tournament deck.
+          const result = category === "冠军卡组"
+            ? recipe.name.match(/^(第.+?届巫师大会)(冠军|亚军)-([^-]+)-(.+)$/)
+            : null;
+          return {
+            recipe,
+            category,
+            title: result ? result[4] : recipe.name,
+            award: result ? result[1] + " · " + result[2] + " " + result[3] : "",
+            runnerUp: result?.[2] === "亚军",
+          };
+        }),
       );
+      const groups = computed(() => {
+        const available = new Set(entries.value.map((item) => item.category));
+        return [...new Set(["新手入门", "基础包", "王权纷争", "冠军卡组", ...available])]
+          .filter((name) => available.has(name)).concat("全部");
+      });
+      const recipes = computed(() => {
+        const visible = entries.value.filter(
+          (item) => group.value === "全部" || item.category === group.value,
+        );
+        return visible.sort((a, b) =>
+          (group.value === "冠军卡组" ? 0 : (b.recipe.stars || 0) - (a.recipe.stars || 0)) ||
+          Number(a.runnerUp) - Number(b.runnerUp),
+        );
+      });
       function hero(recipe) {
         return props.cards[ArcaneDecks.parse(recipe.deckCode).hero];
       }
@@ -101,7 +122,7 @@
           aria-modal="true" aria-label="预组卡组" @keydown="keydown">
           <button class="btn dialog-close" aria-label="关闭预组卡组" @click="close" :disabled="busy">×</button>
           <h2>预组卡组</h2>
-          <p class="preconstructed-intro">从新手入门开始，或选择不同版本的预组。</p>
+          <p class="preconstructed-intro">星级代表对战强度，初次游玩推荐「新手入门」。</p>
           <p v-if="loading" role="status">正在读取预组…</p>
           <div v-else-if="loadError" class="notice-error" role="alert">
             {{ loadError }} <button class="mini-btn" @click="load">重试</button>
@@ -109,26 +130,35 @@
           <template v-else>
             <div class="preconstructed-tabs" aria-label="预组分类">
               <button v-for="item in groups" :key="item" class="mini-btn"
-                :aria-pressed="group===item" @click="group=item" :disabled="busy">{{ item }}</button>
+                :aria-pressed="group===item" @click="group=item" :disabled="busy">{{ item==='冠军卡组'?'巫师大会':item }}</button>
             </div>
-            <div class="preconstructed-list">
-              <button v-for="recipe in recipes" :key="recipe.id" class="preconstructed-deck"
+            <div class="preconstructed-list" :key="group">
+              <button v-for="({recipe, title, award}, index) in recipes" :key="recipe.id" class="preconstructed-deck"
                 :aria-label="actionLabel+' '+recipe.name+' · '+recipe.version.join(' / ')"
+                :aria-describedby="'preset-guide-'+index"
                 @click="$emit('pick',recipe)" :disabled="busy">
                 <span class="preconstructed-hero card-art">
-                  <img v-bind="artAttrs(hero(recipe))" @error="imageError" alt="" />
+                  <img v-bind="artAttrs(hero(recipe))" loading="lazy" @error="imageError" alt="" />
                 </span>
-                <span class="preconstructed-info"><strong>{{ recipe.name }}</strong>
-                  <span>{{ hero(recipe)?.name || '人物资料读取中…' }}</span>
-                  <small>{{ recipe.version.join(' / ') }} · 30 张主卡 · 10 张技能</small>
+                <span class="preconstructed-info" :id="'preset-guide-'+index">
+                  <span v-if="award" class="preconstructed-award">{{ award }}</span>
+                  <span class="preconstructed-title">
+                    <strong>{{ title }}</strong>
+                    <span v-if="recipe.stars" class="preconstructed-rating" role="img"
+                      :aria-label="'强度 '+recipe.stars+' 星，满分 5 星'">
+                      <span aria-hidden="true">强度</span>
+                      <i v-for="n in 5" :key="n" :class="{lit:n<=recipe.stars}"></i>
+                    </span>
+                  </span>
+                  <span class="preconstructed-guide">{{ recipe.guide }}</span>
                 </span>
                 <span class="preconstructed-action">{{ busy?'处理中…':actionLabel }} ›</span>
               </button>
             </div>
             <p v-if="error" class="notice-error" role="alert">{{ error }}</p>
             <footer class="preconstructed-source">
-              <span>{{ catalog.decks.length }} 套可用预组</span>
-              <a href="https://github.com/Yifeeeeei/ArcaneDecks" target="_blank" rel="noopener">预组来源 ↗</a>
+              <span>{{ recipes.length }} 套卡组</span>
+              <a :href="'https://github.com/Yifeeeeei/ArcaneDecks/tree/'+catalog.revision" target="_blank" rel="noopener">预组来源 ↗</a>
             </footer>
           </template>
         </section>

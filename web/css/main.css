@@ -433,7 +433,15 @@ img[data-artwork="true"][data-art-fallback="missing"] {
   padding-right: 36px;
 }
 .preconstructed-dialog {
-  width: min(900px, 100%);
+  width: min(1090px, 100%);
+  background: var(--panel-finish), var(--arcane-ink);
+  display: flex;
+  flex-direction: column;
+  padding: clamp(16px, 2.5vw, 30px);
+}
+.preconstructed-dialog h2 {
+  margin-bottom: 0;
+  color: var(--arcane-gold-bright);
 }
 .preconstructed-intro,
 .preconstructed-source {
@@ -444,7 +452,7 @@ img[data-artwork="true"][data-art-fallback="missing"] {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
-  margin: 20px 0 14px;
+  margin: 10px 0 14px;
 }
 .preconstructed-tabs [aria-pressed="true"] {
   color: var(--arcane-gold-bright);
@@ -454,65 +462,141 @@ img[data-artwork="true"][data-art-fallback="missing"] {
 .preconstructed-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  max-height: 55vh;
+  gap: 12px;
+  max-height: 58dvh;
+  min-height: 145px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .preconstructed-deck {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  padding: 0 12px 0 0;
+  display: grid;
+  grid-template-columns: clamp(92px, 9vw, 112px) minmax(0, 1fr);
+  padding: 0;
   text-align: left;
   color: var(--arcane-text);
   border: 1px solid var(--arcane-line);
-  background: #10191bd9;
+  background: linear-gradient(110deg, #362b20, #191816 68%);
+  outline-offset: -3px;
 }
-.preconstructed-deck:hover:not(:disabled) {
+.preconstructed-deck:is(:hover, :focus-visible):not(:disabled) {
   border-color: var(--arcane-gold);
-  background: #343728;
+  background: linear-gradient(110deg, #493923, #28231c 68%);
+}
+.preconstructed-hero,
+.preconstructed-action {
+  grid-area: 1 / 1;
 }
 .preconstructed-hero {
-  width: 66px;
-  height: 96px;
-  flex: none;
+  min-height: 136px;
   border-right: 1px solid var(--arcane-line);
 }
 .preconstructed-info {
+  grid-area: 1 / 2;
+  align-self: center;
+  padding: 13px 16px;
   min-width: 0;
 }
-.preconstructed-info strong,
-.preconstructed-info > span,
-.preconstructed-info small {
-  display: block;
+.preconstructed-title,
+.preconstructed-rating {
+  display: flex;
+  align-items: center;
+}
+.preconstructed-title {
+  gap: 2px 10px;
+  justify-content: space-between;
+  flex-wrap: wrap;
 }
 .preconstructed-info strong {
   color: var(--arcane-gold-bright);
-  font: 600 18px var(--font-display);
-  margin-bottom: 5px;
+  font: 600 19px/1.5 var(--font-display);
 }
-.preconstructed-info > span {
+.preconstructed-rating {
+  gap: 2px;
+  color: var(--arcane-muted);
   font-size: 12px;
 }
-.preconstructed-info small {
-  font-size: 10px;
-  margin-top: 5px;
-  color: var(--arcane-muted);
+.preconstructed-rating span {
+  margin-right: 4px;
 }
-.preconstructed-action {
-  margin-left: auto;
-  flex: none;
+.preconstructed-rating i {
+  width: 14px;
+  height: 14px;
+  background: #625a4e;
+  clip-path: polygon(50% 0, 64% 34%, 100% 38%, 72% 62%, 80% 100%, 50% 80%, 20% 100%, 28% 62%, 0 38%, 36% 34%);
+}
+.preconstructed-rating i.lit {
+  background: linear-gradient(#ffe9ab, #e6aa4a);
+}
+.preconstructed-award {
+  display: block;
   font-size: 12px;
   color: var(--arcane-gold);
+  margin-bottom: 4px;
+}
+.preconstructed-guide {
+  display: block;
+  margin-top: 8px;
+  font: 14px/1.65 var(--font-body);
+}
+.preconstructed-action {
+  position: relative;
+  align-self: end;
+  text-align: center;
+  font-size: 13px;
+  padding: 28px 0 9px;
+  color: var(--arcane-gold-bright);
+  background: linear-gradient(transparent, #100c08e6 65%);
 }
 .preconstructed-source {
   display: flex;
   justify-content: space-between;
   margin-top: 18px;
 }
-@media (max-width: 700px) {
+@media (max-width: 940px) {
   .preconstructed-list {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 580px) {
+  .arcane-dialog-backdrop:has(.preconstructed-dialog) {
+    padding: 10px;
+  }
+  .preconstructed-dialog .dialog-close {
+    top: 10px;
+    right: 10px;
+  }
+  .preconstructed-tabs {
+    gap: 5px;
+    margin: 4px 0 10px;
+  }
+  .preconstructed-tabs button {
+    flex: auto;
+    padding: 4px 3px;
+  }
+  .preconstructed-deck {
+    grid-template-columns: 78px minmax(0, 1fr);
+  }
+  .preconstructed-info {
+    padding: 10px;
+  }
+  .preconstructed-info strong {
+    font-size: 17px;
+  }
+  .preconstructed-guide {
+    font-size: 13px;
+  }
+  .preconstructed-source {
+    flex-wrap: wrap;
+    margin-top: 10px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 359px) {
+  .preconstructed-tabs {
+    gap: 3px;
+  }
+  .preconstructed-tabs button {
+    padding-inline: 2px;
   }
 }
 .dialog-close {

@@ -3,9 +3,11 @@
 // go run ./cmd/sync-preconstructed-decks -revision <ArcaneDecks commit>
 // An existing checkout can be read with -source ../../ArcaneDecks/index.json.
 // Use -override <recipe ID>=<deck file> for local edits awaiting publication.
+// Maintain player-facing ratings and tips by full recipe ID in guides.json.
 package main
 
 import (
+	_ "embed"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -24,12 +26,21 @@ import (
 
 const repository = "https://github.com/Yifeeeeei/ArcaneDecks"
 
+//go:embed guides.json
+var guideData []byte
+
+type playGuide struct {
+	Stars int    `json:"stars,omitempty"`
+	Guide string `json:"guide,omitempty"`
+}
+
 type recipe struct {
 	ID       string   `json:"id"`
 	Name     string   `json:"name"`
 	Version  []string `json:"version"`
 	DeckCode string   `json:"deckCode"`
 	Reason   string   `json:"reason,omitempty"`
+	playGuide
 }
 
 type catalog struct {
@@ -59,6 +70,10 @@ func selectRecipes(raw []byte, revision string, overrides map[string]recipe) (ca
 	if err := json.Unmarshal(raw, &index); err != nil {
 		return catalog{}, err
 	}
+	var guides map[string]playGuide
+	if err := json.Unmarshal(guideData, &guides); err != nil {
+		return catalog{}, fmt.Errorf("read guides.json: %w", err)
+	}
 	result := catalog{Source: repository, Revision: revision, Decks: []recipe{}, Unavailable: []recipe{}}
 	seen := map[string]bool{}
 	for _, r := range index.Decks {
@@ -69,6 +84,9 @@ func selectRecipes(raw []byte, revision string, overrides map[string]recipe) (ca
 			return catalog{}, fmt.Errorf("missing or duplicate recipe identity: %q", r.ID)
 		}
 		seen[r.ID] = true
+		// Names can repeat across expansions. Never inherit advice from a
+		// different build or from fields supplied by the external index.
+		r.playGuide = guides[r.ID]
 		if local, ok := overrides[r.ID]; ok {
 			if local.Name != r.Name || !slices.Equal(local.Version, r.Version) || strings.TrimSpace(local.DeckCode) == "" {
 				return catalog{}, fmt.Errorf("local override does not match the indexed recipe: %q", r.ID)
@@ -158,6 +176,11 @@ func run() error {
 		return err
 	}
 	fmt.Printf("Imported %d legal recipes; %d need upstream corrections.\n", len(result.Decks), len(result.Unavailable))
+	for _, r := range result.Decks {
+		if !r.playGuide.valid() {
+			fmt.Printf("  Missing rating or tip in guides.json: %s\n", r.ID)
+		}
+	}
 	if len(result.LocalOverrides) > 0 {
 		fmt.Printf("Local overrides: %s\n", strings.Join(result.LocalOverrides, ", "))
 	}
@@ -165,6 +188,10 @@ func run() error {
 		fmt.Printf("  %s: %s\n", r.ID, r.Reason)
 	}
 	return nil
+}
+
+func (g playGuide) valid() bool {
+	return g.Stars >= 1 && g.Stars <= 5 && strings.TrimSpace(g.Guide) != ""
 }
 
 func main() {

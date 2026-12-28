@@ -46,6 +46,9 @@ func TestPackagedRecipesMatchCurrentPlayablePool(t *testing.T) {
 			t.Errorf("player recipe %s is no longer legal: %v", r.ID, err)
 		}
 		if r.Reason == "" && err == nil {
+			if !r.playGuide.valid() {
+				t.Errorf("%s needs a 1–5 star rating and a play guide", r.ID)
+			}
 			checkPublishedRecipe(t, r, deck)
 		}
 		if r.Reason != "" && err == nil {
@@ -67,6 +70,7 @@ func TestPackagedRecipesMatchCurrentPlayablePool(t *testing.T) {
 	input := append(append([]recipe{}, snapshot.Decks...), snapshot.Unavailable...)
 	input = append(input, other)
 	for i := range input {
+		input[i].playGuide = playGuide{} // The upstream index only supplies recipes.
 		if _, overridden := overrides[input[i].ID]; overridden {
 			input[i].DeckCode = "stale published deck code"
 		}
