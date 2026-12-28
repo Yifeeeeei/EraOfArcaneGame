@@ -1,0 +1,20 @@
+# Local, optional overlay. Supply ARCANE_PLUGIN_DIR when checkouts are not siblings.
+services:
+  api:
+    environment:
+      ARCANE_PLUGINS: /etc/arcane-plugins/docker.json
+    volumes:
+      - ./plugins:/etc/arcane-plugins:ro
+    networks: [default, opponents]
+  official-ai:
+    build: ${ARCANE_PLUGIN_DIR:-../EraOfArcanePlugins}/ai-opponent
+    networks: [opponents]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 0.5
+    mem_limit: 256m
+networks:
+  opponents:
+    internal: true

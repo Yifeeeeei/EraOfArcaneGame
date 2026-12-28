@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"eraofarcane/bot"
 	"eraofarcane/game"
+	bot "eraofarcane/internal/bottest"
 )
 
 type forkJournal struct {

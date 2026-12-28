@@ -43,16 +43,9 @@ func TestAdventureProfiles(t *testing.T) {
 		if profile.Name != meta.Enemy || cards.PlayableCardDB[d.HeroID].Category != meta.Element {
 			t.Errorf("encounter %s disagrees with map", node)
 		}
-		for _, id := range []string{node, profile.ID} {
-			if _, err := LookupProfile(id); err == nil {
-				t.Errorf("adventure profile %q visible in lobby", id)
-			}
-			if _, err := NewForProfile(id); err == nil {
-				t.Errorf("duel controller accepted %q", id)
-			}
-		}
+
 	}
-	for _, node := range []string{"", "adventure-altar", "other", ProfileID} {
+	for _, node := range []string{"", "adventure-altar", "other", "royal-fire-aggro-v1"} {
 		if _, err := AdventureProfile(node); err == nil {
 			t.Errorf("accepted invalid encounter %q", node)
 		}
@@ -151,7 +144,7 @@ func TestRiverOpeningAndBreakthrough(t *testing.T) {
 	var s state
 	s.Number, s.Adventure.EnemyTurn, s.You.SkillSlots = 1, 1, 5
 	s.You.Elements = map[string]int{"水": 2}
-	ice := &card{ID: "ice", Number: "3221002", LearnCost: map[string]int{"水": 2}}
+	ice := &card{ID: "ice", Number: "3221002", CanBeBoosted: true, LearnCost: map[string]int{"水": 2}}
 	s.You.Pool = []*card{ice}
 	opts := map[string]game.DecisionCard{"ice": {CanLearn: true}}
 	if d := p.riverMain(s, opts); d.Action.Action != "learn_skill" || d.Action.Data["instance_id"] != "ice" {
@@ -170,6 +163,11 @@ func TestRiverOpeningAndBreakthrough(t *testing.T) {
 	if d := p.riverMain(s, opts); d.Action.Action != "cast_spell" || fmt.Sprint(d.Action.Data["boost_ids"]) != "[boost]" {
 		t.Fatalf("missed early boost over a ready defense: %+v", d)
 	}
+	ice.CanBeBoosted = false
+	if d := p.riverMain(s, opts); d.Action.Data["boost_ids"] != nil {
+		t.Fatalf("boosted a prohibited spell: %+v", d)
+	}
+	ice.CanBeBoosted = true
 	visible = 2
 	if d := p.riverMain(s, opts); d.Action.Action != "cast_spell" || d.Action.Data["boost_ids"] != nil {
 		t.Fatalf("unnecessary boost: %+v", d)
@@ -177,7 +175,7 @@ func TestRiverOpeningAndBreakthrough(t *testing.T) {
 }
 
 func TestRiverCurseReservesTerrorCost(t *testing.T) {
-	var d dawnPosition
+	var d combatPosition
 	d.You.Skills = []*card{{ID: "terror", Number: "3621105"}}
 	cost := map[string]int{"暗": 2}
 	d.options = map[string]game.DecisionCard{"terror": {CanCast: true, UseCost: cost}}
@@ -386,6 +384,17 @@ func TestAdventureBurnAvoidsAllies(t *testing.T) {
 	}
 }
 
+func TestAdventureStarterLearnsSkills(t *testing.T) {
+	fixture(t, 17)
+	for _, node := range []string{"shoal", "c_gate"} {
+		played := map[string]int{}
+		playAdventure(t, game.AdventureConfig{Node: node}, 1, played, nil)
+		if played["玩家学技"] == 0 {
+			t.Errorf("%s starter never learned a skill", node)
+		}
+	}
+}
+
 func TestAdventureDuels(t *testing.T) {
 	fixture(t, 17)
 	samples, _ := strconv.Atoi(os.Getenv("ARCANE_ADVENTURE_SAMPLES"))
@@ -587,8 +596,6 @@ func playAdventure(t *testing.T, cfg game.AdventureConfig, seed int64, played ma
 	// Moonshadow tactics or switches to Blood Soul Slash after taking Wing.
 	var starter *Policy
 	switch journey.ID {
-	case "crown":
-		starter = New()
 	case "moon":
 		pilot := "c_bell"
 		if slices.Contains(packs, "m_wing") {
@@ -602,7 +609,8 @@ func playAdventure(t *testing.T, cfg game.AdventureConfig, seed int64, played ma
 			starter.learnOrder = []string{"3621006", "3621108", "3621105", "3621009", "3621014", "3621001", "3621004", "3621007", "3621109", "3621005"}
 		}
 	default:
-		starter, err = NewForProfile(DawnProfileID)
+		starter = New()
+		starter.learnOrder = slices.Clone(deck.SkillPool)
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -648,6 +656,9 @@ func playAdventure(t *testing.T, cfg game.AdventureConfig, seed int64, played ma
 			}
 		} else {
 			policies[player].Accept()
+			if player == 0 && d.Action.Action == "learn_skill" {
+				played["玩家学技"]++
+			}
 			if d.Action.Action == "adventure_power" {
 				played["旅程行动"]++
 				if cfg.Node == "m_cup" && number(adventureInfo["next"]) == number(adventureInfo["enemy_turn"])+1 {

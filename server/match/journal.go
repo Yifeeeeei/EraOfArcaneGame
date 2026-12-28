@@ -145,6 +145,11 @@ func (r *Room) recordAction(engine *game.Engine, slot int, action game.ActionMes
 		usage = engine.TakeStatistics()
 		if usage != nil {
 			usage.AutomaticReason = action.AutomaticReason
+			for i := range usage.Seats {
+				if player := r.Players[i]; player != nil && player.IsBot {
+					usage.Seats[i].PluginID, usage.Seats[i].PluginVersion = player.opponent.Plugin()
+				}
+			}
 		}
 	}
 	if saveErr := r.journal.Record(r.matchID, r.sequence, slot, command, key.id, rev, result, check, usage); saveErr != nil {

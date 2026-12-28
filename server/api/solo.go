@@ -2,8 +2,8 @@ package api
 
 import (
 	"encoding/json"
-	"eraofarcane/bot"
 	"eraofarcane/match"
+	"eraofarcane/plugin"
 	"net/http"
 )
 
@@ -21,12 +21,12 @@ func handleCreateSoloRoom(rm *match.RoomManager) http.HandlerFunc {
 			jsonError(w, "invalid request body", http.StatusBadRequest)
 			return
 		}
-		profile, err := bot.LookupProfile(req.Profile)
+		profile, err := plugin.Lookup(req.Profile)
 		if err != nil {
 			jsonError(w, "unknown AI profile", http.StatusBadRequest)
 			return
 		}
-		room, err := rm.CreateSoloRoomWithProfile(profile.ID)
+		room, err := rm.CreateSoloRoomWithOpponent(profile)
 		if err != nil {
 			roomCreationError(w, err)
 			return

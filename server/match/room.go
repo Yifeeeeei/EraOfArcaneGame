@@ -3,10 +3,10 @@ package match
 import (
 	cryptorand "crypto/rand"
 	"encoding/json"
-	"eraofarcane/bot"
 	"eraofarcane/cards"
 	"eraofarcane/game"
 	"eraofarcane/model"
+	"eraofarcane/plugin"
 	"errors"
 	"fmt"
 	"log"
@@ -93,6 +93,7 @@ type RoomPlayer struct {
 	IsConnected   bool                       `json:"is_connected"`
 	IsBot         bool                       `json:"is_bot"`
 	botProfile    string
+	opponent      plugin.Profile
 	agentProfile  string // External controller metadata only. Never starts an AI policy.
 	restoreJoined bool
 	done          chan ConnectionEnd
@@ -292,6 +293,9 @@ func (rm *RoomManager) RemoveRoom(id string) {
 }
 
 func (rm *RoomManager) removeRoom(room *Room) {
+	rm.removeRoomWithReason(room, ConnectionClosed)
+}
+func (rm *RoomManager) removeRoomWithReason(room *Room, reason ConnectionEnd) {
 	rm.mu.Lock()
 	if rm.rooms[room.ID] != room {
 		rm.mu.Unlock()
@@ -303,7 +307,7 @@ func (rm *RoomManager) removeRoom(room *Room) {
 	room.updateIdleTimerLocked()
 	for _, player := range room.Players {
 		if player != nil {
-			endConnection(&player.done)
+			finishConnection(&player.done, reason)
 		}
 	}
 	// A disconnected team can lose to a timer. In that case removal runs
@@ -312,7 +316,7 @@ func (rm *RoomManager) removeRoom(room *Room) {
 	if !room.isFinished || room.journal != nil {
 		for _, spectator := range room.Spectators {
 			if spectator != nil {
-				endConnection(&spectator.done)
+				finishConnection(&spectator.done, reason)
 			}
 		}
 	}
@@ -542,7 +546,7 @@ func (r *Room) DisconnectPlayer(playerID string) {
 }
 
 func (r *Room) disconnectPlayer(playerID string, connection *RoomPlayer) {
-	if r.IsAdventure() {
+	if r.Mode == game.ModeDuel || r.IsAdventure() {
 		r.seatMu.Lock()
 		defer r.seatMu.Unlock()
 	}
@@ -721,8 +725,8 @@ func (r *Room) StartGame() error {
 	for i, player := range r.Players[:r.Capacity()] {
 		seats[i] = game.MatchSeat{
 			Name: player.Name, Deck: player.Deck, IsBot: player.IsBot,
-			DreamWaterChallenge: player.botProfile == bot.DreamWaterProfileID,
-			Enhancement:         bot.EnhancementForProfile(player.botProfile),
+			DreamWaterChallenge: player.botProfile == "royal-dream-water-v1",
+			Enhancement:         botEnhancement(player.botProfile),
 		}
 	}
 	tutorial := r.tutorial

@@ -315,7 +315,9 @@
         </section>
         <section v-if="mode==='solo'" class="solo-browser surface" data-solo-menu>
           <h2><label for="solo-opponent">选择 AI 对手</label></h2>
-          <select id="solo-opponent" class="input-field" v-model="selectedSoloId" :disabled="busy">
+          <p v-if="botStatus" role="status" class="muted">{{ botStatus }}</p>
+          <select v-show="soloOpponents.length" id="solo-opponent" class="input-field" v-model="selectedSoloId" :disabled="busy">
+            <option v-if="!selectedSoloOpponent" disabled :value="selectedSoloId">原对手已下线，请重新选择</option>
             <option v-for="opponent in soloOpponents" :key="opponent.id" :value="opponent.id">{{ opponent.name }}</option>
           </select>
           <div v-if="selectedSoloHero" :key="selectedSoloId" class="solo-opponent-cover">

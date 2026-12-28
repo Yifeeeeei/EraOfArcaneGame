@@ -45,7 +45,7 @@ func (r *Room) moveTeamSeat(player *RoomPlayer, destination int) error {
 }
 
 func (r *Room) addTeamBot(player *RoomPlayer, slot int, profile string) error {
-	ai, _, err := newBotPlayer(profile)
+	ai, err := newBotPlayer(profile)
 	if err != nil {
 		return err
 	}

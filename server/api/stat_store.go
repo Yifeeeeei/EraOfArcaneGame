@@ -42,6 +42,7 @@ BEGIN
   UPDATE match_stat_seats SET bot_source='builtin' WHERE is_bot;
  END IF;
 END $migration$;
+ALTER TABLE match_stat_seats ADD COLUMN IF NOT EXISTS plugin_id text, ADD COLUMN IF NOT EXISTS plugin_version text;
 CREATE INDEX IF NOT EXISTS stat_filter ON match_stat_seats(mode,has_bot,ended_at);
 CREATE TABLE IF NOT EXISTS match_stat_cards(
  match_id uuid,slot smallint,card_id int,deck_count smallint NOT NULL,
@@ -224,11 +225,13 @@ func (c *Cloud) indexMatch(ctx context.Context) (retErr error) {
 		source := "human"
 		if u.External {
 			source = "external"
+		} else if u.PluginID != "" {
+			source = "plugin"
 		} else if u.Bot {
 			source = "builtin"
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO match_stat_seats(match_id,slot,team,hero_id,is_bot,has_bot,bot_profile,mode,result,first_player,turns,end_reason,version_id,played_at,ended_at,deck_hash,detailed,bot_source)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`, id, i, team, hero, u.Bot, hasBot, u.Profile, mode, result, first, turns, reason, version, played, ended, hash[:], !legacy, source)
+		_, err = tx.ExecContext(ctx, `INSERT INTO match_stat_seats(match_id,slot,team,hero_id,is_bot,has_bot,bot_profile,mode,result,first_player,turns,end_reason,version_id,played_at,ended_at,deck_hash,detailed,bot_source,plugin_id,plugin_version)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,NULLIF($19,''),NULLIF($20,''))`, id, i, team, hero, u.Bot, hasBot, u.Profile, mode, result, first, turns, reason, version, played, ended, hash[:], !legacy, source, u.PluginID, u.PluginVersion)
 		if err != nil {
 			return err
 		}

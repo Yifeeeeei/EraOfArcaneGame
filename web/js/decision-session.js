@@ -82,7 +82,7 @@
                 if (active !== socket) return;
                 active = null;
                 clock.clearTimeout(timer);
-                const retry = !rejected && code !== 4001 && code !== 1000 && canResume() && attempt < delays.length;
+                const retry = !rejected && code !== 4001 && code !== 4002 && code !== 1000 && canResume() && attempt < delays.length;
                 disconnected(code, retry);
                 if (!retry || stopped) return;
                 const delay = delays[attempt++];

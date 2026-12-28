@@ -64,8 +64,8 @@ test("retries are bounded inside the 90s team grace period, even on silent stall
   assert.deepEqual(attempts, [1,2,3,4,5,6]);
 });
 
-test("no retries on seat takeover, join refusal, normal shutdown or page teardown", () => {
-  for (const code of [4001, 1000]) {
+test("no retries on seat takeover, plugin outage, join refusal, normal shutdown or page teardown", () => {
+  for (const code of [4001, 4002, 1000]) {
     const {sockets,jobs} = fixture();
     sockets[0].close(code);
     assert.equal(jobs.size, 0);

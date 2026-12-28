@@ -431,15 +431,19 @@
                     ws.send(JSON.stringify({action, data}));
                 }
             }
-            function chooseRoomBot(seat) {
+            async function chooseRoomBot(seat) {
+                let profiles;
+                try { profiles = await arcaneBotProfiles(); }
+                catch { return ArcaneUI.toast('无法读取 AI 对手，请稍后重试'); }
+                if (!profiles.length) return ArcaneUI.toast('服务器暂无可用的 AI 对手');
                 ArcaneUI.dialog('添加 AI',
                     '<form><label class="setting-row">AI 卡组<select name="profile" required></select></label><p class="setting-order-help" aria-live="polite"></p><div class="dialog-footer"><button type="submit" class="btn btn-primary">添加</button></div></form>',
                     (host, close) => {
                         const select = host.querySelector('select');
-                        for (const profile of ArcaneBotProfiles) select.add(new Option(profile.name, profile.id));
+                        for (const profile of profiles) select.add(new Option(profile.name, profile.id));
                         const details = host.querySelector('.setting-order-help');
                         const describe = () => {
-                            const profile = ArcaneBotProfiles[select.selectedIndex];
+                            const profile = profiles[select.selectedIndex];
                             details.textContent = [profile.description, profile.enhancement].filter(Boolean).join(' ');
                         };
                         select.addEventListener('change', describe);
@@ -4531,13 +4535,16 @@
                     connected.value = false;
                     stopConsumeAll('连接已断开 · 一键消耗已停止');
                     connectionStatus.value = code === 4001 ? '此席位已在其他页面连接' : '连接断开';
-                    if (!retry && !error.value && code !== 4001) error.value = '请检查网络后重试。';
+                    if (code === 4002) {
+                        connectionStatus.value = '对局已中断';
+                        error.value = 'AI 服务不可用，对局已中断，不计胜负。请返回大厅。';
+                    } else if (!retry && !error.value && code !== 4001) error.value = '请检查网络后重试。';
                     session.disconnect();
                     resetDefenseDraft();
                     actionBusy.value = false;
                     actionDraft.value = null;
                     contextMenu.value.show = false;
-                    decisionError.value = '连接已断开，重连后请确认上一步是否生效。';
+                    decisionError.value = code === 4002 ? error.value : '连接已断开，重连后请确认上一步是否生效。';
                 },
             });
 

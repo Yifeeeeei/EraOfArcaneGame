@@ -8,8 +8,7 @@ import (
 	"eraofarcane/model"
 )
 
-// Each entry is a complete encounter. The ordinary duel profile whitelist
-// deliberately knows nothing about these decks. SetupAdventureGame replaces
+// These encounters belong to the campaign only. SetupAdventureGame replaces
 // the legal deck hero before its normal abilities would be registered.
 func AdventureProfile(node string) (Profile, error) {
 	enc, ok := content.Book.Foes[node]

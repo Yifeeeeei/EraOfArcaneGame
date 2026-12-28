@@ -1,0 +1,5 @@
+{
+  "plugins": [
+    { "id": "official-ai", "endpoint": "http://official-ai:9123", "version": "1.0.0" }
+  ]
+}

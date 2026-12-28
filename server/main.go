@@ -6,6 +6,7 @@ import (
 	"eraofarcane/cards"
 	"eraofarcane/game"
 	"eraofarcane/match"
+	"eraofarcane/plugin"
 	"flag"
 	"log"
 	"net"
@@ -26,6 +27,7 @@ func main() {
 	duelLimit := flag.Int("duel-limit", 100, "closed human 1v1 saves to keep (0 disables saving and recovery)")
 	forkID := flag.String("fork", "", "fork a cloud 1v1 by match UUID inside the API container")
 	seq := flag.Uint64("seq", 0, "last action sequence included in the fork")
+	plugins := flag.String("plugins", os.Getenv("ARCANE_PLUGINS"), "plugin endpoints configuration (JSON)")
 	flag.Parse()
 	if *forkID != "" || *seq != 0 {
 		if err := runFork(forkRequest{MatchID: *forkID, Seq: *seq}); err != nil {
@@ -54,6 +56,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("Server failed to listen: %v", err)
 	}
+	plugin.Watch(context.Background(), *plugins)
 	rm := match.NewRoomManager()
 	dsn := os.Getenv("DATABASE_URL")
 	if os.Getenv("ARCANE_CLOUD") == "1" && dsn == "" {

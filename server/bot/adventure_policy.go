@@ -39,7 +39,7 @@ func (p *Policy) riverMain(s state, opts map[string]game.DecisionCard) Decision 
 		moves = append(moves, intent{a, cost, score, reason})
 	}
 	spells := s.You.spells()
-	attack := dawnPosition{state: s, options: opts, available: plus(s.You.Elements, nil), enemyDefense: publicDefensePower(s)}
+	attack := combatPosition{state: s, options: opts, available: plus(s.You.Elements, nil), enemyDefense: publicDefensePower(s)}
 	for _, source := range incomes(s, opts, nil) {
 		attack.available = plus(attack.available, source.gain)
 	}
@@ -58,23 +58,23 @@ func (p *Policy) riverMain(s state, opts map[string]game.DecisionCard) Decision 
 			case "3021012":
 				for _, base := range s.You.Skills {
 					if base != nil && !base.Sorcery && !base.DefenseOnly {
-						add(dawnCast(c, game.DecisionTarget{Type: "none"}, nil, nil), o.UseCost, 515, "心炼")
+						add(castAction(c, game.DecisionTarget{Type: "none"}, nil, nil), o.UseCost, 515, "心炼")
 						break
 					}
 				}
 			case "3121008":
 				if adventureFollowUp(attack, o.UseCost, "") {
-					add(dawnCast(c, game.DecisionTarget{Type: "none"}, nil, nil), o.UseCost, 605, "火焰结界")
+					add(castAction(c, game.DecisionTarget{Type: "none"}, nil, nil), o.UseCost, 605, "火焰结界")
 				}
 			case "3621009":
 				// Spend the two shadow on Terror itself if this is our last
 				// attack. Only two distinct cursed spells can increase it.
 				if canCurseForTerror(attack, o.UseCost) {
-					add(dawnCast(c, game.DecisionTarget{Type: "none"}, nil, nil), o.UseCost, 510, "虚弱诅咒")
+					add(castAction(c, game.DecisionTarget{Type: "none"}, nil, nil), o.UseCost, 510, "虚弱诅咒")
 				}
 			case "3621010":
 				if hasOffering(s) {
-					add(dawnCast(c, game.DecisionTarget{Type: "none"}, nil, nil), o.UseCost, 520, "血魔爆")
+					add(castAction(c, game.DecisionTarget{Type: "none"}, nil, nil), o.UseCost, 520, "血魔爆")
 				}
 			}
 			continue
@@ -133,11 +133,11 @@ func (p *Policy) riverMain(s state, opts map[string]game.DecisionCard) Decision 
 			// cheaper unboosted line as a fallback when load is tight.
 			if target.Power <= attack.enemyDefense {
 				if cost, ids, ok := riverBoost(attack, c, target); ok {
-					add(dawnCast(c, target, nil, ids), cost, score+44-sum(cost), c.Name+"强化攻击")
+					add(castAction(c, target, nil, ids), cost, score+44-sum(cost), c.Name+"强化攻击")
 				}
 				score -= 32
 			}
-			add(dawnCast(c, target, nil, nil), target.Cost, score, c.Name+"攻击")
+			add(castAction(c, target, nil, nil), target.Cost, score, c.Name+"攻击")
 		}
 	}
 	for _, c := range s.You.field() {
@@ -156,7 +156,7 @@ func (p *Policy) riverMain(s state, opts map[string]game.DecisionCard) Decision 
 	}
 	if learned < min(s.You.SkillSlots, p.riverSkillLimit(s)) {
 		for rank, id := range p.learnOrder {
-			c := dawnFind(s.You.Pool, id)
+			c := findCard(s.You.Pool, id)
 			if c == nil || !opts[c.ID].CanLearn {
 				continue
 			}
@@ -224,7 +224,7 @@ func (p *Policy) riverMain(s state, opts map[string]game.DecisionCard) Decision 
 	return Decision{action("end_turn", nil), "结束回合"}
 }
 
-func (p *Policy) riverLearnScore(attack dawnPosition, c *card, rank, learned int) (int, bool) {
+func (p *Policy) riverLearnScore(attack combatPosition, c *card, rank, learned int) (int, bool) {
 	s, id := attack.state, c.Number
 	// A half-load opening sometimes cannot buy the signature spell.
 	// Keep a slot free for it and develop an affordable attack first.
@@ -300,7 +300,7 @@ func (p *Policy) riverLearnScore(attack dawnPosition, c *card, rank, learned int
 	return score, true
 }
 
-func (p *Policy) riverDeployScore(attack dawnPosition, c *card, boardSize, learned int) (int, bool) {
+func (p *Policy) riverDeployScore(attack combatPosition, c *card, boardSize, learned int) (int, bool) {
 	s := attack.state
 	if !c.Equipment {
 		switch p.encounter {
@@ -350,10 +350,10 @@ func (p *Policy) riverDeployScore(attack dawnPosition, c *card, boardSize, learn
 			score += 135
 		}
 	case "gate", "c_cellar":
-		blast := dawnFind(s.You.Skills, "3621010")
+		blast := findCard(s.You.Skills, "3621010")
 		// Before the first offering arrives, the engine correctly marks the
 		// spell uncastable. We can still prepare an otherwise ready spell.
-		if !dawnReady(blast) || !attack.payable(plus(c.Cost, attack.options[blast.ID].UseCost)) {
+		if !readyCard(blast) || !attack.payable(plus(c.Cost, attack.options[blast.ID].UseCost)) {
 			break
 		}
 		// Set up the necklace before the sacrifice. If an expendable
@@ -432,7 +432,7 @@ func (p *Policy) riverDeployScore(attack dawnPosition, c *card, boardSize, learn
 
 // A setup action is worthwhile only when there is a legal attack and
 // enough unspent load for both cards. No future draw is assumed.
-func adventureFollowUp(d dawnPosition, cost map[string]int, required string) bool {
+func adventureFollowUp(d combatPosition, cost map[string]int, required string) bool {
 	for _, spell := range d.You.spells() {
 		if spell == nil || spell.Sorcery || required != "" && spell.Number != required || !d.options[spell.ID].CanCast {
 			continue
@@ -446,7 +446,7 @@ func adventureFollowUp(d dawnPosition, cost map[string]int, required string) boo
 	return false
 }
 
-func canCurseForTerror(d dawnPosition, cost map[string]int) bool {
+func canCurseForTerror(d combatPosition, cost map[string]int) bool {
 	free, weakened := false, 0
 	for _, c := range d.Opponent.spells() {
 		if c == nil || c.Sorcery {
@@ -461,7 +461,7 @@ func canCurseForTerror(d dawnPosition, cost map[string]int) bool {
 	if !free || weakened >= 2 {
 		return false
 	}
-	if terror := dawnFind(d.You.Skills, "3621105"); terror != nil && d.options[terror.ID].CanCast {
+	if terror := findCard(d.You.Skills, "3621105"); terror != nil && d.options[terror.ID].CanCast {
 		cost = plus(cost, d.options[terror.ID].UseCost)
 	}
 	return d.payable(cost)
@@ -501,7 +501,7 @@ func cheapOfferingInHand(s state) bool {
 
 // If an outright breakthrough is too expensive, make one worthwhile
 // attack that requires several cards to defend, instead of many small ones.
-func riverBoost(attack dawnPosition, c *card, target game.DecisionTarget) (map[string]int, []string, bool) {
+func riverBoost(attack combatPosition, c *card, target game.DecisionTarget) (map[string]int, []string, bool) {
 	if cost, ids, ok := attack.attackBudget(c, target, 0, nil); ok {
 		return cost, ids, true
 	}

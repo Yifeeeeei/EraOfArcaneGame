@@ -13,10 +13,10 @@ import (
 	"sync"
 	"time"
 
-	"eraofarcane/bot"
 	"eraofarcane/cards"
 	"eraofarcane/game"
 	"eraofarcane/internal/agentprofile"
+	"eraofarcane/plugin"
 )
 
 // Public cohorts are fixed calendar windows, never arbitrary ranges. No
@@ -85,12 +85,14 @@ func parseStats(q url.Values) (statFilter, bool) {
 				}
 				f.profile = label
 			}
-		case "", "builtin":
+		case "", "builtin", "plugin":
 			if f.profile != "" {
-				if _, err := bot.LookupProfile(f.profile); err != nil {
+				if !plugin.ValidID(f.profile) {
 					return f, false
 				}
-				f.source = "builtin"
+				if f.source == "" {
+					f.source = "builtin"
+				}
 			}
 		default:
 			return f, false
@@ -134,7 +136,9 @@ func (f statFilter) query(cut time.Time) (string, []any) {
 	}
 	botFilter := func(alias string) string {
 		expr := " AND " + alias + ".is_bot"
-		if f.source != "" {
+		if f.source == "builtin" {
+			expr += " AND " + alias + ".bot_source IN ('builtin','plugin')"
+		} else if f.source != "" {
 			expr += " AND " + alias + ".bot_source=" + arg(f.source)
 		}
 		if f.profile != "" {
@@ -366,10 +370,26 @@ func (c *Cloud) statistics(w http.ResponseWriter, r *http.Request) {
 func (c *Cloud) aggregate(ctx context.Context, cut time.Time, stmt string, args []any) (statReport, error) {
 	min := statLimit("ARCANE_STAT_MIN", 10, 2)
 	out := statReport{Through: cut.AddDate(0, 0, -1).Format(time.DateOnly), Minimum: min, Warning: max(min, statLimit("ARCANE_STAT_WARN", 30, 2)), Rows: []statRow{}, Versions: []string{}, Profiles: map[string]string{}}
-	for _, id := range []string{bot.ProfileID, bot.ThunderlightProfileID, bot.DawnProfileID, bot.DreamWaterProfileID, bot.CorrosionProfileID, bot.RedMoonProfileID} {
-		if p, e := bot.LookupProfile(id); e == nil {
-			out.Profiles[id] = p.Name
+	for _, p := range plugin.Profiles() {
+		out.Profiles[p.ID] = p.Name
+	}
+	historical, err := c.db.QueryContext(ctx, "SELECT bot_profile FROM match_stat_seats WHERE bot_source IN ('builtin','plugin') AND ended_at<$1 AND bot_profile<>'' GROUP BY bot_profile HAVING count(DISTINCT match_id)>=$2", cut, min)
+	if err != nil {
+		return out, err
+	}
+	for historical.Next() {
+		var id string
+		if err = historical.Scan(&id); err != nil {
+			historical.Close()
+			return out, err
 		}
+		if out.Profiles[id] == "" {
+			out.Profiles[id] = id
+		}
+	}
+	historical.Close()
+	if err = historical.Err(); err != nil {
+		return out, err
 	}
 	v, err := c.db.QueryContext(ctx, "SELECT DISTINCT balance FROM stat_versions v WHERE EXISTS (SELECT FROM match_stat_seats s WHERE s.version_id=v.id AND s.ended_at<$1) ORDER BY balance DESC", cut)
 	if err != nil {

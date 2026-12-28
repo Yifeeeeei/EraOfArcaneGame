@@ -3,8 +3,8 @@ package match
 import (
 	"context"
 	"encoding/json"
-	"eraofarcane/bot"
 	"eraofarcane/game"
+	bot "eraofarcane/internal/bottest"
 	"testing"
 )
 

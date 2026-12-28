@@ -19,6 +19,7 @@ type card struct {
 	Temporary         bool           `json:"-"`
 	CanDefend         bool           `json:"can_defend"`
 	DefenseOnly       bool           `json:"is_defense_only"`
+	CanBeBoosted      bool           `json:"can_be_boosted"`
 	OnlyBoostElement  string         `json:"defense_only_boost_element"`
 	DefenseCost       map[string]int `json:"action_base_defense_cost"`
 	CanDefenseBoost   bool           `json:"can_defense_boost"`
@@ -126,14 +127,9 @@ type state struct {
 			Row   int `json:"row"`
 		} `json:"affected_positions"`
 	} `json:"pending_spell"`
-	DrawOffer          int                              `json:"draw_offer_by"`
-	IncomingBurn       int                              `json:"-"`
-	Suppressed         bool                             `json:"-"`
-	ResumesMain        bool                             `json:"-"`
-	NextSpellAreas     map[string][]game.DecisionTarget `json:"-"`
-	EnemyDefenseLoad   map[string]int                   `json:"-"`
-	EnemyDefenseStrict int                              `json:"-"`
-	EnemyDefensePower  *int                             `json:"-"`
+	DrawOffer         int  `json:"draw_offer_by"`
+	IncomingBurn      int  `json:"-"`
+	EnemyDefensePower *int `json:"-"`
 }
 
 func (s state) defensePower() int {
@@ -146,15 +142,11 @@ type Decision struct {
 }
 
 type Policy struct {
-	profile             string
 	encounter           string
 	opening, learnOrder []string
 	turn                int
 	blocked             map[string]bool
 	steps               int
-	cycled              map[string]bool
-	dawnFollowUp        string
-	growth              developmentHistory
 }
 
 func New() *Policy { return &Policy{blocked: map[string]bool{}} }

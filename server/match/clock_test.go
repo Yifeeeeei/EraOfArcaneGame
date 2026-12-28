@@ -1,9 +1,9 @@
 package match
 
 import (
-	"eraofarcane/bot"
 	"eraofarcane/cards"
 	"eraofarcane/game"
+	bot "eraofarcane/internal/bottest"
 	"eraofarcane/model"
 	"fmt"
 	"slices"
