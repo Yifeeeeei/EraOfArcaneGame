@@ -310,15 +310,46 @@
                 ArcaneTutorial.lessons[ArcaneTutorial.lessons.indexOf(currentLesson.value) + 1]);
             const openingLesson = ref(false);
             const lessonError = ref('');
+            const tutorialSeatTaken = ref(false);
+            let tutorialLeaveToken = '';
+            let closeTutorialExit = null;
+            async function releaseTutorial() {
+                // A reload can rejoin using the tab's private entry. Only an
+                // explicit departure or restart should retire that entry.
+                transport.stop();
+                ArcaneMatchSessions.remove(roomID, playerID);
+                if (gameState.value?.phase === 'game_over' || tutorialSeatTaken.value || !tutorialLeaveToken) return;
+                const leave = fetch('/api/tutorial/leave', {
+                    method: 'POST', keepalive: true, headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({room_id: roomID, player_id: playerID, tutorial_leave_token: tutorialLeaveToken}),
+                }).catch(() => {}); // Offline rooms expire on the server.
+                // Let a slow request finish in the background during navigation.
+                await Promise.race([leave, new Promise(resolve => setTimeout(resolve, 1500))]);
+            }
+            function confirmTutorialExit() {
+                if (tutorialSeatTaken.value || openingLesson.value || closeTutorialExit) return;
+                closeTutorialExit = ArcaneUI.dialog('离开教程？', '<p>本次练习不会保存。下次进入时将从本课开头重新开始。</p><div class="dialog-footer"><button class="btn btn-primary" data-stay>继续练习</button><button class="btn" data-leave>离开教程</button></div>', (host, close) => {
+                    const stay = host.querySelector('[data-stay]');
+                    stay.onclick = close;
+                    stay.focus();
+                    host.querySelector('[data-leave]').onclick = async () => {
+                        if (tutorialSeatTaken.value || closeTutorialExit !== close) return;
+                        openingLesson.value = true;
+                        close();
+                        await releaseTutorial();
+                        location.replace('/');
+                    };
+                }, () => { closeTutorialExit = null; });
+            }
             function restartTutorial() { return openLesson(tutorial.value.lesson_id); }
             async function openLesson(id) {
-                if (openingLesson.value || actionBusy.value) return;
+                if (openingLesson.value || actionBusy.value || tutorialSeatTaken.value) return;
                 openingLesson.value = true;
                 lessonError.value = '';
                 try {
                     const room = await ArcaneUI.request(ArcaneTutorial.lessonURL(id), {method:'POST'});
-                    ArcaneMatchSessions.remove(roomID, playerID);
-                    location.href = ArcaneMatchSessions.url({room:room.room_id,player_id:room.player_id,player_name:playerName || '新旅法师',deck_code:room.deck_code});
+                    await releaseTutorial();
+                    location.replace(ArcaneMatchSessions.url({room:room.room_id,player_id:room.player_id,player_name:playerName || '新旅法师',deck_code:room.deck_code}));
                 } catch (error) {
                     lessonError.value = error.message;
                     openingLesson.value = false;
@@ -566,12 +597,19 @@
                 });
             }, { flush: 'post' });
             const fanPreviewID = ref('');
-            function reloadMatch() { window.location.reload(); }
+            function reloadMatch() {
+                // Keep the dialogue page in the mounted guide while the socket reconnects.
+                if (tutorial.value && !connected.value && !tutorialSeatTaken.value) {
+                    transport.connect();
+                    return;
+                }
+                window.location.reload();
+            }
             // Pasting the private link over the same room's public address only
             // changes the fragment. Re-run entry handling to claim the seat.
             function onSeatFragment() {
                 const fields = new URLSearchParams(location.hash.slice(1));
-                if (fields.get('resume') === '1' && fields.get('player_id')) reloadMatch();
+                if (fields.get('resume') === '1' && fields.get('player_id')) window.location.reload();
             }
             const loadDistribution = ref({});
             const allocationAmounts = ref({});
@@ -951,12 +989,14 @@
                 if (riverSeat) return false;
                 if (isSpectator || !canConnect) return false;
                 if (gameState.value?.phase === 'game_over') { ArcaneMatchSessions.remove(roomID, playerID); return true; }
+                if (tutorial.value) return false;
                 return ArcaneMatchSessions.save({room:roomID, player_id:playerID, resume:resumeOnly,
                     player_name:playerName || gameState.value?.you?.player_name, deck_code:deckCode});
             }
             function returnToLobby() {
                 if (riverSeat) { location.href = homeURL; return; }
                 if (isSpectator || !gameState.value || gameState.value.phase === 'game_over') { location.href = '/'; return; }
+                if (tutorial.value) { confirmTutorialExit(); return; }
                 const message = rememberMatch() ? '对局仍在继续。可在本浏览器的大厅使用原身份返回。' : '当前浏览器无法保存身份。请保留本页，离开后可能无法返回。';
                 ArcaneUI.dialog('暂离对局', '<p>'+message+'</p><div class="dialog-footer"><button class="btn btn-primary" data-stay>继续对局</button><button class="btn" data-leave>暂离到大厅</button></div>', (host, close) => {
                     host.querySelector('[data-stay]').onclick = close;
@@ -4486,6 +4526,11 @@
                     }
                 },
                 disconnected(code, retry) {
+                    if (code === 4001 && tutorial.value) {
+                        tutorialSeatTaken.value = true;
+                        tutorialLeaveToken = '';
+                        closeTutorialExit?.();
+                    }
                     capture?.interrupted();
                     ws = null;
                     window.ArcaneEffects?.clear();
@@ -4518,6 +4563,7 @@
                     return;
                 }
                 if (msg.type === 'joined') {
+                    tutorialLeaveToken = msg.data.tutorial_leave_token || '';
                     // A reconnect can receive a lobby message before the current
                     // board. Keep the old board inert until state_sync arrives.
                     connected.value = !gameState.value;
@@ -4934,7 +4980,7 @@
                 fanPage, fanSpread, fanLayout, fanPreviewID, fanPageCount, currentFanPage, fanCards, fanPreviewCard, showFanPreview, previewHand, changeFanPage, activateFanCard, navigateFan,
                 publicEventLog, searchNotice, localLogOpen, resourceModes, skillNeedsTarget, castSpellWithoutTarget, railTab, mobileSection, openMobileSection, reloadMatch, allocationAmounts, imageFallback, actionDraft, actionBusy, decisionError, workspaceMode, decisionOwnerLabel, decisionMessage: ArcaneBattlePresentation.decisionMessage, draftTitle, draftSummary, commitDraft, cancelDraft, guardInteraction, legacyURL, loadDistribution, setLoadDistribution, loadPartners, partnerLoad, sharedElements, canTransferLoad, transferLoad, paymentAvailable, removePayment,
                 consumeSequence, canStartConsumeAll, toggleConsumeAll,
-                connected, connectionStatus, error,
+                connected, connectionStatus, error, tutorialSeatTaken,
                 gameState, mySlot, roomID, isSpectator, mulliganSubmitted, detailCard, hoverCard, recentDiscardCard, graveyardFlash, activePreviewCard,
                 isTeamMatch, roomSeats, roomGroups, roomRequiresReady, roomLobbyAction, chooseRoomBot,
                 teamBoards, teamSelectedSeat, teamName, teamFrontRow, teamCellIsTarget, teamUnitClick, delegateDefense, resumeTeamTurn,

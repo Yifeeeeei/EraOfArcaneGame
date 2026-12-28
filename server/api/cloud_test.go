@@ -87,9 +87,7 @@ func TestCloudMatch(t *testing.T) {
 		t.Fatal(backup)
 	}
 	call("/api/test-room/create", "{}", first, 403)
-	_, room := call("/api/room/create", `{"disconnect_seconds":90}`, first, 200)
-	id := room["room_id"].(string)
-	join := func(cookie *http.Cookie, resume bool, slot int) *websocket.Conn {
+	joinAt := func(id, playerID string, cookie *http.Cookie, resume bool, slot int) (*websocket.Conn, string) {
 		t.Helper()
 		header := http.Header{"Origin": {base}, "Cookie": {cookie.String()}}
 		ws, _, err := websocket.DefaultDialer.Dial("ws://localhost:8080/ws?join=frame&room="+id, header)
@@ -97,7 +95,7 @@ func TestCloudMatch(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { ws.Close() })
-		err = ws.WriteJSON(map[string]any{"type": "join", "player_id": "same_untrusted_id", "player_name": "test", "deck_code": testDeckCode, "resume": resume})
+		err = ws.WriteJSON(map[string]any{"type": "join", "player_id": playerID, "player_name": "test", "deck_code": testDeckCode, "resume": resume})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -106,11 +104,37 @@ func TestCloudMatch(t *testing.T) {
 			if msg["code"] != "seat_expired" {
 				t.Fatal(msg)
 			}
-			return ws
+			return ws, ""
 		}
 		if msg["type"] != "joined" || msg["data"].(map[string]any)["slot"] != float64(slot) {
 			t.Fatal(msg)
 		}
+		token, _ := msg["data"].(map[string]any)["tutorial_leave_token"].(string)
+		return ws, token
+	}
+	_, lesson := call("/api/tutorial/create", "{}", first, 200)
+	lessonID, player := lesson["room_id"].(string), lesson["player_id"].(string)
+	learner, token := joinAt(lessonID, player, first, false, 0)
+	pr163ReadStateSync(t, learner)
+	_, me := call("/api/account/me", "", first, 200)
+	if len(me["matches"].([]any)) != 0 {
+		t.Fatal("tutorial leaked into account history")
+	}
+	body := fmt.Sprintf(`{"room_id":%q,"player_id":%q,"tutorial_leave_token":%q}`, lessonID, player, token)
+	call("/api/tutorial/leave", body, nil, 401)
+	call("/api/tutorial/leave", body, first, 200)
+	joinAt(lessonID, player, first, true, -1)
+	const archive = "/api/account/replays"
+	_, afterLesson := call(archive, "", first, 200)
+	if len(afterLesson["records"].([]any)) != 0 {
+		t.Fatal("tutorial leaked into replay history")
+	}
+
+	_, room := call("/api/room/create", `{"disconnect_seconds":90}`, first, 200)
+	id := room["room_id"].(string)
+	join := func(cookie *http.Cookie, resume bool, slot int) *websocket.Conn {
+		t.Helper()
+		ws, _ := joinAt(id, "same_untrusted_id", cookie, resume, slot)
 		return ws
 	}
 	a, b := join(first, false, 0), join(second, false, 1)
@@ -144,7 +168,6 @@ func TestCloudMatch(t *testing.T) {
 	if data["matches"].([]any)[0].(map[string]any)["status"] != "finished" {
 		t.Fatal(data)
 	}
-	const archive = "/api/account/replays"
 	_, list := call(archive+"?page=1&q="+id+"&result=胜利", "", first, 200)
 	records := list["records"].([]any)
 	if len(records) != 1 || records[0].(map[string]any)["gzip"] != nil {

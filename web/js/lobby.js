@@ -11,11 +11,14 @@
         return Object.hasOwn(modeNames, params.get('mode')) ? params.get('mode') : params.has('room') ? 'multiplayer' : '';
       }
       const mode = ref(modeFromURL());
-      const savedMatches = ref(ArcaneMatchSessions.list());
-      const cloud = ref(false), account = ref(""), interrupted = ref("");
+      const savedMatches = ref([]);
+      const cloud = ref(false), account = ref("");
       async function loadAccount() {
         const config = await fetch("/api/account/config");
-        if (!config.ok || !config.headers.get("content-type")?.includes("application/json")) return;
+        if (!config.ok || !config.headers.get("content-type")?.includes("application/json")) {
+          savedMatches.value = ArcaneMatchSessions.list();
+          return;
+        }
         cloud.value = true;
         const response = await fetch("/api/account/me");
         if (response.status === 401) {
@@ -26,8 +29,9 @@
         const data = await response.json();
         account.value = data.guest ? "游客 " + data.username.slice(-4) : data.username;
         if (data.guest && !playerName.value) playerName.value = account.value;
-        savedMatches.value = data.matches.filter(m => m.status === "active");
-        interrupted.value = data.matches.find(m => m.status === "interrupted")?.room || "";
+        const {active, interrupted} = ArcaneMatchSessions.accountMatches(data.username, data.matches);
+        savedMatches.value = active;
+        if (interrupted) UI.toast(`房间 ${interrupted} 的对局已中断，双方均不判负。`);
       }
       async function logout() {
         await UI.request("/api/account/logout", {method:"POST"});
@@ -351,7 +355,7 @@
       return {
         mode, modeTitle, openMode, lessons, lesson, lessonIndex, chooseLesson, completedLessons, storyLessons, storyCompleted,
         savedMatches, resumeMatch, forgetMatch,
-        cloud, account, interrupted, logout,
+        cloud, account, logout,
         crest: UI.crest,
         image: UI.image,
         artAttrs: UI.artAttrs,

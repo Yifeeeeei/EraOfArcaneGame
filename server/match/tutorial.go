@@ -13,7 +13,11 @@ import (
 type tutorialSeat struct {
 	owner, lesson string
 	deck          *model.Deck
+	leaveToken    string // unique to the last connection, even after disconnect
 }
+
+// TutorialPlayerPrefix also identifies seats written by older cloud builds.
+const TutorialPlayerPrefix = "learner_"
 
 func (rm *RoomManager) CreateTutorialRoom(lesson string) (*Room, string, string, error) {
 	human, opponent, err := game.LessonDecks(lesson)
@@ -24,7 +28,7 @@ func (rm *RoomManager) CreateTutorialRoom(lesson string) (*Room, string, string,
 	if _, err := rand.Read(token[:]); err != nil {
 		return nil, "", "", err
 	}
-	owner := "learner_" + hex.EncodeToString(token[:])
+	owner := TutorialPlayerPrefix + hex.EncodeToString(token[:])
 	seat := &tutorialSeat{owner: owner, lesson: lesson, deck: human}
 	r := rm.createConfiguredRoom(game.ModeDuel, false, seat, &RoomPlayer{
 		ID: "lesson_opponent", Name: game.TutorialOpponentName(lesson, cards.PlayableCardDB[opponent.HeroID].Name), Deck: opponent, IsConnected: true, IsBot: true,
@@ -40,6 +44,24 @@ func (r *Room) IsTutorial() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.tutorial != nil
+}
+
+// CloseTutorial discards only the requesting learner's session. Disconnects
+// alone keep it alive for refresh. A delayed request may see a reused number.
+func (rm *RoomManager) CloseTutorial(id, playerID, account, leaveToken string) {
+	room := rm.GetRoom(id)
+	if room == nil {
+		return
+	}
+	room.seatMu.Lock()
+	defer room.seatMu.Unlock()
+	room.mu.Lock()
+	owned := room.tutorial != nil && room.tutorial.owner == playerID && room.owner == account &&
+		leaveToken != "" && room.tutorial.leaveToken == leaveToken
+	room.mu.Unlock()
+	if owned {
+		rm.removeRoom(room)
+	}
 }
 
 func (r *Room) startTutorial() {
