@@ -36,6 +36,27 @@ func duelTestServer(t *testing.T, dir string, limit int) *RoomManager {
 	return rm
 }
 
+func TestLegacyRecordedExtraZone(t *testing.T) {
+	duelTestServer(t, t.TempDir(), 2)
+	d, err := bot.Deck()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.ExtraDeck = []string{"4011001"}
+	if d.Validate(cards.PlayableCardDB) == nil || !validRecordedDeck(*d) || len(d.ExtraDeck) != 1 || d.ExtraDeck[0] != "4011001" {
+		t.Fatal("legacy extra zone must be preserved for replay only")
+	}
+	d.ExtraDeck = []string{"1909999"}
+	if validRecordedDeck(*d) {
+		t.Fatal("unknown extra card")
+	}
+	d.ExtraDeck = nil
+	d.MainDeck[0] = "1501001"
+	if validRecordedDeck(*d) {
+		t.Fatal("invalid main deck")
+	}
+}
+
 func startRecordedDuel(t *testing.T, rm *RoomManager, id string, test bool) (*Room, []PlayerSeat) {
 	t.Helper()
 	disconnect := 30

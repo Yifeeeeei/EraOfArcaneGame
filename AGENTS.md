@@ -217,6 +217,7 @@ Verified against all 738 supported cards:
 | --- | --- | --- |
 | digit 1 | card type | `1`=伙伴 `2`=道具 `3`=技能 `4`=人物 |
 | digit 2 | element | `0`=无 `1`=火 `2`=水 `3`=气 `4`=地 `5`=光 `6`=暗 |
+| digit 3 | derived card | `0` for derived cards after excluding heroes (digit 1 is `4`), matching ArcaneComposer. Only derived cards belong in the optional extra deck. |
 | digit 5 | card pack | `0`=基础包 `1`=王权纷争 |
 
 So `card_1121104_magma_fortress_chariot.go` is already legible as 伙伴 / 火 / 王权纷争 without opening it,

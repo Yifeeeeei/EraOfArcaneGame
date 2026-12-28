@@ -24,10 +24,10 @@ func TestStatsDeckZones(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = d.Validate(cards.PlayableCardDB); err != nil {
-		t.Fatal("extra zone:", err)
+	if err = d.Validate(cards.PlayableCardDB); err == nil {
+		t.Fatal("invalid legacy extra zone accepted for new games")
 	}
-	t.Log("extra zone accepted; chosen hero", d.HeroID)
+	d.ExtraDeck = nil
 	d.MainDeck[0] = "4011001"
 	if err = d.Validate(cards.PlayableCardDB); err == nil {
 		t.Fatal("hero in main deck accepted")

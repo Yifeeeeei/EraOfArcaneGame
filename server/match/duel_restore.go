@@ -11,6 +11,7 @@ import (
 
 	"eraofarcane/cards"
 	"eraofarcane/game"
+	"eraofarcane/model"
 )
 
 // Only the server owns the initial decks and the action prefix. Replaying from
@@ -101,6 +102,18 @@ func duelCheck(e *game.Engine, setup DuelSetup) (string, error) {
 	return battleHash(setup, digest)
 }
 
+// Only for server-recorded duels. Old builds accepted any known card in the
+// extra zone. Validate a copy so replay keeps every original instance ID.
+func validRecordedDeck(deck model.Deck) bool {
+	for _, id := range deck.ExtraDeck {
+		if cards.PlayableCardDB[id] == nil {
+			return false
+		}
+	}
+	deck.ExtraDeck = nil
+	return deck.Validate(cards.PlayableCardDB) == nil
+}
+
 // RestoreDuel runs only in the local operator process/queue. Never join an
 // existing room or use its current occupants as the restored game owners.
 func (rm *RoomManager) RestoreDuel(id string, round int, second bool) (DuelReturn, error) {
@@ -126,7 +139,7 @@ func (rm *RoomManager) RestoreDuel(id string, round int, second bool) (DuelRetur
 	var seats [2]game.MatchSeat
 	for i, name := range setup.Names {
 		deck := &setup.Decks[i]
-		if deck.Validate(cards.PlayableCardDB) != nil || ValidateDeckVersion(deck, setup.Options.Version) != nil {
+		if !validRecordedDeck(*deck) || ValidateDeckVersion(deck, setup.Options.Version) != nil {
 			return DuelReturn{}, fmt.Errorf("席位 %d 原卡组与当前版本不兼容", i+1)
 		}
 		seats[i] = game.MatchSeat{Name: name, Deck: deck}

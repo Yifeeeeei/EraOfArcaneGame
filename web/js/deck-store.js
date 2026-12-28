@@ -2,6 +2,15 @@
 (function (root) {
   "use strict";
   const KEY = "eraofarcane.decks.v1" + (root.ArcaneDesktop ? "." + root.ArcaneDesktop.username : "");
+  function isDerived(number) {
+    return typeof number === "string" && number.length === 7 && number[0] !== "4" && number[2] === "0";
+  }
+  function checkDerivedZones(deck) {
+    const misplaced = [deck.hero, ...deck.main, ...deck.skills].find(isDerived);
+    if (misplaced) throw Error("衍生卡只能放入额外卡组：" + misplaced);
+    const invalid = deck.extra.find(id => !isDerived(id));
+    if (invalid) throw Error("额外卡组只能放入衍生卡：" + invalid);
+  }
   function parse(code) {
     const parts = String(code || "")
       .split("//")
@@ -97,6 +106,8 @@
   }
   const api = {
     KEY,
+    isDerived,
+    checkDerivedZones,
     parse,
     encode,
     groups,
