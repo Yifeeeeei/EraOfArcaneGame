@@ -59,6 +59,11 @@ func (r *Room) PlayerStateView(player int) map[string]any {
 	r.mu.Lock()
 	engine := r.Engine
 	opponentBot := r.Mode != game.ModeTeams && r.Players[1-player] != nil && r.Players[1-player].IsBot
+	var opponentProfile string
+	if opponentBot && r.adventure == nil && r.tutorial == nil && !r.TestMode && r.Players[player] != nil && !r.Players[player].IsBot {
+		opponentProfile = r.Players[1-player].botProfile
+	}
+	local := r.journal == nil
 	failure := r.botError
 	saved := r.savedViews[player]
 	r.mu.Unlock()
@@ -67,6 +72,12 @@ func (r *Room) PlayerStateView(player int) map[string]any {
 	}
 	view := engine.GetStateForPlayer(player)
 	view["bot_opponent"] = opponentBot
+	if opponentProfile != "" {
+		view["bot_profile"] = opponentProfile
+		if local {
+			view["local_bot_match"] = true
+		}
+	}
 	if saved {
 		view["archived"] = true
 	}
@@ -147,13 +158,8 @@ func (r *Room) runBots(ctx context.Context, engine *game.Engine, bots []roomBot)
 			return
 		case <-ticker.C:
 		}
-		if r.Mode == game.ModeDuel {
-			r.mu.Lock()
-			humanPresent := r.Players[0] != nil && r.Players[0].IsConnected
-			r.mu.Unlock()
-			if !humanPresent {
-				continue
-			}
+		if !r.canRunBots() {
+			continue
 		}
 		for range len(bots) {
 			if ctx.Err() != nil {
@@ -168,16 +174,19 @@ func (r *Room) runBots(ctx context.Context, engine *game.Engine, bots []roomBot)
 	}
 }
 
+func (r *Room) canRunBots() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return !r.closed && !r.isFinished && r.hasHumanLocked()
+}
+
 func (r *Room) playBotAction(engine *game.Engine, ai roomBot) bool {
 	a := r.adventure
 	if a != nil {
 		// The human may disconnect between the scheduler tick and this turn.
 		r.seatMu.Lock()
 		defer r.seatMu.Unlock()
-		r.mu.Lock()
-		present := !r.closed && !r.isFinished && r.Players[0] != nil && r.Players[0].IsConnected
-		r.mu.Unlock()
-		if !present {
+		if !r.canRunBots() {
 			return false
 		}
 	}
@@ -200,6 +209,15 @@ func (r *Room) playBotAction(engine *game.Engine, ai roomBot) bool {
 			return false
 		}
 	}
+	// Recheck after deliberation. The last player may have left or a clock
+	// may have expired. Invited duel opponents also share a turn clock.
+	if a == nil {
+		r.seatMu.Lock()
+		if !r.canRunBots() {
+			r.seatMu.Unlock()
+			return false
+		}
+	}
 	if r.Mode == game.ModeDuel && decision.Action.Action == "surrender" {
 		r.mu.Lock()
 		r.botError = decision.Reason
@@ -207,13 +225,8 @@ func (r *Room) playBotAction(engine *game.Engine, ai roomBot) bool {
 	}
 	r.LogRoomEvent("bot_decision", map[string]any{"seat": ai.slot, "profile": ai.profile, "reason": decision.Reason})
 	r.LogClientAction(ai.slot, ai.id, decision.Action)
-	// Teams share an action clock. Serialize only the actual command with
-	// human actions and timeout callbacks, not bot deliberation.
-	if r.Mode == game.ModeTeams || r.matchID != "" {
-		r.seatMu.Lock()
-	}
 	_, executed, err := r.playSeatAction(engine, ai.slot, decision.Action)
-	if r.Mode == game.ModeTeams || r.matchID != "" {
+	if a == nil {
 		r.seatMu.Unlock()
 	}
 	if a != nil && err == errBattleWrite {

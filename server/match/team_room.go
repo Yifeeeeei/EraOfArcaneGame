@@ -44,19 +44,19 @@ func (r *Room) moveTeamSeat(player *RoomPlayer, destination int) error {
 	return fmt.Errorf("当前连接没有有效席位")
 }
 
-func (r *Room) addTeamBot(player *RoomPlayer, slot int, profile string) error {
+func (r *Room) addLobbyBot(player *RoomPlayer, slot int, profile string) error {
 	ai, _, err := newBotPlayer(profile)
 	if err != nil {
 		return err
 	}
-	return r.setTeamBot(player, slot, ai)
+	return r.setLobbyBot(player, slot, ai)
 }
 
-func (r *Room) setTeamBot(player *RoomPlayer, slot int, replacement *RoomPlayer) error {
+func (r *Room) setLobbyBot(player *RoomPlayer, slot int, replacement *RoomPlayer) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.Mode != game.ModeTeams || r.IsStarted || r.isStarting {
-		return fmt.Errorf("只能在 2v2 对局开始前调整 AI 席位")
+	if r.closed || !r.requiresReadyLocked() || r.IsStarted || r.isStarting {
+		return fmt.Errorf("只能在多人对局开始前调整 AI 席位")
 	}
 	if slot < 0 || slot >= r.Capacity() {
 		return fmt.Errorf("无效席位")
@@ -78,6 +78,11 @@ func (r *Room) setTeamBot(player *RoomPlayer, slot int, replacement *RoomPlayer)
 			return fmt.Errorf("该 AI 的卡组不适用。%w", err)
 		}
 		r.Players[slot] = replacement
+		if r.Mode == game.ModeDuel {
+			// A player waiting for a human may already be ready. Let them
+			// review or remove the invited opponent before starting.
+			player.Ready = false
+		}
 		r.refreshDeadlineLocked()
 		ai := replacement
 		if ai == nil {

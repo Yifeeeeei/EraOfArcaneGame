@@ -43,8 +43,9 @@ type Room struct {
 	isStarting      bool
 	isFinished      bool
 	closed          bool
-	idleTimer       *time.Timer
-	customNumber    bool
+	idleTimer       *time.Timer // no connected human players
+	activityTimer   *time.Timer // cloud deadline, independent of connections
+	solo            bool        // reserved practice opponent, not an invited bot
 	hadHuman        bool
 	botCancel       func()
 	botDone         chan struct{}
@@ -160,6 +161,7 @@ func (rm *RoomManager) reserveRoom(mode game.MatchMode, testMode bool, tutorial 
 	room := &Room{Mode: mode, TestMode: testMode, Options: defaultRoomOptions(mode), tutorial: tutorial, adventure: campaign}
 	// Reserve AI seats before any caller can discover the room.
 	room.Players[1] = opponent
+	room.solo = opponent != nil && tutorial == nil && campaign == nil
 	registered, _ := rm.registerRoom(room)
 	return registered
 }
@@ -183,7 +185,6 @@ func (rm *RoomManager) registerBranch(room *Room, branch *ReplayStart) (*Room, e
 	if len(rm.rooms) >= roomNumbers {
 		return nil, ErrRoomCapacity
 	}
-	room.customNumber = room.ID != ""
 	if room.ID == "" {
 		start := rand.Intn(roomNumbers)
 		room.ID = fmt.Sprintf("%04d", start)
@@ -491,9 +492,9 @@ func (r *Room) playerSeatLocked(slot int, reconnected bool) PlayerSeat {
 		},
 		SetReady: func(ready bool) error { return r.setReady(player, ready) },
 		Move:     func(destination int) error { return r.moveTeamSeat(player, destination) },
-		AddBot:   func(slot int, profile string) error { return r.addTeamBot(player, slot, profile) },
+		AddBot:   func(slot int, profile string) error { return r.addLobbyBot(player, slot, profile) },
 		RemoveBot: func(slot int) error {
-			return r.setTeamBot(player, slot, nil)
+			return r.setLobbyBot(player, slot, nil)
 		},
 	}
 }
@@ -517,10 +518,9 @@ func (r *Room) DisconnectPlayer(playerID string) {
 }
 
 func (r *Room) disconnectPlayer(playerID string, connection *RoomPlayer) {
-	if r.IsAdventure() {
-		r.seatMu.Lock()
-		defer r.seatMu.Unlock()
-	}
+	// A bot must not commit an action after the last human has left.
+	r.seatMu.Lock()
+	defer r.seatMu.Unlock()
 	r.mu.Lock()
 
 	for i, player := range r.Players {
@@ -547,16 +547,17 @@ func (r *Room) disconnectPlayer(playerID string, connection *RoomPlayer) {
 	r.removeIfFinishedAndEmpty()
 }
 
-func (r *Room) finishedAndEmptyLocked() bool {
-	if !r.isFinished {
-		return false
-	}
+func (r *Room) hasHumanLocked() bool {
 	for _, player := range r.Players {
 		if player != nil && !player.IsBot && player.IsConnected {
-			return false
+			return true
 		}
 	}
-	return true
+	return false
+}
+
+func (r *Room) finishedAndEmptyLocked() bool {
+	return r.isFinished && !r.hasHumanLocked()
 }
 
 func (r *Room) removeIfFinishedAndEmpty() {
@@ -639,8 +640,7 @@ func (r *Room) readyToStartLocked() bool {
 }
 
 func (r *Room) requiresReadyLocked() bool {
-	return r.Mode == game.ModeTeams || !r.TestMode && r.tutorial == nil &&
-		(r.Players[1] == nil || !r.Players[1].IsBot)
+	return r.Mode == game.ModeTeams || !r.TestMode && !r.solo && r.tutorial == nil && r.adventure == nil
 }
 
 // ShouldStart reports whether every required seat is connected and ready.
@@ -954,7 +954,7 @@ func (r *Room) RoomInfo() map[string]any {
 			// Human IDs resume seats. Never include them in lobby broadcasts,
 			// room-list responses or another player's joined message.
 			id := ""
-			if r.Players[i].IsBot && r.tutorial == nil && r.Mode != game.ModeTeams {
+			if r.Players[i].IsBot && r.solo {
 				id = r.Players[i].ID
 			}
 			seat := map[string]any{
@@ -965,6 +965,9 @@ func (r *Room) RoomInfo() map[string]any {
 				"is_bot":       r.Players[i].IsBot,
 				"team":         r.Mode.Team(i),
 				"ready":        r.Players[i].Ready,
+			}
+			if player := r.Players[i]; player.IsBot && player.botProfile != "" && r.adventure == nil {
+				seat["bot_profile"] = player.botProfile
 			}
 			if deck := r.Players[i].Deck; !r.IsStarted && deck != nil {
 				if hero := cards.PlayableCardDB[deck.HeroID]; hero != nil {

@@ -126,7 +126,7 @@
                         <h2>{{ isTeamMatch ? '2v2 组队对局' : '1v1 对战' }}</h2>
                         <p v-if="roomRequiresReady">{{ isTeamMatch ? '四名玩家准备后进入起手阶段。' : '双方准备后进入起手阶段。' }}</p>
                         <p v-else>席位就绪后进入起手阶段。</p>
-                        <p v-if="waitingRules" class="waiting-rules">{{waitingRules}}<template v-if="isTeamMatch && baseOnly"> · 基础包仅支持真人组队</template></p>
+                        <p v-if="waitingRules" class="waiting-rules">{{waitingRules}}<template v-if="roomRequiresReady && baseOnly"> · 基础包仅支持真人对战</template></p>
                     </div>
                     <a :href="homeURL" class="btn">{{ riverSeat ? '返回旅程' : '离开房间' }}</a>
                 </header>
@@ -144,9 +144,9 @@
                                     <span v-if="seat.name" class="seat-status">{{ seat.ready ? '已准备' : roomRequiresReady ? '待准备' : '已入席' }}</span>
                                     <h3>{{ seat.name || '空席' }}<small v-if="seat.slot===mySlot"> · 你</small></h3>
                                     <p v-if="seat.hero">{{ seat.hero.name }}</p>
-                                    <div v-if="isTeamMatch && !isSpectator && mySlot >= 0 && (!seat.name || seat.is_bot)" class="seat-actions">
+                                    <div v-if="roomRequiresReady && !isSpectator && mySlot >= 0 && (!seat.name || seat.is_bot) && (isTeamMatch || !baseOnly)" class="seat-actions">
                                         <template v-if="!seat.name">
-                                            <button type="button" class="mini-btn" @click="roomLobbyAction('room_move',{seat:seat.slot})">移至此席</button>
+                                            <button v-if="isTeamMatch" type="button" class="mini-btn" @click="roomLobbyAction('room_move',{seat:seat.slot})">移至此席</button>
                                             <button v-if="!baseOnly" type="button" class="mini-btn" @click="chooseRoomBot(seat.slot)">添加 AI</button>
                                         </template>
                                         <button v-else type="button" class="mini-btn" @click="roomLobbyAction('room_remove_bot',{seat:seat.slot})">移除 AI</button>

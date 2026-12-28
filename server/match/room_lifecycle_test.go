@@ -254,7 +254,7 @@ func TestOnlyUnoccupiedRoomsExpire(t *testing.T) {
 			t.Fatal("expiry failed to distinguish unused and active rooms")
 		}
 		seat.Disconnect()
-		time.Sleep(roomIdleTimeout - time.Second)
+		time.Sleep(emptyLobbyTimeout - time.Second)
 		if manager.GetRoom(room.ID) == nil {
 			t.Fatal("reconnected room inherited its previous expiry")
 		}
@@ -291,7 +291,7 @@ func TestCustomLobbyReleasesAfterLastHumanLeaves(t *testing.T) {
 			return seat
 		}
 		first, second := join("a"), join("b")
-		if err := room.setTeamBot(room.Players[0], 2, &RoomPlayer{IsBot: true, IsConnected: true}); err != nil {
+		if err := room.setLobbyBot(room.Players[0], 2, &RoomPlayer{IsBot: true, IsConnected: true}); err != nil {
 			t.Fatal(err)
 		}
 		first.Disconnect()

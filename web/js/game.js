@@ -437,10 +437,16 @@
                     (host, close) => {
                         const select = host.querySelector('select');
                         for (const profile of ArcaneBotProfiles) select.add(new Option(profile.name, profile.id));
+                        ArcaneBotGuide.ratedProfiles().then(profiles => {
+                            if (!host.isConnected) return;
+                            profiles.forEach((profile, i) => {
+                                if (profile.stars) select.options[i].textContent = profile.name + '　' + '★'.repeat(profile.stars);
+                            });
+                        });
                         const details = host.querySelector('.setting-order-help');
                         const describe = () => {
                             const profile = ArcaneBotProfiles[select.selectedIndex];
-                            details.textContent = [profile.description, profile.enhancement].filter(Boolean).join(' ');
+                            details.textContent = [profile.title, profile.description, profile.enhancement].filter(Boolean).join(' ');
                         };
                         select.addEventListener('change', describe);
                         describe();
@@ -988,7 +994,11 @@
             function rememberMatch() {
                 if (riverSeat) return false;
                 if (isSpectator || !canConnect) return false;
-                if (gameState.value?.phase === 'game_over') { ArcaneMatchSessions.remove(roomID, playerID); return true; }
+                if (gameState.value?.phase === 'game_over') {
+                    ArcaneBotGuide.recordLocalWin(playerName || gameState.value.you?.player_name, gameState.value, mySlot.value);
+                    ArcaneMatchSessions.remove(roomID, playerID);
+                    return true;
+                }
                 if (tutorial.value) return false;
                 return ArcaneMatchSessions.save({room:roomID, player_id:playerID, resume:resumeOnly,
                     player_name:playerName || gameState.value?.you?.player_name, deck_code:deckCode});

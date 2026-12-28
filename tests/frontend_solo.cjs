@@ -17,6 +17,9 @@ const soloProfiles = {
   'royal-dream-water-v1': { label: '幻梦水', hero: '4211002', enhanced: '心海迷离' },
   'royal-corrosion-earth-v1': { label: '腐蚀地', hero: '4411101', enhanced: '蔽天阵 血沙' },
   'royal-red-moon-v1': { label: '红月暗', hero: '4611101', enhanced: '冷却减少 1' },
+  'royal-air-aggro-v1': { label: '快攻气', hero: '4311001' },
+  'royal-big-earth-v1': { label: '大哥地', hero: '4411003' },
+  'tournament-fire-v1': { label: '原火焚天', hero: '4111003' },
 };
 async function api(route, data) {
   const response = await fetch(base + route, data === undefined ? {} : {
@@ -142,7 +145,8 @@ async function solo(browser, profile = 'royal-fire-aggro-v1') {
   await instrument(page);
   await page.addInitScript(code => {
     localStorage.setItem('eraofarcane.decks.v1', JSON.stringify({ version: 1, selectedId: 'review-fire', decks: [{ id: 'review-fire', name: '测试火预组', code }] }));
-    localStorage.setItem('playerName', '练习旅法师');
+    localStorage.setItem('eraofarcane.playerName', '练习旅法师');
+    localStorage.setItem('eraofarcane.solo.win.'+JSON.stringify(['练习旅法师','royal-fire-aggro-v1']), '1');
   }, deck);
   await page.goto(base, { waitUntil: 'domcontentloaded' });
   await page.locator('[data-solo-open]').click();
@@ -158,23 +162,39 @@ async function solo(browser, profile = 'royal-fire-aggro-v1') {
   });
   assert(await page.locator('.room-browser').count() === 0, 'single-player mode contains multiplayer rooms');
   assert(soloRequests === 0, 'opening single-player mode created a room');
-  const opponentMenu = page.locator('#solo-opponent');
-  for (const [id, { hero, enhanced }] of Object.entries(soloProfiles)) {
-    await opponentMenu.selectOption(id);
-    const selected = await opponentMenu.locator('option:checked').innerText();
-    assert(selected.includes('（强化）') === Boolean(enhanced), 'wrong enhancement label for ' + id);
+  assert(await page.locator('.solo-rival').count() === 0, 'opponents on the deck selection page');
+  await page.locator('[data-solo-next]').click();
+  await page.locator('.solo-rival .lit').first().waitFor();
+  assert(await page.locator('.solo-rival').count() === Object.keys(soloProfiles).length, 'incorrect roster size');
+  const rival = id => page.locator(`[data-solo-id="${id}"]`);
+  assert(await rival('royal-fire-aggro-v1').locator('.solo-won').isVisible(), 'missing previous local victory');
+  for (const [id, { hero, label, enhanced }] of Object.entries(soloProfiles)) {
+    await rival(id).click();
+    const selected = await rival(id).innerText();
+    assert(selected.includes(label) && selected.includes('强化') === Boolean(enhanced), 'wrong label for ' + id);
+    const recipe = recipes.decks.find(d => d.id === '王权纷争/'+label || (id === 'tournament-fire-v1' && d.id.endsWith('-'+label)));
+    assert(await rival(id).locator('.lit').count() === recipe.stars, 'wrong strength for ' + id);
     if (enhanced) assert((await page.locator('.solo-description').innerText()).includes(enhanced), 'missing opponent rule for ' + id);
     await page.waitForFunction(number => {
       const covers = document.querySelectorAll('.solo-opponent-cover img');
       return covers.length === 1 && covers[0].getAttribute('src').includes(`/${number}.`);
     }, hero);
   }
-  await opponentMenu.selectOption(profile);
-  assert((await opponentMenu.locator('option:checked').innerText()).includes(opponent.label), 'wrong selected AI');
+  await page.getByRole('button', {name:'← 返回选择卡组',exact:true}).click();
+  assert(await name.inputValue() === '练习旅法师', 'back lost the player name');
+  await name.fill('另一个玩家');
+  await page.locator('[data-solo-next]').click();
+  await page.locator('.solo-progress').waitFor();
+  assert(!await page.locator('.solo-won').count(), 'different player inherited local victories');
+  await page.goBack();
+  await name.fill('练习旅法师');
   await page.getByRole('button', {name:'← 返回大厅',exact:true}).click();
   assert(!(await page.locator('[data-solo-start]').isVisible()), 'AI setup is visible on the home menu');
   await page.locator('[data-solo-open]').focus();
   await page.keyboard.press('Enter');
+  await page.locator('[data-solo-next]').click();
+  await rival(profile).click();
+  assert(await rival(profile).getAttribute('aria-pressed') === 'true' && !soloRequests, 'rival selection created a match');
   await page.locator('[data-solo-start]').waitFor({ state: 'visible' });
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'AI selector overflows minimum lobby width');
   await page.screenshot({ path: path.join(out, 'solo-lobby.png') });
@@ -187,7 +207,7 @@ async function solo(browser, profile = 'royal-fire-aggro-v1') {
   let s = await state(page);
   const room = new URL(page.url()).searchParams.get('room');
   assert(!/[?&](player_id|deck_code|player_name)=/.test(page.url()), 'private seat fields in the page address');
-  assert(s.bot_opponent && s.opponent.hero.number === opponent.hero, 'wrong AI opponent');
+  assert(s.bot_opponent && s.local_bot_match && s.bot_profile === profile && s.opponent.hero.number === opponent.hero, 'wrong AI opponent');
   assert(!s.opponent.hand && !s.opponent.skill_pool, 'hidden AI cards leaked');
   await page.screenshot({ path: path.join(out, 'solo-start.png') });
   await consume(page);
@@ -240,6 +260,35 @@ async function solo(browser, profile = 'royal-fire-aggro-v1') {
   await page.screenshot({ path: path.join(out, 'solo-result.png') });
   await page.close();
   console.log('PASS single player ' + profile + ': lobby, AI, mulligan, consume, learn, automatic defense, discard, reconnect, game over');
+  return room;
+}
+async function inviteOpponent(browser) {
+  const page = await browser.newPage({viewport:{width:1366,height:768}});
+  await instrument(page);
+  await page.addInitScript(code => {
+    localStorage.setItem('eraofarcane.decks.v1', JSON.stringify({version:1, selectedId:'fire', decks:[{id:'fire',name:'快攻火',code}]}));
+    localStorage.setItem('eraofarcane.playerName','房主');
+  }, deck);
+  await page.goto(base+'/?mode=multiplayer', {waitUntil:'domcontentloaded'});
+  const button = name => page.getByRole('button', {name, exact:true});
+  await button('创建对局').click();
+  await button('添加 AI').waitFor();
+  assert(!await button('移至此席').count(), '1v1 must not allow team seat changes');
+  for (const id of ['royal-big-earth-v1','tournament-fire-v1']) {
+    await button('添加 AI').click();
+    await page.locator('select[name=profile]').selectOption(id);
+    await button('添加').click();
+    await button('移除 AI').waitFor();
+    if (id === 'royal-big-earth-v1') await button('移除 AI').click();
+  }
+  await button('准备').click();
+  await button('保留手牌').waitFor();
+  const s = await state(page);
+  assert(s.local_bot_match && s.bot_profile === 'tournament-fire-v1', 'wrong invited AI');
+  assert(!(await page.evaluate(() => window.__wireErrors)).length, 'AI invitation rejected');
+  const room = new URL(page.url()).searchParams.get('room');
+  await page.close();
+  console.log('PASS 1v1 invitation: add, remove, change opponent, ready');
   return room;
 }
 async function multiplayer(browser) {
@@ -595,7 +644,7 @@ async function scrollTapBatch(browser) {
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.ARCANE_CHROME ? { executablePath: process.env.ARCANE_CHROME } : {}) });
   try {
-    const rooms = [];
+    const rooms = [await inviteOpponent(browser)];
     for (const profile of Object.keys(soloProfiles)) rooms.push(await solo(browser, profile));
     rooms.push(await multiplayer(browser), await scrolls(browser), await scrollTapBatch(browser));
     assert(errors.length === 0, errors.join('\n'));
