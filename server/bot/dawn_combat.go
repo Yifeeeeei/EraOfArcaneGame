@@ -48,6 +48,15 @@ func defenseAction(main *card, boosts, overexert []string, payment map[string]in
 	return action("defend", map[string]any{mainKey: []string{main.ID}, "boost_ids": boosts, "overexert_ids": overexert, "payment": payment})
 }
 
+// An individual skill preview has no main spell yet. A water main changes
+// Freezing Current's contribution in both attack and defense.
+func waterBoost(main, boost *card) int {
+	if main.Category == "水" && boost.Number == dreamCold {
+		return 2
+	}
+	return 0
+}
+
 func eachDefense(sources []defenseSource, visit func(*card, []string, map[string]int, int)) {
 	// Published starter decks have ten skills. Very large public skill areas
 	// can still be estimated using the first twelve active sources.
@@ -58,6 +67,9 @@ func eachDefense(sources []defenseSource, visit func(*card, []string, map[string
 		}
 		boosts := make([]defenseSource, 0, len(sources))
 		for j, c := range sources {
+			if main.c.CanBeBoosted != nil && !*main.c.CanBeBoosted {
+				break
+			}
 			if elem := main.c.OnlyBoostElement; elem != "" && (!c.c.DefenseOnly || c.c.Category != elem) {
 				continue
 			}
@@ -72,7 +84,7 @@ func eachDefense(sources []defenseSource, visit func(*card, []string, map[string
 				if mask&(1<<j) != 0 {
 					ids = append(ids, boost.c.ID)
 					cost = plus(cost, boost.boostCost)
-					power += boost.c.DefenseBoostPower
+					power += boost.c.DefenseBoostPower + waterBoost(main.c, boost.c)
 				}
 			}
 			visit(main.c, ids, cost, power)
@@ -86,11 +98,11 @@ func dawnPublicDefense(p player, available map[string]int) int {
 
 func estimatePublicDefense(p player, available map[string]int, nullifyStrongest bool) int {
 	var sources []defenseSource
-	boostPower := map[string]int{}
+	boostsByID := map[string]*card{}
 	for _, c := range p.spells() {
 		if dawnReady(c) && (c.CanDefend || c.CanDefenseBoost) {
 			sources = append(sources, defenseSource{c, c.CanDefend, c.CanDefenseBoost, c.DefenseCost, c.DefenseBoostCost})
-			boostPower[c.ID] = c.DefenseBoostPower
+			boostsByID[c.ID] = c
 		}
 	}
 	best := 0
@@ -98,7 +110,8 @@ func estimatePublicDefense(p player, available map[string]int, nullifyStrongest 
 		if nullifyStrongest {
 			strongest := main.DefensePower
 			for _, id := range boosts {
-				strongest = max(strongest, boostPower[id])
+				boost := boostsByID[id]
+				strongest = max(strongest, boost.DefenseBoostPower+waterBoost(main, boost))
 			}
 			power -= strongest
 		}
@@ -407,14 +420,25 @@ func dawnCast(c *card, target game.DecisionTarget, owner *int, boosts []string) 
 	if target.ExtraTarget != nil {
 		data["extra_target_col"], data["extra_target_row"] = target.ExtraTarget.Col, target.ExtraTarget.Row
 	}
+	if c.Scroll {
+		return action("use_item", data)
+	}
 	return action("cast_spell", data)
 }
 
 func (d dawnPosition) attackBudget(c *card, target game.DecisionTarget, powerGain int, reserved map[string]int) (map[string]int, []string, bool) {
 	var candidates []*card
 	for _, a := range d.You.spells() {
+		if c.CanBeBoosted != nil && !*c.CanBeBoosted {
+			break
+		}
 		if a != nil && a != c && (a.Number != dawnSpell || c.Number == dawnSpell) && d.options[a.ID].CanAttackBoost {
 			candidates = append(candidates, a)
+		}
+	}
+	if c.Number == dawnSpell && d.Adventure.Node == "" && (c.CanBeBoosted == nil || *c.CanBeBoosted) {
+		if scroll := dawnFind(d.You.Hand, dawnUnity); scroll != nil && d.options[scroll.ID].CanAttackBoost {
+			candidates = append(candidates, scroll)
 		}
 	}
 	candidates = candidates[:min(9, len(candidates))]
@@ -493,6 +517,9 @@ func (d dawnPosition) resetAttackAfter(extra map[string]int) int {
 	best := 0
 	for _, t := range d.options[d.dawn.ID].Targets {
 		value := d.damageValue(t.Impacts)
+		if d.Adventure.Node == "" && t.Power >= dawnAttackPower && value.points > 0 && d.payable(plus(t.Cost, extra)) {
+			best = max(best, 570+min(60, value.points/2))
+		}
 		if !value.important() {
 			continue
 		}
@@ -504,7 +531,11 @@ func (d dawnPosition) resetAttackAfter(extra map[string]int) int {
 }
 
 func (d dawnPosition) addAttacks(moves *dawnMoves) {
-	for _, c := range d.You.Skills {
+	spells := d.You.Skills
+	if scroll := dawnFind(d.You.Hand, dawnUnity); scroll != nil && d.Adventure.Node == "" && d.options[scroll.ID].CanUseItem {
+		spells = append(append([]*card(nil), spells...), scroll)
+	}
+	for _, c := range spells {
 		if c == nil || c.Sorcery || !d.options[c.ID].CanCast {
 			continue
 		}
@@ -514,12 +545,24 @@ func (d dawnPosition) addAttacks(moves *dawnMoves) {
 			if value.points == 0 && d.Adventure.Node == "" && (c.Number == dawnSpell || d.canPressure()) {
 				value.points = shieldPressure(d.state, t)
 			}
-			if value.points == 0 || d.Adventure.Node == "" && c.Number != dawnSpell && !value.lethal && ownTurn(d.state) <= 3 {
+			formation := d.Adventure.Node == "" && (c.Number == dawnUnity || c.Number == dawnReturn)
+			if value.points == 0 || d.Adventure.Node == "" && c.Number != dawnSpell && !formation && !value.lethal && ownTurn(d.state) <= 3 {
 				continue
 			}
 			priority := value.attackPriority()
 			if !value.lethal && c.Number != dawnSpell && d.Adventure.Node == "" {
 				priority = min(450, priority)
+			}
+			if formation && !value.lethal {
+				// Use the actual discounted cost and the entire 2x2 preview.
+				// Keep the scroll while developing unless it is already cheap.
+				if c.Number == dawnUnity && sum(t.Cost) > 3 && !d.canPressure() {
+					continue
+				}
+				priority = 350 + min(270, value.points*2) + 10*len(t.Impacts)
+				if d.dawn != nil && d.options[d.dawn.ID].CanCast && !d.payable(plus(t.Cost, d.options[d.dawn.ID].UseCost)) {
+					priority = min(priority, 345)
+				}
 			}
 			if c.Number != dawnSpell && d.canPressure() && d.dawn != nil && d.options[d.dawn.ID].CanCast &&
 				d.enemyDefense >= d.dawn.AttackPower && d.payable(plus(t.Cost, d.options[d.dawn.ID].UseCost)) {
@@ -527,6 +570,11 @@ func (d dawnPosition) addAttacks(moves *dawnMoves) {
 			}
 			cost, boosts, ok := d.attackBudget(c, t, 0, nil)
 			if !ok {
+				// A developed Dawn forces the defender to spend load and
+				// boosts even when the public board can stop this hit.
+				if d.Adventure.Node == "" && c.Number == dawnSpell && t.Power >= dawnAttackPower && !d.Suppressed && d.payable(t.Cost) {
+					moves.add(dawnCast(c, t, nil, nil), t.Cost, 500+min(60, value.points/2), "用破晓迫使对方交出防御和负载")
+				}
 				if c.Number == dawnGospel {
 					if move, affordable := d.consumeForGospel(t); affordable {
 						moves.add(move, nil, priority, "福音：用光辉伙伴消耗完成减费")
@@ -563,13 +611,16 @@ func (d dawnPosition) addAttacks(moves *dawnMoves) {
 		}
 		for _, pos := range opt.AttackTargets {
 			u := d.Opponent.Units[pos.Col][pos.Row]
-			if u == nil || u.Life > c.Attack || u.Statuses["防止致命"] > 0 {
+			if u == nil || u.Statuses["防止致命"] > 0 {
 				continue
 			}
 			value := d.damageValue([]game.DecisionImpact{{InstanceID: u.ID, Damage: c.Attack}})
-			if value.important() {
+			if value.important() || d.Adventure.Node == "" && u.Life <= c.Attack {
 				moves.add(action("attack", map[string]any{"attacker_id": c.ID, "target_col": pos.Col, "target_row": pos.Row}), opt.DirectAttackCost,
 					value.attackPriority()-30, "直接攻击处理可击杀的威胁")
+			} else if d.Adventure.Node == "" && u.Type == "人物" && !d.Suppressed {
+				moves.add(action("attack", map[string]any{"attacker_id": c.ID, "target_col": pos.Col, "target_row": pos.Row}), opt.DirectAttackCost,
+					500+min(60, value.points/2), "直接攻击对方人物，为破晓收尾创造机会")
 			}
 		}
 	}
@@ -618,10 +669,10 @@ func (p *Policy) dawnDefend(s state, opts map[string]game.DecisionCard) Decision
 	// Keep an active Dawn for the counterattack when the opponent can
 	// otherwise trade a minor hit for our entire turn, every round.
 	if p.encounter == "" && s.Adventure.Node == "" && d.dawn != nil && d.dawn.AttackPower > 8 &&
-		d.nextLight >= 8 && d.You.Hero != nil && d.You.Hero.Life > 2 &&
+		d.nextLight >= 5 && d.You.Hero != nil && d.You.Hero.Life > 2 &&
 		(d.You.DeckCount == 0 || d.dawn.Attack >= 3) {
 		hit := opts[d.You.Hero.ID].Incoming
-		safe := hit == nil || !hit.Destroyed && d.You.Hero.Life-hit.Damage-hit.EffectDamage-hit.Burn-d.You.Hero.Statuses[game.StatusBurn] > 2
+		safe := hit == nil || !hit.Destroyed && d.You.Hero.Life-hit.Damage-hit.EffectDamage-hit.Burn-d.You.Hero.Statuses[game.StatusBurn] > 1
 		if safe && risk < 100 {
 			// Only sources still upright after this defense can pay for Dawn.
 			// Elements left in the current pool may expire before our turn.

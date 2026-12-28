@@ -256,6 +256,76 @@ func TestDawnThresholdAndMatchingAttributeAttack(t *testing.T) {
 	}
 }
 
+func TestDawnRevisedPrecon(t *testing.T) {
+	t.Run("second mage still has a reset", func(t *testing.T) {
+		e, p := dawnScenario(t)
+		own := e.State.Players[0]
+		dawn := put(t, e, dawnSpell, 0, 0, 0)
+		dawn.PowerBonus, dawn.IsHorizontal = 8, true
+		put(t, e, dawnSunwheel, 0, 0, 0).UltimateUsed = true
+		second := put(t, e, dawnSunwheel, 0, 2, 2)
+		own.Elements["光"] = 3
+		playDawnDecision(t, e, p, 0, "use_ability")
+		playDawnDecision(t, e, p, 0, "resolve_action")
+		if !second.UltimateUsed || dawn.IsHorizontal {
+			t.Fatal("missed the unused Sunwheel")
+		}
+		playDawnDecision(t, e, p, 0, "cast_spell")
+	})
+	t.Run("equip before hitting several targets", func(t *testing.T) {
+		e, p := dawnScenario(t)
+		own := e.State.Players[0]
+		own.Hand = []*game.CardInstance{dawnTestCard(dawnCrystal, 0)}
+		own.Elements["光"] = 8
+		put(t, e, dawnSpell, 0, 0, 0).PowerBonus = 8
+		put(t, e, "1121005", 1, 0, 0)
+		playDawnDecision(t, e, p, 0, "equip")
+		playDawnDecision(t, e, p, 0, "cast_spell")
+	})
+	for _, number := range []string{dawnUnity, dawnReturn} {
+		t.Run(number, func(t *testing.T) {
+			e, p := dawnScenario(t)
+			own, enemy := e.State.Players[0], e.State.Players[1]
+			for col := 0; col < 3; col++ {
+				for row := 0; row < 3; row++ {
+					if own.Units[col][row] == nil {
+						put(t, e, dawnPony, 0, col, row).IsHorizontal = true
+					}
+				}
+			}
+			own.Hero.IsHorizontal = true
+			a := put(t, e, "1121005", 1, 0, 0)
+			b := put(t, e, "1121005", 1, 0, 1)
+			a.CurrentLife, b.CurrentLife = 1, 1
+			if number == dawnUnity {
+				own.Hand = []*game.CardInstance{dawnTestCard(number, 0)}
+				playDawnDecision(t, e, p, 0, "use_item")
+			} else {
+				own.SkillPool = []*game.CardInstance{dawnTestCard(number, 0)}
+				own.Elements["光"] = 5
+				playDawnDecision(t, e, p, 0, "learn_skill")
+				if !own.Skills[0].IsHorizontal {
+					t.Fatal("expected Returning Heart to be tapped on learning")
+				}
+				for _, player := range []int{0, 1} {
+					if err := e.HandleAction(player, action("end_turn", nil)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				own.Elements["光"] = 4
+				playDawnDecision(t, e, p, 0, "cast_spell")
+			}
+			before := enemy.Hero.CurrentLife
+			if err := e.HandleAction(1, action("no_defend", nil)); err != nil {
+				t.Fatal(err)
+			}
+			if a.CurrentLife > 0 || b.CurrentLife > 0 || enemy.Hero.CurrentLife >= before {
+				t.Fatal("formation missed part of the target group")
+			}
+		})
+	}
+}
+
 func TestDawnUsesMoonOnHitWithOutstandingBurn(t *testing.T) {
 	e, p := dawnScenario(t)
 	own, enemy := e.State.Players[0], e.State.Players[1]

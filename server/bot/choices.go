@@ -26,6 +26,17 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 	if pa.Type == "entry_devour" {
 		return p.chooseEntryDevour(pa)
 	}
+	if pa.Type == "divine_fire_rider_spell_bonus" && p.encounter == "" && s.Adventure.Node == "" && (p.profile == "" || p.profile == ProfileID) {
+		bonus, _ := newDawnPosition(s, opts).riderBonus(nil)
+		for _, c := range pa.Candidates {
+			if text(c["instance_id"]) == bonus && c["can_select"] != false {
+				move := action("resolve_action", map[string]any{"selected": []string{bonus}, "decision_id": pa.ID})
+				if !p.blocked[Fingerprint(move)] {
+					return Decision{move, "神火兽骑手：能突破防守时增加攻击，否则补足威力"}
+				}
+			}
+		}
+	}
 	if pa.Type == "ice_dissolve_boost" {
 		return p.chooseIceBoost(s, opts)
 	}
@@ -427,6 +438,13 @@ func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
 		}
 		if critical || posture {
 			budget = 55
+		}
+		// With both libraries exhausted, spending the whole next turn
+		// defending a nonlethal hit just repeats the same exchange. Keep
+		// enough upright spells and load to break through on the return.
+		if p.isThunderlight() && s.Adventure.Node == "" && s.You.DeckCount == 0 && s.Opponent.DeckCount == 0 &&
+			s.Number >= 10 && remaining >= 3 && !lethal {
+			budget = min(budget, 25)
 		}
 		if remaining > 0 && penalty > budget {
 			return

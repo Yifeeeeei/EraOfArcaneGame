@@ -201,6 +201,11 @@ func defensivePayment(s state, opts map[string]game.DecisionCard, cost map[strin
 		}
 		return sum(sources[i].Gain) < sum(sources[j].Gain)
 	})
+	if s.Adventure.Node == "" && s.Mode != game.ModeTeams && s.Phase == "defense_window" {
+		if pay, ids, ok := economicalOverexert(s, cost, sources); ok {
+			return pay, ids, true
+		}
+	}
 	// A single non-hero source may be cheaper than several small sources.
 	// Keep the hero as a last resort even when it could pay alone.
 	for _, c := range sources {
@@ -235,4 +240,61 @@ func defensivePayment(s state, opts map[string]game.DecisionCard, cost map[strin
 		return pay, append(ids, c.ID), true
 	}
 	return nil, nil, false
+}
+
+// Overexerting a four-load card to pay two wastes the other two elements
+// and may lose an attack. Compare combinations of smaller sources before
+// accepting that trade. Bound the work per defense and retain the greedy
+// fallback above for exceptionally wide or heavily multicoloured boards.
+func economicalOverexert(s state, cost map[string]int, sources []*card) (map[string]int, []string, bool) {
+	available := plus(s.You.Elements, nil)
+	front := s.You.front()
+	price := make([]int, len(sources))
+	for i, c := range sources {
+		price[i] = 8*sum(c.Gain) + 1
+		if c.Type == "人物" {
+			price[i] += 16
+		}
+		if c.Equipment || c.Position != nil && c.Position.Row == front {
+			price[i] += 8 * max(0, c.Attack)
+		}
+	}
+	var pay map[string]int
+	var chosen, ids []string
+	best, remaining := 1<<30, 128
+	required := sum(cost) - min(s.You.Strict, cost["无"])
+	var search func(int, int, int)
+	search = func(start, spent, total int) {
+		for i := start; i < len(sources) && remaining > 0; i++ {
+			next := spent + price[i]
+			if next >= best {
+				continue
+			}
+			remaining--
+			c := sources[i]
+			ids = append(ids, c.ID)
+			for el, n := range c.Gain {
+				available[el] += n
+			}
+			enough := false
+			if total+sum(c.Gain) >= required {
+				if exact, ok := payment(s, available, cost); ok {
+					pay, chosen, best = exact, append(chosen[:0], ids...), next
+					enough = true
+				}
+			}
+			if !enough {
+				search(i+1, next, total+sum(c.Gain))
+			}
+			for el, n := range c.Gain {
+				available[el] -= n
+			}
+			ids = ids[:len(ids)-1]
+		}
+	}
+	search(0, 0, sum(available))
+	// A truncated depth-first pass may have tried only sets containing
+	// one or more unnecessary off-colour sources. Fall back to the
+	// trimmed payment in that case.
+	return pay, chosen, remaining > 0 && len(chosen) > 0
 }

@@ -22,6 +22,7 @@ type card struct {
 	OnlyBoostElement  string         `json:"defense_only_boost_element"`
 	DefenseCost       map[string]int `json:"action_base_defense_cost"`
 	CanDefenseBoost   bool           `json:"can_defense_boost"`
+	CanBeBoosted      *bool          `json:"can_be_boosted"`
 	DefenseBoostPower int            `json:"effective_defense_boost_power"`
 	DefenseBoostCost  map[string]int `json:"action_base_defense_boost_cost"`
 	CanAttack         bool           `json:"can_attack"`
@@ -75,6 +76,7 @@ type player struct {
 	SkillSlots int                      `json:"skill_slot_capacity"`
 	Deck       []*card                  `json:"deck_summary"`
 	DeckCount  int                      `json:"deck_count"`
+	Discarded  int                      `json:"discarded_hand_count_this_turn"`
 	Graveyard  []*card                  `json:"graveyard"`
 	Duplicates bool                     `json:"duplicate_equipment_subtypes"`
 	Modifiers  []game.TemporaryModifier `json:"temp_modifiers"`

@@ -156,6 +156,9 @@ func (d dreamPosition) summonValue(c *card) int {
 			value += 32
 		}
 	}
+	if d.Adventure.Node == "" && d.nextWater < 9 && c.Gain["水"] >= 2 && cost <= 5 && !d.heroNeedsCover() {
+		value += 120
+	}
 	return value
 }
 
@@ -337,6 +340,14 @@ func (d dreamPosition) learnValue(c *card) int {
 		if d.readyToLearnMind() {
 			return 650
 		}
+		// Don't wait indefinitely for a three-card reset engine if one
+		// affordable area attack can already lock multiple enemy sources.
+		if d.Adventure.Node == "" && d.nextWater >= 7 && !d.heroNeedsCover() &&
+			len(d.Opponent.units()) >= 3 && d.enemyDefense < max(c.Power, c.AttackPower) {
+			if discounts, _ := d.mindDiscountsInHand(); discounts > 0 || d.nextWater >= 9 {
+				return 560
+			}
+		}
 	case dreamRivers:
 		if d.pressure > d.defense || d.You.Hero != nil && d.You.Hero.Life <= 3 {
 			return 645
@@ -378,11 +389,17 @@ func (d dreamPosition) learnValue(c *card) int {
 		if d.mind != nil && d.nextWater >= 6 || dawnFind(d.You.Skills, dreamWave) != nil && d.nextWater >= 8 {
 			return map[string]int{dreamSnow: 470, dreamIcicle: 480, dreamCold: 505}[c.Number]
 		}
+		if d.Adventure.Node == "" && c.Number == dreamCold && d.nextWater >= 6 && d.pressure > d.defense {
+			return 462
+		}
 	case dreamDispel:
 		if d.nextWater >= 7 && (d.pressure > d.defense && d.defense > 0 || d.discounted() && d.enemyDefense >= 6) {
 			return 518
 		}
 	case dreamDragon:
+		if d.Adventure.Node == "" && d.nextWater >= 7 && d.pressure > 0 && dreamDragonThreat(d.state) {
+			return 590
+		}
 		if d.nextWater >= 8 && d.pressure > d.defense && d.pressure >= 6 {
 			return 510
 		}

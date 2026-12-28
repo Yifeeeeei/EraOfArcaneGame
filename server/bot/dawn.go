@@ -27,9 +27,11 @@ const (
 	dawnPanacea     = "2511001"
 	dawnRune        = "2521002"
 	dawnRebirth     = "2521005"
+	dawnCrystal     = "2521010"
 	dawnStar        = "2521101"
 	dawnBone        = "2521104"
 	dawnAngelPrayer = "2521110"
+	dawnUnity       = "2521112"
 	dawnHealing     = "3521001"
 	dawnBarrier     = "3521003"
 	dawnCleave      = "3521006"
@@ -39,6 +41,7 @@ const (
 	dawnBlessing    = "3521014"
 	dawnGospel      = "3521101"
 	dawnMissile     = "3521103"
+	dawnReturn      = "3521106"
 	dawnHope        = "3501001"
 	dawnAttackPower = 9
 )
@@ -380,6 +383,11 @@ func (d dawnPosition) addSkillMoves(moves *dawnMoves, delayed *card, cycled map[
 			continue
 		}
 		score := d.skillValue(c)
+		if d.Adventure.Node == "" && d.space > 1 && d.companions > 0 && (c.Number == dawnMoon || c.Number == dawnBarrier || c.Number == dawnShelter) && !d.heroAtRisk() {
+			// Build load and Dawn's power first. Learn a purely defensive
+			// spell with spare elements before the enemy gets a real threat.
+			score = min(score, 330)
+		}
 		if score == 0 {
 			continue
 		}
@@ -425,7 +433,7 @@ func (d dawnPosition) skillValue(c *card) int {
 			if d.nextLight >= 7 {
 				return 735
 			}
-		case "3521008", "3521106":
+		case "3521008", dawnReturn:
 			if len(d.Opponent.units()) > 1 {
 				return 575
 			}
@@ -482,6 +490,19 @@ func (d dawnPosition) skillValue(c *card) int {
 	case dawnBlessing:
 		if d.supportValue(c) > 0 && d.nextLight < 9 {
 			return 380
+		}
+	case dawnReturn:
+		// Learn the second area spell once the board supplies both power
+		// and the income to use it. A crowded front can also block Dawn.
+		if d.Adventure.Node == "" && d.nextLight >= 7 && (d.space <= 4 || d.companions == 0) {
+			for _, target := range d.options[c.ID].Targets {
+				if len(target.Impacts) >= 2 && target.Power >= 6 {
+					return 495
+				}
+			}
+			if d.canPressure() {
+				return 410
+			}
 		}
 	case dawnCleave, dawnGospel, dawnMissile:
 		if ownTurn(d.state) >= 4 && d.nextLight >= 6 && d.hasUsefulLateSpell(c) {

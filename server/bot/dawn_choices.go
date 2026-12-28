@@ -87,6 +87,20 @@ func (d dawnPosition) addItemMoves(moves *dawnMoves) {
 			if c.CanPlace && (d.nextLight < 9 || d.space <= 2) {
 				moves.add(action("equip", map[string]any{"instance_id": c.ID}), c.Cost, 494, "装备黄金龙骨补光负载和后续手牌")
 			}
+		case dawnCrystal:
+			if !c.CanPlace || d.Adventure.Node != "" {
+				continue
+			}
+			score := 425
+			if d.companions == 0 || d.space == 0 {
+				score = 530
+			}
+			// Equip before the first hit only if both fit the same budget.
+			if d.dawn != nil && d.options[d.dawn.ID].CanCast && d.payable(plus(c.Cost, d.options[d.dawn.ID].UseCost)) &&
+				len(d.Opponent.units()) > 1 && !d.heroAtRisk() {
+				score = 735
+			}
+			moves.add(action("equip", map[string]any{"instance_id": c.ID}), c.Cost, score, "闪耀水晶让群体命中同时晕眩多个敌人")
 		case dawnPanacea:
 			mode, score := d.panaceaMode(c)
 			moves.add(use, c.Cost, score, "万灵药："+dawnPanaceaReason(mode))
@@ -318,6 +332,10 @@ func (d dawnPosition) keepValue(c *card) int {
 		return value
 	}
 	switch c.Number {
+	case dawnUnity:
+		return 475
+	case dawnCrystal:
+		return 360
 	case dawnPanacea:
 		return 530
 	case dawnRune:

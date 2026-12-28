@@ -1,6 +1,9 @@
 package bot
 
-import "eraofarcane/game"
+import (
+	"eraofarcane/game"
+	"maps"
+)
 
 func (d dreamPosition) impactValue(t game.DecisionTarget) int {
 	value := 0
@@ -13,6 +16,11 @@ func (d dreamPosition) impactValue(t game.DecisionTarget) int {
 			continue
 		}
 		damage := hit.Damage + hit.EffectDamage
+		if unit.Number == dawnPegasus && damage > 0 && unit.Statuses[game.StatusPetrify] == 0 {
+			// Keep successive area centres on the protector. Stunning the
+			// front row while the opponent heals it never opens a kill.
+			value += 135
+		}
 		blocker := behindFront && unit.Position != nil && unit.Position.Row == front && !unit.Stealth
 		if damage > 0 && damage >= unit.Life {
 			if unit.Type == "人物" {
@@ -85,7 +93,7 @@ func (d dreamPosition) attackMoves(add dreamMoveAdder) {
 				case target.Power > d.enemyDefense:
 					base += 55
 				}
-				if target.Power > d.enemyDefense || follow > 0 {
+				if target.Power > d.enemyDefense || follow > 0 || d.mindActive && value >= 18 {
 					add(dawnCast(c, target, nil, nil), target.Cost, base+value, "用心海迷离切断可见的行动与负载")
 				} else if reserve := d.dispelReserve(target); reserve != nil {
 					add(dawnCast(c, target, nil, nil), target.Cost, max(base, 490)+value, "先留费用用冰封消解拆掉最强防御来源", reserve)
@@ -94,7 +102,7 @@ func (d dreamPosition) attackMoves(add dreamMoveAdder) {
 					add(dawnCast(c, target, nil, nil), target.Cost, base+value+48, "用心海迷离打开雯迪连发窗口", reserve)
 				}
 				for _, boost := range d.You.spells() {
-					if boost != nil && boost != c && d.opts[boost.ID].CanAttackBoost && target.Power <= d.enemyDefense && target.Power+d.opts[boost.ID].AttackBoostPower > d.enemyDefense && value >= 15 {
+					if boost != nil && boost != c && d.opts[boost.ID].CanAttackBoost && target.Power <= d.enemyDefense && target.Power+d.opts[boost.ID].AttackBoostPower+waterBoost(c, boost) > d.enemyDefense && value >= 15 {
 						add(dawnCast(c, target, nil, []string{boost.ID}), plus(target.Cost, d.opts[boost.ID].AttackBoostCost), max(base+5, 465)+value, "强化恰好跨过公开防御威力")
 					}
 				}
@@ -115,6 +123,9 @@ func (d dreamPosition) attackMoves(add dreamMoveAdder) {
 				}
 			}
 			followup := d.mindActive && dreamStarter(c) && c.Attack > 0
+			if d.Adventure.Node == "" && dreamStarter(c) && d.mind == nil && value >= 32 && target.Power > d.enemyDefense && d.nextWater >= 6 {
+				add(dawnCast(c, target, nil, nil), target.Cost, 355+value, "趁对方缺少防守，用小法术打掉负载")
+			}
 			if value >= 44 && d.nextWater >= 8 && target.Power > d.enemyDefense && (c.Number == dreamSlash || c.Number == dreamDragon || followup) {
 				add(dawnCast(c, target, nil, nil), target.Cost, 405+value, "处理可见威胁或补人物伤害")
 			}
@@ -364,6 +375,23 @@ func (p *Policy) dreamDefend(s state, opts map[string]game.DecisionCard) Decisio
 		return decline
 	}
 	risk, lethal := incomingSpellThreat(s, opts)
+	if dreamDragonThreat(s) {
+		if dragon := dawnFind(s.You.Skills, dreamDragon); dragon != nil && opts[dragon.ID].CanDefend {
+			// A successful main defense can finish an exposed hero even
+			// when the incoming attack itself does not warrant defending.
+			choices := maps.Clone(opts)
+			for id, option := range choices {
+				if id != dragon.ID && option.CanDefend {
+					option.CanDefend = false
+					choices[id] = option
+				}
+			}
+			if counter := p.dreamDefenseForPower(s, choices, 150, decline); counter.Action.Action == "defend" {
+				counter.Reason = "用蛟龙主防，防御成功即可反击对方人物"
+				return counter
+			}
+		}
+	}
 	if hero := s.You.Hero; hero != nil {
 		if hit := opts[hero.ID].Incoming; hit != nil && hit.Damage+hit.Burn > 0 {
 			followUp := dreamPublicFollowUp(s)
@@ -436,6 +464,12 @@ func (p *Policy) dreamDefend(s state, opts map[string]game.DecisionCard) Decisio
 		return decline
 	}
 	return Decision{move, "冰封消解降威后，剩余负载仍能支付完整防御"}
+}
+
+func dreamDragonThreat(s state) bool {
+	h := s.Opponent.Hero
+	return s.Mode != game.ModeTeams && s.Adventure.Node == "" && h != nil && h.Life == 1 &&
+		h.Position != nil && !h.Stealth && h.Position.Row == s.Opponent.front() && h.Statuses["防止致命"] == 0
 }
 
 func (p *Policy) dreamDefenseForPower(s state, opts map[string]game.DecisionCard, risk int, decline Decision) Decision {

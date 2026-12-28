@@ -87,6 +87,8 @@ func (p *Policy) NextWithTrace(observation game.DecisionObservation, trace *Econ
 		switch {
 		case p.encounter != "":
 			keep, reason = p.riverKeep(s), "检查早期负载与本关关键伙伴"
+		case p.isContender():
+			keep, reason = p.contenderKeep(s), "评估首轮展开和核心组合"
 		case p.profile == CorrosionProfileID:
 			keep, reason = corrosionKeepsHand(s), "腐蚀地起手：检查低费地脉伙伴和负载转移"
 		case p.profile == RedMoonProfileID:
@@ -130,13 +132,17 @@ func (p *Policy) NextWithTrace(observation game.DecisionObservation, trace *Econ
 		}
 		switch s.Phase {
 		case "waiting_action":
-			d = p.choose(s, observation.Cards)
+			if choice, ok := p.contenderChoice(s, observation.Cards); ok {
+				d = choice
+			} else {
+				d = p.choose(s, observation.Cards)
+			}
 		case "defense_window":
 			if s.Mode == game.ModeTeams && s.Spell != nil && s.Spell.TargetPlayer != s.You.ID {
 				d = Decision{action("no_defend", nil), "AI 只处理自己战场的防御"}
 			} else if p.encounter != "" {
 				d = p.riverDefend(s, observation.Cards)
-			} else if p.profile == CorrosionProfileID {
+			} else if p.profile == CorrosionProfileID || p.profile == BigEarthProfileID {
 				d = p.corrosionDefend(s, observation.Cards)
 			} else if p.profile == RedMoonProfileID {
 				d = p.redMoonDefend(s, observation.Cards)
@@ -150,6 +156,10 @@ func (p *Policy) NextWithTrace(observation game.DecisionObservation, trace *Econ
 		case "main":
 			if p.encounter != "" {
 				d = p.riverMain(s, observation.Cards)
+			} else if finish, ok := p.finishingLine(s, observation.Cards); ok {
+				d = finish
+			} else if p.isContender() {
+				d = p.contenderMain(s, observation.Cards)
 			} else if p.profile == CorrosionProfileID {
 				d = p.corrosionMain(s, observation.Cards)
 			} else if p.profile == RedMoonProfileID {
@@ -385,6 +395,15 @@ func (p *Policy) main(s state, opts map[string]game.DecisionCard) Decision {
 			if c.Number == "1121112" && sum(c.Cost) == 0 {
 				score += 50
 			}
+			if c.Number == "1121109" && firePlan.options != nil && !s.Suppressed {
+				// The rider's bonus expires before our next main phase.
+				// Deploy it ahead of an affordable attack, not after it.
+				if _, strike := firePlan.riderBonus(c.Cost); strike {
+					score = 685
+				} else if independent > 0 {
+					score = 100
+				}
+			}
 			var devour []string
 			if c.Number == "1111001" {
 				score = 160
@@ -501,6 +520,9 @@ func (p *Policy) main(s state, opts map[string]game.DecisionCard) Decision {
 					score = 290
 				}
 			case "3121015":
+				if h := s.Opponent.Hero; h != nil && h.Position != nil && h.Position.Row > s.Opponent.front() && !h.Stealth && h.Life <= 2 {
+					score = 415
+				}
 				for _, u := range s.Opponent.units() {
 					if u.Position.Row > s.Opponent.front() && u.Life == 1 {
 						score = 385
@@ -557,6 +579,25 @@ func (p *Policy) main(s state, opts map[string]game.DecisionCard) Decision {
 		}
 	}
 	return Decision{action("end_turn", nil), "结束主阶段，继续响应余火与强制选择"}
+}
+
+func (d dawnPosition) riderBonus(reserve map[string]int) (string, bool) {
+	canStrike := false
+	for _, c := range append(d.You.spells(), d.You.Hand...) {
+		if c == nil || !d.options[c.ID].CanCast || c.Sorcery || c.Category != "火" || c.Attack <= 0 {
+			continue
+		}
+		for _, t := range d.options[c.ID].Targets {
+			if !d.payable(plus(t.Cost, reserve)) || len(t.Impacts) == 0 {
+				continue
+			}
+			canStrike = true
+			if t.Power > d.enemyDefense {
+				return "attack", true
+			}
+		}
+	}
+	return "power", canStrike
 }
 
 func targetScore(c *card, s state, damage int, pegasus, wind bool) int {

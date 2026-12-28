@@ -10,7 +10,7 @@ import (
 
 const ProfileID = "royal-fire-aggro-v1"
 const Name = "快攻火 · 维兰德"
-const DeckRevision = "a55230c8b87f24066575abe2fa2be870680b03d2"
+const DeckRevision = "536655b61b55e18ac9357b8feefff60b56e52e51"
 
 // Pinned ArcaneDecks/decks/王权纷争/快攻火.json. Changing this deck requires
 // reviewing the matching policy, not fetching a remote list at runtime.
@@ -23,8 +23,10 @@ const ThunderlightDeckRevision = DeckRevision
 const ThunderlightDeckCode = "4311101 // 1021001 1021001 1021016 1021016 1311001 1321002 1321002 1321003 1321003 1321006 1321006 1321010 1321011 1321011 1321102 1321102 1321110 1321110 1321111 2021101 2021101 2021104 2021104 2021105 2321101 2321103 2321103 2321104 2321105 2321105 // 3021008 3321002 3321003 3321004 3321006 3321013 3321103 3321106 3021101 3521105 //"
 
 const DawnProfileID = "royal-dawn-light-v1"
+
+// ArcaneDecks/decks/王权纷争/破晓光.json
 const DawnDeckRevision = DeckRevision
-const DawnDeckCode = "4511003 // 1511002 1511003 1511101 1511103 1521002 1521005 1521005 1521006 1521006 1521011 1521012 1521012 1521015 1521015 1521102 1521102 1521103 1521103 1521107 1521107 1521113 1521113 1521114 2511001 2521002 2521005 2521101 2521101 2521104 2521110 // 3511010 3521001 3521003 3521006 3521007 3521011 3521013 3521014 3521101 3521103 // 1501001 3501001"
+const DawnDeckCode = "4511003 // 1511002 1511003 1511101 1521005 1521005 1521006 1521006 1521011 1521012 1521012 1521015 1521015 1521102 1521102 1521103 1521103 1521107 1521107 1521113 1521113 2511001 2521002 2521005 2521101 2521101 2521104 2521110 1521011 2521010 2521112 // 3511010 3521001 3521003 3521006 3521007 3521011 3521013 3521014 3521103 3521106 // 1501001 3501001"
 
 const DreamWaterProfileID = "royal-dream-water-v1"
 const DreamWaterDeckRevision = DeckRevision
@@ -38,27 +40,45 @@ const RedMoonProfileID = "royal-red-moon-v1"
 const RedMoonDeckRevision = DeckRevision
 const RedMoonDeckCode = "4611101 // 1021014 1611001 1611101 1611102 1611103 1621001 1621002 1621002 1621003 1621008 1621008 1621009 1621009 1621011 1621011 1621012 1621101 1621101 1621108 1621109 1621109 1621110 1621111 1621113 1621113 2611002 2621012 2621101 2621101 2621105 // 3021004 3611101 3621002 3621003 3621007 3621013 3621101 3621104 3621106 3621107 // 1601101 3601101"
 
+const AirAggroProfileID = "royal-air-aggro-v1"
+const AirAggroDeckCode = "4311001 // 1011002 1011103 1021001 1021001 1021106 1021106 1321002 1321002 1321003 1321003 1321005 1321005 1321006 1321010 1321010 1321102 1321102 1321108 1321108 1321110 1321110 1321113 2021101 2021101 2321006 2321006 2321007 2321103 2321103 1311101 // 3321001 3321002 3321003 3321005 3321007 3321013 3321101 3321108 3321110 3321102 // 2001102"
+
+const BigEarthProfileID = "royal-big-earth-v1"
+const BigEarthDeckCode = "4411003 // 1011003 1421003 1421003 1421005 1421005 1421010 1421010 1421013 1421013 1421014 1421014 1421015 1421015 1421104 1421105 1421105 1421106 1421106 1421108 1421108 2421002 2421002 2421003 2421006 2421010 2421014 2421105 2421105 2421112 2421112 // 3021004 3421003 3421004 3421005 3421011 3421012 3421013 3421101 3421103 3421104 // 1401101 3001002"
+
+const TournamentFireProfileID = "tournament-fire-v1"
+const TournamentFireDeckCode = "4111003 // 1011002 1021001 1021001 1111001 1121001 1121001 1121002 1121002 1121007 1121014 1121014 1121108 1121108 1121112 1121112 2021003 2121001 2121001 2121003 2121003 2121011 2121011 2121107 2121110 2121110 2121111 1121109 2121112 2111002 1121006 // 3111102 3121001 3121002 3121003 3121004 3121007 3121015 3121103 3121107 3121012 // 3101001"
+
 type Profile struct {
 	ID, Name, DeckCode, DeckRevision string
 }
 
-func LookupProfile(id string) (Profile, error) {
-	switch id {
-	case "", ProfileID:
-		return Profile{ProfileID, Name, DeckCode, DeckRevision}, nil
-	case ThunderlightProfileID:
-		return Profile{ThunderlightProfileID, "雷光气 · 索兰德", ThunderlightDeckCode, ThunderlightDeckRevision}, nil
-	case DawnProfileID:
-		return Profile{DawnProfileID, "破晓光 · 蕾曦娅", DawnDeckCode, DawnDeckRevision}, nil
-	case DreamWaterProfileID:
-		return Profile{DreamWaterProfileID, "幻梦水 · 沃尔波特（强化）", DreamWaterDeckCode, DreamWaterDeckRevision}, nil
-	case CorrosionProfileID:
-		return Profile{CorrosionProfileID, "腐蚀地 · 杰德（强化）", CorrosionDeckCode, CorrosionDeckRevision}, nil
-	case RedMoonProfileID:
-		return Profile{RedMoonProfileID, "红月暗 · 休伯特（强化）", RedMoonDeckCode, RedMoonDeckRevision}, nil
-	default:
-		return Profile{}, fmt.Errorf("unknown AI profile")
+// Profiles returns a fresh copy in stable display order. Adventure policies
+// and tutorial controllers are never available as room opponents.
+func Profiles() []Profile {
+	return []Profile{
+		{ProfileID, Name, DeckCode, DeckRevision},
+		{ThunderlightProfileID, "雷光气 · 索兰德", ThunderlightDeckCode, ThunderlightDeckRevision},
+		{DawnProfileID, "破晓光 · 蕾曦娅", DawnDeckCode, DawnDeckRevision},
+		{DreamWaterProfileID, "幻梦水 · 沃尔波特（强化）", DreamWaterDeckCode, DreamWaterDeckRevision},
+		{CorrosionProfileID, "腐蚀地 · 杰德（强化）", CorrosionDeckCode, CorrosionDeckRevision},
+		{RedMoonProfileID, "红月暗 · 休伯特（强化）", RedMoonDeckCode, RedMoonDeckRevision},
+		{AirAggroProfileID, "快攻气 · 肃", AirAggroDeckCode, DeckRevision},
+		{BigEarthProfileID, "大哥地 · 麦吉教授", BigEarthDeckCode, DeckRevision},
+		{TournamentFireProfileID, "原火焚天 · 梵天", TournamentFireDeckCode, DeckRevision},
 	}
+}
+
+func LookupProfile(id string) (Profile, error) {
+	if id == "" {
+		id = ProfileID
+	}
+	for _, profile := range Profiles() {
+		if profile.ID == id {
+			return profile, nil
+		}
+	}
+	return Profile{}, fmt.Errorf("unknown AI profile")
 }
 
 // EnhancementForProfile maps the server-selected opponent to its seat rules.
