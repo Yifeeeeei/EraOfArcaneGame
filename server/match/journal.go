@@ -17,6 +17,7 @@ type Journal interface {
 	Interrupt(id string) error
 	Begin(room string, mode game.MatchMode, seats []JournalSeat, start *ReplayStart) (string, error)
 	Record(id string, seq uint64, slot int, command json.RawMessage, requestID string, revision uint64, result *game.GameEvent, check *ReplayCheck) error
+	SaveViews(id string, views []ViewReplay) error
 	LoadDuel(id string, seq uint64) (*DuelHistory, error)
 }
 
@@ -66,6 +67,13 @@ func (r *Room) saveStart(start *ReplayStart) error {
 		return err
 	}
 	r.matchID = id
+	if r.tutorial == nil && !r.TestMode {
+		for _, s := range seats {
+			if s.User != "" {
+				r.viewRecorders[s.Slot] = &viewRecorder{slot: s.Slot, bot: r.Mode != game.ModeTeams && r.Players[1-s.Slot].IsBot, partial: start != nil && start.SourceID != ""}
+			}
+		}
+	}
 	r.replayable = start != nil
 	if start != nil {
 		r.sequence = start.SourceSeq
@@ -100,7 +108,22 @@ func (r *Room) recordAction(engine *game.Engine, slot int, action game.ActionMes
 	if err != nil {
 		return 0, false, err
 	}
+	for _, recorder := range r.viewRecorders {
+		if recorder != nil && recorder.steps == 0 {
+			r.captureViews(engine, nil, false)
+			break
+		}
+	}
+	r.mu.Lock()
+	r.collectViews = r.tutorial == nil && !r.TestMode
+	r.mu.Unlock()
 	rev, executed, err := engine.HandleActionWithRevision(slot, action)
+	r.mu.Lock()
+	events := r.cues
+	r.cues = nil
+	r.cueBytes = 0
+	r.collectViews = false
+	r.mu.Unlock()
 	if !executed && err != nil {
 		return rev, false, err
 	}
@@ -121,6 +144,20 @@ func (r *Room) recordAction(engine *game.Engine, slot int, action game.ActionMes
 		// An in-memory action cannot be rolled back. Fail closed and let startup
 		// mark unfinished matches interrupted rather than continuing a divergent game.
 		log.Fatal("match journal failed: ", saveErr)
+	}
+	// The authoritative command and result have already committed. Optional
+	// replay storage must never turn an accepted action into a server exit.
+	views := r.captureViews(engine, events, result != nil)
+	if len(views) > 0 {
+		if viewErr := r.journal.SaveViews(r.matchID, views); viewErr != nil {
+			log.Printf("replay unavailable for finished match %s: %v", r.matchID, viewErr)
+		} else {
+			r.mu.Lock()
+			for _, v := range views {
+				r.savedViews[v.Slot] = true
+			}
+			r.mu.Unlock()
+		}
 	}
 	if key.id != "" {
 		r.receipts[key] = receipt{rev, err}

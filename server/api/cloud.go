@@ -83,6 +83,13 @@ func OpenCloud(ctx context.Context, dsn, origin string) (*Cloud, error) {
  match_id uuid REFERENCES matches, slot int, username text REFERENCES accounts, player_id text NOT NULL,
  name text NOT NULL, deck text NOT NULL, PRIMARY KEY(match_id,slot)
  );
+ CREATE TABLE IF NOT EXISTS match_replays (
+ match_id uuid NOT NULL, slot int NOT NULL, format_version int NOT NULL,
+ server_version text NOT NULL, card_version text NOT NULL, art_version text NOT NULL,
+ turns int NOT NULL, steps int NOT NULL, partial boolean NOT NULL, tape bytea NOT NULL,
+ PRIMARY KEY(match_id,slot), FOREIGN KEY(match_id,slot) REFERENCES seats(match_id,slot) ON DELETE CASCADE
+ );
+ CREATE INDEX IF NOT EXISTS matches_archive ON matches(started DESC,id DESC) WHERE status IN ('finished','interrupted');
  CREATE INDEX IF NOT EXISTS seats_user ON seats(username);
  CREATE TABLE IF NOT EXISTS actions (
  match_id uuid REFERENCES matches, seq bigint, slot int, request_id text, command jsonb NOT NULL,
@@ -239,9 +246,11 @@ func (c *Cloud) Handler(rm *match.RoomManager, dir string) http.Handler {
 	mux.HandleFunc("POST /api/account/device/refresh", c.refreshDevice)
 	mux.HandleFunc("POST /api/account/device/revoke", c.revokeDevice)
 	mux.HandleFunc("GET /api/account/me", c.me)
+	mux.HandleFunc("GET /api/account/replays", c.replayList)
+	mux.HandleFunc("GET /api/account/replays/{id}", c.replayDetail)
 	mux.HandleFunc("PUT /api/account/decks", c.decks)
 	mux.HandleFunc("GET /api/account/decks", c.decks)
-	mux.HandleFunc("GET /api/account/config", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"enabled":true}`)) })
+	mux.HandleFunc("GET /api/account/config", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"enabled":true,"replays":true}`)) })
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if c.db.PingContext(r.Context()) != nil {
 			http.Error(w, "unavailable", 503)

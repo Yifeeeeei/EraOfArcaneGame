@@ -16,37 +16,64 @@
 <div id="app" v-cloak>
     <header class="site-header">
         <a class="brand" href="/"><span v-html="crest"></span>返回大厅</a>
-        <span>共 {{records.length}} 场 · {{size(total)}}</span>
+        <button class="btn" :disabled="busy" @click="$refs.file.click()">导入回放</button>
+        <input ref="file" type="file" accept=".arcane" hidden @change="upload">
     </header>
     <main class="battle-archive">
         <div class="eyebrow">CHRONICLES OF ARCANE</div>
         <h1>战斗记录</h1>
-        <p>回放沿用保存时的视角，仅存于本浏览器。清除站点数据会移除这些记录。</p>
-        <p v-if="error" role="alert" class="notice-error">{{error}}</p>
-        <div v-else-if="!ready" role="status">正在翻阅记录…</div>
-        <section v-else-if="!records.length" class="surface archive-empty">
-            <h2>暂无战斗记录</h2>
-            <p>对局结束时选择「保存战斗记录」，即可在此回看。</p>
+        <nav class="archive-tabs" v-if="hasCloud" aria-label="战绩来源">
+            <button v-for="source in [true,false]" class="btn" :aria-pressed="cloud===source"
+                    @click="switchTab(source)">{{source?'我的战绩':'本地收藏'}}</button>
+        </nav>
+        <p>{{cloud?'对战结束后自动保存你的视角，含己方手牌。早期对局可能只有战绩。':'本机保存的回放和导入文件。登录后仅显示当前账号的收藏，清除站点数据会移除这些记录。'}}</p>
+        <form class="archive-filter" v-if="cloud && !signedOut" @submit.prevent="refresh()">
+            <input type="search" placeholder="玩家名或房间号" aria-label="玩家名或房间号" maxlength="50" v-model="query">
+            <select v-model="result" aria-label="胜负" @change="refresh()">
+                <option value="">全部结果</option><option v-for="s in ['胜利','失败','平局','中断']">{{s}}</option>
+            </select>
+            <button class="btn" type="submit">查询</button>
+        </form>
+        <p v-if="error" role="alert">{{error}} <button class="mini-btn" @click="refresh()">重试</button></p>
+        <p v-if="notice" role="status">{{notice}}</p>
+        <p v-if="!ready">正在翻阅记录…</p>
+        <p v-else-if="signedOut">请先<a href="/login.html">登录</a>查看账号战绩。</p>
+        <section v-else-if="!error && !records.length" class="surface archive-empty">
+            <h2>{{cloud?'暂无符合条件的战绩':'暂无本地回放'}}</h2>
+            <p>{{cloud?'完成一场对战，或调整查询条件。':'可以导入好友分享的 .arcane 文件，或在结算时收藏回放。'}}</p>
             <a class="btn btn-primary" href="/?mode=multiplayer">前往多人对战</a>
         </section>
         <article v-for="r in records" :key="r.id" class="surface archive-entry">
             <strong :class="{victory:r.result==='胜利'}">{{r.result}}</strong>
             <div>
-                <small>{{date(r.at)}}　·　{{r.type}}　·　房间 {{r.room}}</small>
-                <h2>{{r.players.join('　/　')}}</h2>
-                <small>{{r.turns}} 回合 · {{r.steps}} 步 · {{size(r.bytes)}} · {{r.slot<0?'观战视角':'席位 '+(r.slot+1)}}
+                <small>{{date(r.at)}}　·　{{r.type}}　·　房间 {{r.room}} <template v-if="r.imported"> · 导入</template></small>
+                <h2><template v-for="(player,i) in r.players"><template v-if="i">{{i===r.players.length/2?'　对　':'、'}}</template>{{player}}<small v-if="r.slot===i">{{r.imported?"（回放视角）":"（我）"}}</small></template></h2>
+                <div v-if="cloud && r.heroes?.some(Boolean)"><small>{{r.heroes.join(' / ')}}</small></div>
+                <small v-if="r.bytes">{{r.turns}} 回合 · {{r.steps}} 步 · {{size(r.bytes)}} · {{r.slot<0?'观战视角':'席位 '+(r.slot+1)}}
                     <template v-if="r.partial"> · 部分片段缺失</template></small>
+                <small v-else>仅战绩 · {{r.result==='中断'?'对局中断':'未录制回放'}}</small>
             </div>
             <div class="archive-actions" v-if="deleting===r.id">
-                <span>删除这场回放？</span>
+                <span>删除本地回放？</span>
                 <button class="mini-btn" @click="deleting=''">取消</button>
                 <button class="btn" @click="remove(r.id)">确认删除</button>
             </div>
-            <div class="archive-actions" v-else>
-                <a class="btn btn-primary" :href="'/game.html?replay='+r.id">观看回放</a>
-                <button class="mini-btn" @click="deleting=r.id">删除</button>
+            <div class="archive-actions" v-else-if="sharing===r.id">
+                <small>{{r.slot<0?'文件包含观战画面。':'文件包含该席位的手牌和牌库摘要。'}}<br>请仅分享给信任的人。</small>
+                <button class="mini-btn" :disabled="busy" @click="sharing=''">取消</button>
+                <button class="btn" :disabled="busy" @click="download(r.id)">确认导出</button>
+            </div>
+            <div class="archive-actions" v-else-if="r.bytes">
+                <a class="btn btn-primary" :href="'/game.html?replay='+encodeURIComponent(r.id)">观看回放</a>
+                <button class="btn" :disabled="busy" @click="sharing=r.id">导出</button>
+                <button v-if="!cloud" class="mini-btn" @click="deleting=r.id">删除</button>
             </div>
         </article>
+        <nav class="archive-pages" v-if="cloud && ready && !signedOut && (page>1||more)">
+            <button class="btn" :disabled="page===1" @click="refresh(page-1)">上一页</button>
+            第 {{page}} 页
+            <button class="btn" :disabled="!more" @click="refresh(page+1)">下一页</button>
+        </nav>
     </main>
 </div>
 <script src="js/replay-library.js"></script>

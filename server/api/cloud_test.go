@@ -2,7 +2,9 @@ package api
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"github.com/gorilla/websocket"
@@ -118,7 +120,8 @@ func TestCloudMatch(t *testing.T) {
 	sendAction(t, b, "mulligan", map[string]any{"keep": true})
 	pr163ReadStateSync(t, b)
 	b.Close()
-	join(register(), true, -1)
+	outsider := register()
+	join(outsider, true, -1)
 	resumed := join(second, true, 1)
 	pr163ReadStateSync(t, resumed)
 	for _, user := range []*http.Cookie{first, second} {
@@ -140,5 +143,48 @@ func TestCloudMatch(t *testing.T) {
 	_, data := call("/api/account/me", "", first, 200)
 	if data["matches"].([]any)[0].(map[string]any)["status"] != "finished" {
 		t.Fatal(data)
+	}
+	const archive = "/api/account/replays"
+	_, list := call(archive+"?page=1&q="+id+"&result=胜利", "", first, 200)
+	records := list["records"].([]any)
+	if len(records) != 1 || records[0].(map[string]any)["gzip"] != nil {
+		t.Fatal("unexpected archive list", list)
+	}
+	path := archive + "/" + records[0].(map[string]any)["id"].(string)[6:]
+	call(path, "", nil, 401)
+	call(path, "", outsider, 404)
+	call(archive+"?page=0", "", first, 400)
+	for i, cookie := range []*http.Cookie{first, second} {
+		_, detail := call(path+"?slot=1", "", cookie, 200)
+		meta := detail["meta"].(map[string]any)
+		if meta["slot"] != float64(i) || meta["result"] != []string{"胜利", "失败"}[i] {
+			t.Fatal(meta)
+		}
+		raw, err := base64.StdEncoding.DecodeString(detail["gzip"].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		zip, err := gzip.NewReader(bytes.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tape struct {
+			Format int
+			Frames []struct{ Patch any }
+		}
+		if err := json.NewDecoder(zip).Decode(&tape); err != nil {
+			t.Fatal(err)
+		}
+		zip.Close()
+		if tape.Format != 1 || len(tape.Frames) != 3 {
+			t.Fatal("expected opening, keep and surrender", len(tape.Frames))
+		}
+		state := tape.Frames[0].Patch.([]any)[0].(map[string]any)
+		if state["you"].(map[string]any)["hand"] == nil || state["opponent"].(map[string]any)["hand"] != nil || state["opponent"].(map[string]any)["deck_summary"] != nil {
+			t.Fatal("unexpected private view")
+		}
+		if tape.Frames[2].Patch.(map[string]any)["phase"].([]any)[0] != "game_over" {
+			t.Fatal("missing result")
+		}
 	}
 }

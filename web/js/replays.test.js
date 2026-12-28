@@ -10,6 +10,13 @@ const beginning = {
 };
 const end = {...beginning, revision:3, phase:"game_over", turn_number:1, winner:0};
 
+test("second seat saves player names in absolute seat order",()=>{
+  const r=replay.recorder();
+  r.snapshot(beginning,1);
+  r.snapshot(end,1);
+  assert.deepEqual(r.finish({slot:1}).meta.players,["钟楼","晨星"]);
+});
+
 test("replay reproduces the delivered perspective across nested changes and duplicate syncs",()=>{
   const r = replay.recorder();
   r.event({type:"room_update",player:-1,data:{player_id:"secret"}});
@@ -78,4 +85,33 @@ test("server deadlines use a zero floor and identify active and disconnected sea
   assert.equal(items[1].urgent,true);
   assert.equal(rooms.countdown(32000,c,[],0,true)[0].text,"席位1防御 0秒");
   assert.match(rooms.rules({version:"基础包",turn_seconds:60,disconnect_seconds:0}),/基础包.*60.*断线不限/);
+});
+
+test("portable files validate perspective, patches, completion and version",()=>{
+  const r=replay.recorder();
+  r.snapshot(beginning,0);
+  r.snapshot(end,0);
+  const file=JSON.parse(JSON.stringify(r.finish({slot:0,room:"5555",result:"胜利",type:"1v1"})));
+  const initial=file.tape.frames[0].patch[0];
+  for (const board of [initial.you,initial.opponent]) {
+    const grid=()=>Array.from({length:3},()=>[null,null,null]);
+    Object.assign(board,{elements:{},units:grid(),terrain:grid(),skills:[],equipment:[],hero:board.hero||null});
+  }
+  assert.equal(replay.validateFile(file).meta.steps,2);
+  for (const change of [
+    f=>delete f.tape.frames[0].patch[0].you.elements,
+    f=>f.tape.frames[1].patch.opponent={elements:null},
+    f=>f.tape.frames[1].patch.opponent={hand_count:[257]},
+    f=>f.tape.frames[1].patch.you={skill_slot_capacity:[100]},
+    f=>f.tape.frames[1].patch.you={equipment:[{}]},
+    f=>f.tape.frames[1].patch.you={terrain:[[]]},
+    f=>f.meta.slot=2, f=>f.tape.format=2, f=>f.tape.frames.pop(),
+    f=>f.tape.frames[1].patch=JSON.parse('{"__proto__":[{}]}'),
+    f=>f.tape.frames[1].patch.you={hand:{"9000000":[{}]}},
+    f=>f.tape.frames[1].events.push({type:"private",player:0})
+  ]) {
+    const other=structuredClone(file);
+    change(other);
+    assert.throws(()=>replay.validateFile(other));
+  }
 });

@@ -60,12 +60,16 @@ func (r *Room) PlayerStateView(player int) map[string]any {
 	engine := r.Engine
 	opponentBot := r.Mode != game.ModeTeams && r.Players[1-player] != nil && r.Players[1-player].IsBot
 	failure := r.botError
+	saved := r.savedViews[player]
 	r.mu.Unlock()
 	if engine == nil {
 		return nil
 	}
 	view := engine.GetStateForPlayer(player)
 	view["bot_opponent"] = opponentBot
+	if saved {
+		view["archived"] = true
+	}
 	if opponentBot && failure != "" {
 		view["bot_error"] = failure
 	}

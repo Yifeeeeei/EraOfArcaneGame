@@ -1,6 +1,7 @@
 package match
 
 import (
+	"encoding/json"
 	"eraofarcane/bot"
 	"eraofarcane/cards"
 	"eraofarcane/game"
@@ -16,9 +17,14 @@ import (
 
 // Room represents a game room
 type Room struct {
+	savedViews      [4]bool
 	owner           string
 	journal         Journal
 	replayable      bool
+	viewRecorders   [4]*viewRecorder // seatMu
+	collectViews    bool             // following cue fields protected by mu
+	cues            []json.RawMessage
+	cueBytes        int
 	matchID         string
 	sequence        uint64
 	receipts        map[requestKey]receipt
@@ -758,6 +764,7 @@ func (r *Room) StartGame() error {
 func (r *Room) sendGameEvent(event game.GameEvent, targetPlayer int) {
 	r.mu.Lock()
 	r.LogGameEvent(event, targetPlayer)
+	r.queueViewEvent(event, targetPlayer)
 	var cancelBot func()
 	gameOver := event.Type == "game_over"
 	if gameOver {

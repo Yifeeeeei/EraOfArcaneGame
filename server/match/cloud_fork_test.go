@@ -31,6 +31,8 @@ func (j *forkJournal) Record(id string, _ uint64, slot int, cmd json.RawMessage,
 	return nil
 }
 
+func (j *forkJournal) SaveViews(string, []ViewReplay) error { return nil }
+
 func (j *forkJournal) LoadDuel(_ string, seq uint64) (*DuelHistory, error) {
 	h := j.history
 	h.Steps = h.Steps[:seq]

@@ -2,8 +2,8 @@
 (function (root) {
   "use strict";
   const KEY = "eraofarcane.preferences.v1";
-  const PREVIEWS = root.ArcaneArtBase ? root.ArcaneArtBase + "previews/" : "/assets/card-previews/";
-  const REMOTE_ART = root.ArcaneArtBase ||
+  let PREVIEWS = root.ArcaneArtBase ? root.ArcaneArtBase + "previews/" : "/assets/card-previews/";
+  let REMOTE_ART = root.ArcaneArtBase ||
     "https://raw.githubusercontent.com/Yifeeeeei/ArcaneImages/main/";
   const MISSING_CARD = "/images/card-back.svg";
   const defaults = {
@@ -456,6 +456,13 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   root.ArcaneUI = {
+    useReplayArt(revision) {
+      // A shared file cannot select a host. Pin only a revision on our configured CDN.
+      if (typeof revision !== 'string' || !/^[0-9a-f]{40}$/.test(revision)) return;
+      if (!/^https:\/\/[^/]+\/cards\/[a-f0-9]{40}\/$/.test(REMOTE_ART)) return;
+      REMOTE_ART = REMOTE_ART.replace(/[a-f0-9]{40}\/$/,revision+'/');
+      PREVIEWS = REMOTE_ART + 'previews/';
+    },
     preferences,
     apply,
     save,
