@@ -78,6 +78,7 @@ type TemporaryModifier struct {
 	MinimumLearnCost       int          `json:"minimum_learn_cost,omitempty"`
 	targetVisit            *fieldLifetime
 	mainAttackOnly         bool
+	spendOnSpellUse        bool
 }
 
 func (m TemporaryModifier) matchesSpellInstance(skill *CardInstance) bool {

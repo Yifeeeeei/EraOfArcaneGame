@@ -283,6 +283,38 @@ async function inviteOpponent(browser, profiles) {
   console.log('PASS 1v1 invitation: add, remove, change opponent, ready');
   return room;
 }
+async function zeroLoadConsumes(page, room, player) {
+  const add = (card_number, zone, col = 0) =>
+    api('/api/test-room/add-card', {room_id:room, player, card_number, zone, count:1, col, row:0});
+  await add('1021004', 'unit'); // 守护骑士
+  await add('1121006', 'unit', 1); // 熔岩烽蛇 supplies fire to the batch
+  await add('2421109', 'equipment'); // 地穴精灵矿镐 also has a separate tap ability
+  await page.waitForFunction(() => window.__arcaneDebug.gameState.value.you.equipment[0]?.number === '2421109');
+  const batch = page.locator('[data-consume-all]');
+  await batch.click();
+  await page.waitForFunction(() => window.__arcaneDebug.gameState.value.you.units[1][0].is_horizontal);
+  await page.getByRole('button', {name:'一键消耗', exact:true}).waitFor();
+  const {you} = await state(page);
+  assert(!you.units[0][0].is_horizontal && !you.equipment[0].is_horizontal, 'batch consumed a zero-load card');
+  assert(await batch.isDisabled(), 'batch enabled with only zero-load cards');
+  const detail = page.locator('.card-detail-modal');
+  for (const card of [you.units[0][0], you.equipment[0]]) {
+    const slot = page.locator(`.my-board [data-instance-id="${card.instance_id}"]`).first();
+    await slot.click({button:'right'});
+    await detail.getByRole('button', {name:/^消耗(（无负载）)?$/}).waitFor();
+    await detail.locator('.close-btn').click();
+    await slot.click();
+    await commit(page);
+    await page.waitForFunction(id => {
+      const p = window.__arcaneDebug.gameState.value.you;
+      return [...p.units.flat(), ...p.equipment].find(c => c?.instance_id === id)?.is_horizontal;
+    }, card.instance_id);
+    const after = await state(page);
+    assert(!after.pending_action && JSON.stringify(after.you.elements) === JSON.stringify(you.elements),
+      'a plain tap must not trigger an active ability or grant elements');
+  }
+  console.log('PASS zero-load companions and equipment: manual tap, detail action, skipped by consume-all');
+}
 async function multiplayer(browser) {
   const room = (await api('/api/test-room/create', {})).room_id;
   const pages = [await newClient(browser, room, 'human-a'), await newClient(browser, room, 'human-b')];
@@ -291,6 +323,7 @@ async function multiplayer(browser) {
   const actor = (await state(pages[0])).current_turn;
   const a = pages[actor], b = pages[1 - actor];
   await consume(a);
+  await zeroLoadConsumes(a, room, actor);
   await api('/api/test-room/elements', { room_id: room, player: actor, mode: 'set', elements: { 火: 30 } });
   await a.waitForFunction(() => window.__arcaneDebug.gameState.value.you.elements['火'] === 30);
   await learnFireball(a);
