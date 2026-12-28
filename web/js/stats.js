@@ -5,6 +5,7 @@
     mode: "1v1",
     side: "pvp",
     order: "",
+    source: "",
     profile: "",
     version: "",
     group: "",
@@ -124,7 +125,11 @@
           const summary = [opts.mode, sides[opts.side], +opts.days ? "近 " + opts.days + " 天" : "全部时间"];
           if (opts.version) summary.push(label(opts.version, "version"));
           if (opts.order) summary.push(label(opts.order, "initiative"));
-          if (opts.profile) summary.push(report.value.profiles[opts.profile]);
+          if (opts.source) summary.push(opts.source === "external" ? "外部 Agent（自报）" : "内置 AI");
+          if (opts.profile)
+            summary.push(
+              opts.source === "external" ? opts.profile.toLowerCase() : report.value.profiles[opts.profile],
+            );
           if (opts.group === "copies" && clauses[0]?.kind !== "own")
             throw Error("请将第一条条件设为己方携带。");
           for (const c of clauses) {

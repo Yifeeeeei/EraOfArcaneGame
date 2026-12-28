@@ -616,3 +616,39 @@ func TestWebSocketUsesSameHostBrowserOrigin(t *testing.T) {
 		}
 	}
 }
+
+func TestExternalAgentJoinFrame(t *testing.T) {
+	srv, rm := setupTestServer(t)
+	defer srv.Close()
+	for _, tc := range []struct {
+		declared    bool
+		input, want string
+		valid       bool
+	}{
+		{true, "CoDeX_1-2", "codex_1-2", true}, {true, "", "external", true}, {false, "", "", true},
+		{false, "codex", "", false}, {true, "bad name", "", false}, {true, "-prefix", "", false},
+		{true, strings.Repeat("a", 33), "", false}, {true, strings.Repeat("a", 32), strings.Repeat("a", 32), true},
+	} {
+		r := rm.CreateRoom()
+		ws := openFrameJoin(t, srv.URL, r.ID)
+		if err := ws.WriteJSON(map[string]any{"type": "join", "player_id": "p1", "player_name": "player", "deck_code": testDeckCode, "is_bot": tc.declared, "bot_profile": tc.input}); err != nil {
+			t.Fatal(err)
+		}
+		msg := readMessage(t, ws)
+		if !tc.valid {
+			if msg["type"] != "error" {
+				t.Fatal("invalid declaration accepted", tc.input)
+			}
+		} else {
+			if msg["type"] != "joined" {
+				t.Fatal("join failed", tc.input, msg["type"])
+			}
+			data := msg["data"].(map[string]any)
+			if data["is_bot"] != tc.declared || data["bot_profile"] != tc.want {
+				t.Fatal("incorrect join acknowledgement", tc.input)
+			}
+		}
+		ws.Close()
+		rm.RemoveRoom(r.ID)
+	}
+}

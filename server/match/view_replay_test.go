@@ -32,11 +32,13 @@ func TestViewCuesExcludePrivateAndTransportEvents(t *testing.T) {
 
 type failingArchive struct {
 	*forkJournal
+	usage           *game.MatchUsage
 	resultCommitted bool
 	attempted       bool
 }
 
 func (j *failingArchive) Record(_ string, _ uint64, _ int, _ json.RawMessage, _ string, _ uint64, result *game.GameEvent, _ *ReplayCheck, usage *game.MatchUsage) error {
+	j.usage = usage
 	j.resultCommitted = result != nil
 	return nil
 }
@@ -77,5 +79,53 @@ func TestArchiveTimeoutLeavesCommittedResultPlayable(t *testing.T) {
 		if v["phase"] != "game_over" || v["archived"] == true {
 			t.Fatal("expected final state without archive flag")
 		}
+	}
+}
+
+func TestExternalControllerIsOnlyStatisticsMetadata(t *testing.T) {
+	rm := duelTestServer(t, t.TempDir(), 0)
+	j := &failingArchive{forkJournal: &forkJournal{}}
+	rm.SetJournal(j)
+	r := rm.CreateRoom()
+	for i, id := range []string{"user:a", "user:b"} {
+		deck, err := bot.Deck()
+		if err != nil {
+			t.Fatal(err)
+		}
+		profile := ""
+		if i == 0 {
+			profile = bot.DreamWaterProfileID
+		}
+		seat, err := r.JoinRoomWithAgent(id, id, deck, i, profile, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := seat.SetReady(true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.StartGame(); err != nil {
+		t.Fatal(err)
+	}
+	if r.Players[0].IsBot || r.Players[0].botProfile != "" {
+		t.Fatal("agent given builtin behavior")
+	}
+	seat, err := r.ResumePlayer("user:a", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = r.ResumePlayerWithAgent("user:a", "changed", nil); err == nil || !seat.IsCurrent() {
+		t.Fatal("changed agent replaced seat")
+	}
+	if _, err = r.JoinRoomWithAgent("user:b", "b", nil, -1, "late", nil); err == nil {
+		t.Fatal("late declaration")
+	}
+	clockAction(t, seat, "surrender", nil)
+	if j.usage == nil || !j.attempted {
+		t.Fatal("missing counters or replay")
+	}
+	a, b := j.usage.Seats[0], j.usage.Seats[1]
+	if !a.Bot || !a.External || a.Profile != bot.DreamWaterProfileID || b.Bot || b.External || b.Profile != "" {
+		t.Fatal("wrong controller metadata")
 	}
 }

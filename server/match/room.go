@@ -67,6 +67,7 @@ type Room struct {
 
 // PlayerSeat identifies a particular connection to a player slot.
 type PlayerSeat struct {
+	AgentProfile      string // Own connection only. Not part of public RoomInfo.
 	Slot              int
 	Reconnected       bool
 	Done              <-chan ConnectionEnd
@@ -90,6 +91,7 @@ type RoomPlayer struct {
 	IsConnected   bool                       `json:"is_connected"`
 	IsBot         bool                       `json:"is_bot"`
 	botProfile    string
+	agentProfile  string // External controller metadata only. Never starts an AI policy.
 	restoreJoined bool
 	done          chan ConnectionEnd
 }
@@ -351,6 +353,23 @@ func (r *Room) JoinRoom(playerID, name string, deck *model.Deck, sendFn func(gam
 // ResumePlayer only replaces a connection to an existing human seat. Room
 // numbers are reusable, so lookup and replacement must share the same lock.
 func (r *Room) ResumePlayer(playerID string, sendFn func(game.GameEvent)) (PlayerSeat, error) {
+	return r.ResumePlayerWithAgent(playerID, "", sendFn)
+}
+
+// An omitted label preserves the original declaration on reconnect. An
+// explicit change after start must not replace the active connection.
+func (r *Room) reconnectAgentLocked(slot int, profile string, sendFn func(game.GameEvent)) (PlayerSeat, error) {
+	p := r.Players[slot]
+	if profile != "" && profile != p.agentProfile {
+		if r.IsStarted || r.isStarting {
+			return PlayerSeat{}, errors.New("controller declaration locked at match start")
+		}
+		p.agentProfile = profile
+	}
+	return r.reconnectPlayerLocked(slot, sendFn), nil
+}
+
+func (r *Room) ResumePlayerWithAgent(playerID, profile string, sendFn func(game.GameEvent)) (PlayerSeat, error) {
 	r.seatMu.Lock()
 	defer r.seatMu.Unlock()
 	r.mu.Lock()
@@ -362,10 +381,14 @@ func (r *Room) ResumePlayer(playerID string, sendFn func(game.GameEvent)) (Playe
 	if slot < 0 || r.Players[slot].IsBot {
 		return PlayerSeat{}, ErrSeatExpired
 	}
-	return r.reconnectPlayerLocked(slot, sendFn), nil
+	return r.reconnectAgentLocked(slot, profile, sendFn)
 }
 
 func (r *Room) JoinRoomAt(playerID, name string, deck *model.Deck, requested int, sendFn func(game.GameEvent)) (PlayerSeat, error) {
+	return r.JoinRoomWithAgent(playerID, name, deck, requested, "", sendFn)
+}
+
+func (r *Room) JoinRoomWithAgent(playerID, name string, deck *model.Deck, requested int, profile string, sendFn func(game.GameEvent)) (PlayerSeat, error) {
 	r.seatMu.Lock()
 	defer r.seatMu.Unlock()
 	r.mu.Lock()
@@ -392,7 +415,7 @@ func (r *Room) JoinRoomAt(playerID, name string, deck *model.Deck, requested int
 		if r.Players[slot].IsBot {
 			return PlayerSeat{}, fmt.Errorf("AI seat is reserved")
 		}
-		return r.reconnectPlayerLocked(slot, sendFn), nil
+		return r.reconnectAgentLocked(slot, profile, sendFn)
 	}
 
 	if r.IsStarted || r.isStarting {
@@ -420,11 +443,12 @@ func (r *Room) JoinRoomAt(playerID, name string, deck *model.Deck, requested int
 	}
 
 	r.Players[slot] = &RoomPlayer{
-		ID:          playerID,
-		Name:        name,
-		Deck:        deck,
-		SendFn:      sendFn,
-		IsConnected: true,
+		ID:           playerID,
+		agentProfile: profile,
+		Name:         name,
+		Deck:         deck,
+		SendFn:       sendFn,
+		IsConnected:  true,
 	}
 	r.LogPlayerEvent("player_joined", slot, playerID, map[string]any{"name": name})
 	r.refreshDeadlineLocked()
@@ -452,6 +476,7 @@ func (r *Room) playerSeatLocked(slot int, reconnected bool) PlayerSeat {
 	r.hadHuman = true
 	r.updateIdleTimerLocked()
 	return PlayerSeat{
+		AgentProfile:      player.agentProfile,
 		Slot:              slot,
 		Reconnected:       reconnected,
 		FinishRestoreJoin: func() bool { return r.finishRestoreJoin(player) },
@@ -699,6 +724,9 @@ func (r *Room) StartGame() error {
 		profiles := make([]string, r.Capacity())
 		for i, p := range r.Players[:r.Capacity()] {
 			profiles[i] = p.botProfile
+			if !p.IsBot {
+				profiles[i] = p.agentProfile
+			}
 		}
 		engine.EnableStatistics(seats[:r.Capacity()], profiles)
 	}

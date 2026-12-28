@@ -133,8 +133,11 @@ go run ./cmd/agent-player create-room
 ```
 
 Use `agent-player validate-deck` before connecting. Each player agent must run a
-separate persistent `agent-player connect` process with a distinct stable
-`player-id` and transcript path. In a regular room, both clients send
+separate persistent `agent-player connect --is-bot --bot-profile codex` process with a distinct stable
+`player-id` and transcript path. AI-operated clients must declare `is_bot: true`
+in the initial join frame and check the server acknowledgement. Use a stable
+non-personal strategy label. External agents remain ordinary network seats,
+never server-controlled bots. See the protocol for cloud session handling. In a regular room, both clients send
 `{"action":"room_ready","data":{"ready":true}}` before mulligan. Actions are
 newline-delimited JSON written to each client's stdin. `sample-deck` is available
 for a first smoke match.

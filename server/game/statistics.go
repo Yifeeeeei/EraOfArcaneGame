@@ -32,6 +32,7 @@ type CardUsage struct {
 }
 type SeatUsage struct {
 	Bot       bool
+	External  bool
 	Profile   string
 	Cards     map[string]*CardUsage
 	originals map[string]string
@@ -48,7 +49,10 @@ type MatchUsage struct {
 func (e *Engine) EnableStatistics(seats []MatchSeat, profiles []string) {
 	u := &MatchUsage{Seats: make([]SeatUsage, len(seats))}
 	for i, s := range seats {
-		u.Seats[i] = SeatUsage{Bot: s.IsBot, Profile: profiles[i], Cards: map[string]*CardUsage{}, originals: map[string]string{}, seen: map[string]bool{}, inHand: map[string]bool{}}
+		// Only server-controlled seats have IsBot. An ordinary connection
+		// may carry a statistics-only label supplied by an external agent.
+		external := !s.IsBot && profiles[i] != ""
+		u.Seats[i] = SeatUsage{Bot: s.IsBot || external, External: external, Profile: profiles[i], Cards: map[string]*CardUsage{}, originals: map[string]string{}, seen: map[string]bool{}, inHand: map[string]bool{}}
 	}
 	e.usage = u
 }

@@ -16,18 +16,19 @@ import (
 	"eraofarcane/bot"
 	"eraofarcane/cards"
 	"eraofarcane/game"
+	"eraofarcane/internal/agentprofile"
 )
 
 // Public cohorts are fixed calendar windows, never arbitrary ranges. No
 // identifiers, raw decks, logs or event timestamps leave the aggregate query.
 type statFilter struct {
-	mode, side, order, version, profile, group string
-	days                                       int
-	clauses                                    []string
+	mode, side, order, version, profile, source, group string
+	days                                               int
+	clauses                                            []string
 }
 
 func parseStats(q url.Values) (statFilter, bool) {
-	f := statFilter{mode: q.Get("mode"), side: q.Get("side"), order: q.Get("order"), version: q.Get("version"), profile: q.Get("profile"), group: q.Get("group"), clauses: q["card"]}
+	f := statFilter{mode: q.Get("mode"), side: q.Get("side"), order: q.Get("order"), version: q.Get("version"), profile: q.Get("profile"), source: q.Get("source"), group: q.Get("group"), clauses: q["card"]}
 	if f.mode == "" {
 		f.mode = "1v1"
 	}
@@ -41,7 +42,7 @@ func parseStats(q url.Values) (statFilter, bool) {
 		switch k {
 		case "card":
 			continue
-		case "mode", "side", "order", "version", "profile", "group", "days":
+		case "mode", "side", "order", "version", "profile", "source", "group", "days":
 		default:
 			return f, false
 		}
@@ -71,8 +72,27 @@ func parseStats(q url.Values) (statFilter, bool) {
 	default:
 		return f, false
 	}
-	if f.profile != "" {
-		if _, err := bot.LookupProfile(f.profile); err != nil || f.side != "bot" && f.side != "vsbot" {
+	if f.source != "" || f.profile != "" {
+		if f.side != "bot" && f.side != "vsbot" {
+			return f, false
+		}
+		switch f.source {
+		case "external":
+			if f.profile != "" {
+				label, err := agentprofile.Normalize(true, f.profile)
+				if err != nil {
+					return f, false
+				}
+				f.profile = label
+			}
+		case "", "builtin":
+			if f.profile != "" {
+				if _, err := bot.LookupProfile(f.profile); err != nil {
+					return f, false
+				}
+				f.source = "builtin"
+			}
+		default:
 			return f, false
 		}
 	}
@@ -112,32 +132,32 @@ func (f statFilter) query(cut time.Time) (string, []any) {
 	if f.order != "" {
 		where += " AND s.first_player=" + arg(f.order == "first")
 	}
+	botFilter := func(alias string) string {
+		expr := " AND " + alias + ".is_bot"
+		if f.source != "" {
+			expr += " AND " + alias + ".bot_source=" + arg(f.source)
+		}
+		if f.profile != "" {
+			expr += " AND " + alias + ".bot_profile=" + arg(f.profile)
+		}
+		return expr
+	}
 	switch f.side {
 	case "pvp":
 		where += " AND NOT s.has_bot"
 	case "human":
 		where += " AND NOT s.is_bot"
 	case "vsbot":
-		where += " AND s.has_bot AND NOT s.is_bot AND EXISTS(SELECT 1 FROM match_stat_seats x WHERE x.match_id=s.match_id AND x.team<>s.team AND x.is_bot"
-		if f.profile != "" {
-			where += " AND x.bot_profile=" + arg(f.profile)
-		}
-		where += ")"
+		where += " AND s.has_bot AND NOT s.is_bot AND EXISTS(SELECT 1 FROM match_stat_seats x WHERE x.match_id=s.match_id AND x.team<>s.team" + botFilter("x") + ")"
 	case "mixed":
 		where += " AND s.has_bot"
 	case "bot":
-		where += " AND s.is_bot"
-		if f.profile != "" {
-			where += " AND s.bot_profile=" + arg(f.profile)
-		}
+		where += botFilter("s")
 	}
 	// All opposing conditions must match the same opponent, even in teams.
 	enemy := ""
 	if f.side == "vsbot" {
-		enemy = " AND x.is_bot"
-		if f.profile != "" {
-			enemy += " AND x.bot_profile=" + arg(f.profile)
-		}
+		enemy = botFilter("x")
 	}
 	var own []string
 	condition := func(alias, kind, id string) string {

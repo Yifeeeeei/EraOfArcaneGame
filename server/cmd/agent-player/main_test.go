@@ -7,8 +7,29 @@ import (
 	"testing"
 )
 
+func TestAgentAcknowledgement(t *testing.T) {
+	good := []byte(`{"type":"joined","data":{"is_bot":true,"bot_profile":"codex"}}`)
+	if !agentAcknowledged(good, "codex") || agentAcknowledged(good, "another") || agentAcknowledged([]byte(`{"type":"joined","data":{"slot":0}}`), "codex") {
+		t.Fatal("unexpected external agent acknowledgement")
+	}
+}
+func TestAgentSessionHeaders(t *testing.T) {
+	t.Setenv("TEST_AGENT_SESSION", "test-value")
+	for _, origin := range []string{"ws://localhost:8080", "wss://game.example"} {
+		h, err := joinHeaders(origin+"/ws", "TEST_AGENT_SESSION")
+		if err != nil || h.Get("Origin") != "http"+origin[2:] || h.Get("Cookie") != "arcane_session=test-value" {
+			t.Fatal("missing session or origin")
+		}
+	}
+	if _, err := joinHeaders("ws://game.example/ws", "TEST_AGENT_SESSION"); err == nil {
+		t.Fatal("plaintext remote")
+	}
+	if _, err := joinHeaders("wss://game.example/ws", "UNSET_AGENT_SESSION_TEST_VAR"); err == nil {
+		t.Fatal("missing secret")
+	}
+}
 func TestWebsocketURL(t *testing.T) {
-	got, err := websocketURL("http://127.0.0.1:9090", "0042", "agent a", "风 Agent", "hero // main // skills")
+	got, err := websocketURL("http://127.0.0.1:9090", "0042")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,8 +41,7 @@ func TestWebsocketURL(t *testing.T) {
 		t.Fatalf("unexpected URL: %s", got)
 	}
 	query := parsed.Query()
-	if query.Get("room") != "0042" || query.Get("player_id") != "agent a" ||
-		query.Get("player_name") != "风 Agent" || query.Get("deck_code") != "hero // main // skills" {
+	if query.Get("room") != "0042" || query.Get("join") != "frame" || len(query) != 2 {
 		t.Fatalf("query was not preserved: %#v", query)
 	}
 }

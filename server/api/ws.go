@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"eraofarcane/cards"
 	"eraofarcane/game"
+	"eraofarcane/internal/agentprofile"
 	"eraofarcane/match"
 	"eraofarcane/model"
 	"errors"
@@ -162,8 +163,10 @@ func (wsc *WSConnection) queueJSON(message any) {
 }
 
 // Browsers send private fields after upgrading so they stay out of HTTP
-// request logs. CLI clients and older pages still join via query parameters.
+// request logs. Legacy CLI clients and older pages still join via query parameters.
 type wsJoin struct {
+	IsBot      bool   `json:"is_bot"`
+	BotProfile string `json:"bot_profile"`
 	Type       string `json:"type"`
 	PlayerID   string `json:"player_id"`
 	PlayerName string `json:"player_name"`
@@ -203,6 +206,14 @@ func (j *wsJoin) readFrame(conn *websocket.Conn) error {
 
 func (j *wsJoin) validate(rm *match.RoomManager, roomID string) (int, error) {
 	spectator := j.Role == "spectator"
+	profile, err := agentprofile.Normalize(j.IsBot, j.BotProfile)
+	if err != nil {
+		return http.StatusBadRequest, err
+	}
+	if spectator && j.IsBot {
+		return http.StatusBadRequest, errors.New("spectators cannot declare a controller")
+	}
+	j.BotProfile = profile
 	if j.Resume {
 		// The room already holds the name, deck and current seat.
 		j.room = rm.GetRoom(roomID)
@@ -355,9 +366,9 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 			log.Printf("Spectator joined room %s", roomID)
 		} else {
 			if join.Resume {
-				seat, err = room.ResumePlayer(playerID, sendFn)
+				seat, err = room.ResumePlayerWithAgent(playerID, join.BotProfile, sendFn)
 			} else {
-				seat, err = room.JoinRoomAt(playerID, playerName, join.deck, join.requestedSeat, sendFn)
+				seat, err = room.JoinRoomWithAgent(playerID, playerName, join.deck, join.requestedSeat, join.BotProfile, sendFn)
 			}
 			if err != nil {
 				wsc.rejectJoin(err)
@@ -403,6 +414,8 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 				"role":        join.Role,
 				"room":        room.RoomInfo(),
 				"reconnected": isReconnect,
+				"is_bot":      seat.AgentProfile != "",
+				"bot_profile": seat.AgentProfile,
 			},
 		}); err != nil {
 			wsc.recordFailure("join", err)

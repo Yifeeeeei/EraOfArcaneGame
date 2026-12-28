@@ -35,6 +35,13 @@ CREATE TABLE IF NOT EXISTS match_stat_seats(
  end_reason text NOT NULL, version_id int REFERENCES stat_versions, played_at timestamptz NOT NULL,
  ended_at timestamptz NOT NULL, deck_hash bytea NOT NULL, detailed boolean NOT NULL,
  PRIMARY KEY(match_id,slot));
+DO $migration$
+BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='match_stat_seats'::regclass AND attname='bot_source' AND NOT attisdropped) THEN
+  ALTER TABLE match_stat_seats ADD COLUMN bot_source text NOT NULL DEFAULT 'human';
+  UPDATE match_stat_seats SET bot_source='builtin' WHERE is_bot;
+ END IF;
+END $migration$;
 CREATE INDEX IF NOT EXISTS stat_filter ON match_stat_seats(mode,has_bot,ended_at);
 CREATE TABLE IF NOT EXISTS match_stat_cards(
  match_id uuid,slot smallint,card_id int,deck_count smallint NOT NULL,
@@ -214,8 +221,14 @@ func (c *Cloud) indexMatch(ctx context.Context) (retErr error) {
 		d.ExtraDeck = nil // Extra zone entries do not count as constructed cards.
 		hash := sha256.Sum256([]byte(d.ToDeckCode()))
 		hero, _ := strconv.Atoi(d.HeroID)
-		_, err = tx.ExecContext(ctx, `INSERT INTO match_stat_seats(match_id,slot,team,hero_id,is_bot,has_bot,bot_profile,mode,result,first_player,turns,end_reason,version_id,played_at,ended_at,deck_hash,detailed)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`, id, i, team, hero, u.Bot, hasBot, u.Profile, mode, result, first, turns, reason, version, played, ended, hash[:], !legacy)
+		source := "human"
+		if u.External {
+			source = "external"
+		} else if u.Bot {
+			source = "builtin"
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO match_stat_seats(match_id,slot,team,hero_id,is_bot,has_bot,bot_profile,mode,result,first_player,turns,end_reason,version_id,played_at,ended_at,deck_hash,detailed,bot_source)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`, id, i, team, hero, u.Bot, hasBot, u.Profile, mode, result, first, turns, reason, version, played, ended, hash[:], !legacy, source)
 		if err != nil {
 			return err
 		}

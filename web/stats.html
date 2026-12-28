@@ -68,11 +68,20 @@
                 </select></label
               >
               <label class="wide"
-                >统计视角<select v-model="form.side" @change="form.profile=''">
+                >统计视角<select v-model="form.side" @change="form.source=form.profile=''">
                   <option v-for="(name,key) in sides" :value="key">{{name}}</option>
                 </select></label
               >
               <label class="wide" v-if="['bot','vsbot'].includes(form.side)"
+                >{{form.side==='bot'?'己方':'对方'}} AI 来源<select v-model="form.source" @change="form.profile=''">
+                  <option value="">全部来源</option>
+                  <option value="builtin">内置 AI</option>
+                  <option value="external">外部 Agent（自报）</option>
+                </select></label>
+              <label class="wide" v-if="form.source==='external'">外部策略名（可选）
+                <input v-model.trim="form.profile" maxlength="32" pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]{0,31}" placeholder="如 codex，留空查询全部" />
+              </label>
+              <label class="wide" v-else-if="['bot','vsbot'].includes(form.side)"
                 >{{form.side==='bot'?'己方':'对方'}} AI 策略<select v-model="form.profile">
                   <option value="">全部策略</option>
                   <option v-for="(name,key) in report?.profiles" :value="key">{{name}}</option>

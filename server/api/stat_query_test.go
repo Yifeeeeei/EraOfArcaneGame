@@ -38,7 +38,7 @@ func TestStatsDeckZones(t *testing.T) {
 func TestPublicStatsFilters(t *testing.T) {
 	s, _ := setupTestServer(t)
 	defer s.Close()
-	for _, raw := range []string{"username=alice", "player_id=one", "room=1", "days=2", "side=other", "mode=3v3", "card=own:0", "card=own:4311003&card=own:4311003", "order=first&order=second", "profile=unknown", "group=raw", "card=own:4311003&card=enemy:4311003&card=used:4311003&card=without:4311003"} {
+	for _, raw := range []string{"username=alice", "player_id=one", "room=1", "days=2", "side=other", "mode=3v3", "card=own:0", "card=own:4311003&card=own:4311003", "order=first&order=second", "profile=unknown", "side=pvp&source=external", "side=bot&source=other", "side=bot&source=external&profile=bad%20id", "group=raw", "card=own:4311003&card=enemy:4311003&card=used:4311003&card=without:4311003"} {
 		q, _ := url.ParseQuery(raw)
 		if _, ok := parseStats(q); ok {
 			t.Errorf("accepted %s", raw)
@@ -106,6 +106,14 @@ func TestStatPostgres(t *testing.T) {
 		if kind == "bot" {
 			u.Seats[1].Bot = true
 			u.Seats[1].Profile = bot.ProfileID
+		}
+		if kind == "external" || kind == "collision" {
+			u.Seats[1].Bot = true
+			u.Seats[1].External = true
+			u.Seats[1].Profile = "codex"
+			if kind == "collision" {
+				u.Seats[1].Profile = bot.ProfileID
+			}
 		}
 		payload := c.statPayload(u)
 		if kind == "legacy" {
@@ -179,6 +187,24 @@ func TestStatPostgres(t *testing.T) {
 	if x := run(""); x.Games != 20 || x.Seats != 40 {
 		t.Fatal(x)
 	}
+	for range 10 {
+		seed("external")
+		seed("collision")
+	}
+	for _, tc := range []struct {
+		q     string
+		games int
+		win   float64
+	}{
+		{"", 20, 50}, {"side=bot&source=builtin", 10, 0}, {"side=bot&source=external", 20, 0},
+		{"side=vsbot&source=external&profile=CODEX&card=enemy:3321003", 10, 100},
+		{"side=bot&profile=" + bot.ProfileID, 10, 0}, {"side=bot&source=external&profile=" + bot.ProfileID, 10, 0},
+		{"side=vsbot&source=external&profile=other", 0, 0},
+	} {
+		if x := run(tc.q); x.Games != tc.games || x.Win != tc.win {
+			t.Fatalf("%s: %d games win %v", tc.q, x.Games, x.Win)
+		}
+	}
 	// One rare inclusion must not be reconstructible through the complement.
 	exec(`UPDATE match_stat_cards SET card_id=1021003 WHERE ctid IN (SELECT ctid FROM match_stat_cards WHERE card_id=1021001 LIMIT 1)`)
 	if x := run("card=without:1021003"); x.Games != 0 {
@@ -218,7 +244,7 @@ func TestStatPostgres(t *testing.T) {
 		// are populated; synthetic rows are never imported into a game database.
 		exec(`CREATE TEMP TABLE bench AS SELECT gen_random_uuid() AS id FROM generate_series(1,10000);
  INSERT INTO matches(id,mode,started,status,stat_done) SELECT id,'1v1',now()-interval '4 days','finished',true FROM bench;
- INSERT INTO match_stat_seats SELECT b.id,i,i,4311003,false,false,'','1v1',1-i*2,i=0,8,'surrender',v.id,now()-interval '4 days',now()-interval '4 days',decode(repeat('00',32),'hex'),true FROM bench b CROSS JOIN generate_series(0,1) i CROSS JOIN (SELECT id FROM stat_versions ORDER BY id LIMIT 1) v;
+ INSERT INTO match_stat_seats SELECT b.id,i,i,4311003,false,false,'','1v1',1-i*2,i=0,8,'surrender',v.id,now()-interval '4 days',now()-interval '4 days',decode(repeat('00',32),'hex'),true,'human' FROM bench b CROSS JOIN generate_series(0,1) i CROSS JOIN (SELECT id FROM stat_versions ORDER BY id LIMIT 1) v;
  INSERT INTO match_stat_cards SELECT b.id,i,n,1,1,0,1,1,0,0,3 FROM bench b CROSS JOIN generate_series(0,1) i CROSS JOIN (SELECT DISTINCT card_id AS n FROM match_stat_cards ORDER BY n DESC LIMIT 26) c;
  ANALYZE match_stat_seats; ANALYZE match_stat_cards;`)
 		var size int64

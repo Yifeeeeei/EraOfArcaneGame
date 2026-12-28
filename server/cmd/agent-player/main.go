@@ -22,6 +22,8 @@ import (
 	"syscall"
 	"time"
 
+	"eraofarcane/internal/agentprofile"
+
 	"github.com/gorilla/websocket"
 )
 
@@ -98,7 +100,9 @@ func usage() {
   agent-player create-room [-server http://127.0.0.1:9090] [-test]
   agent-player validate-deck [-server URL] (-deck CODE | -deck-file PATH)
   agent-player connect -room ID -player-id ID -name NAME (-deck CODE | -deck-file PATH | -sample-deck)
-                       [-server URL] [-transcript PATH] [-all-events]
+                       [-server URL] [-session-env NAME] [-is-bot [-bot-profile LABEL]] [-transcript PATH] [-all-events]
+
+AI-controlled clients must declare -is-bot. Never put account names in labels.
   agent-player sample-deck
 
 The connect command prints JSONL envelopes for decision-relevant messages and
@@ -218,6 +222,10 @@ func connect(args []string) error {
 	fs := flag.NewFlagSet("connect", flag.ContinueOnError)
 	server := fs.String("server", "http://127.0.0.1:9090", "server base URL")
 	room := fs.String("room", "", "room ID")
+	sessionEnv := fs.String("session-env", "", "cloud only: name of an environment variable containing the arcane_session value")
+	isBot := fs.Bool("is-bot", false, "declare an external AI controller (required for agent play)")
+	fs.BoolVar(isBot, "isBot", false, "alias for --is-bot")
+	profile := fs.String("bot-profile", "", "public strategy label for --is-bot, 1-32 letters/digits/_/- (default external)")
 	playerID := fs.String("player-id", "", "stable player ID, also used for reconnection")
 	name := fs.String("name", "", "display name")
 	deck := fs.String("deck", "", "deck code")
@@ -241,7 +249,11 @@ func connect(args []string) error {
 	if err != nil {
 		return err
 	}
-	wsURL, err := websocketURL(*server, *room, *playerID, *name, code)
+	label, err := agentprofile.Normalize(*isBot, *profile)
+	if err != nil {
+		return err
+	}
+	wsURL, err := websocketURL(*server, *room)
 	if err != nil {
 		return err
 	}
@@ -256,7 +268,11 @@ func connect(args []string) error {
 	}
 	out := &outputWriter{transcript: transcript}
 
-	conn, response, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	headers, err := joinHeaders(wsURL, *sessionEnv)
+	if err != nil {
+		return err
+	}
+	conn, response, err := websocket.DefaultDialer.Dial(wsURL, headers)
 	if err != nil {
 		if response != nil {
 			body, _ := io.ReadAll(response.Body)
@@ -265,6 +281,31 @@ func connect(args []string) error {
 		return fmt.Errorf("connect: %w", err)
 	}
 	defer conn.Close()
+	if err := conn.WriteJSON(map[string]any{"type": "join", "player_id": *playerID, "player_name": *name, "deck_code": code, "is_bot": *isBot, "bot_profile": label}); err != nil {
+		return fmt.Errorf("send join: %w", err)
+	}
+
+	// An old server can silently ignore unknown fields. Never send a ready
+	// action from stdin before the external declaration is acknowledged.
+	if *isBot {
+		if err := conn.SetReadDeadline(time.Now().Add(15 * time.Second)); err != nil {
+			return err
+		}
+		_, payload, err := conn.ReadMessage()
+		if err != nil {
+			return fmt.Errorf("agent handshake: %w", err)
+		}
+		if err := conn.SetReadDeadline(time.Time{}); err != nil {
+			return err
+		}
+		if !agentAcknowledged(payload, label) {
+			if json.Valid(payload) {
+				out.write("received", payload, true)
+			}
+			return errors.New("server did not acknowledge external AI profile; stopped before ready")
+		}
+		out.write("received", payload, true)
+	}
 
 	done := make(chan error, 1)
 	go func() {
@@ -316,6 +357,17 @@ func connect(args []string) error {
 			return nil
 		}
 	}
+}
+
+func agentAcknowledged(payload []byte, label string) bool {
+	var ack struct {
+		Type string `json:"type"`
+		Data struct {
+			Bot     bool   `json:"is_bot"`
+			Profile string `json:"bot_profile"`
+		} `json:"data"`
+	}
+	return json.Unmarshal(payload, &ack) == nil && ack.Type == "joined" && ack.Data.Bot && ack.Data.Profile == label
 }
 
 func decisionRelevant(payload []byte) bool {
@@ -384,7 +436,31 @@ func loadDeck(inline, path string) (string, error) {
 	return strings.TrimSpace(inline), nil
 }
 
-func websocketURL(server, room, playerID, name, deck string) (string, error) {
+// Send credentials only when explicitly requested. Never put them into a
+// query string, transcript, command-line argument, or error message.
+func joinHeaders(endpoint, env string) (http.Header, error) {
+	if env == "" {
+		return nil, nil
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Host == "" || u.User != nil {
+		return nil, errors.New("invalid cloud endpoint")
+	}
+	scheme := "https"
+	if u.Scheme != "wss" {
+		if u.Scheme != "ws" || (u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1" && u.Hostname() != "::1") {
+			return nil, errors.New("cloud sessions require TLS outside localhost")
+		}
+		scheme = "http"
+	}
+	cookie := http.Cookie{Name: "arcane_session", Value: os.Getenv(env)}
+	if cookie.Value == "" || cookie.Valid() != nil {
+		return nil, errors.New("missing or invalid session environment value")
+	}
+	return http.Header{"Origin": {scheme + "://" + u.Host}, "Cookie": {cookie.String()}}, nil
+}
+
+func websocketURL(server, room string) (string, error) {
 	parsed, err := url.Parse(server)
 	if err != nil {
 		return "", err
@@ -401,9 +477,7 @@ func websocketURL(server, room, playerID, name, deck string) (string, error) {
 	parsed.Path = strings.TrimRight(parsed.Path, "/") + "/ws"
 	query := parsed.Query()
 	query.Set("room", room)
-	query.Set("player_id", playerID)
-	query.Set("player_name", name)
-	query.Set("deck_code", deck)
+	query.Set("join", "frame")
 	parsed.RawQuery = query.Encode()
 	return parsed.String(), nil
 }
