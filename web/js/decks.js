@@ -166,7 +166,7 @@
       }
       function addReason(card) {
         if (!card) return "未选择卡牌";
-        if (tags(card).includes("衍生")) return "衍生牌不可构筑";
+        if (DS.isDerived(card.number)) return "衍生牌不可构筑";
         if (card.type === "人物")
           return draft.value.hero === card.number ? "已选人物" : "";
         if (card.type === "技能") {
@@ -227,6 +227,7 @@
         importError.value = "";
         try {
           const next = DS.parse(importCode.value);
+          DS.checkDerivedZones(next);
           if (!discardChanges()) return;
           draft.value = next;
           draftTab.value = "main";

@@ -747,6 +747,7 @@ func (e *Engine) payAndUseDispel(playerID int, dispel *CardInstance, costs costO
 		return fmt.Errorf("invalid payment")
 	}
 	e.destroyFuyeDoomedAfterExert(overexertUnits)
+	e.countCard(playerID, dispel, "cast")
 	dispel.IsHorizontal = true
 	if !e.shouldSkipCooldown(e.State.Players[playerID], dispel) {
 		e.ApplyKeywordOnSkillUse(dispel)

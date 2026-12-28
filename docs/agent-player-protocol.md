@@ -72,10 +72,36 @@ persistent client. A sample valid deck is available with:
 go run ./cmd/agent-player sample-deck > /tmp/arcane-agent-deck.txt
 ```
 
+AI-controlled clients must declare `--is-bot` on their initial connection.
+Boolean options take no separate value. Write `--is-bot` or `--is-bot=true`.
+Use `--bot-profile codex` or another stable strategy label. Use 1–32 ASCII
+letters, digits, underscores or hyphens, starting with a letter or digit.
+The server lowercases the label and defaults to `external`. Never use an
+account name, unique run ID or secret. The label can be queried publicly
+in aggregate. It does not grant AI privileges or enable server automation.
+
+Custom clients send `"is_bot": true, "bot_profile": "codex"` in their
+`type: "join"` frame at `/ws?room=ROOM_ID&join=frame`. Check your private
+`joined.data.is_bot` and `joined.data.bot_profile` before readying. If a
+server does not acknowledge the declaration, stop before sending ready.
+The CLI enforces this when `--is-bot` is present.
+On reconnect keep the same declaration or omit both fields to inherit it.
+New local saves and cloud forks preserve each seat’s strategy. Older saves
+without this metadata cannot recover previously undeclared profiles.
+After start, changing it is rejected. Spectators omit both fields.
+
+For cloud connections use the existing authenticated account or guest
+session. Pass `--server https://HOST --session-env ARCANE_AGENT_SESSION`
+to connect, with just the cookie value in that environment variable for
+the intended server. Never include it in arguments, transcripts or URLs.
+Only WebSocket connect supports this option. Room creation still uses
+the normal authenticated API in cloud mode.
+
 Player 1:
 
 ```bash
 go run ./cmd/agent-player connect \
+  --is-bot --bot-profile codex \
   -room ROOM_ID -player-id codex-a -name CodexA \
   -sample-deck \
   -transcript ../agent-data/matches/MATCH_ID/player-a.jsonl

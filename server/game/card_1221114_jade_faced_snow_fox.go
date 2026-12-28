@@ -52,6 +52,7 @@ func (Card1221114JadeFacedSnowFox) OnSpellReaction(ctx *EffectContext, spell *Sp
 			ctx.Engine.moveOrSwapUnitToPosition(ctx.PlayerID, sourceID, pos)
 			ctx.Engine.State.Players[ctx.PlayerID].Elements[model.ElementWater] += 2
 			source.UltimateUsed = true
+			ctx.Engine.countCard(ctx.PlayerID, source, "activate")
 			ctx.Engine.emit(GameEvent{
 				Type:   "jade_faced_snow_fox_move",
 				Player: -1,

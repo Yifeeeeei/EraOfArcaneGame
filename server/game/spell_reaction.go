@@ -72,6 +72,7 @@ func (e *Engine) payAndUseSpellReaction(playerID int, skill *CardInstance, costs
 	e.destroyFuyeDoomedAfterExert(overexertUnits)
 
 	if skill.Card.IsSkill() {
+		e.countCard(playerID, skill, "cast")
 		skill.IsHorizontal = true
 		if !e.shouldSkipCooldown(ps, skill) {
 			e.ApplyKeywordOnSkillUse(skill)

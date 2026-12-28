@@ -145,18 +145,23 @@ func TestTerrainDecisionsKeepUnitAndTerrainSlotsIndependent(t *testing.T) {
 func TestTerrainUsesOrdinaryItemDeckLimits(t *testing.T) {
 	setupTestEngine(t)
 	db := maps.Clone(cards.PlayableCardDB)
-	card := &model.Card{Number: "test-terrain", Type: model.CardTypeItem}
-	db[card.Number] = card
 	for _, tc := range []struct {
-		tag    string
-		copies int
-		valid  bool
-	}{{"地形-炼金", 2, true}, {"地形", 3, false}, {"传奇-地形", 1, true}, {"传奇-地形", 2, false}, {"衍生-地形", 1, false}} {
+		number, tag string
+		copies      int
+		valid       bool
+	}{
+		{"2021999", "地形-炼金", 2, true},
+		{"2021999", "地形", 3, false},
+		{"2021999", "传奇-地形", 1, true},
+		{"2021999", "传奇-地形", 2, false},
+		{"2001999", "衍生-地形", 1, false},
+	} {
 		deck, err := model.ParseDeckCode(testDeckCode)
 		if err != nil {
 			t.Fatal(err)
 		}
-		card.Tag = tc.tag
+		card := &model.Card{Number: tc.number, Type: model.CardTypeItem, Tag: tc.tag}
+		db[card.Number] = card
 		for i := 0; i < tc.copies; i++ {
 			deck.MainDeck[i] = card.Number
 		}

@@ -4,6 +4,17 @@ const DS = require("./deck-store.js");
 const catalog = require("../assets/preconstructed-decks.json");
 const recipe = catalog.decks.find((d) => d.id === "基础包/合一火");
 const code = recipe.deckCode;
+test("Composer prioritizes heroes and reserves the extra zone for derived cards", () => {
+  assert.equal(DS.isDerived("4001001"), false);
+  const d = DS.parse("4311003 // 1021001 // 3321002 // 1501001 3201002 2001101");
+  DS.checkDerivedZones(d);
+  for (const id of ["4011001", "4001001", "1021001", "3321002"])
+    assert.throws(() => DS.checkDerivedZones({ ...d, extra: [...d.extra, id] }), /额外卡组/);
+  assert.throws(() => DS.checkDerivedZones({ ...d, hero: "1501001" }), /衍生卡/);
+  for (const zone of ["main", "skills"])
+    assert.throws(() => DS.checkDerivedZones({ ...d, [zone]: ["3201002"] }), /衍生卡/);
+  for (const entry of catalog.decks) DS.checkDerivedZones(DS.parse(entry.deckCode));
+});
 test("Composer deck codes preserve zones, duplicates and the optional extra list", () => {
   const d = DS.parse(code);
   assert.equal(d.hero, "4111001");

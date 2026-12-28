@@ -154,6 +154,7 @@ func (r *Room) expireDecision(engine *game.Engine, state game.ClockState) {
 			// A choice can require arbitrary payments or non-empty targets.
 			// Never fabricate a selection or bypass the engine's validation.
 			action.Action = "surrender"
+			action.AutomaticReason = "choice_timeout"
 		default:
 			return
 		}
@@ -227,7 +228,7 @@ func (r *Room) scheduleDisconnectLocked(seat int, connection *RoomPlayer) {
 		r.mu.Unlock()
 		if engine != nil && engine.ClockState().Live[seat] {
 			r.announceTimeout(seat, "disconnect")
-			_, _, _ = r.handleMatchAction(engine, seat, game.ActionMessage{Action: "surrender"})
+			_, _, _ = r.handleMatchAction(engine, seat, game.ActionMessage{Action: "surrender", AutomaticReason: "disconnect"})
 			r.BroadcastState()
 		}
 		r.BroadcastLobby()

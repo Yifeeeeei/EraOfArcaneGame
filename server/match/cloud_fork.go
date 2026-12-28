@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 
-	"eraofarcane/cards"
 	"eraofarcane/game"
 )
 
@@ -96,11 +95,11 @@ func replayCloudDuel(h *DuelHistory) (room *Room, err error) {
 	for i, p := range h.Seats {
 		deck := &s.Decks[i]
 		if p.Slot != i || p.User == "" || p.PlayerID != "user:"+p.User || p.Name != s.Names[i] ||
-			p.Deck != deck.ToDeckCode() || deck.Validate(cards.PlayableCardDB) != nil || ValidateDeckVersion(deck, s.Options.Version) != nil {
+			p.Deck != deck.ToDeckCode() || !validRecordedDeck(*deck) || ValidateDeckVersion(deck, s.Options.Version) != nil {
 			return nil, fmt.Errorf("席位 %d 的账号或卡组不匹配", i)
 		}
 		seats[i] = game.MatchSeat{Name: p.Name, Deck: deck}
-		room.Players[i] = &RoomPlayer{ID: p.PlayerID, Name: p.Name, Deck: deck, Ready: true}
+		room.Players[i] = &RoomPlayer{ID: p.PlayerID, Name: p.Name, Deck: deck, Ready: true, agentProfile: s.AgentProfiles[i]}
 	}
 	if h.Seats[0].User == h.Seats[1].User {
 		return nil, errors.New("双方账号必须独立")

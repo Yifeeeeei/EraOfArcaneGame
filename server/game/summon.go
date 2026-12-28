@@ -154,6 +154,7 @@ func (e *Engine) enterCompanion(playerID int, card *CardInstance, pos Position, 
 	e.State.Players[playerID].Units[pos.Col][pos.Row] = card
 	e.ApplyKeywordOnEnter(card)
 	e.ApplySummonModifiersOnEnter(card)
+	e.countCard(playerID, card, "play")
 	e.emitCompanionSummon(card, extra)
 
 	// Finish the discard before entry reactions can disable the aura.

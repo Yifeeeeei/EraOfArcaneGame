@@ -175,6 +175,11 @@ func TestWebSocketDuelReadinessAndGameFlow(t *testing.T) {
 	sendAction(t, conn1, "mulligan", map[string]any{"keep": true})
 	sendAction(t, conn2, "mulligan", map[string]any{"keep": true})
 	state := readRoomEvent(t, conn1, "state_sync", func(state map[string]any) bool { return state["phase"] == "main" })
+	sendAction(t, conn1, "set_trigger_order", map[string]any{"manual": true})
+	view := readRoomEvent(t, conn1, "state_sync", func(state map[string]any) bool { return state["phase"] == "main" })
+	if view["you"].(map[string]any)["manual_trigger_order"] != false {
+		t.Fatal("legacy client enabled manual ordering")
+	}
 	turn := state["current_turn"]
 	active := conn1
 	if turn == float64(1) {

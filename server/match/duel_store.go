@@ -39,6 +39,8 @@ type DuelSetup struct {
 	Decks   [2]model.Deck
 	Options RoomOptions
 	Seed    int64
+	// The empty array must be omitted to preserve existing JSON checkpoint hashes.
+	AgentProfiles [2]string `json:",omitzero"`
 }
 
 type duelStep struct {

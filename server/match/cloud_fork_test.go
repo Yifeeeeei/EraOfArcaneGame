@@ -24,7 +24,7 @@ func (j *forkJournal) Begin(room string, _ game.MatchMode, seats []JournalSeat, 
 	return "source", nil
 }
 
-func (j *forkJournal) Record(id string, _ uint64, slot int, cmd json.RawMessage, _ string, rev uint64, _ *game.GameEvent, check *ReplayCheck) error {
+func (j *forkJournal) Record(id string, _ uint64, slot int, cmd json.RawMessage, _ string, rev uint64, _ *game.GameEvent, check *ReplayCheck, usage *game.MatchUsage) error {
 	if id == "source" {
 		j.history.Steps = append(j.history.Steps, ReplayStep{Slot: slot, Command: cmd, Revision: rev, Check: *check})
 	}
@@ -40,6 +40,14 @@ func (j *forkJournal) LoadDuel(_ string, seq uint64) (*DuelHistory, error) {
 }
 
 func TestCloudForkAtAction(t *testing.T) {
+	testCloudForkProfiles(t, [2]string{})
+}
+
+func TestCloudForkExternalAgent(t *testing.T) {
+	testCloudForkProfiles(t, [2]string{"codex", ""})
+}
+
+func testCloudForkProfiles(t *testing.T, profiles [2]string) {
 	rm := duelTestServer(t, t.TempDir(), 0)
 	j := &forkJournal{}
 	rm.SetJournal(j)
@@ -50,7 +58,7 @@ func TestCloudForkAtAction(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		players[i], err = source.JoinRoom(id, id, deck, nil)
+		players[i], err = source.JoinRoomWithAgent(id, id, deck, -1, profiles[i], nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -87,8 +95,17 @@ func TestCloudForkAtAction(t *testing.T) {
 	if room == nil || room == source || room.sequence != 3 || duelDigest(t, room) != digest || j.branch.SourceSeq != 3 {
 		t.Fatal("wrong branch")
 	}
+	if j.branch.Setup.AgentProfiles != profiles {
+		t.Fatal("branch setup lost controller identities")
+	}
 	for i, p := range room.Players[:2] {
-		players[i], err = room.JoinRoom(p.ID, p.Name, nil, nil)
+		if p.IsBot || p.agentProfile != profiles[i] {
+			t.Fatal("incorrect restored controller", i)
+		}
+		if _, err := room.ResumePlayerWithAgent(p.ID, "changed", nil); err == nil {
+			t.Fatal("accepted changed controller")
+		}
+		players[i], err = room.JoinRoomWithAgent(p.ID, p.Name, nil, -1, profiles[i], nil)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -7,7 +7,7 @@
     "https://raw.githubusercontent.com/Yifeeeeei/ArcaneImages/main/";
   const MISSING_CARD = "/images/card-back.svg";
   const defaults = {
-    motion: "full", effects: "normal", largeText: false, manualTriggerOrder: false,
+    motion: "full", effects: "normal", largeText: false,
     fanLayout: "fan", fanSpread: 105, cardPreviews: true,
     muted: false, musicVolume: 35, sfxVolume: 72,
   };
@@ -129,7 +129,6 @@
       '<label class="setting-row">高清卡图加载失败时使用低清备份<input type="checkbox" name="cardPreviews"></label>' +
       '<label class="setting-row">手牌排列<select name="fanLayout"><option value="fan">扇形</option><option value="flat">平铺</option></select></label>' +
       '<label class="setting-row">手牌间距<input name="fanSpread" type="range" min="60" max="125" aria-label="手牌间距"></label>' +
-      '<label class="setting-row">同时触发的效果<select name="triggerOrder"><option value="auto">自动排序</option><option value="manual">手动排序</option></select></label>' +
       '<p class="setting-order-help">1v1 中，在你的回合决定双方公开效果的结算顺序。更改从下一组生效。</p></div><div class="dialog-footer"><button class="btn btn-primary" data-save>保存</button></div>',
       (host, close) => {
         host.classList.add("arcane-settings");
@@ -168,7 +167,6 @@
         host.querySelector("[name=cardPreviews]").checked = p.cardPreviews;
         host.querySelector("[name=fanLayout]").value = p.fanLayout;
         host.querySelector("[name=fanSpread]").value = p.fanSpread;
-        host.querySelector("[name=triggerOrder]").value = p.manualTriggerOrder ? "manual" : "auto";
         host.querySelector("[data-save]").onclick = () => {
           const values = {
             ...readAudio(),
@@ -176,7 +174,6 @@
             fanSpread: host.querySelector("[name=fanSpread]").valueAsNumber,
             motion: host.querySelector("[name=motion]").value,
             effects: host.querySelector("[name=effects]").value,
-            manualTriggerOrder: host.querySelector("[name=triggerOrder]").value === "manual",
             largeText: host.querySelector("[name=largeText]").checked,
             cardPreviews: host.querySelector("[name=cardPreviews]").checked,
           };

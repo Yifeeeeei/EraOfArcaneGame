@@ -95,6 +95,7 @@ func (e *Engine) setupMatch(mode MatchMode, seats []MatchSeat, firstPlayer int, 
 			arrangeScenarioDeck(ps)
 		}
 	}
+	e.registerOriginals()
 	e.triggerInitialHeroEnterEffects()
 	e.triggerGameStartEffects()
 	e.emit(GameEvent{

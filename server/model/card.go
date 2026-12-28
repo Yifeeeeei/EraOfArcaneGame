@@ -58,7 +58,12 @@ var ElementDisplayNames = map[string]string{
 	"光": "光辉", "暗": "暗影", "无": "奥术",
 }
 
-// IsHero returns true if the card is a hero card
+// IsDerived follows ArcaneComposer: heroes take precedence over digit three.
+func (c *Card) IsDerived() bool {
+	return len(c.Number) == 7 && c.Number[0] != '4' && c.Number[2] == '0'
+}
+
+// IsHero returns true if the card is a hero card.
 func (c *Card) IsHero() bool { return c.Type == CardTypeHero }
 
 // IsCompanion returns true if the card is a companion card
