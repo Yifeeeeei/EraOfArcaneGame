@@ -24,6 +24,9 @@ func (e *Engine) allocateSpellPowerBonuses(playerID int, mains, boosts []*CardIn
 				switch {
 				case nextPowerBonusApplies(modifier, card, purpose):
 					allocated[card.InstanceID] += modifier.Amount
+				case modifier.Type == TempModNextSpellExtraTarget && modifier.spendOnSpellUse && modifier.matchesSpellInstance(card):
+					// The optional target expires with this spell's power bonus,
+					// even when a defense or boost has no target of its own.
 				case modifier.Type == TempModNextSkillUseAttackBonus && purpose == skillPurposeAttack:
 					// Reserve a shared attack bonus for the main spell until hit
 					// or miss. A boost (even one added later) must not spend it.

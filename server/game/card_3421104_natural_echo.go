@@ -51,6 +51,7 @@ func (Card3421104NaturalEcho) OnPerTurn(ctx *EffectContext) error {
 				TargetInstanceID: ctx.Source.InstanceID,
 				RemainingUses:    1,
 				AllowSameTarget:  true,
+				spendOnSpellUse:  true,
 			})
 			ctx.Engine.emit(GameEvent{
 				Type:   "natural_echo",

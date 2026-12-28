@@ -2183,7 +2183,7 @@
             function canTapFromBoard(card) {
                 return card && canOpenCardActions.value && !card.is_hidden && !card.hidden && !card.is_set_counter &&
                     !armedAction.value && !selectedHandCard.value && !selectedAttacker.value && !selectedMainSpell.value &&
-                    totalPositiveLoad(card) > 0 && canConsumeUnit(card);
+                    canConsumeUnit(card);
             }
             function clickLoadCard(card) {
                 if (canTapFromBoard(card)) return consumeCard(card);
@@ -2416,6 +2416,7 @@
             }
 
             function consumeAllCandidates() {
+                // A manual consume can tap a card for its effect even when it yields no elements.
                 const terrain = (myState.value.terrain || []).flat().filter(Boolean);
                 return [...allMyFieldCards(), ...terrain].filter(card =>
                     (!tutorial.value || tutorial.value.consume_ids?.includes(card.instance_id)) &&
@@ -5040,7 +5041,7 @@
                 pendingCanOverexert, pendingSelectionCost, isCounterPending, pendingOverexertUnits, pendingOverexertSelected, togglePendingOverexert,
                 isDeckReorderPending, pendingOrderedCandidates, movePendingCandidate, togglePendingBottom, isPendingBottom,
                 zoneLabel,
-                openPileView, closePileView, canActWithDetail, detailFieldCard, useDetailFieldAction, totalPositiveLoad,
+                openPileView, closePileView, canActWithDetail, detailFieldCard, useDetailFieldAction, canTapFromBoard,
                 // Abilities
                 canUsePerTurn, canUseUltimate, useAbility, boardActions, chooseBoardAction, cardAvailabilityText,
                 endTurn, surrender, voteTeamSurrender, offerDraw, respondDrawOffer,

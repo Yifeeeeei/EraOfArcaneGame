@@ -275,7 +275,7 @@
                         <span v-for="stat in combatStats(detailCard)" :key="stat.key" class="combat-stat" :aria-label="stat.title" :class="{increased:stat.change > 0, decreased:stat.change < 0}">{{ stat.title }}</span>
                     </div>
                     <div class="detail-actions" v-if="canActWithDetail">
-                        <button v-if="detailFieldCard && totalPositiveLoad(detailFieldCard) && canConsumeUnit(detailFieldCard)" @click.stop="useDetailFieldAction('consume')">{{ consumeActionLabel(detailFieldCard) }}</button>
+                        <button v-if="canTapFromBoard(detailFieldCard)" @click.stop="useDetailFieldAction('consume')">{{ consumeActionLabel(detailFieldCard) }}</button>
                         <button v-if="detailFieldCard && canAttackWith(detailFieldCard)" @click.stop="useDetailFieldAction('attack')">攻击</button>
                         <button v-if="canCastSkill(detailCard)" @click.stop="castDetailSkill(detailCard)">施放</button>
                         <button v-if="canUsePerTurn(detailCard)" @click.stop="useDetailAbility(detailCard, 'per_turn')">{{ abilityLabel(detailCard, 'per_turn') }}</button>
