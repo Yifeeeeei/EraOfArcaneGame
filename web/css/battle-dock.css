@@ -65,7 +65,6 @@
 .log-panel .log-entry { line-height: 1.45; padding: 5px 3px; }
 .log-panel .public-log .log-entry { display: block; padding-left: 6px; }
 .log-panel .public-log :is(small, strong) { margin-right: 6px; white-space: nowrap; }
-.log-panel .public-log p { color: var(--arcane-muted); padding-block: 10px; }
 .compact-dock .log-heading button { min-height: 23px; }
 .compact-dock .inspector-art { margin-bottom: 8px; }
 .compact-dock .inspector-image { max-height: clamp(154px, 25 * var(--table-vh), 290px); }
@@ -281,7 +280,6 @@
 .compact-dock .card-rack:is(:hover, :has(:focus-visible)) :is(.sp-cost, .fan-card-cost) { max-height: calc(var(--card-height) - 47px); }
 @media (max-width: 1099px) {
   .is-team-match > .log-panel { grid-column: 1; grid-row: 6; }
-  .log-panel .log-heading > span { display: none; }
   .turn-actions .btn-match-action { min-height: 40px; }
 }
 @media (prefers-reduced-motion: reduce) {

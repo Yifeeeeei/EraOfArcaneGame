@@ -79,26 +79,28 @@
 }
 .empty-seat {
   border-style: dashed;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
 }
-.empty-seat .seat-caption {
+.room-waiting .empty-seat .seat-caption {
+  position: static;
+  width: 100%;
+  padding-top: 0;
   background: none;
 }
-.empty-seat-sigil,
-.seat-emblem {
-  position: absolute;
-  width: 126px;
-  height: 126px;
-  top: 20%;
-  left: calc(50% - 63px);
+.empty-seat-sigil {
+  align-self: center;
+  height: min(80%, 126px);
+  aspect-ratio: 1;
   display: grid;
   place-items: center;
   border: 1px solid var(--arcane-line-strong);
   border-radius: 50%;
 }
-.empty-seat-sigil .brand-mark,
-.seat-emblem .brand-mark {
-  width: 70px;
-  height: 70px;
+.empty-seat-sigil .brand-mark {
+  width: 56%;
+  height: 56%;
   opacity: 0.7;
 }
 .waiting-invite {
@@ -131,14 +133,6 @@
 }
 .waiting-invite .btn {
   margin-top: 6px;
-}
-.waiting-footer {
-  display: flex;
-  justify-content: space-between;
-  margin: 25px auto 0;
-  width: min(1120px, 100%);
-  font-size: 12px;
-  color: var(--arcane-muted);
 }
 .room-waiting .waiting-seats {
   align-items: stretch;
@@ -226,14 +220,16 @@
   .room-waiting .scene-heading { gap: 8px; margin-bottom: 12px; }
   .room-waiting .scene-heading h2 { font-size: 22px; }
   .room-waiting .waiting-seats { margin-bottom: 14px; grid-template-columns: minmax(0, 1fr) 24px minmax(0, 1fr); }
-  .team-waiting .waiting-seats { grid-template-columns: minmax(0, 1fr); gap: 7px; }
+  .room-waiting.team-waiting .waiting-seats { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .room-waiting.team-waiting .duelist-seat { height: clamp(136px, 50dvh - 204px, 214px); }
+  .team-waiting .seat-versus { display: none; }
+  .team-waiting .seat-actions .mini-btn { min-height: 40px; padding-inline: 6px; }
   .room-waiting .seat-versus { font-size: 14px; }
   .room-waiting .duelist-seat { height: clamp(170px, 51vw, 260px); }
   .room-waiting .seat-caption { padding: 40px 6px 9px; }
   .room-waiting .seat-caption h3 { font-size: 17px; margin-block: 5px; }
   .room-waiting .seat-caption p { font-size: 11px; }
-  .room-waiting .empty-seat-sigil { width: 78px; height: 78px; left: calc(50% - 39px); }
-  .room-waiting .empty-seat-sigil .brand-mark { width: 46px; height: 46px; }
+  .room-waiting .empty-seat-sigil { max-height: 78px; }
   .room-waiting .waiting-invite { padding: 10px; gap: 8px; flex-wrap: wrap; }
   .room-waiting .waiting-invite strong { font-size: 27px; }
 }
@@ -487,12 +483,7 @@
   .duelist-seat {
     height: 240px;
   }
-  .empty-seat-sigil {
-    top: 12%;
-    width: 100px;
-    height: 100px;
-    left: calc(50% - 50px);
-  }
+  .empty-seat-sigil { max-height: 100px; }
   .waiting-seats {
     margin-bottom: 20px;
   }

@@ -1073,11 +1073,6 @@
   vertical-align: middle;
   width: auto;
 }
-.fixed-inspector .btn {
-  margin-top: 18px;
-  width: 100%;
-  font-size: 12px;
-}
 .workspace-heading small {
   font-size: 10px;
   color: var(--arcane-green);

@@ -467,15 +467,6 @@
                 clearTimeout(resultRevealTimer.value);
                 resultRevealTimer.value = null;
             }
-            const waitingHero = computed(() => roomSeats.value[mySlot.value]?.hero);
-            const waitingCounts = ref({ main: 0, skills: 0 });
-            function loadWaitingDeckCounts() {
-                if (isSpectator || !deckCode) return;
-                try {
-                    const deck = ArcaneDecks.parse(deckCode);
-                    waitingCounts.value = { main: deck.main.length, skills: deck.skills.length };
-                } catch { /* The server reports an invalid deck when joining. */ }
-            }
             const resultKind = computed(() => {
                 if (gameState.value?.winner === -2) return 'draw';
                 if (isSpectator) return 'spectator';
@@ -4907,7 +4898,6 @@
             }
             watch([() => gameState.value?.revision, connected, workspaceMode, railTab], ArcaneBoardDrag.cancel);
             onMounted(() => {
-                loadWaitingDeckCounts();
                 if (typeof window !== 'undefined') {
                     fitDesktopTable();
                     window.addEventListener('resize', fitDesktopTable);
@@ -4985,7 +4975,7 @@
                 tutorial, currentLesson, nextLesson, openLesson, openingLesson, lessonError, tutorialDefenseHint, tutorialBoost, tutorialAllows, continueTutorial, openSkillPool, locateTutorial, restartTutorial,
                 crest: ArcaneUI.crest, artAttrs: ArcaneUI.artAttrs, showInspector, defenseReactionCard, resultDismissed, resultRevealTimer, revealResult, copyRoomLink, returnToLobby,
                 adventure, journeyForecast, relicState, riverBook, riverTitle, riverPlace, riverSeat, homeURL, riverReturn, toggleRiverAid, powerReady, invokePower,
-                waitingHero, waitingCounts, playerName, resultKind, resultTitle, resultMotto, resultHero, resultSummary, slotStyle,
+                playerName, resultKind, resultTitle, resultMotto, resultHero, resultSummary, slotStyle,
                 arenaElement, compactDock, fanRack, fanSize, fanPosition, poolPage, poolPages, poolCards, poolRack,
                 fanPage, fanSpread, fanLayout, fanPreviewID, fanPageCount, currentFanPage, fanCards, fanPreviewCard, showFanPreview, previewHand, changeFanPage, activateFanCard, navigateFan,
                 publicEventLog, searchNotice, localLogOpen, resourceModes, skillNeedsTarget, castSpellWithoutTarget, railTab, mobileSection, openMobileSection, reloadMatch, allocationAmounts, imageFallback, actionDraft, actionBusy, decisionError, workspaceMode, decisionOwnerLabel, decisionMessage: ArcaneBattlePresentation.decisionMessage, draftTitle, draftSummary, commitDraft, cancelDraft, guardInteraction, legacyURL, loadDistribution, setLoadDistribution, loadPartners, partnerLoad, sharedElements, canTransferLoad, transferLoad, paymentAvailable, removePayment,

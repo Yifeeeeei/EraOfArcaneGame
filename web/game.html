@@ -23,7 +23,6 @@
     <script src="assets/art-release.js"></script>
     <script src="js/arcane-ui.js"></script>
     <script src="js/arcane-audio.js" data-music="throne"></script>
-    <script src="js/deck-store.js"></script>
     <script src="js/match-sessions.js"></script>
     <script src="js/room-ui.js"></script>
     <script src="js/replays.js"></script>
@@ -124,8 +123,6 @@
                 <header class="scene-heading">
                     <div>
                         <h2>{{ isTeamMatch ? '2v2 组队对局' : '1v1 对战' }}</h2>
-                        <p v-if="roomRequiresReady">{{ isTeamMatch ? '四名玩家准备后进入起手阶段。' : '双方准备后进入起手阶段。' }}</p>
-                        <p v-else>席位就绪后进入起手阶段。</p>
                         <p v-if="waitingRules" class="waiting-rules">{{waitingRules}}</p>
                     </div>
                     <a :href="homeURL" class="btn">{{ riverSeat ? '返回旅程' : '离开房间' }}</a>
@@ -165,10 +162,6 @@
                     </div>
                 </section>
                 <p v-if="decisionError" class="notice-error" role="alert">{{ decisionMessage(decisionError) }}</p>
-                <footer v-if="!isSpectator && waitingHero" class="waiting-footer">
-                    <span>{{ waitingHero.name }} · {{ waitingCounts.main }} 主卡组 / {{ waitingCounts.skills }} 技能</span>
-                    <a href="/decks.html">管理卡组 ↗</a>
-                </footer>
             </div>
         </div>
 
@@ -980,7 +973,7 @@
             </div>
 
             <aside class="log-panel" id="battle-log" aria-label="对局记录">
-                    <div class="log-heading"><h3>{{ localLogOpen ? '操作记录' : '公开事件' }}</h3><span>最新在前</span>
+                    <div class="log-heading"><h3>{{ localLogOpen ? '操作记录' : '公开事件' }}</h3>
                         <button v-if="!replayMode" class="mini-btn" type="button" data-inspect @click="localLogOpen=!localLogOpen">{{ localLogOpen ? '公开事件' : '操作记录' }}</button>
                     </div>
                     <div v-if="localLogOpen" class="local-log">
@@ -996,12 +989,11 @@
                                 {{ entry.revealed.name }}
                             </button>
                         </div>
-                        <p v-if="!publicEventLog.length">新的战斗事件会出现在这里。</p>
                     </div>
             </aside>
 
             <aside v-show="showInspector" class="fixed-inspector" aria-label="卡牌详情" data-inspect>
-                <header><span class="eyebrow">卡牌详情</span><button v-if="activePreviewCard" class="mini-btn" @click="showCardDetail(activePreviewCard)">原卡</button></header>
+                <header><span class="eyebrow">卡牌详情</span><button v-if="activePreviewCard && !activePreviewCard.is_hidden" class="mini-btn" data-inspect @click="showCardDetail(activePreviewCard)">放大查看</button></header>
                 <div class="inspector-scroll" v-if="activePreviewCard && !activePreviewCard.is_hidden" :key="activePreviewCard.instance_id || activePreviewCard.number">
                     <div class="inspector-art" role="button" tabindex="0" @keydown.enter.prevent="$event.currentTarget.click()" @click="showCardDetail(activePreviewCard)" @contextmenu.prevent.stop="showCardDetail(activePreviewCard)"><img :key="activePreviewCard.instance_id || activePreviewCard.number" @error="imageFallback" :src="getCardImage(activePreviewCard)" :alt="activePreviewCard.name" class="inspector-image"></div>
                     <h3>{{ activePreviewCard.name }}</h3>
@@ -1017,7 +1009,6 @@
                     <h4 v-if="activePreviewCard.description" class="printed-effect-heading">卡牌效果</h4>
                     <div class="inspector-description" v-html="descriptionHTML(activePreviewCard.description)"></div>
                     <card-keyword-notes :card="activePreviewCard"></card-keyword-notes>
-                    <button class="btn" data-inspect @click="showCardDetail(activePreviewCard)">放大查看</button>
                 </div>
                 <p v-else>悬停或点按卡牌查看详情。</p>
             </aside>
@@ -1573,10 +1564,7 @@
                     <div class="decision-confirm"><button class="btn" @click="squareAreaRequest=null">重新选择目标</button></div>
                 </div>
                 <div v-if="workspaceMode === 'idle'" class="workspace-idle">
-                    <template v-if="!attackPowerPreview">
-                        <div class="eyebrow">{{ isSpectator ? '对局进度' : isMyTurn ? '行动提示' : '对方行动' }}</div>
-                        <h2>{{ guideKicker }}</h2>
-                    </template>
+                    <h2 v-if="!attackPowerPreview">{{ guideKicker }}</h2>
                     <p>{{ currentHint }}</p>
                     <button v-for="card in teamReactions" :key="card.instance_id" type="button" class="btn" :disabled="actionBusy" @click="teamReact(card)">响应 · {{ card.name }}</button>
                     <button v-if="armedAction || selectedHandCard || selectedAttacker || selectedMainSpell" class="btn" @click="clearSelection">取消选择</button>
