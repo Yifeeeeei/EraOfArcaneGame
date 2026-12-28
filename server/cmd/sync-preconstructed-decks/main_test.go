@@ -70,7 +70,6 @@ func TestPackagedRecipesMatchCurrentPlayablePool(t *testing.T) {
 	input := append(append([]recipe{}, snapshot.Decks...), snapshot.Unavailable...)
 	input = append(input, other)
 	for i := range input {
-		input[i].playGuide = playGuide{} // The upstream index only supplies recipes.
 		if _, overridden := overrides[input[i].ID]; overridden {
 			input[i].DeckCode = "stale published deck code"
 		}
@@ -87,6 +86,46 @@ func TestPackagedRecipesMatchCurrentPlayablePool(t *testing.T) {
 	}
 	if !reflect.DeepEqual(regenerated, snapshot) {
 		t.Fatal("sync must preserve the selected recipes and keep rejected decks out of the playable list")
+	}
+}
+
+func TestPlayGuideFollowsIndexedRecipeAndLocalEdits(t *testing.T) {
+	if err := cards.LoadCards(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile("../../../web/assets/preconstructed-decks.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshot catalog
+	if err := json.Unmarshal(raw, &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	r := snapshot.Decks[0]
+	r.playGuide = playGuide{Stars: 3, Guide: "索引中的介绍"}
+	index, err := json.Marshal(catalog{Decks: []recipe{r}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		local playGuide
+		want  playGuide
+	}{
+		{"code only", playGuide{}, r.playGuide},
+		{"edited guide", playGuide{Stars: 5, Guide: "新版介绍"}, playGuide{Stars: 5, Guide: "新版介绍"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			local := r
+			local.playGuide = tc.local
+			got, err := selectRecipes(index, snapshot.Revision, map[string]recipe{r.ID: local})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Decks[0].playGuide != tc.want {
+				t.Fatalf("got %+v, want %+v", got.Decks[0].playGuide, tc.want)
+			}
+		})
 	}
 }
 

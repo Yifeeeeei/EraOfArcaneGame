@@ -3,11 +3,10 @@
 // go run ./cmd/sync-preconstructed-decks -revision <ArcaneDecks commit>
 // An existing checkout can be read with -source ../../ArcaneDecks/index.json.
 // Use -override <recipe ID>=<deck file> for local edits awaiting publication.
-// Maintain player-facing ratings and tips by full recipe ID in guides.json.
+// Edit stars and guide alongside the deck code in ArcaneDecks/decks/.
 package main
 
 import (
-	_ "embed"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -25,9 +24,6 @@ import (
 )
 
 const repository = "https://github.com/Yifeeeeei/ArcaneDecks"
-
-//go:embed guides.json
-var guideData []byte
 
 type playGuide struct {
 	Stars int    `json:"stars,omitempty"`
@@ -70,10 +66,6 @@ func selectRecipes(raw []byte, revision string, overrides map[string]recipe) (ca
 	if err := json.Unmarshal(raw, &index); err != nil {
 		return catalog{}, err
 	}
-	var guides map[string]playGuide
-	if err := json.Unmarshal(guideData, &guides); err != nil {
-		return catalog{}, fmt.Errorf("read guides.json: %w", err)
-	}
 	result := catalog{Source: repository, Revision: revision, Decks: []recipe{}, Unavailable: []recipe{}}
 	seen := map[string]bool{}
 	for _, r := range index.Decks {
@@ -84,15 +76,19 @@ func selectRecipes(raw []byte, revision string, overrides map[string]recipe) (ca
 			return catalog{}, fmt.Errorf("missing or duplicate recipe identity: %q", r.ID)
 		}
 		seen[r.ID] = true
-		// Names can repeat across expansions. Never inherit advice from a
-		// different build or from fields supplied by the external index.
-		r.playGuide = guides[r.ID]
 		if local, ok := overrides[r.ID]; ok {
 			if local.Name != r.Name || !slices.Equal(local.Version, r.Version) || strings.TrimSpace(local.DeckCode) == "" {
 				return catalog{}, fmt.Errorf("local override does not match the indexed recipe: %q", r.ID)
 			}
 			r.DeckCode = local.DeckCode
+			// Older code-only overrides keep the published rating and tip.
+			if local.playGuide != (playGuide{}) {
+				r.playGuide = local.playGuide
+			}
 			result.LocalOverrides = append(result.LocalOverrides, r.ID)
+		}
+		if r.playGuide != (playGuide{}) && !r.playGuide.valid() {
+			return catalog{}, fmt.Errorf("%s: expected stars from 1 to 5 and a non-empty guide", r.ID)
 		}
 		deck, err := model.ParseDeckCode(r.DeckCode)
 		if err == nil {
@@ -178,7 +174,7 @@ func run() error {
 	fmt.Printf("Imported %d legal recipes; %d need upstream corrections.\n", len(result.Decks), len(result.Unavailable))
 	for _, r := range result.Decks {
 		if !r.playGuide.valid() {
-			fmt.Printf("  Missing rating or tip in guides.json: %s\n", r.ID)
+			fmt.Printf("  Missing stars and guide in ArcaneDecks/decks/%s.json\n", r.ID)
 		}
 	}
 	if len(result.LocalOverrides) > 0 {
