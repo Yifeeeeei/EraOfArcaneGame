@@ -851,8 +851,8 @@
                 if (!entries.length) return '<span class="element-free">免费</span>';
                 return entries.map(([k, v]) => {
                     const icon = getElementIcon(k);
-                    const label = elemFull(k);
-                    return `<span class="element-token" title="${label}${v}"><img src="${icon}" alt="${label}"><b>${v}</b></span>`;
+                    const label = escapeHTML(elemFull(k));
+                    return `<span class="element-token" title="${label}${Number(v)}"><img src="${icon}" alt="${label}"><b>${Number(v)}</b></span>`;
                 }).join('');
             }
             function hasCost(c) { return c && c.elements_cost && Object.keys(c.elements_cost).length > 0; }
@@ -918,12 +918,13 @@
                 try {
                     const replay = await ArcaneReplays.load(replayID);
                     resultDismissed.value = true;
+                    ArcaneUI.useReplayArt(replay.meta.art_version);
                     mySlot.value = replay.meta.slot;
                     playback.init(replay);
                     connected.value = true;
                 } catch {
                     connectionStatus.value = '无法读取战斗记录';
-                    error.value = '记录可能已删除，或保存在其他浏览器中。';
+                    error.value = replayID.startsWith('cloud-') ? '请使用参战账号登录，并确认客户端版本支持该回放。' : '记录可能已删除，或保存在其他浏览器中。';
                 }
             }
             function renderPlayback(frames, index, animate) {
@@ -962,7 +963,7 @@
                 showSearchNotice(reveals.slice(-4));
             }
             const riverSeat = !replayMode && !!playerID?.startsWith('adv_');
-            const homeURL = replayMode ? '/replays.html' : riverSeat ? '/adventure.html?journey=' + encodeURIComponent(params.get('journey') || 'river') : '/';
+            const homeURL = replayMode ? (replayID.startsWith('cloud-') ? '/replays.html' : '/replays.html?local') : riverSeat ? '/adventure.html?journey=' + encodeURIComponent(params.get('journey') || 'river') : '/';
             if (riverSeat) {
                 document.body.classList.add('river-battle');
                 window.ArcaneAdventure.catalog().then(book => { riverBook.value = book; }).catch(err => ArcaneUI.toast(err.message));
@@ -1070,7 +1071,7 @@
 
             const opponentHandCards = computed(() => {
                 const revealed = opponent.value.revealed_hand || [];
-                const hiddenCount = Math.max(0, Number(opponent.value.hand_count || 0) - revealed.length);
+                const hiddenCount = Math.min(256, Math.max(0, Number(opponent.value.hand_count || 0) - revealed.length));
                 const hidden = Array.from({ length: hiddenCount }, (_, i) => ({
                     key: `hidden-${i}`,
                     name: '未知手牌',
@@ -1082,7 +1083,7 @@
                 ];
             });
             function slotCount(state, field) {
-                return Math.max(Number(state?.[field] || 5), 5);
+                return Math.min(99, Math.max(Number(state?.[field]) || 5, 5));
             }
             function paddedSlots(cards, count) {
                 const result = Array.isArray(cards) ? [...cards] : [];

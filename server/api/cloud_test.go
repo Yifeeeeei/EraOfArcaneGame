@@ -2,7 +2,9 @@ package api
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"github.com/gorilla/websocket"
@@ -110,22 +112,28 @@ func TestCloudMatch(t *testing.T) {
 		return ws
 	}
 	_, lesson := call("/api/tutorial/create", "{}", first, 200)
-	id, player := lesson["room_id"].(string), lesson["player_id"].(string)
-	learner := joinAt(id, player, first, false, 0)
+	lessonID, player := lesson["room_id"].(string), lesson["player_id"].(string)
+	learner := joinAt(lessonID, player, first, false, 0)
 	pr163ReadStateSync(t, learner)
 	_, me := call("/api/account/me", "", first, 200)
 	if len(me["matches"].([]any)) != 0 {
 		t.Fatal("tutorial leaked into account history")
 	}
-	body := fmt.Sprintf(`{"room_id":%q,"player_id":%q}`, id, player)
+	body := fmt.Sprintf(`{"room_id":%q,"player_id":%q}`, lessonID, player)
 	call("/api/tutorial/leave", body, nil, 401)
 	call("/api/tutorial/leave", body, first, 200)
-	joinAt(id, player, first, true, -1)
+	joinAt(lessonID, player, first, true, -1)
+	const archive = "/api/account/replays"
+	_, afterLesson := call(archive, "", first, 200)
+	if len(afterLesson["records"].([]any)) != 0 {
+		t.Fatal("tutorial leaked into replay history")
+	}
 
 	_, room := call("/api/room/create", `{"disconnect_seconds":90}`, first, 200)
+	id := room["room_id"].(string)
 	join := func(cookie *http.Cookie, resume bool, slot int) *websocket.Conn {
 		t.Helper()
-		return joinAt(room["room_id"].(string), "same_untrusted_id", cookie, resume, slot)
+		return joinAt(id, "same_untrusted_id", cookie, resume, slot)
 	}
 	a, b := join(first, false, 0), join(second, false, 1)
 	sendAction(t, a, "room_ready", map[string]any{"ready": true})
@@ -134,7 +142,8 @@ func TestCloudMatch(t *testing.T) {
 	sendAction(t, b, "mulligan", map[string]any{"keep": true})
 	pr163ReadStateSync(t, b)
 	b.Close()
-	join(register(), true, -1)
+	outsider := register()
+	join(outsider, true, -1)
 	resumed := join(second, true, 1)
 	pr163ReadStateSync(t, resumed)
 	for _, user := range []*http.Cookie{first, second} {
@@ -156,5 +165,47 @@ func TestCloudMatch(t *testing.T) {
 	_, data := call("/api/account/me", "", first, 200)
 	if data["matches"].([]any)[0].(map[string]any)["status"] != "finished" {
 		t.Fatal(data)
+	}
+	_, list := call(archive+"?page=1&q="+id+"&result=胜利", "", first, 200)
+	records := list["records"].([]any)
+	if len(records) != 1 || records[0].(map[string]any)["gzip"] != nil {
+		t.Fatal("unexpected archive list", list)
+	}
+	path := archive + "/" + records[0].(map[string]any)["id"].(string)[6:]
+	call(path, "", nil, 401)
+	call(path, "", outsider, 404)
+	call(archive+"?page=0", "", first, 400)
+	for i, cookie := range []*http.Cookie{first, second} {
+		_, detail := call(path+"?slot=1", "", cookie, 200)
+		meta := detail["meta"].(map[string]any)
+		if meta["slot"] != float64(i) || meta["result"] != []string{"胜利", "失败"}[i] {
+			t.Fatal(meta)
+		}
+		raw, err := base64.StdEncoding.DecodeString(detail["gzip"].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		zip, err := gzip.NewReader(bytes.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tape struct {
+			Format int
+			Frames []struct{ Patch any }
+		}
+		if err := json.NewDecoder(zip).Decode(&tape); err != nil {
+			t.Fatal(err)
+		}
+		zip.Close()
+		if tape.Format != 1 || len(tape.Frames) != 3 {
+			t.Fatal("expected opening, keep and surrender", len(tape.Frames))
+		}
+		state := tape.Frames[0].Patch.([]any)[0].(map[string]any)
+		if state["you"].(map[string]any)["hand"] == nil || state["opponent"].(map[string]any)["hand"] != nil || state["opponent"].(map[string]any)["deck_summary"] != nil {
+			t.Fatal("unexpected private view")
+		}
+		if tape.Frames[2].Patch.(map[string]any)["phase"].([]any)[0] != "game_over" {
+			t.Fatal("missing result")
+		}
 	}
 }

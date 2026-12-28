@@ -45,7 +45,7 @@
 <body class="match-page">
     <div id="app" v-cloak>
         <header v-if="replayMode" class="playback-bar" aria-label="战斗回放">
-            <a href="/replays.html">‹ 战斗记录</a>
+            <a :href="homeURL">‹ 战斗记录</a>
             <span class="playback-title">{{play.name}}</span>
             <div class="playback-actions">
                 <button class="mini-btn" aria-label="上一步" :disabled="!play.index" @click="playback.step(play.index-1)">◀</button>
@@ -99,7 +99,7 @@
                 <p v-if="gameState">重新连接后会自动更新战场。</p>
                 <p v-else-if="!error && !replayMode && connectionStatus !== '此席位已在其他页面连接'">正在为你打开这场对决。</p>
                 <div v-if="error" class="error-msg">{{ error }}</div>
-                <div v-if="replayMode" class="scene-actions"><a href="/replays.html" class="btn">返回战斗记录</a></div>
+                <div v-if="replayMode" class="scene-actions"><a :href="homeURL" class="btn">返回战斗记录</a></div>
                 <div v-else class="scene-actions">
                     <button v-if="gameState" data-reconnect class="btn btn-primary" @click="reloadMatch">重连并同步</button>
                     <button v-if="tutorial && connectionStatus !== '此席位已在其他页面连接'" class="btn" @click="returnToLobby" :disabled="openingLesson">退出教程</button>
@@ -188,14 +188,15 @@
                         <a class="btn" :href="'/game.html?replay='+savedReplay">观看回放</a>
                     </template>
                     <template v-else-if="recording==='skip'">
-                        <span>本局不保存</span>
+                        <span>{{gameState.archived?'已保存到我的战绩':'本局不保存'}}</span>
                         <button class="mini-btn" @click="recording='ask'">重新选择</button>
                     </template>
                     <template v-else>
                         <span v-if="recording==='error'" role="alert">保存失败，请检查浏览器存储空间或权限</span>
+                        <span v-else-if="gameState.archived">已自动保存到<a href="/replays.html">我的战绩</a><small>可在其他设备登录观看，或导出分享。</small></span>
                         <span v-else>保存本场战斗记录？<small>仅保存在本浏览器 · {{ isSpectator ? '观战视角' : '你的视角，含己方手牌' }}</small></span>
-                        <button class="btn" data-save-replay :disabled="recording==='busy'" @click="saveReplay">{{recording==='busy' ? '保存中…' : '保存战斗记录'}}</button>
-                        <button class="mini-btn" :disabled="recording==='busy'" @click="recording='skip'">不保存</button>
+                        <button class="btn" data-save-replay :disabled="recording==='busy'" @click="saveReplay">{{recording==='busy' ? '保存中…' : gameState.archived ? '另存到本机' : '保存战斗记录'}}</button>
+                        <button v-if="!gameState.archived" class="mini-btn" :disabled="recording==='busy'" @click="recording='skip'">不保存</button>
                     </template>
                 </div>
                 <div v-if="tutorial?.completed" class="tutorial-complete">
@@ -386,7 +387,7 @@
                 <div v-if="!isTeamMatch" class="player-panel is-opponent">
                     <div class="panel-header">
                         <span class="name opp">{{ opponent.player_name || (isSpectator ? '玩家2' : '对手') }}</span>
-                        <span v-if="gameState.current_turn === (isSpectator ? 1 : 1-mySlot)" class="turn-badge waiting">当前回合</span>
+                        <span v-if="gameState.current_turn === (publicOnly ? 1 : 1-mySlot)" class="turn-badge waiting">当前回合</span>
                     </div>
                     <div class="hero-row" v-if="opponent.hero">
                         <div class="hero-portrait" tabindex="0" role="button" @keydown.enter.prevent="showCardDetail(opponent.hero)" @mouseenter="previewCard(opponent.hero)" @contextmenu.prevent.stop="showCardDetail(opponent.hero)">
@@ -430,7 +431,7 @@
                 <div v-if="!isTeamMatch || !publicOnly" class="player-panel is-active">
                     <div class="panel-header">
                         <span class="name">{{ myState.player_name || (isSpectator ? '玩家1' : '你') }}</span>
-                        <span v-if="isTeamMatch ? isMyTurn : gameState.current_turn === (isSpectator ? 0 : mySlot)" class="turn-badge active">{{ isSpectator ? '当前回合' : isTeamMatch ? '己队回合' : '你的回合' }}</span>
+                        <span v-if="isTeamMatch ? isMyTurn : gameState.current_turn === (publicOnly ? 0 : mySlot)" class="turn-badge active">{{ isSpectator ? '当前回合' : isTeamMatch ? '己队回合' : '你的回合' }}</span>
                     </div>
                     <div class="hero-row" v-if="myState.hero">
                         <div class="hero-portrait" tabindex="0" role="button" @keydown.enter.prevent="isFriendlyHeroSpellTarget() ? $event.currentTarget.click() : showCardDetail(myState.hero)"

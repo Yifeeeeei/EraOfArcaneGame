@@ -71,3 +71,33 @@ func (c *Cloud) Record(id string, seq uint64, slot int, command json.RawMessage,
 	}
 	return tx.Commit()
 }
+
+// Keep archive writes out of the authoritative journal transaction. A burst of
+// large 2v2 results should not occupy all connections needed by live rooms.
+var archiveWrites = make(chan struct{}, 2)
+
+func (c *Cloud) SaveViews(id string, views []match.ViewReplay) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	select {
+	case archiveWrites <- struct{}{}:
+		defer func() { <-archiveWrites }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	tx, err := c.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	art := replayArtVersion()
+	for _, view := range views {
+		_, err = tx.ExecContext(ctx, `INSERT INTO match_replays(match_id,slot,format_version,server_version,card_version,art_version,turns,steps,partial,tape)
+    VALUES($1,$2,1,$3,$4,$5,$6,$7,$8,$9)`, id, view.Slot, c.buildID, replayCardVersion(), art, view.Turns, view.Steps, view.Partial, view.Gzip)
+		if err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
