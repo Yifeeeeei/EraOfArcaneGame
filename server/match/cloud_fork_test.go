@@ -24,12 +24,14 @@ func (j *forkJournal) Begin(room string, _ game.MatchMode, seats []JournalSeat, 
 	return "source", nil
 }
 
-func (j *forkJournal) Record(id string, _ uint64, slot int, cmd json.RawMessage, _ string, rev uint64, _ *game.GameEvent, check *ReplayCheck, _ []ViewReplay) error {
+func (j *forkJournal) Record(id string, _ uint64, slot int, cmd json.RawMessage, _ string, rev uint64, _ *game.GameEvent, check *ReplayCheck) error {
 	if id == "source" {
 		j.history.Steps = append(j.history.Steps, ReplayStep{Slot: slot, Command: cmd, Revision: rev, Check: *check})
 	}
 	return nil
 }
+
+func (j *forkJournal) SaveViews(string, []ViewReplay) error { return nil }
 
 func (j *forkJournal) LoadDuel(_ string, seq uint64) (*DuelHistory, error) {
 	h := j.history

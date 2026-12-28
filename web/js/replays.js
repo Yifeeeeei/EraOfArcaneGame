@@ -2,7 +2,32 @@
 // join message, command stream, credentials or global WebSocket traffic.
 (function (root) {
   "use strict";
-  const sessionKey = "eraofarcane.replay.draft.v1";
+  // Bind this page to the signed-in identity before any local recording.
+  // Recheck on each operation so a stale tab cannot save into another account.
+  async function currentScope() {
+    const response = await fetch("/api/account/me", {cache:"no-store"});
+    if (response.status === 404 && !root.ArcaneDesktop) {
+      const config = await fetch("/api/account/config", {cache:"no-store"});
+      if (config.status === 404) return "";
+    }
+    if (!response.ok) throw Error("请先登录后访问本地收藏。");
+    const {username} = await response.json();
+    if (typeof username !== "string" || !username) throw Error("无法确认当前账号。");
+    return ".account." + username;
+  }
+  let pageScope = typeof window === "undefined" ? "" : null;
+  const initialScope = pageScope === null
+    ? currentScope().then(scope => pageScope = scope, () => null)
+    : Promise.resolve(pageScope);
+  async function localDatabase() {
+    const scope = await initialScope;
+    if (scope === null || (typeof window !== "undefined" && scope !== await currentScope())) {
+      throw Error("账号已变更，请登录并刷新页面。");
+    }
+    // Unattributed legacy records remain untouched in the standalone store.
+    return "eraofarcane.battles" + scope;
+  }
+  const draftKey = () => "eraofarcane.replay.draft.v1" + pageScope;
   const format = 1;
   // [value] replaces a subtree, null deletes a property, otherwise the patch
   // addresses just the changed children. Arrays with a new length are replaced.
@@ -45,10 +70,10 @@
     // Keep at most one unfinished recording in the current tab for reload.
     // No draft is written to the persistent replay library.
     function restore(state,slot) {
-      if (!binding) return;
+      if (!binding || pageScope === null) return;
       try {
-        const raw = sessionStorage.getItem(sessionKey);
-        sessionStorage.removeItem(sessionKey);
+        const raw = sessionStorage.getItem(draftKey());
+        sessionStorage.removeItem(draftKey());
         if (!raw) return;
         const saved = JSON.parse(raw);
         if (saved.binding !== binding || saved.slot !== slot || Date.now()-saved.at>86400000) return;
@@ -79,26 +104,27 @@
         previous = state;
       },
       suspend(slot) {
-        if (!binding || !previous || previous.phase === "game_over") return;
+        if (!binding || pageScope === null || !previous || previous.phase === "game_over") return;
         try {
           const raw = JSON.stringify({binding,slot,tape,at:Date.now()});
-          if (raw.length < 1800000) sessionStorage.setItem(sessionKey,raw);
+          if (raw.length < 1800000) sessionStorage.setItem(draftKey(),raw);
         } catch { /* Storage disabled or tab at quota. */ }
       },
       finish(meta) {
         if (!previous || previous.phase !== "game_over") throw Error("对局还未结束");
         const first = tape.frames[0].patch[0];
-        const seats = first.players?.length ? first.players : [first.you,first.opponent];
+        const seats = first.players?.length ? first.players :
+          meta.slot===1 ? [first.opponent,first.you] : [first.you,first.opponent];
         return {tape,meta:{...meta,format, at:Date.now(),mode:previous.mode || "1v1",
-          players:seats.map(p => p?.player_name || p?.hero?.name || "旅法师"),
+          seatOrder:true,players:seats.map(p => p?.player_name || p?.hero?.name || "旅法师"),
           hero:first.you?.hero?.number, turns:previous.turn_number || 0,
           steps:tape.frames.length, partial:tape.frames.some(f => f.gap)}};
       },
     };
   }
 
-  const dbName = "eraofarcane.battles";
-  function open() {
+  async function open() {
+    const dbName = await localDatabase();
     return new Promise((resolve,reject) => {
       const req = indexedDB.open(dbName,1);
       req.onupgradeneeded = () => {
@@ -177,6 +203,32 @@
       if (value !== null) validatePatch(old[key],value,budget);
     }
   }
+  const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
+  const count = (value,max) => Number.isSafeInteger(value) && value>=0 && value<=max;
+  const card = value => value === null || (object(value) &&
+    ["name","number","output_path","description","instance_id"].every(k=>value[k]==null || typeof value[k]==="string"));
+  const grid = value => Array.isArray(value) && value.length===3 &&
+    value.every(row=>Array.isArray(row) && row.length===3 && row.every(card));
+
+  // Validate reconstructed frames, not just individual patches: deletes can
+  // remove required fields. Keep the same slot limits as server/game/state.go.
+  function validateBoard(board) {
+    if (!object(board) || !object(board.elements) ||
+        !Object.values(board.elements).every(Number.isFinite) ||
+        !grid(board.units) || !grid(board.terrain) || !card(board.hero)) invalid();
+    for (const [zone,capacity] of [["skills","skill_slot_capacity"],["equipment","equipment_slot_capacity"]]) {
+      const slots=board[zone];
+      if (!Array.isArray(slots) || slots.length>99 || !slots.every(card) ||
+          (Object.hasOwn(board,capacity) && (!count(board[capacity],99) || board[capacity]!==slots.length))) invalid();
+    }
+    if (Object.hasOwn(board,"hand_count") && !count(board.hand_count,256)) invalid();
+    for (const key of ["hand","revealed_hand","skill_pool","graveyard","exile","deck_summary","temp_modifiers"]) {
+      const zone=board[key];
+      if (zone==null) continue;
+      if (!Array.isArray(zone) || zone.length>(key==="hand" || key==="revealed_hand" ? 256 : 4096)) invalid();
+      if (key!=="temp_modifiers" && !zone.every(card)) invalid();
+    }
+  }
   function validateFile({meta,tape}) {
     if (!meta || !tape || meta.format !== 1 || tape.format !== 1) invalid("不支持此回放版本，请更新客户端。");
     if (!Array.isArray(meta.players) || ![2,4].includes(meta.players.length) ||
@@ -194,6 +246,12 @@
       state=apply(state,f.patch);
       if (!state || typeof state.phase!=="string" || !state.you || !state.opponent ||
           !Number.isInteger(state.turn_number) || !Number.isInteger(state.revision)) invalid();
+      validateBoard(state.you);
+      validateBoard(state.opponent);
+      if (state.mode==="2v2" || state.players!=null) {
+        if (!Array.isArray(state.players) || state.players.length!==4 || meta.players.length!==4) invalid();
+        state.players.forEach(validateBoard);
+      } else if (meta.players.length!==2) invalid();
     }
     if (state.phase!=="game_over") invalid("文件中没有完整的结算记录。");
     return {meta:{...meta,steps:tape.frames.length,turns:state.turn_number},tape};
@@ -208,12 +266,14 @@
       const bytes=Uint8Array.from(atob(gzip),c=>c.charCodeAt(0));
       return {meta,tape:JSON.parse(await inflate(new Blob([bytes])))};
     }
-    const [meta,data] = await Promise.all([
-      transact("readonly",index=>index.get(id)),
-      transact("readonly",(_,battles)=>battles.get(id)),
-    ]);
+    const [meta,data] = await transact("readonly",(index,battles)=>{
+      const a=index.get(id), b=battles.get(id);
+      return {get result(){return [a.result,b.result];}};
+    });
     if (!data || !meta) invalid("此浏览器中没有这份战斗记录");
-    return {meta,tape:JSON.parse(await (data.gzip?new Response(data.blob.stream().pipeThrough(new DecompressionStream("gzip"))).text():data.blob.text()))};
+    const text=data.gzip ? await new Response(data.blob.stream().pipeThrough(new DecompressionStream("gzip"))).text() : await data.blob.text();
+    const file={meta:seatOrder(meta),tape:JSON.parse(text)};
+    return meta.imported ? validateFile(file) : file;
   }
   async function load(id) {
     const {meta,tape}=await read(id);
@@ -242,9 +302,17 @@
     const {meta,tape}=validateFile(data);
     return save({meta:{...meta,imported:true},tape});
   }
+  function seatOrder(meta) {
+    // Older local 1v1 recordings put the viewer first. Cloud lists have
+    // always used absolute seat order, including files exported from them.
+    if (!meta.seatOrder && !meta.server_version && meta.slot===1 && meta.players.length===2) {
+      return {...meta,seatOrder:true,players:[...meta.players].reverse()};
+    }
+    return meta;
+  }
   async function list() {
     const rows = await transact("readonly",index=>index.getAll());
-    return rows.sort((a,b)=>b.at-a.at);
+    return rows.map(seatOrder).sort((a,b)=>b.at-a.at);
   }
   function remove(id) {
     return transact("readwrite",(index,battles)=>{index.delete(id); battles.delete(id);});

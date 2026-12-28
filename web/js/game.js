@@ -1042,7 +1042,7 @@
 
             const opponentHandCards = computed(() => {
                 const revealed = opponent.value.revealed_hand || [];
-                const hiddenCount = Math.max(0, Number(opponent.value.hand_count || 0) - revealed.length);
+                const hiddenCount = Math.min(256, Math.max(0, Number(opponent.value.hand_count || 0) - revealed.length));
                 const hidden = Array.from({ length: hiddenCount }, (_, i) => ({
                     key: `hidden-${i}`,
                     name: '未知手牌',
@@ -1054,7 +1054,7 @@
                 ];
             });
             function slotCount(state, field) {
-                return Math.max(Number(state?.[field] || 5), 5);
+                return Math.min(99, Math.max(Number(state?.[field]) || 5, 5));
             }
             function paddedSlots(cards, count) {
                 const result = Array.isArray(cards) ? [...cards] : [];

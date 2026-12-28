@@ -150,7 +150,7 @@ docker compose -f compose.aws.yaml ps
 在大厅打开「战斗记录」。普通云端对战按账号和席位自动保存，包含与 AI 的单人对战。游客仅在游客会话有效时可访问。教程和冒险不进入云战绩。观战者没有参战席位。已结束的旧对局和中断对局仍可以查阅已有战绩，不会用当前引擎猜测历史操作。管理员分叉对局从分叉点开始录制。
 
 - 列表使用 GET /api/account/replays，参数 page 从 1 开始，每页 20 条，可按 q 查询房间或玩家，用 result 筛选胜负。详情使用 GET /api/account/replays/{match_id}。两者都按登录账号关联 seats，客户端不能指定查看席位。
-- 建表随云服务启动执行。match_replays 以 (match_id,slot) 为主键，结算时与战绩一起提交。tape 是 gzip 压缩的 format 1 状态差量，数据来源为每席位可见状态和公开事件。另存服务端二进制指纹、可用卡牌快照指纹及卡图提交号。上线时同步更新 Compose 配置并挂载公开卡图配置目录到 /etc/arcane-art（只读），旧图前缀须保留。播放器仅允许在已配置的 CDN 上切换提交号。规则改变后仍显示原状态，界面和关键词说明沿用当前客户端。
+- 建表随云服务启动执行。match_replays 以 (match_id,slot) 为主键，操作和战绩先提交，再用独立事务保存回放。回放写入失败时保留战绩。tape 是 gzip 压缩的 format 1 状态差量，数据来源为每席位可见状态和公开事件。另存服务端二进制指纹、可用卡牌快照指纹及卡图提交号。上线时同步更新 Compose 配置并挂载公开卡图配置目录到 /etc/arcane-art（只读），旧图前缀须保留。播放器仅允许在已配置的 CDN 上切换提交号。规则改变后仍显示原状态，界面和关键词说明沿用当前客户端。
 - 不限制每个账号的对局数。单个视角设有资源保护，超过 10000 帧、32 MiB 未压缩帧或 8 MiB 压缩数据时仍保留战绩，不保存该视角的云回放。发布前应观察 PostgreSQL 容量、备份及结算延时。用 SELECT count(*), sum(octet_length(tape)) FROM match_replays 查询实际占用的回放内容字节数。
-- 分享文件是 gzip 压缩的 JSON，含 kind、version、meta 和 tape。包含该视角手牌和剩余牌库摘要，分享前需确认。导入仅写本机 IndexedDB。文件可由分享者编辑，不作为比赛成绩证明。
+- 分享文件是 gzip 压缩的 JSON，含 kind、version、meta 和 tape。包含该视角手牌和剩余牌库摘要，分享前需确认。导入仅写本机 IndexedDB。云模式按账号隔离本机收藏，无归属的旧收藏保留在原库，不自动分配给登录账号。文件可由分享者编辑，不作为比赛成绩证明。
 - 本地 Compose 启动后，用 ARCANE_SMOKE=1 运行 go test ./api -run TestCloudMatch -count=1 验证隔离和断线。配置 Playwright 和 ARCANE_CHROME 后，在仓库根运行 node tests/frontend_cloud_replay.cjs 验证重新登录、观看、导出和跨账号本地导入。可通过 REPLAY_SAMPLE 指定测试回放文件输出路径。

@@ -115,6 +115,11 @@ func (c *Cloud) readArchive(w http.ResponseWriter, r *http.Request, id string) {
 			if len(tape) == 0 {
 				break
 			}
+			// Release the connection before encoding or waiting on a slow client.
+			if err := rows.Close(); err != nil || rows.Err() != nil {
+				jsonError(w, "战绩读取失败", 503)
+				return
+			}
 			json.NewEncoder(w).Encode(map[string]any{"meta": m, "gzip": tape})
 			return
 		}

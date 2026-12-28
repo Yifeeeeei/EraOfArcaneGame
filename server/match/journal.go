@@ -16,7 +16,8 @@ type JournalSeat struct {
 type Journal interface {
 	Interrupt(id string) error
 	Begin(room string, mode game.MatchMode, seats []JournalSeat, start *ReplayStart) (string, error)
-	Record(id string, seq uint64, slot int, command json.RawMessage, requestID string, revision uint64, result *game.GameEvent, check *ReplayCheck, views []ViewReplay) error
+	Record(id string, seq uint64, slot int, command json.RawMessage, requestID string, revision uint64, result *game.GameEvent, check *ReplayCheck) error
+	SaveViews(id string, views []ViewReplay) error
 	LoadDuel(id string, seq uint64) (*DuelHistory, error)
 }
 
@@ -139,18 +140,24 @@ func (r *Room) recordAction(engine *game.Engine, slot int, action game.ActionMes
 		}
 		check = &ReplayCheck{Digest: digest, Rejected: err != nil}
 	}
-	views := r.captureViews(engine, events, result != nil)
-	if saveErr := r.journal.Record(r.matchID, r.sequence, slot, command, key.id, rev, result, check, views); saveErr != nil {
+	if saveErr := r.journal.Record(r.matchID, r.sequence, slot, command, key.id, rev, result, check); saveErr != nil {
 		// An in-memory action cannot be rolled back. Fail closed and let startup
 		// mark unfinished matches interrupted rather than continuing a divergent game.
 		log.Fatal("match journal failed: ", saveErr)
 	}
+	// The authoritative command and result have already committed. Optional
+	// replay storage must never turn an accepted action into a server exit.
+	views := r.captureViews(engine, events, result != nil)
 	if len(views) > 0 {
-		r.mu.Lock()
-		for _, v := range views {
-			r.savedViews[v.Slot] = true
+		if viewErr := r.journal.SaveViews(r.matchID, views); viewErr != nil {
+			log.Printf("replay unavailable for finished match %s: %v", r.matchID, viewErr)
+		} else {
+			r.mu.Lock()
+			for _, v := range views {
+				r.savedViews[v.Slot] = true
+			}
+			r.mu.Unlock()
 		}
-		r.mu.Unlock()
 	}
 	if key.id != "" {
 		r.receipts[key] = receipt{rev, err}

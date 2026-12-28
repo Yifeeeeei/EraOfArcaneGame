@@ -78,6 +78,28 @@ const deck=fs.readFileSync("server/api/ws_test.go","utf8").match(/const testDeck
    await third.getByText(/已导入本地收藏/).waitFor();
    await watch(third);
    await watch(fresh);
+   await b.goto(origin+"/replays.html");
+   await watch(b);
+   const slider=b.getByLabel("回放进度");
+   await slider.press("Home");
+   await slider.press("ArrowRight");
+   await slider.press("ArrowRight");
+   await b.waitForFunction(()=>document.querySelector(".playback-count")?.innerText.includes("3 / 8"));
+   assert.equal(await b.locator(".turn-badge.active").isVisible(),active===1);
+   assert.equal(await b.locator(".turn-badge.waiting").isVisible(),active===0);
+
+   await third.goto(origin+"/replays.html?local");
+   const href=await third.locator("article a").first().getAttribute("href");
+   const id=new URL(href,origin).searchParams.get("replay");
+   assert(id);
+   for(const [action,data] of [["logout",{}],["login",login]]){
+     const res=await third.request.post(origin+"/api/account/"+action,{headers:{Origin:origin},data});
+     assert.equal(res.status(),200);
+   }
+   assert(await third.evaluate(()=>ArcaneReplays.list().then(()=>false,()=>true)));
+   await third.reload();
+   await third.locator(".archive-empty").waitFor();
+   assert(await third.evaluate(id=>ArcaneReplays.load(id).then(()=>false,()=>true),id));
    assert.deepEqual(errors,[]);
    console.log("PASS cloud history, second login, export, local import and playback",fs.statSync(file).size);
  } finally {console.log(errors);await browser.close();}

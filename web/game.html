@@ -383,7 +383,7 @@
                 <div v-if="!isTeamMatch" class="player-panel is-opponent">
                     <div class="panel-header">
                         <span class="name opp">{{ opponent.player_name || (isSpectator ? '玩家2' : '对手') }}</span>
-                        <span v-if="gameState.current_turn === (isSpectator ? 1 : 1-mySlot)" class="turn-badge waiting">当前回合</span>
+                        <span v-if="gameState.current_turn === (publicOnly ? 1 : 1-mySlot)" class="turn-badge waiting">当前回合</span>
                     </div>
                     <div class="hero-row" v-if="opponent.hero">
                         <div class="hero-portrait" tabindex="0" role="button" @keydown.enter.prevent="showCardDetail(opponent.hero)" @mouseenter="previewCard(opponent.hero)" @contextmenu.prevent.stop="showCardDetail(opponent.hero)">
@@ -427,7 +427,7 @@
                 <div v-if="!isTeamMatch || !publicOnly" class="player-panel is-active">
                     <div class="panel-header">
                         <span class="name">{{ myState.player_name || (isSpectator ? '玩家1' : '你') }}</span>
-                        <span v-if="isTeamMatch ? isMyTurn : gameState.current_turn === (isSpectator ? 0 : mySlot)" class="turn-badge active">{{ isSpectator ? '当前回合' : isTeamMatch ? '己队回合' : '你的回合' }}</span>
+                        <span v-if="isTeamMatch ? isMyTurn : gameState.current_turn === (publicOnly ? 0 : mySlot)" class="turn-badge active">{{ isSpectator ? '当前回合' : isTeamMatch ? '己队回合' : '你的回合' }}</span>
                     </div>
                     <div class="hero-row" v-if="myState.hero">
                         <div class="hero-portrait" tabindex="0" role="button" @keydown.enter.prevent="isFriendlyHeroSpellTarget() ? $event.currentTarget.click() : showCardDetail(myState.hero)"
