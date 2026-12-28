@@ -474,6 +474,7 @@ func (r *Room) reconnectPlayerLocked(slot int, sendFn func(game.GameEvent)) Play
 	connected.IsConnected = true
 	r.Players[slot] = &connected
 	r.cancelDisconnectLocked(slot)
+	r.updateDecisionTimerLocked()
 	r.LogPlayerEvent("player_reconnected", slot, player.ID, map[string]any{"name": player.Name})
 	return r.playerSeatLocked(slot, r.IsStarted || r.isStarting)
 }
@@ -564,6 +565,7 @@ func (r *Room) disconnectPlayer(playerID string, connection *RoomPlayer) {
 				r.LogPlayerEvent("player_disconnected", i, playerID, nil)
 				if r.IsStarted && !r.isFinished && !r.closed {
 					r.scheduleDisconnectLocked(i, player)
+					r.updateDecisionTimerLocked()
 				}
 			} else {
 				// Game not started: remove entirely

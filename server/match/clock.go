@@ -13,8 +13,18 @@ import (
 type matchClock struct {
 	state    game.ClockState
 	mainLeft time.Duration
-	deadline time.Time
+	deadline time.Time // zero when there is no timed decision
+	pausedAt time.Time
 	timer    *time.Timer
+}
+
+func (c *matchClock) clearDecision() {
+	if c.timer != nil {
+		c.timer.Stop()
+		c.timer = nil
+	}
+	c.deadline = time.Time{}
+	c.pausedAt = time.Time{}
 }
 
 func (r *Room) hasMatchClock() bool {
@@ -87,21 +97,23 @@ func (r *Room) syncMatchClock(engine *game.Engine) {
 		}
 	}
 	sameTurn := old.Round == next.Round && old.Turn == next.Turn
-	if sameTurn && c.timer != nil && old.Kind == next.Kind && old.DecisionID == next.DecisionID {
+	if sameTurn && !c.deadline.IsZero() && old.Kind == next.Kind && old.DecisionID == next.DecisionID {
 		// E.g. one teammate has ended their phase or retracted that vote.
+		r.updateDecisionTimerLocked()
 		return
 	}
 	now := time.Now()
 	limit := time.Duration(r.Options.TurnSeconds) * time.Second
-	if !sameTurn || old.Kind == "" || old.Kind == "turn" && c.timer == nil {
+	if !sameTurn || old.Kind == "" || old.Kind == "turn" && c.deadline.IsZero() {
 		c.mainLeft = limit
 	} else if old.Kind == "turn" {
-		c.mainLeft = max(0, c.deadline.Sub(now))
+		until := now
+		if !c.pausedAt.IsZero() {
+			until = c.pausedAt
+		}
+		c.mainLeft = max(0, c.deadline.Sub(until))
 	}
-	if c.timer != nil {
-		c.timer.Stop()
-		c.timer = nil
-	}
+	c.clearDecision()
 	if len(next.Seats) == 0 || limit == 0 && next.Kind != "defense" {
 		return
 	}
@@ -113,8 +125,50 @@ func (r *Room) syncMatchClock(engine *game.Engine) {
 		duration = next.DefenseDuration
 	}
 	c.deadline = now.Add(duration)
+	r.updateDecisionTimerLocked()
+}
+
+// Freeze the decision along with the bots unless a human also owes an
+// action on this shared clock (mulligan or team turn).
+func (r *Room) pauseBotDecisionLocked() bool {
+	if r.hasHumanLocked() {
+		return false
+	}
+	for _, seat := range r.clock.state.Seats {
+		if p := r.Players[seat]; p == nil || !p.IsBot {
+			return false
+		}
+	}
+	return len(r.clock.state.Seats) != 0
+}
+
+// Called with mu held on decision and presence changes. A reconnect sends
+// the new socket its clock immediately, without waiting for another action.
+func (r *Room) updateDecisionTimerLocked() {
+	c := &r.clock
+	if r.closed || r.isFinished || c.deadline.IsZero() {
+		return
+	}
+	if r.pauseBotDecisionLocked() {
+		if c.pausedAt.IsZero() {
+			c.pausedAt = time.Now()
+			if c.timer != nil {
+				c.timer.Stop()
+				c.timer = nil
+			}
+		}
+		return
+	}
+	if c.timer != nil {
+		return
+	}
+	if !c.pausedAt.IsZero() {
+		c.deadline = c.deadline.Add(time.Since(c.pausedAt))
+		c.pausedAt = time.Time{}
+	}
+	engine := r.Engine
 	var timer *time.Timer
-	timer = time.AfterFunc(duration, func() {
+	timer = time.AfterFunc(time.Until(c.deadline), func() {
 		r.seatMu.Lock()
 		defer r.seatMu.Unlock()
 		// A test-room edit or a previous action can precede its broadcast.
@@ -128,7 +182,7 @@ func (r *Room) syncMatchClock(engine *game.Engine) {
 		state := r.clock.state
 		// Consume the timer even if an engine action is rejected. The final
 		// broadcast will arm the current decision again in that case.
-		r.clock.timer = nil
+		r.clock.clearDecision()
 		r.mu.Unlock()
 		r.expireDecision(engine, state)
 	})
@@ -239,10 +293,7 @@ func (r *Room) scheduleDisconnectLocked(seat int, connection *RoomPlayer) {
 func (r *Room) stopMatchTimers() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.clock.timer != nil {
-		r.clock.timer.Stop()
-		r.clock.timer = nil
-	}
+	r.clock.clearDecision()
 	for seat := range r.reconnectTimers {
 		r.cancelDisconnectLocked(seat)
 	}
