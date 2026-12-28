@@ -32,7 +32,8 @@ func TestDiscoveryAndPinnedSeat(t *testing.T) {
 		case "/v1/ai/opponents":
 			json.NewEncoder(w).Encode([]map[string]string{
 				{"id": "broken", "name": "invalid", "deck_code": "unknown"},
-				{"id": "pilot", "name": "example", "heroNumber": "4111002", "deck_code": bottest.DeckCode},
+				{"id": "pilot", "name": "example", "heroNumber": "4111002", "deck_code": bottest.DeckCode, "recipe": "王权纷争/示例", "title": "测试对手"},
+				{"id": "base", "name": "standard", "heroNumber": "4111002", "deck_code": strings.Replace(bottest.DeckCode, "3121109", "3121001", 1)},
 			})
 		case "/v1/ai/decide":
 			body, _ := io.ReadAll(r.Body)
@@ -49,12 +50,15 @@ func TestDiscoveryAndPinnedSeat(t *testing.T) {
 	if err := plugin.Reload(ctx, cfg, "2.0"); err != nil || len(plugin.Profiles()) != 0 {
 		t.Fatal("accepted wrong balance")
 	}
-	if err := plugin.Reload(ctx, cfg, "1.0"); err != nil || len(plugin.Profiles()) != 1 {
+	if err := plugin.Reload(ctx, cfg, "1.0"); err != nil || len(plugin.Profiles()) != 2 {
 		t.Fatal("wrong catalog", err)
 	}
 	p, err := plugin.Lookup("example/pilot")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if p.SupportsBase || p.Recipe != "王权纷争/示例" || p.Title != "测试对手" || !plugin.Profiles()[1].SupportsBase {
+		t.Fatalf("bad public metadata: %+v", plugin.Profiles())
 	}
 	raw, _ := json.Marshal(plugin.Profiles())
 	if strings.Contains(string(raw), "secret") || strings.Contains(string(raw), "deck_code") || strings.Contains(string(raw), svc.URL) {

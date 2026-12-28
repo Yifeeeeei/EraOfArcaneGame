@@ -166,6 +166,14 @@
           "enhancement": {
             "type": "string"
           },
+          "recipe": {
+            "type": "string",
+            "description": "Optional ID in the game's preconstructed deck catalog for displaying its strength rating."
+          },
+          "title": {
+            "type": "string",
+            "description": "Optional short attribution for this opponent."
+          },
           "deck_code": {
             "type": "string"
           },

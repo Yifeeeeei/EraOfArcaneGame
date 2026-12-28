@@ -81,13 +81,13 @@ func (c *Cloud) readArchive(w http.ResponseWriter, r *http.Request, id string) {
  )
  SELECT jsonb_build_object('id','cloud-'||p.id,'room',p.room,'at',floor(extract(epoch from p.started)*1000),
  'slot',p.slot,'mode',p.mode,'result',p.outcome,'players',a.names,'hero_ids',a.heroes,
- 'type',CASE WHEN a.solo THEN '单人' ELSE p.mode END,
+ 'type',CASE WHEN p.mode='1v1' AND a.has_bot THEN '单人' ELSE p.mode END,
  'turns',v.turns,'steps',v.steps,'partial',v.partial,'bytes',octet_length(v.tape),
  'format',v.format_version,'server_version',v.server_version,'card_version',v.card_version,'art_version',v.art_version),`+payload+`
  FROM page p LEFT JOIN match_replays v ON v.match_id=p.id AND v.slot=p.slot
  CROSS JOIN LATERAL (SELECT jsonb_agg(name ORDER BY slot) names,
  jsonb_agg(trim(split_part(deck,'//',1)) ORDER BY slot) heroes,
- bool_or(username IS NULL) solo FROM seats WHERE match_id=p.id) a
+ bool_or(username IS NULL) has_bot FROM seats WHERE match_id=p.id) a
  ORDER BY p.started DESC,p.id DESC`, identity(r), id, q, filter, (page-1)*archivePage)
 	if err != nil {
 		jsonError(w, "读取战绩失败", 503)

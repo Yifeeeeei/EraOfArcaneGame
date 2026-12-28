@@ -10,6 +10,7 @@ import (
 	"eraofarcane/plugin"
 	"maps"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -174,9 +175,9 @@ func TestDiscardSupersededPluginResult(t *testing.T) {
 	}
 	game.SetCardDB(cards.PlayableCardDB)
 	game.RegisterAllCardEffects()
-	for _, scenario := range []string{"disconnect", "reconnect", "disconnected_failure", "team_stale_failure"} {
+	for _, scenario := range []string{"disconnect", "reconnect", "disconnected_failure", "team_stale_failure", "team_reconnect", "team_disconnected_failure"} {
 		t.Run(scenario, func(t *testing.T) {
-			team := scenario == "team_stale_failure"
+			team := strings.HasPrefix(scenario, "team_")
 			rm := NewRoomManager()
 			r := rm.CreateRoom()
 			defer rm.RemoveRoom(r.ID)
@@ -207,7 +208,7 @@ func TestDiscardSupersededPluginResult(t *testing.T) {
 					return
 				}
 				// Change the room while the HTTP decision is in flight.
-				if team {
+				if scenario == "team_stale_failure" {
 					r.seatMu.Lock()
 					err := e.HandleAction(0, game.ActionMessage{Action: "mulligan", Data: map[string]any{"keep": true}})
 					r.seatMu.Unlock()
@@ -216,13 +217,13 @@ func TestDiscardSupersededPluginResult(t *testing.T) {
 					}
 				} else {
 					r.DisconnectPlayer("human")
-					if scenario == "reconnect" {
+					if strings.HasSuffix(scenario, "reconnect") {
 						if _, err := r.JoinRoom("human", "human", d, nil); err != nil {
 							t.Error(err)
 						}
 					}
 				}
-				if team || scenario == "disconnected_failure" {
+				if strings.HasSuffix(scenario, "_failure") {
 					w.WriteHeader(503)
 					return
 				}

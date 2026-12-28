@@ -143,12 +143,19 @@ func TestRoomVersionEnforcedForAllDeckZonesAndTeamBots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seat, err := room.JoinRoom("base", "base", deck, nil)
+	duel, err := rm.CreateMultiplayerRoom(match.RoomRequest{Mode: game.ModeDuel, Version: cards.BaseVersionName}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := seat.AddBot(1, bot.ProfileID); err == nil || !strings.Contains(err.Error(), cards.BaseVersionName) {
-		t.Fatalf("AI bypassed version check: %v", err)
+	defer rm.RemoveRoom(duel.ID)
+	for _, lobby := range []*match.Room{room, duel} {
+		seat, err := lobby.JoinRoom("base", "base", deck, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := seat.AddBot(1, bot.ProfileID); err == nil || !strings.Contains(err.Error(), cards.BaseVersionName) {
+			t.Fatalf("%s AI bypassed version check: %v", lobby.Mode, err)
+		}
 	}
 	var pool struct {
 		Name     string   `json:"card_pool"`

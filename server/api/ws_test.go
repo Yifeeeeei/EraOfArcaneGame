@@ -192,10 +192,22 @@ func TestWebSocketDuelReadinessAndGameFlow(t *testing.T) {
 }
 
 func TestWebSocketTeamLobbyManagesBotSeatsAndStartsMixedMatch(t *testing.T) {
+	checkLobbyBotMatch(t, game.ModeTeams)
+}
+
+func TestWebSocketDuelLobbyInvitesBotAndResumesMatch(t *testing.T) {
+	checkLobbyBotMatch(t, game.ModeDuel)
+}
+
+func checkLobbyBotMatch(t *testing.T, mode game.MatchMode) {
+	t.Helper()
 	server, rm := setupTestServer(t)
 	defer server.Close()
 	bot.Install(t, bot.DawnProfileID, bot.ThunderlightProfileID)
-	room := rm.CreateTeamRoom(false)
+	room, err := rm.CreateMultiplayerRoom(match.RoomRequest{Mode: mode}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer rm.RemoveRoom(room.ID)
 	human := connectWS(t, server, room.ID, "human", "Human")
 	defer human.Close()
@@ -224,12 +236,18 @@ func TestWebSocketTeamLobbyManagesBotSeatsAndStartsMixedMatch(t *testing.T) {
 	check(human, "room_remove_bot", map[string]any{"seat": 0}, false)
 	add(0, bot.ProfileID, false)
 	add(1, "unknown", false)
+	if mode == game.ModeDuel {
+		check(human, "room_move", map[string]any{"seat": 1}, false)
+		check(human, "room_ready", map[string]any{"ready": true}, true)
+	}
 	add(1, bot.DawnProfileID, true)
 	lobby := readRoomEvent(t, spectator, "room_update", func(data map[string]any) bool {
 		return data["player_count"] == float64(2)
 	})
 	ai := lobby["players"].([]any)[1].(map[string]any)
-	if ai["slot"] != float64(1) || ai["is_bot"] != true || ai["ready"] != true ||
+	if lobby["requires_ready"] != true || lobby["players"].([]any)[0].(map[string]any)["ready"] != false ||
+		ai["slot"] != float64(1) || ai["is_bot"] != true || ai["ready"] != true || ai["id"] != "" ||
+		ai["bot_profile"] != bot.DawnProfileID ||
 		ai["hero"].(map[string]any)["number"] != "4511003" {
 		t.Fatalf("bot seat did not expose selected hero and readiness: %v", ai)
 	}
@@ -239,8 +257,12 @@ func TestWebSocketTeamLobbyManagesBotSeatsAndStartsMixedMatch(t *testing.T) {
 		return data["player_count"] == float64(1)
 	})
 	add(1, bot.ProfileID, true)
-	add(2, bot.ThunderlightProfileID, true)
-	add(3, bot.DawnProfileID, true)
+	if mode == game.ModeTeams {
+		add(2, bot.ThunderlightProfileID, true)
+		add(3, bot.DawnProfileID, true)
+	} else {
+		add(2, bot.ThunderlightProfileID, false)
+	}
 	if room.EngineSnapshot() != nil {
 		t.Fatal("ready bots must wait for the human to ready")
 	}
@@ -248,7 +270,28 @@ func TestWebSocketTeamLobbyManagesBotSeatsAndStartsMixedMatch(t *testing.T) {
 	readRoomEvent(t, human, "state_sync", func(data map[string]any) bool { return data["phase"] == "mulligan" })
 	check(human, "room_remove_bot", map[string]any{"seat": 1}, false)
 	sendAction(t, human, "mulligan", map[string]any{"keep": true})
-	readRoomEvent(t, human, "state_sync", func(data map[string]any) bool { return data["phase"] == "main" })
+	main := readRoomEvent(t, human, "state_sync", func(data map[string]any) bool { return data["phase"] == "main" })
+	if mode == game.ModeTeams {
+		if main["bot_profile"] != nil || main["local_bot_match"] != nil {
+			t.Fatal("team bot counted as a solo opponent")
+		}
+		return
+	}
+	assertOpponent := func(view map[string]any) {
+		t.Helper()
+		if view["bot_opponent"] != true || view["bot_profile"] != bot.ProfileID || view["local_bot_match"] != true {
+			t.Fatal("missing duel AI identity")
+		}
+	}
+	assertOpponent(main)
+	if view := readRoomEvent(t, spectator, "state_sync", nil); view["bot_profile"] != nil || view["local_bot_match"] != nil {
+		t.Fatal("spectator received a personal duel result")
+	}
+	resumed := connectWS(t, server, room.ID, "human", "Human")
+	defer resumed.Close()
+	assertOpponent(readRoomEvent(t, resumed, "state_sync", nil))
+	sendAction(t, resumed, "surrender", nil)
+	assertOpponent(readRoomEvent(t, resumed, "state_sync", func(data map[string]any) bool { return data["phase"] == "game_over" }))
 }
 
 func TestWebSocketSpectatorCanWatchWithoutDeck(t *testing.T) {

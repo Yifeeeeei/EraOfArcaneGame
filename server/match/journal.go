@@ -11,6 +11,7 @@ import (
 type JournalSeat struct {
 	Slot                       int
 	User, PlayerID, Name, Deck string
+	BotProfile                 string
 }
 
 type Journal interface {
@@ -54,7 +55,9 @@ func (r *Room) saveStart(start *ReplayStart) error {
 		if p.Deck != nil {
 			seat.Deck = p.Deck.ToDeckCode()
 		}
-		if !p.IsBot {
+		if p.IsBot {
+			seat.BotProfile = p.botProfile
+		} else {
 			seat.User = r.owner
 			if seat.User == "" {
 				seat.User = strings.TrimPrefix(p.ID, "user:")

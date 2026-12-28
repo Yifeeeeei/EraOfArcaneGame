@@ -29,7 +29,8 @@ func (c *Cloud) Begin(room string, mode game.MatchMode, seats []match.JournalSea
 		return "", err
 	}
 	for _, s := range seats {
-		_, err = tx.ExecContext(ctx, "INSERT INTO seats VALUES ($1,$2,NULLIF($3,''),$4,$5,$6)", id, s.Slot, s.User, s.PlayerID, s.Name, s.Deck)
+		_, err = tx.ExecContext(ctx, `INSERT INTO seats(match_id,slot,username,player_id,name,deck,bot_profile)
+			VALUES ($1,$2,NULLIF($3,''),$4,$5,$6,NULLIF($7,''))`, id, s.Slot, s.User, s.PlayerID, s.Name, s.Deck, s.BotProfile)
 		if err != nil {
 			return "", err
 		}

@@ -80,6 +80,11 @@ func (r *Room) PlayerStateView(player int) map[string]any {
 	r.mu.Lock()
 	engine := r.Engine
 	opponentBot := r.Mode != game.ModeTeams && r.Players[1-player] != nil && r.Players[1-player].IsBot
+	var opponentProfile string
+	if opponentBot && r.adventure == nil && r.tutorial == nil && !r.TestMode && r.Players[player] != nil && !r.Players[player].IsBot {
+		opponentProfile = r.Players[1-player].botProfile
+	}
+	local := r.journal == nil
 	failure := r.botError
 	saved := r.savedViews[player]
 	r.mu.Unlock()
@@ -88,6 +93,12 @@ func (r *Room) PlayerStateView(player int) map[string]any {
 	}
 	view := engine.GetStateForPlayer(player)
 	view["bot_opponent"] = opponentBot
+	if opponentProfile != "" {
+		view["bot_profile"] = opponentProfile
+		if local {
+			view["local_bot_match"] = true
+		}
+	}
 	if saved {
 		view["archived"] = true
 	}
@@ -165,14 +176,6 @@ func (r *Room) runBots(ctx context.Context, engine *game.Engine, bots []roomBot)
 			return
 		case <-ticker.C:
 		}
-		if r.Mode == game.ModeDuel {
-			r.mu.Lock()
-			humanPresent := r.Players[0] != nil && r.Players[0].IsConnected
-			r.mu.Unlock()
-			if !humanPresent {
-				continue
-			}
-		}
 		for range len(bots) {
 			if ctx.Err() != nil {
 				return
@@ -190,26 +193,17 @@ func (r *Room) runBots(ctx context.Context, engine *game.Engine, bots []roomBot)
 func (r *Room) playBotAction(engine *game.Engine, ai roomBot) bool {
 	a := r.adventure
 	if a != nil {
-		// The human may disconnect between the scheduler tick and this turn.
 		r.seatMu.Lock()
 		defer r.seatMu.Unlock()
-		r.mu.Lock()
-		present := !r.closed && !r.isFinished && r.Players[0] != nil && r.Players[0].IsConnected
-		r.mu.Unlock()
-		if !present {
-			return false
-		}
 	}
-	var connection <-chan ConnectionEnd
-	if ai.remote != nil && r.Mode == game.ModeDuel {
-		r.mu.Lock()
-		if human := r.Players[0]; human != nil && human.IsConnected {
-			connection = human.done
-		}
-		r.mu.Unlock()
-		if connection == nil {
-			return false
-		}
+	// A human can occupy either duel seat. A spectator cannot keep a group
+	// of bots playing while the last human is disconnected.
+	r.mu.Lock()
+	seatRevision := r.seatRevision
+	present := !r.closed && !r.isFinished && r.hasHumanLocked()
+	r.mu.Unlock()
+	if !present {
+		return false
 	}
 	var decision bot.Decision
 	if a != nil && a.retry != nil {
@@ -229,7 +223,7 @@ func (r *Room) playBotAction(engine *game.Engine, ai roomBot) bool {
 			// Serialize both outcomes with human actions, reconnects and the clock.
 			// Never hold seatMu across the provider request.
 			r.seatMu.Lock()
-			if !r.currentBotDecision(engine, ai, observation.Revision, connection) {
+			if !r.currentBotDecision(engine, ai, observation.Revision, seatRevision) {
 				r.seatMu.Unlock()
 				return false
 			}
@@ -294,8 +288,8 @@ func (r *Room) playBotAction(engine *game.Engine, ai roomBot) bool {
 	return true
 }
 
-// The original connection must still own the solo seat, even after a quick reconnect.
-func (r *Room) currentBotDecision(engine *game.Engine, ai roomBot, revision uint64, connection <-chan ConnectionEnd) bool {
+// A disconnect and quick reconnect can leave the engine revision unchanged.
+func (r *Room) currentBotDecision(engine *game.Engine, ai roomBot, revision, seatRevision uint64) bool {
 	if ai.ctx.Err() != nil || engine.ClockState().Revision != revision {
 		return false
 	}
@@ -305,8 +299,7 @@ func (r *Room) currentBotDecision(engine *game.Engine, ai roomBot, revision uint
 	if r.closed || r.isFinished || r.Engine != engine || player == nil || !player.IsBot || player.ID != ai.id {
 		return false
 	}
-	human := r.Players[0]
-	return r.Mode != game.ModeDuel || human != nil && human.IsConnected && human.done == connection
+	return r.seatRevision == seatRevision && r.hasHumanLocked()
 }
 
 // Caller holds seatMu and has checked the observation is still current.

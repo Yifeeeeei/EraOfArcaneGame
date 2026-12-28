@@ -433,18 +433,21 @@
             }
             async function chooseRoomBot(seat) {
                 let profiles;
-                try { profiles = await arcaneBotProfiles(); }
+                try { profiles = await ArcaneBotGuide.profiles(baseOnly.value); }
                 catch { return ArcaneUI.toast('无法读取 AI 对手，请稍后重试'); }
-                if (!profiles.length) return ArcaneUI.toast('服务器暂无可用的 AI 对手');
+                if (!profiles.length) return ArcaneUI.toast(baseOnly.value ? '暂无适用基础包的 AI 对手' : '服务器暂无可用的 AI 对手');
                 ArcaneUI.dialog('添加 AI',
                     '<form><label class="setting-row">AI 卡组<select name="profile" required></select></label><p class="setting-order-help" aria-live="polite"></p><div class="dialog-footer"><button type="submit" class="btn btn-primary">添加</button></div></form>',
                     (host, close) => {
                         const select = host.querySelector('select');
-                        for (const profile of profiles) select.add(new Option(profile.name, profile.id));
+                        for (const profile of profiles) {
+                            const stars = profile.stars ? '　' + '★'.repeat(profile.stars) : '';
+                            select.add(new Option(profile.name + stars, profile.id));
+                        }
                         const details = host.querySelector('.setting-order-help');
                         const describe = () => {
                             const profile = profiles[select.selectedIndex];
-                            details.textContent = [profile.description, profile.enhancement].filter(Boolean).join(' ');
+                            details.textContent = [profile.title, profile.description, profile.enhancement].filter(Boolean).join(' ');
                         };
                         select.addEventListener('change', describe);
                         describe();
@@ -991,8 +994,12 @@
             }
             function rememberMatch() {
                 if (riverSeat) return false;
-                if (isSpectator || !canConnect) return false;
-                if (gameState.value?.phase === 'game_over') { ArcaneMatchSessions.remove(roomID, playerID); return true; }
+                if (isSpectator || replayMode || !canConnect) return false;
+                if (gameState.value?.phase === 'game_over') {
+                    ArcaneBotGuide.recordLocalWin(playerName || gameState.value.you?.player_name, gameState.value, mySlot.value);
+                    ArcaneMatchSessions.remove(roomID, playerID);
+                    return true;
+                }
                 if (tutorial.value) return false;
                 return ArcaneMatchSessions.save({room:roomID, player_id:playerID, resume:resumeOnly,
                     player_name:playerName || gameState.value?.you?.player_name, deck_code:deckCode});
@@ -4972,7 +4979,7 @@
 
             return {
                 dragAttrs, startCardDrag,
-                waitingRules, baseOnly, clockItems: timers.items, timeoutReason, publicOnly, restoreWaiting,
+                waitingRules, clockItems: timers.items, timeoutReason, publicOnly, restoreWaiting,
                 replayMode, playback, play:playback.view, playbackTurn, savedReplay, recording, saveReplay,
                 tutorial, currentLesson, nextLesson, openLesson, openingLesson, lessonError, tutorialDefenseHint, tutorialBoost, tutorialAllows, continueTutorial, openSkillPool, locateTutorial, restartTutorial,
                 crest: ArcaneUI.crest, artAttrs: ArcaneUI.artAttrs, showInspector, defenseReactionCard, resultDismissed, resultRevealTimer, revealResult, copyRoomLink, returnToLobby,
