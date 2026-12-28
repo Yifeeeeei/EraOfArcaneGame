@@ -100,7 +100,11 @@
                 <p v-else-if="!error && !replayMode && connectionStatus !== '此席位已在其他页面连接'">正在为你打开这场对决。</p>
                 <div v-if="error" class="error-msg">{{ error }}</div>
                 <div v-if="replayMode" class="scene-actions"><a href="/replays.html" class="btn">返回战斗记录</a></div>
-                <div v-else class="scene-actions"><button v-if="gameState" data-reconnect class="btn btn-primary" @click="reloadMatch">重连并同步</button><a :href="homeURL" class="btn">{{ riverSeat ? '返回旅程' : '返回大厅' }}</a></div>
+                <div v-else class="scene-actions">
+                    <button v-if="gameState" data-reconnect class="btn btn-primary" @click="reloadMatch">重连并同步</button>
+                    <button v-if="tutorial && connectionStatus !== '此席位已在其他页面连接'" class="btn" @click="returnToLobby" :disabled="openingLesson">退出教程</button>
+                    <a v-else :href="homeURL" class="btn">{{ riverSeat ? '返回旅程' : '返回大厅' }}</a>
+                </div>
                 <p v-if="gameState" class="connection-footnote">重连后请确认上一步是否生效。</p>
             </div>
         </div>
@@ -375,7 +379,7 @@
                     <strong>{{ currentLesson?.numeral }}　{{ currentLesson?.title }}</strong>
                     <progress v-if="currentLesson?.practice" aria-label="实战进度" :value="tutorial.index" :max="tutorial.total"></progress>
                     <button class="mini-btn" @click="restartTutorial" :disabled="openingLesson">从头开始</button>
-                    <button class="mini-btn" @click="returnToLobby">退出教程</button>
+                    <button class="mini-btn" @click="returnToLobby" :disabled="openingLesson">退出教程</button>
                 </section>
 
                 <!-- Opponent Panel -->

@@ -1,11 +1,17 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"eraofarcane/game"
+	"eraofarcane/match"
+	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/gorilla/websocket"
 )
 
 func TestTutorialRoomIsPrivateAndUsesFixedDeck(t *testing.T) {
@@ -78,6 +84,100 @@ func TestTutorialEndpointRequiresPost(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != 405 {
 		t.Fatal("expected POST-only endpoint")
+	}
+}
+
+// Keep cloud room deadlines enabled, but fail any attempt to save a tutorial.
+type noTutorialJournal struct{ match.Journal }
+
+func (noTutorialJournal) Begin(string, game.MatchMode, []match.JournalSeat, *match.ReplayStart) (string, error) {
+	return "", errors.New("tutorial must not enter account match history")
+}
+
+func TestCloudTutorialRefreshAndExplicitLeave(t *testing.T) {
+	srv, rm := setupTestServer(t)
+	defer srv.Close()
+	rm.SetJournal(noTutorialJournal{})
+	game.RegisterAllCardEffects()
+	asUser := func(r *http.Request, user string) *http.Request {
+		return r.WithContext(context.WithValue(r.Context(), identityKey{}, user))
+	}
+	handler := srv.Config.Handler
+	cloud := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler.ServeHTTP(w, asUser(r, "student"))
+	}))
+	defer cloud.Close()
+	create := func() (string, string) {
+		t.Helper()
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, asUser(httptest.NewRequest("POST", "/api/tutorial/create?lesson_id=fire-wind", nil), "student"))
+		var info map[string]string
+		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &info) != nil {
+			t.Fatalf("create: %d %s", res.Code, res.Body)
+		}
+		return info["room_id"], info["player_id"]
+	}
+	leave := func(user, roomID, playerID string) {
+		t.Helper()
+		body, _ := json.Marshal(map[string]string{"room_id": roomID, "player_id": playerID})
+		req := httptest.NewRequest("POST", "/api/tutorial/leave", strings.NewReader(string(body)))
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, asUser(req, user))
+		if res.Code != 200 || strings.TrimSpace(res.Body.String()) != `{"ok":true}` {
+			t.Fatalf("leave: %d %s", res.Code, res.Body)
+		}
+	}
+	join := func(roomID, playerID string, resume bool) *websocket.Conn {
+		t.Helper()
+		ws := openFrameJoin(t, cloud.URL, roomID)
+		if err := ws.WriteJSON(map[string]any{
+			"type": "join", "player_id": playerID, "player_name": "Learner", "deck_code": testDeckCode, "resume": resume,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return ws
+	}
+	roomID, playerID := create()
+	defer rm.RemoveRoom(roomID)
+	ws := join(roomID, playerID, false)
+	state := readRoomEvent(t, ws, "state_sync", nil)
+	if state["tutorial"].(map[string]any)["index"] != float64(0) || rm.GetRoom(roomID).RoomInfo()["match_id"] != nil {
+		t.Fatal("tutorial should open at step zero without a match ID")
+	}
+	if err := ws.WriteJSON(map[string]any{"action": "tutorial_continue", "request_id": "next", "expected_revision": state["revision"]}); err != nil {
+		t.Fatal(err)
+	}
+	readRoomEvent(t, ws, "state_sync", func(view map[string]any) bool {
+		return view["tutorial"].(map[string]any)["index"] == float64(1)
+	})
+	ws.Close()
+	leave("someone-else", roomID, playerID)
+	leave("student", roomID, playerID+"-old")
+	resumed := join(roomID, playerID, true)
+	if readRoomEvent(t, resumed, "state_sync", nil)["tutorial"].(map[string]any)["index"] != float64(1) {
+		t.Fatal("refresh did not resume the in-memory lesson")
+	}
+	leave("student", roomID, playerID)
+	leave("student", roomID, playerID)
+	if rm.GetRoom(roomID) != nil || readMessage(t, join(roomID, playerID, true))["code"] != "seat_expired" {
+		t.Fatal("explicit exit left a resumable seat")
+	}
+	next, nextID := create()
+	defer rm.RemoveRoom(next)
+	// A delayed leave or reconnect from a previous lesson must not affect
+	// a different attempt that happens to receive the same four-digit number.
+	leave("student", next, playerID)
+	if readRoomEvent(t, join(next, nextID, false), "state_sync", nil)["tutorial"].(map[string]any)["index"] != float64(0) {
+		t.Fatal("a new attempt did not start from the beginning")
+	}
+	if readMessage(t, join(next, playerID, true))["code"] != "seat_expired" {
+		t.Fatal("stale tutorial resume took a new seat")
+	}
+	ordinary := rm.CreateRoom()
+	defer rm.RemoveRoom(ordinary.ID)
+	leave("student", ordinary.ID, playerID)
+	if rm.GetRoom(ordinary.ID) != ordinary {
+		t.Fatal("tutorial exit removed an ordinary room")
 	}
 }
 

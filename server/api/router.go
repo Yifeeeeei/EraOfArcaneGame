@@ -37,6 +37,7 @@ func SetupRoutesWithOptions(mux *http.ServeMux, rm *match.RoomManager, opts Rout
 	mux.HandleFunc("/api/room/create", handleCreateRoom(rm, false))
 	mux.HandleFunc("/api/solo/create", handleCreateSoloRoom(rm))
 	mux.HandleFunc("/api/tutorial/create", handleCreateTutorialRoom(rm))
+	mux.HandleFunc("POST /api/tutorial/leave", handleLeaveTutorialRoom(rm))
 	registerAdventure(mux, rm, opts.AdventureDir)
 	mux.HandleFunc("/api/room/list", handleListRooms(rm))
 	mux.HandleFunc("/api/room/info", handleRoomInfo(rm))

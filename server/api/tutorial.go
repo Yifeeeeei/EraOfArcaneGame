@@ -34,3 +34,19 @@ func handleCreateTutorialRoom(rm *match.RoomManager) http.HandlerFunc {
 		json.NewEncoder(w).Encode(map[string]any{"room_id": room.ID, "player_id": owner, "deck_code": code, "lesson_id": lesson})
 	}
 }
+
+func handleLeaveTutorialRoom(rm *match.RoomManager) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			RoomID   string `json:"room_id"`
+			PlayerID string `json:"player_id"`
+		}
+		if err := decodeRequestLimit(w, r, &req, 4096); err != nil || req.RoomID == "" || req.PlayerID == "" {
+			jsonError(w, "invalid tutorial seat", http.StatusBadRequest)
+			return
+		}
+		rm.CloseTutorial(req.RoomID, req.PlayerID, identity(r))
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]bool{"ok": true})
+	}
+}

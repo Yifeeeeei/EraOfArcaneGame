@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -201,11 +202,10 @@ func (j *wsJoin) readFrame(conn *websocket.Conn) error {
 	return nil
 }
 
-func (j *wsJoin) validate(rm *match.RoomManager, roomID string) (int, error) {
+func (j *wsJoin) validate(roomID string) (int, error) {
 	spectator := j.Role == "spectator"
 	if j.Resume {
 		// The room already holds the name, deck and current seat.
-		j.room = rm.GetRoom(roomID)
 		if spectator || j.room == nil || j.PlayerID == "" {
 			return http.StatusNotFound, match.ErrSeatExpired
 		}
@@ -232,7 +232,6 @@ func (j *wsJoin) validate(rm *match.RoomManager, roomID string) (int, error) {
 		}
 		j.deck = deck
 	}
-	j.room = rm.GetRoom(roomID)
 	if j.room == nil {
 		return http.StatusNotFound, fmt.Errorf("room not found")
 	}
@@ -254,6 +253,7 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 		var join wsJoin
 		if !frameJoin {
 			join = wsJoin{
+				room:     rm.GetRoom(roomID),
 				PlayerID: query.Get("player_id"), PlayerName: query.Get("player_name"),
 				DeckCode: query.Get("deck_code"), Role: query.Get("role"), Seat: query.Get("seat"),
 			}
@@ -265,7 +265,7 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 				}
 				join.Resume = resume
 			}
-			if status, err := join.validate(rm, roomID); err != nil {
+			if status, err := join.validate(roomID); err != nil {
 				http.Error(w, err.Error(), status)
 				return
 			}
@@ -283,16 +283,22 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 		wsc := &WSConnection{conn: conn}
 		if frameJoin {
 			err := join.readFrame(conn)
-			if user := identity(r); err == nil && user != "" {
-				if room := rm.GetRoom(roomID); room != nil {
-					join.PlayerID, err = room.AccountPlayer(user, join.Role == "spectator")
-					if join.Resume && join.MatchID != "" && room.RoomInfo()["match_id"] != join.MatchID {
-						err = match.ErrSeatExpired
-					}
+			// Authenticate and attach to the same room even if its number is reused.
+			join.room = rm.GetRoom(roomID)
+			if user := identity(r); err == nil && user != "" && join.room != nil {
+				requested := join.PlayerID
+				join.PlayerID, err = join.room.AccountPlayer(user, join.Role == "spectator")
+				// A tutorial has no persistent match ID. Its private seat
+				// distinguishes attempts by the same account in a reused room.
+				if (join.room.IsTutorial() || strings.HasPrefix(requested, match.TutorialPlayerPrefix)) && requested != join.PlayerID {
+					err = match.ErrSeatExpired
+				}
+				if join.Resume && join.MatchID != "" && join.room.RoomInfo()["match_id"] != join.MatchID {
+					err = match.ErrSeatExpired
 				}
 			}
 			if err == nil {
-				_, err = join.validate(rm, roomID)
+				_, err = join.validate(roomID)
 			}
 			if err != nil {
 				wsc.rejectJoin(err)

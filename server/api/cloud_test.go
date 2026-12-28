@@ -85,9 +85,7 @@ func TestCloudMatch(t *testing.T) {
 		t.Fatal(backup)
 	}
 	call("/api/test-room/create", "{}", first, 403)
-	_, room := call("/api/room/create", `{"disconnect_seconds":90}`, first, 200)
-	id := room["room_id"].(string)
-	join := func(cookie *http.Cookie, resume bool, slot int) *websocket.Conn {
+	joinAt := func(id, playerID string, cookie *http.Cookie, resume bool, slot int) *websocket.Conn {
 		t.Helper()
 		header := http.Header{"Origin": {base}, "Cookie": {cookie.String()}}
 		ws, _, err := websocket.DefaultDialer.Dial("ws://localhost:8080/ws?join=frame&room="+id, header)
@@ -95,7 +93,7 @@ func TestCloudMatch(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { ws.Close() })
-		err = ws.WriteJSON(map[string]any{"type": "join", "player_id": "same_untrusted_id", "player_name": "test", "deck_code": testDeckCode, "resume": resume})
+		err = ws.WriteJSON(map[string]any{"type": "join", "player_id": playerID, "player_name": "test", "deck_code": testDeckCode, "resume": resume})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -110,6 +108,24 @@ func TestCloudMatch(t *testing.T) {
 			t.Fatal(msg)
 		}
 		return ws
+	}
+	_, lesson := call("/api/tutorial/create", "{}", first, 200)
+	id, player := lesson["room_id"].(string), lesson["player_id"].(string)
+	learner := joinAt(id, player, first, false, 0)
+	pr163ReadStateSync(t, learner)
+	_, me := call("/api/account/me", "", first, 200)
+	if len(me["matches"].([]any)) != 0 {
+		t.Fatal("tutorial leaked into account history")
+	}
+	body := fmt.Sprintf(`{"room_id":%q,"player_id":%q}`, id, player)
+	call("/api/tutorial/leave", body, nil, 401)
+	call("/api/tutorial/leave", body, first, 200)
+	joinAt(id, player, first, true, -1)
+
+	_, room := call("/api/room/create", `{"disconnect_seconds":90}`, first, 200)
+	join := func(cookie *http.Cookie, resume bool, slot int) *websocket.Conn {
+		t.Helper()
+		return joinAt(room["room_id"].(string), "same_untrusted_id", cookie, resume, slot)
 	}
 	a, b := join(first, false, 0), join(second, false, 1)
 	sendAction(t, a, "room_ready", map[string]any{"ready": true})

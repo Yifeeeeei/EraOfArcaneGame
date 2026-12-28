@@ -257,6 +257,39 @@ fs.mkdirSync(out, { recursive: true });
       seen.add('reset');
     }
   }
+  async function checkTutorialExit() {
+    const id = 'fire-wind';
+    const waitForLeave = () => page.waitForResponse(r => r.url().endsWith('/api/tutorial/leave') && r.request().method() === 'POST');
+    await waitLesson(id, 0);
+    await page.locator('[data-tutorial-continue]').click();
+    await waitLesson(id, 1);
+    const entry = page.url();
+    assert.equal(await page.evaluate(() => ArcaneMatchSessions.list().length), 0);
+    await page.getByRole('button', {name:'退出教程'}).click();
+    await page.getByRole('button', {name:'继续练习'}).click();
+    await page.reload();
+    await waitLesson(id, 1);
+    // The brand link must follow the same rules as the tutorial's exit button.
+    await page.locator('a.brand').click();
+    const left = waitForLeave();
+    await page.getByRole('button', {name:'离开教程'}).click();
+    assert((await left).ok());
+    await page.locator('[data-mode=tutorial]').waitFor();
+    assert.equal(await page.locator('.hall-resume').count(), 0);
+    assert.equal(await page.evaluate(url => ArcaneMatchSessions.readEntry(new URL(url)).has('player_id'), entry), false);
+    assert.equal(await page.evaluate(() => ArcaneTutorial.completed('fire-wind')), false);
+    await page.locator('[data-mode=tutorial]').click();
+    await page.locator('[data-tutorial-lesson="fire-wind"]').click();
+    await page.locator('[data-tutorial-start]').click();
+    await waitLesson(id, 0);
+    assert.notEqual(page.url(), entry);
+    await page.locator('[data-tutorial-continue]').click();
+    await waitLesson(id, 1);
+    const restarting = waitForLeave();
+    await page.getByRole('button', {name:'从头开始'}).click();
+    assert((await restarting).ok());
+    await waitLesson(id, 0);
+  }
   async function play(id) {
     await waitLesson(id, 0);
     const seen = new Set();
@@ -325,6 +358,7 @@ fs.mkdirSync(out, { recursive: true });
       await page.locator('[data-tutorial-lesson="fire-wind"]').click();
       await shot('catalog');
       await page.locator('[data-tutorial-start]').click();
+      await checkTutorialExit();
       for (const id of ['fire-wind', 'fire-union', 'fire-night']) {
         await play(id);
         if (id !== 'fire-night') await page.locator('[data-tutorial-next]').click();

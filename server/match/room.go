@@ -724,7 +724,9 @@ func (r *Room) StartGame() error {
 		}
 		r.duel = journal
 	}
-	if r.journal != nil && r.adventure == nil {
+	// Tutorials can reconnect to this live room, but never become account
+	// matches. Keep the cloud journal attached for idle deadlines.
+	if r.journal != nil && r.adventure == nil && tutorial == nil {
 		var start *ReplayStart
 		if humanDuel {
 			start = &ReplayStart{Setup: newDuelSetup(r.ID, r.Options, firstPlayer, engine, [2]game.MatchSeat(seats[:2]))}
