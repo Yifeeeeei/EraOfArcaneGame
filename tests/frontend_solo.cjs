@@ -1,4 +1,4 @@
-/* Real Vue/WS checks. Run against a local Go server:
+/* Real Vue/WS checks. Run against a local Go server with the official plugin (plugins/README.md):
  * NODE_PATH=<playwright node_modules> ARCANE_URL=http://localhost:9090
  * ARCANE_CHROME=<optional executable> node tests/frontend_solo.cjs
  */

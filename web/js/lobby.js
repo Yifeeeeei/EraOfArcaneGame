@@ -71,8 +71,23 @@
         window.scrollTo(0, 0);
       }
       function onPopState() { mode.value = modeFromURL(); error.value = ''; }
-      const soloOpponents = ArcaneBotProfiles;
-      const selectedSoloId = ref(soloOpponents[0].id);
+      const soloOpponents = ref([]);
+      const selectedSoloId = ref("");
+      const botStatus = ref("正在读取 AI 列表…");
+      let loadingBots = false;
+      async function loadBots() {
+        if (loadingBots) return;
+        loadingBots = true;
+        try {
+          const profiles = await arcaneBotProfiles();
+          soloOpponents.value = profiles;
+          if (!profiles.some(p => p.id === selectedSoloId.value)) selectedSoloId.value = profiles[0]?.id || "";
+          botStatus.value = profiles.length ? "" : "服务器暂未启用可用的 AI 对手。";
+        } catch {
+          botStatus.value = "无法读取 AI 对手，稍后自动重试。";
+          soloOpponents.value = [];
+        } finally { loadingBots = false; }
+      }
       const roomMode = ref("1v1");
       const customRoom = ref("");
       const options = ref(null);
@@ -98,7 +113,7 @@
         }
       }
       const selectedSoloOpponent = computed(() =>
-        soloOpponents.find((opponent) => opponent.id === selectedSoloId.value),
+        soloOpponents.value.find((opponent) => opponent.id === selectedSoloId.value),
       );
       function forgetMatch(seat) {
         ArcaneMatchSessions.remove(seat.room, seat.player_id);
@@ -327,9 +342,11 @@
       }
       onMounted(async () => {
         await loadAccount();
+        if (mode.value === "solo") loadBots();
         window.addEventListener('pageshow', onPageShow);
         if (mode.value === 'multiplayer') { loadOptions(); refreshRooms(); }
         timer = setInterval(() => {
+          if (mode.value === "solo" && !document.hidden) loadBots();
           if (mode.value === 'multiplayer' && !document.hidden) refreshRooms();
         }, 10000);
         document.addEventListener("keydown", onKey);
@@ -349,6 +366,7 @@
         window.removeEventListener('popstate', onPopState);
       });
       watch(mode, value => {
+        if (value === "solo") loadBots();
         if (value === 'multiplayer') { loadOptions(); refreshRooms(); }
         if (value === 'tutorial') refreshLessons();
       });
@@ -365,7 +383,7 @@
         decks,
         selectedId,
         selectedDeck,
-        soloOpponents,
+        soloOpponents, botStatus,
         selectedSoloId,
         roomMode, customRoom, options, version, versionsIncluded, turnSeconds, disconnectSeconds,
         optionsError, loadOptions, selectedRoom, roomRules: ArcaneRoomUI.rules,

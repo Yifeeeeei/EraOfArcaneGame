@@ -9,9 +9,9 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"eraofarcane/bot"
 	"eraofarcane/cards"
 	"eraofarcane/game"
+	bot "eraofarcane/internal/bottest"
 )
 
 func duelTestServer(t *testing.T, dir string, limit int) *RoomManager {

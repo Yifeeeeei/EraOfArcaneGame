@@ -3,9 +3,9 @@ package api
 import (
 	"bytes"
 	"encoding/json"
-	"eraofarcane/bot"
 	"eraofarcane/cards"
 	"eraofarcane/game"
+	bot "eraofarcane/internal/bottest"
 	"eraofarcane/match"
 	"net"
 	"net/http"
@@ -194,6 +194,7 @@ func TestWebSocketDuelReadinessAndGameFlow(t *testing.T) {
 func TestWebSocketTeamLobbyManagesBotSeatsAndStartsMixedMatch(t *testing.T) {
 	server, rm := setupTestServer(t)
 	defer server.Close()
+	bot.Install(t)
 	room := rm.CreateTeamRoom(false)
 	defer rm.RemoveRoom(room.ID)
 	human := connectWS(t, server, room.ID, "human", "Human")

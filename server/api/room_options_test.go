@@ -2,9 +2,9 @@ package api
 
 import (
 	"encoding/json"
-	"eraofarcane/bot"
 	"eraofarcane/cards"
 	"eraofarcane/game"
+	bot "eraofarcane/internal/bottest"
 	"eraofarcane/match"
 	"eraofarcane/model"
 	"net/http"
@@ -132,6 +132,7 @@ func TestRoomNumberReservedOnceAcrossConcurrentRequests(t *testing.T) {
 func TestRoomVersionEnforcedForAllDeckZonesAndTeamBots(t *testing.T) {
 	server, rm := setupTestServer(t)
 	defer server.Close()
+	bot.Install(t)
 	h := server.Config.Handler
 	room, err := rm.CreateMultiplayerRoom(match.RoomRequest{Mode: game.ModeTeams, Version: cards.BaseVersionName}, false)
 	if err != nil {

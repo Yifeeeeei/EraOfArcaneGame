@@ -3,10 +3,10 @@ package match
 import (
 	cryptorand "crypto/rand"
 	"encoding/json"
-	"eraofarcane/bot"
 	"eraofarcane/cards"
 	"eraofarcane/game"
 	"eraofarcane/model"
+	"eraofarcane/plugin"
 	"errors"
 	"fmt"
 	"log"
@@ -93,6 +93,7 @@ type RoomPlayer struct {
 	IsConnected   bool                       `json:"is_connected"`
 	IsBot         bool                       `json:"is_bot"`
 	botProfile    string
+	opponent      plugin.Profile
 	agentProfile  string // External controller metadata only. Never starts an AI policy.
 	restoreJoined bool
 	done          chan ConnectionEnd
@@ -721,8 +722,8 @@ func (r *Room) StartGame() error {
 	for i, player := range r.Players[:r.Capacity()] {
 		seats[i] = game.MatchSeat{
 			Name: player.Name, Deck: player.Deck, IsBot: player.IsBot,
-			DreamWaterChallenge: player.botProfile == bot.DreamWaterProfileID,
-			Enhancement:         bot.EnhancementForProfile(player.botProfile),
+			DreamWaterChallenge: player.botProfile == "royal-dream-water-v1",
+			Enhancement:         botEnhancement(player.botProfile),
 		}
 	}
 	tutorial := r.tutorial

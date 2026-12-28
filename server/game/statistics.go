@@ -31,13 +31,14 @@ type CardUsage struct {
 	Hand, Play, Learn, Cast, Activate, Generated, First int
 }
 type SeatUsage struct {
-	Bot       bool
-	External  bool
-	Profile   string
-	Cards     map[string]*CardUsage
-	originals map[string]string
-	seen      map[string]bool
-	inHand    map[string]bool
+	Bot                     bool
+	External                bool
+	Profile                 string
+	PluginID, PluginVersion string
+	Cards                   map[string]*CardUsage
+	originals               map[string]string
+	seen                    map[string]bool
+	inHand                  map[string]bool
 }
 type MatchUsage struct {
 	AutomaticReason string

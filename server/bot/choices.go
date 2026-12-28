@@ -3,7 +3,7 @@ package bot
 import (
 	"encoding/json"
 	"eraofarcane/game"
-	"maps"
+
 	"slices"
 	"sort"
 )
@@ -13,34 +13,13 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 	if pa == nil {
 		return Decision{}
 	}
-	switch p.profile {
-	case CorrosionProfileID:
-		if decision, ok := p.corrosionChoice(s, opts); ok {
-			return decision
-		}
-	case RedMoonProfileID:
-		if decision, ok := p.redMoonChoice(s, opts); ok {
-			return decision
-		}
-	}
 	if pa.Type == "entry_devour" {
 		return p.chooseEntryDevour(pa)
 	}
 	if pa.Type == "ice_dissolve_boost" {
 		return p.chooseIceBoost(s, opts)
 	}
-	if p.profile == DreamWaterProfileID {
-		if decision, ok := p.dreamChoice(newDreamPosition(s, opts)); ok {
-			return decision
-		}
-	}
-	var dawn dawnPosition
-	if p.profile == DawnProfileID {
-		dawn = newDawnPosition(s, opts)
-		if decision, handled := p.dawnSpecialChoice(dawn); handled {
-			return decision
-		}
-	}
+
 	var candidates []map[string]any
 	for _, c := range pa.Candidates {
 		if c["can_select"] != false && text(c["instance_id"]) != "" {
@@ -54,7 +33,7 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 		if pa.Type == "blood_sand_array_payment" || pa.Type == "rotten_ancient_tree_heart_remove_load" {
 			return fieldPaymentValue(&ci, text(c["load_element"]))
 		}
-		score := p.keepValue(&ci, s)
+		score := keepValue(&ci, s)
 		if text(c["side"]) == "enemy" || number(c["owner"]) == s.Opponent.ID && c["owner"] != nil {
 			score = targetScore(&ci, s, 1, false, false)
 		}
@@ -68,21 +47,12 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 			score += 100 - ci.Position.Row*40 + ci.Life*3
 		}
 		if pa.Type == "discard" || pa.Type == "discard_hand" {
-			score = -p.keepValue(&ci, s)
+			score = -keepValue(&ci, s)
 		}
 		if pa.Type == "insight_eye_destroy_equipment" {
 			if !ci.SetCounter {
 				score = -1000
 			}
-		}
-		if p.isThunderlight() {
-			score = p.thunderChoiceValue(c, ci, s, score)
-		}
-		if p.profile == DawnProfileID {
-			score = dawn.choiceValue(&ci, c, score)
-		}
-		if p.profile == DreamWaterProfileID && (pa.Type == "discard" || pa.Type == "discard_hand") {
-			score = -dreamHandValue(s, &ci)
 		}
 		if p.encounter != "" {
 			score = p.riverChoice(s, &ci, score)
@@ -94,20 +64,12 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 	if p.encounter != "" {
 		count = p.adventureChoiceCount(s, candidates)
 	}
-	if p.isThunderlight() && pa.Type == "thunderlight_warrior_rewards" {
-		return p.thunderWarriorChoice(s)
-	}
 	switch pa.Type {
 	case "embers_free_cast_target", "fire_arrow_damage", "nur_eye_fire_damage", "swordsmanship_teacher_buff":
 		count = max(count, 1)
 	case "spark_moth_reveal":
 		count = min(pa.Max, len(candidates))
-	case "speckled_sparrow_discard_summon":
-		if p.isThunderlight() {
-			if _, ok := payment(s, s.You.Elements, pa.Cost); ok {
-				count = max(count, 1)
-			}
-		}
+
 	case "counter_trigger":
 		source := asMap(pa.Context["source"])
 		if number(pa.Context["source_player"]) == s.Opponent.ID && source != nil {
@@ -223,12 +185,6 @@ func (p *Policy) choose(s state, opts map[string]game.DecisionCard) Decision {
 		}
 		move := action("resolve_action", data)
 		if !p.blocked[Fingerprint(move)] {
-			if p.profile == DawnProfileID && pa.Type == "permanent_skill_buff_mode" && len(selected) == 1 {
-				if selected[0] == "power" {
-					return Decision{move, "大法师选择加威，打开当回合有明确战果的破晓攻击"}
-				}
-				return Decision{move, "大法师选择加攻，提高破晓整组伤害"}
-			}
 			return Decision{move, "处理选择：已知效果按策略，其他效果使用合法默认项"}
 		}
 	}
@@ -315,130 +271,4 @@ func (p *Policy) chooseIceBoost(s state, opts map[string]game.DecisionCard) Deci
 		}
 	}
 	return best
-}
-
-func (p *Policy) defend(s state, opts map[string]game.DecisionCard) Decision {
-	decline := Decision{action("no_defend", nil), "快攻保留进攻技能：此次不防御"}
-	if p.isThunderlight() {
-		decline.Reason = "雷光保留下一轮资源：此次不防御"
-	}
-	protected := s.You
-	if s.Spell == nil || protected.Hero == nil {
-		return decline
-	}
-	risk, lethal := incomingSpellThreat(s, opts)
-	damage := 0
-	if s.Spell.Skill != nil {
-		damage = max(0, s.Spell.Skill.Attack)
-	}
-	// Pending spell cards expose printed attack as well as current_attack;
-	// state.card uses the latter. Inspect the permitted envelope for that field.
-	if damage == 0 && s.Spell.Skill != nil {
-		damage = max(0, s.Spell.Skill.PrintedAttack)
-	}
-	threatensHero := false
-	for _, pos := range s.Spell.Affected {
-		if pos.Owner == protected.ID && protected.Hero.Position != nil && pos.Col == protected.Hero.Position.Col && pos.Row == protected.Hero.Position.Row {
-			threatensHero = true
-		}
-	}
-	// Burn stacks are future one-point ticks, not immediate damage. Reserve
-	// life for all outstanding ticks; a successful defense prevents only the
-	// new spell's damage/marks, never the marks already on the hero. Shield
-	// absorbs spell attack damage only, not current or newly applied burn.
-	burn := max(0, protected.Hero.Statuses[game.StatusBurn])
-	remaining := protected.Hero.Life - burn
-	if threatensHero {
-		remaining -= max(0, damage-protected.Shield) + s.IncomingBurn
-	}
-	impact := opts[protected.Hero.ID].Incoming
-	if impact != nil {
-		remaining = protected.Hero.Life - impact.Damage - impact.EffectDamage - burn - impact.Burn
-		damage = impact.Damage + impact.EffectDamage
-	}
-	critical := lethal || risk >= 35
-	heavyHit := false
-	if p.isThunderlight() {
-		critical = critical || thunderBoardThreat(s, opts) || threatensHero && remaining <= 2 && (damage > 0 || s.IncomingBurn > 0)
-		heavyHit = threatensHero && damage >= 3
-	}
-	posture := s.Suppressed && impact != nil && (impact.Damage > 0 || impact.Burn > 0)
-	if !threatensHero && !critical {
-		return decline
-	}
-	if remaining > 1 && s.IncomingBurn == 0 && !critical && !heavyHit && !posture {
-		return decline
-	}
-	if threatensHero && impact != nil && impact.Damage == 0 && impact.Burn == 0 && !critical {
-		return decline
-	}
-	if s.Mode == game.ModeTeams {
-		return p.singleMainDefense(s, opts, max(70, risk), decline)
-	}
-	best := 100000
-	var result Decision
-	preferredPayment := opts
-	if p.isThunderlight() {
-		front := s.You.front()
-		for _, c := range s.You.units() {
-			if c.Attack > 0 && c.Position != nil && c.Position.Row == front && opts[c.ID].CanOverexert {
-				if len(preferredPayment) == len(opts) {
-					preferredPayment = maps.Clone(opts)
-				}
-				delete(preferredPayment, c.ID)
-			}
-		}
-	}
-	penalties := map[string]int{}
-	sources := availableDefenseSources(s, opts)
-	for _, source := range sources {
-		if source.c.Number == "3121109" || source.c.Scroll {
-			penalties[source.c.ID] = 8
-		}
-	}
-	eachDefense(sources, func(main *card, boosts []string, cost map[string]int, power int) {
-		if power < s.defensePower() {
-			return
-		}
-		penalty := 5*(1+len(boosts)) + penalties[main.ID] + sum(cost)*2
-		for _, id := range boosts {
-			penalty += penalties[id]
-		}
-		if penalty >= best {
-			return
-		}
-		allowHero := remaining <= 0 || critical || posture
-		pay, overexert, ok := defensivePayment(s, preferredPayment, cost, allowHero)
-		if !ok && len(preferredPayment) < len(opts) {
-			pay, overexert, ok = defensivePayment(s, opts, cost, allowHero)
-		}
-		if !ok {
-			return
-		}
-		penalty += len(overexert) * 8
-		for _, id := range overexert {
-			if id == s.You.Hero.ID {
-				penalty += 30
-			}
-		}
-		budget := 18
-		if p.isThunderlight() {
-			budget = 26
-		}
-		if critical || posture {
-			budget = 55
-		}
-		if remaining > 0 && penalty > budget {
-			return
-		}
-		move := defenseAction(main, boosts, overexert, pay)
-		if penalty < best && !p.blocked[Fingerprint(move)] {
-			best = penalty
-			result = Decision{move, "比较伤害、负面状态和可用负载后，选择低成本防御"}
-		}
-	})
-	if result.Action.Action != "" {
-		return result
-	}
-	return decline
 }

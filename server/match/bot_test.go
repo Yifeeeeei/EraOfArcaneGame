@@ -1,10 +1,12 @@
 package match
 
 import (
-	"eraofarcane/bot"
+	"context"
 	"eraofarcane/cards"
 	"eraofarcane/game"
+	bot "eraofarcane/internal/bottest"
 	"eraofarcane/model"
+	"eraofarcane/plugin"
 	"maps"
 	"testing"
 	"time"
@@ -32,6 +34,7 @@ func checkBotSeatLearnCost(t *testing.T, profileID, number string, enhanced map[
 		game.SetCardDB(cards.PlayableCardDB)
 	}
 	game.RegisterAllCardEffects()
+	bot.Install(t)
 	profile, err := bot.LookupProfile(profileID)
 	if err != nil {
 		t.Fatal(err)
@@ -105,6 +108,7 @@ func TestSoloBotStopsAtGameOverAndOnRoomRemoval(t *testing.T) {
 		game.SetCardDB(cards.PlayableCardDB)
 	}
 	game.RegisterAllCardEffects()
+	bot.Install(t)
 	for _, remove := range []bool{false, true} {
 		t.Run(map[bool]string{false: "game_over", true: "remove"}[remove], func(t *testing.T) {
 			rm := NewRoomManager()
@@ -139,5 +143,27 @@ func TestSoloBotStopsAtGameOverAndOnRoomRemoval(t *testing.T) {
 				t.Fatal("AI worker outlived its match")
 			}
 		})
+	}
+}
+
+func TestFailedPluginInterruptsOnlyItsMatch(t *testing.T) {
+	rm := NewRoomManager()
+	j := &deadlineJournal{}
+	rm.SetJournal(j)
+	other := rm.CreateRoom()
+	defer rm.RemoveRoom(other.ID)
+	r := rm.CreateRoom()
+	r.matchID = "plugin-test"
+	r.IsStarted = true
+	ai := roomBot{ctx: context.Background(), slot: 1, remote: plugin.Profile{}.Session()}
+	for range 4 {
+		r.pluginFailure(ai)
+	}
+	if rm.GetRoom(r.ID) == nil {
+		t.Fatal("transient errors must allow retries")
+	}
+	r.pluginFailure(ai)
+	if j.interrupted != "plugin-test" || rm.GetRoom(r.ID) != nil || rm.GetRoom(other.ID) != other {
+		t.Fatal("incorrect failure isolation")
 	}
 }

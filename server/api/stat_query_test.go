@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"eraofarcane/bot"
 	"eraofarcane/cards"
 	"eraofarcane/game"
+	bot "eraofarcane/internal/bottest"
 	"eraofarcane/model"
 )
 
@@ -103,6 +103,12 @@ func TestStatPostgres(t *testing.T) {
 		}
 		var ended any = date
 		u := &game.MatchUsage{Turns: 5, Seats: []game.SeatUsage{{Cards: map[string]*game.CardUsage{"3321002": {Learn: 1, Cast: 2, First: 3}}}, {}}}
+		if kind == "plugin" {
+			u.Seats[1].Bot = true
+			u.Seats[1].Profile = "example/pilot"
+			u.Seats[1].PluginID = "example"
+			u.Seats[1].PluginVersion = "1.2.3"
+		}
 		if kind == "bot" {
 			u.Seats[1].Bot = true
 			u.Seats[1].Profile = bot.ProfileID
@@ -206,7 +212,7 @@ func TestStatPostgres(t *testing.T) {
 		}
 	}
 	// One rare inclusion must not be reconstructible through the complement.
-	exec(`UPDATE match_stat_cards SET card_id=1021003 WHERE ctid IN (SELECT ctid FROM match_stat_cards WHERE card_id=1021001 LIMIT 1)`)
+	exec(`UPDATE match_stat_cards SET card_id=1021003 WHERE ctid IN (SELECT mc.ctid FROM match_stat_cards mc JOIN match_stat_seats ms USING(match_id,slot) WHERE mc.card_id=1021001 AND NOT ms.has_bot AND ms.ended_at < $1 LIMIT 1)`, cut)
 	if x := run("card=without:1021003"); x.Games != 0 {
 		t.Fatal("small exclusion leaked", x)
 	}
@@ -239,6 +245,19 @@ func TestStatPostgres(t *testing.T) {
 		t.Fatal(e, pending)
 	}
 	seed("recent")
+	for range 10 {
+		seed("plugin")
+	}
+	if x := run("side=bot&source=plugin&profile=example%2Fpilot"); x.Games != 10 || x.Profiles["example/pilot"] == "" {
+		t.Fatalf("missing plugin results: %+v", x)
+	}
+	if x := run("side=bot&source=builtin"); x.Games != 20 {
+		t.Fatal("old clients must see both server AI sources", x.Games)
+	}
+	var count int
+	if err = db.QueryRow("SELECT count(*) FROM match_stat_seats WHERE plugin_id='example' AND plugin_version='1.2.3'").Scan(&count); err != nil || count != 10 {
+		t.Fatal(count, err)
+	}
 	if os.Getenv("ARCANE_STAT_VOLUME") == "1" {
 		// Fixed two-seat benchmark. Only the temporary tables on this connection
 		// are populated; synthetic rows are never imported into a game database.

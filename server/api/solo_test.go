@@ -3,8 +3,8 @@ package api
 import (
 	"bytes"
 	"encoding/json"
-	"eraofarcane/bot"
 	"eraofarcane/game"
+	bot "eraofarcane/internal/bottest"
 	"net/http"
 	"testing"
 )
@@ -12,6 +12,7 @@ import (
 func TestSoloCreateReservesOneBotAndForbidsSeatImpersonation(t *testing.T) {
 	server, rm := setupTestServer(t)
 	defer server.Close()
+	bot.Install(t)
 	game.RegisterAllCardEffects()
 	response, err := http.Post(server.URL+"/api/solo/create", "application/json", bytes.NewBufferString(`{"profile":"royal-fire-aggro-v1"}`))
 	if err != nil {
@@ -47,6 +48,7 @@ func TestSoloCreateReservesOneBotAndForbidsSeatImpersonation(t *testing.T) {
 func TestSoloCreateSelectsThunderlightDeck(t *testing.T) {
 	server, rm := setupTestServer(t)
 	defer server.Close()
+	bot.Install(t)
 	response, err := http.Post(server.URL+"/api/solo/create", "application/json", bytes.NewBufferString(`{"profile":"royal-thunderlight-midrange-v1"}`))
 	if err != nil {
 		t.Fatal(err)
@@ -78,6 +80,7 @@ func TestSoloCreateSelectsThunderlightDeck(t *testing.T) {
 func TestSoloCreateValidatesMethodAndProfile(t *testing.T) {
 	server, rm := setupTestServer(t)
 	defer server.Close()
+	bot.Install(t)
 	response, err := http.Get(server.URL + "/api/solo/create")
 	if err != nil {
 		t.Fatal(err)

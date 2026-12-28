@@ -43,16 +43,9 @@ func TestAdventureProfiles(t *testing.T) {
 		if profile.Name != meta.Enemy || cards.PlayableCardDB[d.HeroID].Category != meta.Element {
 			t.Errorf("encounter %s disagrees with map", node)
 		}
-		for _, id := range []string{node, profile.ID} {
-			if _, err := LookupProfile(id); err == nil {
-				t.Errorf("adventure profile %q visible in lobby", id)
-			}
-			if _, err := NewForProfile(id); err == nil {
-				t.Errorf("duel controller accepted %q", id)
-			}
-		}
+
 	}
-	for _, node := range []string{"", "adventure-altar", "other", ProfileID} {
+	for _, node := range []string{"", "adventure-altar", "other", "royal-fire-aggro-v1"} {
 		if _, err := AdventureProfile(node); err == nil {
 			t.Errorf("accepted invalid encounter %q", node)
 		}
@@ -177,7 +170,7 @@ func TestRiverOpeningAndBreakthrough(t *testing.T) {
 }
 
 func TestRiverCurseReservesTerrorCost(t *testing.T) {
-	var d dawnPosition
+	var d combatPosition
 	d.You.Skills = []*card{{ID: "terror", Number: "3621105"}}
 	cost := map[string]int{"暗": 2}
 	d.options = map[string]game.DecisionCard{"terror": {CanCast: true, UseCost: cost}}
@@ -602,7 +595,7 @@ func playAdventure(t *testing.T, cfg game.AdventureConfig, seed int64, played ma
 			starter.learnOrder = []string{"3621006", "3621108", "3621105", "3621009", "3621014", "3621001", "3621004", "3621007", "3621109", "3621005"}
 		}
 	default:
-		starter, err = NewForProfile(DawnProfileID)
+		starter = New()
 	}
 	if err != nil {
 		t.Fatal(err)

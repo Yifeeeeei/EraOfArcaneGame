@@ -39,7 +39,7 @@ Serving:
   - `/api/cards`
   - `/api/deck/validate`
   - `/api/room/create`
-  - `/api/solo/create` (fixed-strategy AI practice; normal engine rules)
+  - `/api/bots` (available opponent metadata) and `/api/solo/create` (plugin practice)
   - `/api/tutorial/create` (private guided duel, optional `lesson_id` query parameter, defaults to the first lesson)
   - `/api/room/list`
   - `/api/room/info`
@@ -56,13 +56,14 @@ Serving:
 ## Important Files
 
 - `server/main.go`: process entrypoint. Loads compiled card definitions, sets playable card DB, registers behavior objects, serves routes on port 9090.
-- `server/bot/`: deterministic Royal Conflict fire-aggro and thunderlight-midrange policies with pinned official preconstructed decks. Profiles are registered in `profile.go`; thunderlight decisions live in `thunderlight*.go`. Both consume detached player-permitted observations; no LLM or AgentLab runtime dependency.
+- `server/bot/` is only for adventure encounters and recovery. Keep campaign content and tutorial controllers in this repository.
+- `server/plugin/` discovers HTTP services, pins an opponent per seat and validates replies. Read [plugin protocol](plugins/README.md). Ordinary AI strategies, decks and bot-match live in [EraOfArcanePlugins](https://github.com/Yifeeeeei/EraOfArcanePlugins) under ai-opponent. Do not embed or launch them from the game process. No plugins is a supported configuration. Preserve legacy opponent IDs and keep the list dynamic.
 - `server/game/decision_support.go`: pure decision queries and detached observations; never return the opponent's hidden zones or let queries spend resources.
 - `server/match/bot.go` and `server/api/solo.go`: reserved AI seat, normal action scheduling, disconnect pause and lifecycle cleanup.
 - `server/game/tutorial.go` and `tutorial_plan.go` validate lessons. The three base-set story chapters in `tutorial_fire.go` (fire-wind, fire-union, fire-night) stage mid-duel openings with equivalent summons and alternate ordering. Six Branches is tutorial-only. The independent `dawn-duel` practice in `tutorial_dawn.go` starts at mulligan with fixed draws and supports grouped consumes. Keep the legacy v1 scripts available for published desktops. `server/match/tutorial.go` schedules the scripted opponent and pauses when the learner disconnects. Tutorial rooms reject spectators, stay out of the public lobby and are not test rooms. Each lesson must reach victory through regular game actions. Run `tests/frontend_advanced_tutorial.cjs` for all four lessons, alternate actions, reloads and transitions. Use `--dawn-only` to verify independent access with no prior completion.
 - `data/card_keyword_glossary.json` and `server/internal/cardhelp/`: static printed-text help only. After changing card text or help definitions, run `go run ./cmd/generate-keyword-index` from `server/` to regenerate `web/assets/card-keyword-index.js`. Never use this offline display scanner to decide runtime effects. `web/js/card-keywords.js` renders the same separated help section in hover and full details; instance statuses do not change that glossary.
 - `tests/frontend_tutorial.cjs`: real lobby-to-victory lesson, opening/combat reload recovery, and matching keyword help in both inspection views. Uses the same Playwright environment as `frontend_solo.cjs` and writes screenshots/results under ignored `agent-data/frontend-tutorial/`.
-- `server/cmd/bot-match/`: local fixed-policy match diagnostics. Select opponents with `--profile-a` / `--profile-b` (`royal-fire-aggro-v1` or `royal-thunderlight-midrange-v1`). Write output under ignored `agent-data/bot-matches/`, record the tested commit with `--game-commit`, and fail on a stalled match. `tests/frontend_solo.cjs` covers both actual single-player opponents and the two-human Vue flow.
+- For `tests/frontend_solo.cjs` run the official service separately and use `go run . -plugins ../plugins/local.json` from server. Also test the tutorial and adventure without plugins. Use `docker compose -f compose.yaml -f compose.plugins.yaml up -d --build` for local Compose with the optional service.
 - `server/cards/definitions_gen.go`: generated Go definitions for all currently supported cards across both packs.
 - `server/cards/interfaces.go` and `server/cards/category_markers_gen.go`: card category interfaces and generated marker methods for hero/companion/skill/item subtypes.
 - `server/cards/loader.go`: declares `SupportedVersionNames` and loads compiled cards into `CardDB` / `BaseCardDB` / `PlayableCardDB`.

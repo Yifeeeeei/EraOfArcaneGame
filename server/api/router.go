@@ -8,6 +8,7 @@ import (
 	"eraofarcane/game"
 	"eraofarcane/match"
 	"eraofarcane/model"
+	"eraofarcane/plugin"
 	"fmt"
 	"io"
 	"math/rand"
@@ -35,6 +36,11 @@ func SetupRoutesWithOptions(mux *http.ServeMux, rm *match.RoomManager, opts Rout
 	mux.HandleFunc("/api/deck/validate", handleValidateDeck)
 	mux.HandleFunc("GET /api/room/options", handleRoomOptions)
 	mux.HandleFunc("/api/room/create", handleCreateRoom(rm, false))
+	mux.HandleFunc("GET /api/bots", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		json.NewEncoder(w).Encode(plugin.Profiles())
+	})
 	mux.HandleFunc("/api/solo/create", handleCreateSoloRoom(rm))
 	mux.HandleFunc("/api/tutorial/create", handleCreateTutorialRoom(rm))
 	mux.HandleFunc("POST /api/tutorial/leave", handleLeaveTutorialRoom(rm))
