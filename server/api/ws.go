@@ -28,14 +28,15 @@ import (
 var upgrader = websocket.Upgrader{EnableCompression: true}
 
 const (
-	wsJoinTimeout      = 10 * time.Second
-	wsJoinLimit        = 16 << 10
-	wsHandshakeTimeout = 5 * time.Second
-	wsWriteTimeout     = 20 * time.Second
-	wsPingInterval     = 30 * time.Second
-	wsPongTimeout      = 3 * wsPingInterval
-	wsReadLimit        = 1 << 20
-	wsCloseReplaced    = 4001
+	wsJoinTimeout            = 10 * time.Second
+	wsJoinLimit              = 16 << 10
+	wsHandshakeTimeout       = 5 * time.Second
+	wsWriteTimeout           = 20 * time.Second
+	wsPingInterval           = 30 * time.Second
+	wsPongTimeout            = 3 * wsPingInterval
+	wsReadLimit              = 1 << 20
+	wsCloseReplaced          = 4001
+	wsClosePluginUnavailable = 4002
 )
 
 // WSConnection represents a WebSocket connection for a player in a room
@@ -85,7 +86,10 @@ func (wsc *WSConnection) writeLoop(done <-chan match.ConnectionEnd) {
 	for {
 		select {
 		case reason := <-done:
-			if reason == match.ConnectionReplaced {
+			if reason == match.ConnectionPluginUnavailable {
+				wsc.recordFailure("plugin unavailable", nil)
+				_ = wsc.conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(wsClosePluginUnavailable, "plugin unavailable"), time.Now().Add(wsHandshakeTimeout))
+			} else if reason == match.ConnectionReplaced {
 				wsc.recordFailure("connection replaced", nil)
 				_ = wsc.conn.WriteControl(websocket.CloseMessage,
 					websocket.FormatCloseMessage(wsCloseReplaced, "connection replaced"), time.Now().Add(wsHandshakeTimeout))
@@ -401,7 +405,9 @@ func HandleWebSocket(rm *match.RoomManager) http.HandlerFunc {
 		var closeCode int
 		defer func() {
 			reason := wsc.disconnectReason()
-			if reason == "connection replaced" {
+			if reason == "plugin unavailable" {
+				closeCode = wsClosePluginUnavailable
+			} else if reason == "connection replaced" {
 				closeCode = wsCloseReplaced
 			}
 			room.LogPlayerEvent("transport_closed", slot, "", map[string]any{

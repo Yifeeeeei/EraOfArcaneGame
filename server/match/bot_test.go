@@ -2,12 +2,14 @@ package match
 
 import (
 	"context"
+	"encoding/json"
 	"eraofarcane/cards"
 	"eraofarcane/game"
 	bot "eraofarcane/internal/bottest"
 	"eraofarcane/model"
 	"eraofarcane/plugin"
 	"maps"
+	"net/http"
 	"testing"
 	"time"
 )
@@ -34,15 +36,9 @@ func checkBotSeatLearnCost(t *testing.T, profileID, number string, enhanced map[
 		game.SetCardDB(cards.PlayableCardDB)
 	}
 	game.RegisterAllCardEffects()
-	bot.Install(t)
-	profile, err := bot.LookupProfile(profileID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	deck, err := model.ParseDeckCode(profile.DeckCode)
-	if err != nil {
-		t.Fatal(err)
-	}
+	bot.Install(t, profileID)
+	_, deck := bot.Fixture(profileID)
+	var err error
 	for _, mode := range []game.MatchMode{game.ModeDuel, game.ModeTeams} {
 		t.Run(string(mode), func(t *testing.T) {
 			rm := NewRoomManager()
@@ -156,14 +152,101 @@ func TestFailedPluginInterruptsOnlyItsMatch(t *testing.T) {
 	r.matchID = "plugin-test"
 	r.IsStarted = true
 	ai := roomBot{ctx: context.Background(), slot: 1, remote: plugin.Profile{}.Session()}
+	r.seatMu.Lock()
+	defer r.seatMu.Unlock()
 	for range 4 {
-		r.pluginFailure(ai)
+		r.pluginFailureLocked(ai)
 	}
 	if rm.GetRoom(r.ID) == nil {
 		t.Fatal("transient errors must allow retries")
 	}
-	r.pluginFailure(ai)
+	r.pluginFailureLocked(ai)
 	if j.interrupted != "plugin-test" || rm.GetRoom(r.ID) != nil || rm.GetRoom(other.ID) != other {
 		t.Fatal("incorrect failure isolation")
+	}
+}
+
+func TestDiscardSupersededPluginResult(t *testing.T) {
+	if cards.CardDB == nil {
+		if err := cards.LoadCards(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	game.SetCardDB(cards.PlayableCardDB)
+	game.RegisterAllCardEffects()
+	for _, scenario := range []string{"disconnect", "reconnect", "disconnected_failure", "team_stale_failure"} {
+		t.Run(scenario, func(t *testing.T) {
+			team := scenario == "team_stale_failure"
+			rm := NewRoomManager()
+			r := rm.CreateRoom()
+			defer rm.RemoveRoom(r.ID)
+			e := game.NewEngineWithSeed("plugin", nil, 1)
+			d, _ := bot.Deck()
+			human := game.MatchSeat{Name: "human", Deck: d}
+			pilot := game.MatchSeat{Name: "pilot", Deck: d, IsBot: true}
+			var err error
+			if team {
+				r.Mode = game.ModeTeams
+				err = e.SetupTeamGame([4]game.MatchSeat{human, pilot, human, human}, 0)
+			} else {
+				err = e.SetupDuelGame([2]game.MatchSeat{human, pilot}, 0)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.Players[0] = &RoomPlayer{ID: "human", IsConnected: true, done: make(chan ConnectionEnd, 1)}
+			r.Players[1] = &RoomPlayer{ID: "pilot", IsConnected: true, IsBot: true}
+			r.Engine = e
+			r.IsStarted = true
+			called := make(chan struct{})
+			bot.InstallWithHandler(t, func(w http.ResponseWriter, req *http.Request) {
+				defer close(called)
+				var q struct{ Revision uint64 }
+				if err := json.NewDecoder(req.Body).Decode(&q); err != nil {
+					t.Error(err)
+					return
+				}
+				// Change the room while the HTTP decision is in flight.
+				if team {
+					r.seatMu.Lock()
+					err := e.HandleAction(0, game.ActionMessage{Action: "mulligan", Data: map[string]any{"keep": true}})
+					r.seatMu.Unlock()
+					if err != nil {
+						t.Error(err)
+					}
+				} else {
+					r.DisconnectPlayer("human")
+					if scenario == "reconnect" {
+						if _, err := r.JoinRoom("human", "human", d, nil); err != nil {
+							t.Error(err)
+						}
+					}
+				}
+				if team || scenario == "disconnected_failure" {
+					w.WriteHeader(503)
+					return
+				}
+				json.NewEncoder(w).Encode(map[string]any{"revision": q.Revision, "version": "1.0.0", "action": map[string]any{"action": "mulligan", "data": map[string]bool{"keep": true}}})
+			})
+			p, err := plugin.Lookup(bot.ProfileID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ai := roomBot{slot: 1, id: "pilot", ctx: t.Context(), remote: p.Session()}
+			for range 4 {
+				ai.remote.Failed()
+			}
+			if r.playBotAction(e, ai) {
+				t.Fatal("applied outdated action")
+			}
+			select {
+			case <-called:
+			case <-time.After(3 * time.Second):
+				t.Fatal("missing plugin request")
+			}
+			if rm.GetRoom(r.ID) != r || e.State.MulliganDone[1] {
+				t.Fatal("superseded result changed match")
+			}
+		})
 	}
 }

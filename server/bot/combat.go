@@ -49,7 +49,7 @@ func eachDefense(sources []defenseSource, visit func(*card, []string, map[string
 			if elem := main.c.OnlyBoostElement; elem != "" && (!c.c.DefenseOnly || c.c.Category != elem) {
 				continue
 			}
-			if i != j && c.boost {
+			if main.c.CanBeBoosted && i != j && c.boost {
 				boosts = append(boosts, c)
 			}
 		}
@@ -122,7 +122,7 @@ func castAction(c *card, target game.DecisionTarget, owner *int, boosts []string
 func (d combatPosition) attackBudget(c *card, target game.DecisionTarget, powerGain int, reserved map[string]int) (map[string]int, []string, bool) {
 	var candidates []*card
 	for _, a := range d.You.spells() {
-		if a != nil && a != c && (a.Number != dawnSpell || c.Number == dawnSpell) && d.options[a.ID].CanAttackBoost {
+		if c.CanBeBoosted && a != nil && a != c && (a.Number != dawnSpell || c.Number == dawnSpell) && d.options[a.ID].CanAttackBoost {
 			candidates = append(candidates, a)
 		}
 	}

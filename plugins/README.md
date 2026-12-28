@@ -26,7 +26,7 @@ go run . -plugins ../plugins/local.json
 - 配置文件读不到、JSON 损坏或服务 ID 重复时，保留上一份目录。显式写入 `{"plugins":[]}` 禁用全部。健康检查不通过的服务不再接受新席位。无效牌组只跳过该对手。只对接当前 ARCANE_BALANCE_VERSION（默认 1.0）和兼容的协议版本。
 - 客户端从 GET /api/bots 获取可用列表。云端需登录或使用游客。客户端不会得到插件地址、令牌、决策记忆或牌组代码。第三方对手 ID 为 服务ID/对手ID。official-ai 由管理员保留，沿用历史 ID。只由主进程决定哪些对手享有强化。
 - 每个 AI 席位在入座时固定服务地址、版本和卡组。升级时给新实例分配新地址，更改配置并保持旧实例运行到旧局全部结束。主进程不会代为启动或停止服务。原地覆盖会导致旧版本校验失败。
-- 决策失败会重试，每个请求限时 2 秒，响应不超过 512 KiB。连续五次失败时回收对应房间，云端标记 interrupted，不授予胜利。旧席位不会静默更换策略。普通对局计时和断线规则仍然有效。
+- 决策失败会重试，每个请求限时 2 秒，响应不超过 512 KiB。仅统计当前对局版本的失败。单人练习在等待决策期间断线或重连，主机会丢弃旧连接的决策和错误。连续五次有效失败时回收对应房间，云端标记 interrupted，不授予胜利。客户端收到 WebSocket 关闭码 4002 后提示 AI 服务不可用并停止重连。旧席位不会静默更换策略。普通对局计时和断线规则仍然有效。
 
 ## 编写服务
 
@@ -39,7 +39,7 @@ go run . -plugins ../plugins/local.json
 | GET | /v1/ai/opponents | 对手列表，带完整合法 deck_code |
 | POST | /v1/ai/decide | 当前版本、对应 revision 和一个引擎操作 |
 
-主机根据该席位可见的 [DecisionObservation](../server/game/decision_support.go) 发起请求。state.you.player_id 是座位序号，cards 以实例 ID 索引，含目标和费用等决策提示。不会提供游戏房号、玩家名、账号、随机种子或对手隐藏区域。插件只能建议 [普通对局操作](../docs/agent-player-protocol.md)，不能调用房间管理命令。最终由引擎验证和执行。忽略新增的未知 JSON 字段。
+主机根据该席位可见的 [DecisionObservation](../server/game/decision_support.go) 发起请求。state.you.player_id 是座位序号，cards 以实例 ID 索引，含目标和费用等决策提示。不会提供游戏房号、玩家名、账号、随机种子或对手隐藏区域。选择玩家和区域时，候选项不提供 name，请使用 instance_id、player_id、target_owner 和位置字段。插件只能建议 [普通对局操作](../docs/agent-player-protocol.md)，不能调用房间管理命令。最终由引擎验证和执行。忽略新增的未知 JSON 字段。
 
 服务端不必保存对局状态。可返回最多 64 KiB 的 memory，主机按席位独立保管。下次决策会带回上一份 memory 和上次被拒的操作 rejected，成功后 rejected 为空。版本或 revision 不符时丢弃响应。对局取消时请求可能中断。不要用 revision 作为跨对局唯一标识，也不要依赖一次请求恰好执行一次。
 

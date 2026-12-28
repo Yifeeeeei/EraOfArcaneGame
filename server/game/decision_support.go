@@ -10,6 +10,7 @@ import (
 // DecisionObservation is a detached, player-permitted snapshot. Controllers
 // receive neither engine pointers nor the other player's hidden zones.
 type DecisionObservation struct {
+	Revision             uint64                      `json:"-"` // Host-only guard for delayed decisions, including HTTP errors.
 	State                json.RawMessage             `json:"state"`
 	Cards                map[string]DecisionCard     `json:"cards"`
 	IncomingBurn         int                         `json:"incoming_burn,omitempty"`
@@ -289,6 +290,7 @@ func (e *Engine) ObserveDecision(player int) (DecisionObservation, error) {
 	}
 	var detached DecisionObservation
 	err = json.Unmarshal(encoded, &detached)
+	detached.Revision = e.revision
 	return detached, err
 }
 

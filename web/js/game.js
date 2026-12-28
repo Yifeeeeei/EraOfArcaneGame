@@ -4535,13 +4535,16 @@
                     connected.value = false;
                     stopConsumeAll('连接已断开 · 一键消耗已停止');
                     connectionStatus.value = code === 4001 ? '此席位已在其他页面连接' : '连接断开';
-                    if (!retry && !error.value && code !== 4001) error.value = '请检查网络后重试。';
+                    if (code === 4002) {
+                        connectionStatus.value = '对局已中断';
+                        error.value = 'AI 服务不可用，对局已中断，不计胜负。请返回大厅。';
+                    } else if (!retry && !error.value && code !== 4001) error.value = '请检查网络后重试。';
                     session.disconnect();
                     resetDefenseDraft();
                     actionBusy.value = false;
                     actionDraft.value = null;
                     contextMenu.value.show = false;
-                    decisionError.value = '连接已断开，重连后请确认上一步是否生效。';
+                    decisionError.value = code === 4002 ? error.value : '连接已断开，重连后请确认上一步是否生效。';
                 },
             });
 

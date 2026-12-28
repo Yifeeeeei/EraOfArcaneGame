@@ -200,6 +200,17 @@ func (r *Room) playBotAction(engine *game.Engine, ai roomBot) bool {
 			return false
 		}
 	}
+	var connection <-chan ConnectionEnd
+	if ai.remote != nil && r.Mode == game.ModeDuel {
+		r.mu.Lock()
+		if human := r.Players[0]; human != nil && human.IsConnected {
+			connection = human.done
+		}
+		r.mu.Unlock()
+		if connection == nil {
+			return false
+		}
+	}
 	var decision bot.Decision
 	if a != nil && a.retry != nil {
 		decision = *a.retry
@@ -212,10 +223,19 @@ func (r *Room) playBotAction(engine *game.Engine, ai roomBot) bool {
 		var act bool
 		if ai.remote != nil {
 			decision.Action, act, err = ai.remote.Decide(ai.ctx, observation)
+			if err == nil && !act {
+				return false
+			}
+			// Serialize both outcomes with human actions, reconnects and the clock.
+			// Never hold seatMu across the provider request.
+			r.seatMu.Lock()
+			if !r.currentBotDecision(engine, ai, observation.Revision, connection) {
+				r.seatMu.Unlock()
+				return false
+			}
 			if err != nil {
-				if ai.ctx.Err() == nil {
-					r.pluginFailure(ai)
-				}
+				r.pluginFailureLocked(ai)
+				r.seatMu.Unlock()
 				return false
 			}
 			decision.Reason = "插件决策"
@@ -230,15 +250,6 @@ func (r *Room) playBotAction(engine *game.Engine, ai roomBot) bool {
 			return false
 		}
 	}
-	// Teams share an action clock. Serialize only the actual command with
-	// human actions and timeout callbacks, not bot deliberation.
-	if ai.remote != nil {
-		r.seatMu.Lock()
-		if ai.ctx.Err() != nil || engine.ClockState().Revision != *decision.Action.ExpectedRevision {
-			r.seatMu.Unlock()
-			return false
-		}
-	}
 	if r.Mode == game.ModeDuel && decision.Action.Action == "surrender" {
 		r.mu.Lock()
 		r.botError = decision.Reason
@@ -247,9 +258,6 @@ func (r *Room) playBotAction(engine *game.Engine, ai roomBot) bool {
 	r.LogRoomEvent("bot_decision", map[string]any{"seat": ai.slot, "profile": ai.profile, "reason": decision.Reason})
 	r.LogClientAction(ai.slot, ai.id, decision.Action)
 	_, executed, err := r.playSeatAction(engine, ai.slot, decision.Action)
-	if ai.remote != nil {
-		r.seatMu.Unlock()
-	}
 	if a != nil && err == errBattleWrite {
 		// A storage outage is not a rejected move. Don't exhaust the bot's
 		// choices (or let it concede) while trying to persist this decision.
@@ -271,8 +279,9 @@ func (r *Room) playBotAction(engine *game.Engine, ai roomBot) bool {
 	if ai.remote != nil {
 		ai.remote.Feedback(decision.Action, err == nil)
 		if err != nil {
-			r.pluginFailure(ai)
+			r.pluginFailureLocked(ai)
 		}
+		r.seatMu.Unlock()
 	} else if err != nil {
 		ai.policy.Reject(decision)
 		r.LogActionError(ai.slot, ai.id, decision.Action, err)
@@ -285,16 +294,29 @@ func (r *Room) playBotAction(engine *game.Engine, ai roomBot) bool {
 	return true
 }
 
-// A broken provider must not award a win or stall the scheduler indefinitely.
-func (r *Room) pluginFailure(ai roomBot) {
+// The original connection must still own the solo seat, even after a quick reconnect.
+func (r *Room) currentBotDecision(engine *game.Engine, ai roomBot, revision uint64, connection <-chan ConnectionEnd) bool {
+	if ai.ctx.Err() != nil || engine.ClockState().Revision != revision {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	player := r.Players[ai.slot]
+	if r.closed || r.isFinished || r.Engine != engine || player == nil || !player.IsBot || player.ID != ai.id {
+		return false
+	}
+	human := r.Players[0]
+	return r.Mode != game.ModeDuel || human != nil && human.IsConnected && human.done == connection
+}
+
+// Caller holds seatMu and has checked the observation is still current.
+func (r *Room) pluginFailureLocked(ai roomBot) {
 	if !ai.remote.Failed() {
 		return
 	}
-	r.seatMu.Lock()
-	defer r.seatMu.Unlock()
 	if ai.ctx.Err() != nil {
 		return
 	}
 	r.LogRoomEvent("plugin_unavailable", map[string]any{"seat": ai.slot, "profile": ai.profile})
-	r.manager.removeRoom(r)
+	r.manager.removeRoomWithReason(r, ConnectionPluginUnavailable)
 }

@@ -194,7 +194,7 @@ func TestWebSocketDuelReadinessAndGameFlow(t *testing.T) {
 func TestWebSocketTeamLobbyManagesBotSeatsAndStartsMixedMatch(t *testing.T) {
 	server, rm := setupTestServer(t)
 	defer server.Close()
-	bot.Install(t)
+	bot.Install(t, bot.DawnProfileID, bot.ThunderlightProfileID)
 	room := rm.CreateTeamRoom(false)
 	defer rm.RemoveRoom(room.ID)
 	human := connectWS(t, server, room.ID, "human", "Human")
@@ -355,5 +355,28 @@ func TestDeckValidationRejectsNonBaseCards(t *testing.T) {
 
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("expected non-base deck to be rejected, got status %d", resp.StatusCode)
+	}
+}
+
+func TestUnavailablePluginClosesSocketWithReason(t *testing.T) {
+	srv, rm := setupTestServer(t)
+	defer srv.Close()
+	game.RegisterAllCardEffects()
+	bot.InstallWithHandler(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(503) })
+	r, err := rm.CreateSoloRoom()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rm.RemoveRoom(r.ID)
+	ws := connectWS(t, srv, r.ID, "human", "human")
+	defer ws.Close()
+	ws.SetReadDeadline(time.Now().Add(10 * time.Second))
+	for {
+		if _, _, err := ws.ReadMessage(); err != nil {
+			if !websocket.IsCloseError(err, wsClosePluginUnavailable) {
+				t.Fatalf("unexpected close: %v", err)
+			}
+			return
+		}
 	}
 }

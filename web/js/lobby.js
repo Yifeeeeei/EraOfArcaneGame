@@ -81,7 +81,7 @@
         try {
           const profiles = await arcaneBotProfiles();
           soloOpponents.value = profiles;
-          if (!profiles.some(p => p.id === selectedSoloId.value)) selectedSoloId.value = profiles[0]?.id || "";
+          if (!selectedSoloId.value) selectedSoloId.value = profiles[0]?.id || "";
           botStatus.value = profiles.length ? "" : "服务器暂未启用可用的 AI 对手。";
         } catch {
           botStatus.value = "无法读取 AI 对手，稍后自动重试。";
@@ -275,7 +275,8 @@
         error.value = "";
         busy.value = true;
         try {
-          if (solo && !selectedSoloOpponent.value) {
+          const opponentID = solo && selectedSoloOpponent.value?.id;
+          if (solo && !opponentID) {
             error.value = "请选择 AI 对手";
             return;
           }
@@ -285,10 +286,14 @@
             return;
           }
           if (!(await validate(solo ? "" : version.value))) return;
+          if (solo && selectedSoloOpponent.value?.id !== opponentID) {
+            error.value = "所选 AI 已不可用，请重新选择对手。";
+            return;
+          }
           const room = await UI.request(solo ? "/api/solo/create" : "/api/room/create", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(solo ? { profile: selectedSoloOpponent.value.id } : {
+            body: JSON.stringify(solo ? { profile: opponentID } : {
               mode: roomMode.value, room_id: customRoom.value, version: version.value,
               turn_seconds: turnSeconds.value, disconnect_seconds: disconnectSeconds.value,
             }),

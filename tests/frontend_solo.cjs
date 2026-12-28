@@ -592,10 +592,47 @@ async function scrollTapBatch(browser) {
   }
 }
 
+async function removedOpponent(browser) {
+  const page = await browser.newPage();
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  try {
+    let creating = false, requests = 0;
+    const selected = 'royal-thunderlight-midrange-v1';
+    await page.addInitScript(code => {
+      localStorage.setItem('eraofarcane.decks.v1', JSON.stringify({version:1, selectedId:'test', decks:[{id:'test', name:'测试', code}]}));
+      localStorage.setItem('playerName', '测试');
+    }, deck);
+    await page.route('**/api/bots', async route => {
+      const response = await route.fetch();
+      const profiles = await response.json();
+      await route.fulfill({ json: creating ? profiles.filter(p => p.id !== selected) : profiles });
+    });
+    await page.route('**/api/deck/validate', async route => {
+      creating = true;
+      await pending;
+      await route.continue();
+    });
+    await page.route('**/api/solo/create', route => { requests++; return route.abort(); });
+    await page.goto(base, {waitUntil:'domcontentloaded'});
+    await page.locator('[data-solo-open]').click();
+    await page.locator('#player-name').fill('测试');
+    await page.locator('#solo-opponent').selectOption(selected);
+    await page.locator('[data-solo-start]').click();
+    await page.waitForFunction(() => document.querySelector('#solo-opponent option:checked')?.disabled);
+    release();
+    await page.getByText('所选 AI 已不可用，请重新选择对手。', {exact:true}).waitFor();
+    assert(requests === 0, 'created a room with a different opponent');
+    assert(await page.locator('[data-solo-start]').isDisabled(), 'unavailable AI still selectable');
+    console.log('PASS removed opponent during deck validation');
+  } finally { release(); await page.close(); }
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.ARCANE_CHROME ? { executablePath: process.env.ARCANE_CHROME } : {}) });
   try {
     const rooms = [];
+    await removedOpponent(browser);
     for (const profile of Object.keys(soloProfiles)) rooms.push(await solo(browser, profile));
     rooms.push(await multiplayer(browser), await scrolls(browser), await scrollTapBatch(browser));
     assert(errors.length === 0, errors.join('\n'));

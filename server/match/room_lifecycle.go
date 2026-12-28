@@ -84,6 +84,7 @@ type ConnectionEnd uint8
 const (
 	ConnectionClosed ConnectionEnd = iota
 	ConnectionReplaced
+	ConnectionPluginUnavailable
 )
 
 func endConnection(done *chan ConnectionEnd) {
@@ -93,10 +94,13 @@ func endConnection(done *chan ConnectionEnd) {
 	}
 }
 
-func replaceConnection(done *chan ConnectionEnd) {
+func replaceConnection(done *chan ConnectionEnd) { finishConnection(done, ConnectionReplaced) }
+func finishConnection(done *chan ConnectionEnd, reason ConnectionEnd) {
 	if *done != nil {
 		// One buffered notification keeps network writes out of the room lock.
-		*done <- ConnectionReplaced
+		if reason != ConnectionClosed {
+			*done <- reason
+		}
 		endConnection(done)
 	}
 }

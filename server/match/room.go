@@ -293,6 +293,9 @@ func (rm *RoomManager) RemoveRoom(id string) {
 }
 
 func (rm *RoomManager) removeRoom(room *Room) {
+	rm.removeRoomWithReason(room, ConnectionClosed)
+}
+func (rm *RoomManager) removeRoomWithReason(room *Room, reason ConnectionEnd) {
 	rm.mu.Lock()
 	if rm.rooms[room.ID] != room {
 		rm.mu.Unlock()
@@ -304,7 +307,7 @@ func (rm *RoomManager) removeRoom(room *Room) {
 	room.updateIdleTimerLocked()
 	for _, player := range room.Players {
 		if player != nil {
-			endConnection(&player.done)
+			finishConnection(&player.done, reason)
 		}
 	}
 	// A disconnected team can lose to a timer. In that case removal runs
@@ -313,7 +316,7 @@ func (rm *RoomManager) removeRoom(room *Room) {
 	if !room.isFinished || room.journal != nil {
 		for _, spectator := range room.Spectators {
 			if spectator != nil {
-				endConnection(&spectator.done)
+				finishConnection(&spectator.done, reason)
 			}
 		}
 	}
@@ -543,7 +546,7 @@ func (r *Room) DisconnectPlayer(playerID string) {
 }
 
 func (r *Room) disconnectPlayer(playerID string, connection *RoomPlayer) {
-	if r.IsAdventure() {
+	if r.Mode == game.ModeDuel || r.IsAdventure() {
 		r.seatMu.Lock()
 		defer r.seatMu.Unlock()
 	}

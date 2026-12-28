@@ -67,7 +67,7 @@ func TestDiscoveryAndPinnedSeat(t *testing.T) {
 		t.Fatal("disabled opponent still registered")
 	}
 	session := p.Session()
-	obs := game.DecisionObservation{State: json.RawMessage(`{"game_id":"private","revision":3,"phase":"main","decision_player":0,"you":{"player_id":0,"player_name":"private"},"opponent":{"player_id":1,"player_name":"private"}}`)}
+	obs := game.DecisionObservation{State: json.RawMessage(`{"game_id":"private","pending_action":{"candidates":[{"zone":"player","name":"private","player_id":1},{"zone":"area","name":"private · square","target_owner":1}]},"revision":3,"phase":"main","decision_player":0,"you":{"player_id":0,"player_name":"private"},"opponent":{"player_id":1,"player_name":"private"}}`)}
 	action, act, err := session.Decide(ctx, obs)
 	if err != nil || !act || action.Action != "end_turn" || action.RequestID != "" || action.ExpectedRevision == nil || *action.ExpectedRevision != 3 {
 		t.Fatal("old seat failed", err)

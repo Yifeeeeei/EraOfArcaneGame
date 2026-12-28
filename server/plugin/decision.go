@@ -32,6 +32,11 @@ func redact(v any) {
 	case map[string]any:
 		delete(x, "game_id")
 		delete(x, "player_name")
+		// Selection labels can embed nicknames. IDs, owners and positions
+		// carry the same decision information without display text.
+		if x["zone"] == "player" || x["zone"] == "area" {
+			delete(x, "name")
+		}
 		for _, child := range x {
 			redact(child)
 		}

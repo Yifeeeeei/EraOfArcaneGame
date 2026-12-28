@@ -19,6 +19,7 @@ type card struct {
 	Temporary         bool           `json:"-"`
 	CanDefend         bool           `json:"can_defend"`
 	DefenseOnly       bool           `json:"is_defense_only"`
+	CanBeBoosted      bool           `json:"can_be_boosted"`
 	OnlyBoostElement  string         `json:"defense_only_boost_element"`
 	DefenseCost       map[string]int `json:"action_base_defense_cost"`
 	CanDefenseBoost   bool           `json:"can_defense_boost"`

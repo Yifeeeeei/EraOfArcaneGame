@@ -4,20 +4,24 @@ package bottest
 import (
 	"context"
 	"encoding/json"
-	"eraofarcane/model"
+
 	"eraofarcane/plugin"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 )
 
-func Install(t *testing.T) {
+func Install(t *testing.T, ids ...string) {
+	t.Helper()
+	InstallWithHandler(t, nil, ids...)
+}
+
+func InstallWithHandler(t *testing.T, decide http.HandlerFunc, ids ...string) {
 	t.Helper()
 	var rows []map[string]string
-	for _, id := range []string{ProfileID, ThunderlightProfileID, DawnProfileID, DreamWaterProfileID, CorrosionProfileID, RedMoonProfileID} {
-		p, _ := LookupProfile(id)
-		d, _ := model.ParseDeckCode(p.DeckCode)
-		rows = append(rows, map[string]string{"id": id, "name": p.Name, "heroNumber": d.HeroID, "deck_code": p.DeckCode})
+	for _, id := range append([]string{ProfileID}, ids...) {
+		name, d := Fixture(id)
+		rows = append(rows, map[string]string{"id": id, "name": name, "heroNumber": d.HeroID, "deck_code": d.ToDeckCode()})
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -28,6 +32,10 @@ func Install(t *testing.T) {
 		case "/v1/ai/opponents":
 			json.NewEncoder(w).Encode(rows)
 		case "/v1/ai/decide":
+			if decide != nil {
+				decide(w, r)
+				return
+			}
 			var q struct{ Revision uint64 }
 			json.NewDecoder(r.Body).Decode(&q)
 			json.NewEncoder(w).Encode(map[string]any{"revision": q.Revision, "version": "1.0.0", "action": map[string]any{"action": "mulligan", "data": map[string]bool{"keep": true}}})
@@ -36,7 +44,7 @@ func Install(t *testing.T) {
 		}
 	}))
 	t.Cleanup(func() { plugin.Reload(context.Background(), plugin.Config{}, "1.0"); srv.Close() })
-	if err := plugin.Reload(t.Context(), plugin.Config{Plugins: []plugin.Service{{ID: "official-ai", Endpoint: srv.URL}}}, "1.0"); err != nil || len(plugin.Profiles()) != 6 {
+	if err := plugin.Reload(t.Context(), plugin.Config{Plugins: []plugin.Service{{ID: "official-ai", Endpoint: srv.URL}}}, "1.0"); err != nil || len(plugin.Profiles()) != len(rows) {
 		t.Fatalf("test catalog: %v, %d", err, len(plugin.Profiles()))
 	}
 }
