@@ -369,6 +369,7 @@ Read [docs/cloud-deployment.md](docs/cloud-deployment.md) for the current AWS to
 ## Git Hygiene
 
 - This project is changing quickly. Before investigating a bug or starting new implementation work, sync with the latest `main` when possible; the issue may already be fixed. If the worktree is dirty, inspect the changes first and do not overwrite user work.
+- Reuse the long-lived `dev` branch for local playtests, bug fixes and routine improvements. Before and after each round of fixes or testing, fetch `origin/main` and `origin/dev` and integrate any new upstream commits into `dev`. Preserve unpublished work, rerun affected tests after merging, and keep the branch after a PR. Leave synchronization to these work sessions.
 - Keep commits small and descriptive.
 - Keep open rulings, review sheets, and other files the author works with in Git-ignored `docs/project/`. Link current items from `docs/project/README.md` and keep past reviews in `docs/project/历史记录/`. Leave scripts, test outputs, and agent working files in `agent-data/`. Publish only confirmed rules.
 - Do not commit generated binaries.

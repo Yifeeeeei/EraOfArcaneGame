@@ -6,11 +6,33 @@
   function hasSeatData(seat) {
     return seat?.resume === true || (typeof seat?.deck_code === "string" && !!seat.deck_code);
   }
+  // A lesson's private seat belongs to the current tab only, never to the
+  // lobby. This also hides seats saved before tutorials were excluded.
+  function isTutorialSeat(id) {
+    return typeof id === "string" && id.startsWith("learner_");
+  }
+  function accountMatches(username, matches) {
+    // The account endpoint lists recent matches newest first. An older
+    // interruption says nothing about a newer active or finished game.
+    const rows = matches.filter(m => !isTutorialSeat(m.player_id));
+    const active = rows.filter(m => m.status === "active");
+    const latest = rows[0];
+    if (active.length || latest?.status !== "interrupted" || !latest.match_id) return {active};
+    const key = "eraofarcane.interrupted." + username;
+    try {
+      if (root.localStorage.getItem(key) === latest.match_id) return {active};
+      root.localStorage.setItem(key, latest.match_id);
+    } catch {
+      // A history notice is optional. Do not repeat it on every visit.
+      return {active};
+    }
+    return {active, interrupted: latest.room};
+  }
   function list() {
     try {
       const rows = JSON.parse(root.localStorage.getItem(KEY) || "[]");
       return Array.isArray(rows) ? rows.filter(r => r && /^\d{4}$/.test(r.room) &&
-        typeof r.player_id === "string" && r.player_id && hasSeatData(r) &&
+        typeof r.player_id === "string" && r.player_id && !isTutorialSeat(r.player_id) && hasSeatData(r) &&
         Number.isFinite(r.saved_at) && Date.now() - r.saved_at < TTL) : [];
     } catch { return []; }
   }
@@ -19,7 +41,7 @@
     catch { return false; }
   }
   function save(seat) {
-    if (!seat?.room || !seat.player_id || !hasSeatData(seat)) return false;
+    if (!seat?.room || !seat.player_id || isTutorialSeat(seat.player_id) || !hasSeatData(seat)) return false;
     return write([{room:seat.room, player_id:seat.player_id, player_name:seat.player_name || "玩家",
       ...(seat.deck_code ? {deck_code:seat.deck_code} : {resume:true}), saved_at:Date.now()},
       ...list().filter(r => r.room !== seat.room || r.player_id !== seat.player_id)]);
@@ -137,5 +159,5 @@
     socket.addEventListener("open", () => socket.send(JSON.stringify(join)), {once: true});
     return socket;
   }
-  root.ArcaneMatchSessions = {KEY, list, save, remove, url, newPlayerID, readEntry, markStarted, openSocket};
+  root.ArcaneMatchSessions = {KEY, list, save, remove, url, newPlayerID, readEntry, markStarted, openSocket, accountMatches};
 })(typeof window === "undefined" ? globalThis : window);

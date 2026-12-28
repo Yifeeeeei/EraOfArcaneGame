@@ -305,8 +305,10 @@ func (c *Cloud) Handler(rm *match.RoomManager, dir string) http.Handler {
 }
 
 func (c *Cloud) me(w http.ResponseWriter, r *http.Request) {
+	// Hide historical tutorial rows before applying the history limit. They
+	// used the duel mode and could be marked interrupted by a server restart.
 	rows, err := c.db.QueryContext(r.Context(), `SELECT m.room,s.player_id,s.name,m.status,m.id FROM matches m JOIN seats s ON m.id=s.match_id
- WHERE s.username=$1 ORDER BY m.started DESC LIMIT 20`, identity(r))
+ WHERE s.username=$1 AND NOT starts_with(s.player_id,$2) ORDER BY m.started DESC LIMIT 20`, identity(r), match.TutorialPlayerPrefix)
 	if err != nil {
 		jsonError(w, "读取对局失败", 503)
 		return

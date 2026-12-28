@@ -3,6 +3,7 @@
 // go run ./cmd/sync-preconstructed-decks -revision <ArcaneDecks commit>
 // An existing checkout can be read with -source ../../ArcaneDecks/index.json.
 // Use -override <recipe ID>=<deck file> for local edits awaiting publication.
+// Edit stars and guide alongside the deck code in ArcaneDecks/decks/.
 package main
 
 import (
@@ -24,12 +25,18 @@ import (
 
 const repository = "https://github.com/Yifeeeeei/ArcaneDecks"
 
+type playGuide struct {
+	Stars int    `json:"stars,omitempty"`
+	Guide string `json:"guide,omitempty"`
+}
+
 type recipe struct {
 	ID       string   `json:"id"`
 	Name     string   `json:"name"`
 	Version  []string `json:"version"`
 	DeckCode string   `json:"deckCode"`
 	Reason   string   `json:"reason,omitempty"`
+	playGuide
 }
 
 type catalog struct {
@@ -74,7 +81,14 @@ func selectRecipes(raw []byte, revision string, overrides map[string]recipe) (ca
 				return catalog{}, fmt.Errorf("local override does not match the indexed recipe: %q", r.ID)
 			}
 			r.DeckCode = local.DeckCode
+			// Older code-only overrides keep the published rating and tip.
+			if local.playGuide != (playGuide{}) {
+				r.playGuide = local.playGuide
+			}
 			result.LocalOverrides = append(result.LocalOverrides, r.ID)
+		}
+		if r.playGuide != (playGuide{}) && !r.playGuide.valid() {
+			return catalog{}, fmt.Errorf("%s: expected stars from 1 to 5 and a non-empty guide", r.ID)
 		}
 		deck, err := model.ParseDeckCode(r.DeckCode)
 		if err == nil {
@@ -158,6 +172,11 @@ func run() error {
 		return err
 	}
 	fmt.Printf("Imported %d legal recipes; %d need upstream corrections.\n", len(result.Decks), len(result.Unavailable))
+	for _, r := range result.Decks {
+		if !r.playGuide.valid() {
+			fmt.Printf("  Missing stars and guide in ArcaneDecks/decks/%s.json\n", r.ID)
+		}
+	}
 	if len(result.LocalOverrides) > 0 {
 		fmt.Printf("Local overrides: %s\n", strings.Join(result.LocalOverrides, ", "))
 	}
@@ -165,6 +184,10 @@ func run() error {
 		fmt.Printf("  %s: %s\n", r.ID, r.Reason)
 	}
 	return nil
+}
+
+func (g playGuide) valid() bool {
+	return g.Stars >= 1 && g.Stars <= 5 && strings.TrimSpace(g.Guide) != ""
 }
 
 func main() {

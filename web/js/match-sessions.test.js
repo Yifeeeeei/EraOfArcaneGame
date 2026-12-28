@@ -22,7 +22,7 @@ function browser(blocked = false) {
     WebSocket: Socket, location: {protocol: "https:", host: "game.example"},
   };
   vm.runInNewContext(readFileSync(require.resolve("./match-sessions.js"), "utf8"), {window, URLSearchParams});
-  return {...window.ArcaneMatchSessions, history};
+  return {...window.ArcaneMatchSessions, history, storage};
 }
 
 function joinFrame(tab, params) {
@@ -30,6 +30,39 @@ function joinFrame(tab, params) {
   socket.dispatchEvent(new Event("open"));
   return socket.payload;
 }
+
+test("lessons can refresh in the current tab without becoming resumable in the lobby", () => {
+  const tab = browser();
+  const lesson = {room:"1432",player_id:"learner_" + "a".repeat(32),deck_code:"lesson",saved_at:Date.now()};
+  const duel = {room:"1432",player_id:"p_normal",deck_code:"duel",saved_at:Date.now()};
+  tab.storage.setItem(tab.KEY, JSON.stringify([lesson,duel]));
+  assert.equal(tab.save(lesson), false);
+  assert.deepEqual(Array.from(tab.list(), s => s.player_id), [duel.player_id]);
+  const url = new URL(tab.url(lesson), "http://localhost");
+  tab.markStarted(tab.readEntry(url));
+  assert.equal(joinFrame(tab, tab.readEntry(url)).resume, true);
+  tab.remove(lesson.room, lesson.player_id);
+  assert.equal(tab.readEntry(url).has("player_id"), false);
+  assert.equal(tab.list()[0].player_id, duel.player_id);
+});
+
+test("cloud lobby only announces the latest interruption once per account and match", () => {
+  const tab = browser();
+  const stopped = {room:"2558",match_id:"first",status:"interrupted",player_id:"user:one"};
+  const active = {room:"1432",match_id:"current",status:"active",player_id:"user:one"};
+  const lesson = {...active,player_id:"learner_" + "b".repeat(32)};
+  const lobby = rows => tab.accountMatches("one", rows);
+  assert.deepEqual(lobby([lesson,active,stopped]).active, [active]);
+  assert.equal(lobby([active,stopped]).interrupted, undefined);
+  assert.equal(lobby([{...active,status:"finished"},stopped]).interrupted, undefined);
+  assert.equal(lobby([{...lesson,status:"interrupted"}]).interrupted, undefined);
+  assert.equal(lobby([stopped]).interrupted, stopped.room);
+  assert.equal(lobby([stopped]).interrupted, undefined);
+  assert.equal(tab.accountMatches("two", [stopped]).interrupted, stopped.room);
+  assert.equal(lobby([{...stopped,match_id:"new"}]).interrupted, stopped.room);
+  assert.deepEqual(browser(true).accountMatches("one", [active,stopped]).active, [active]);
+  assert.equal(browser(true).accountMatches("one", [stopped]).interrupted, undefined);
+});
 
 test("returning from the lobby only requests the saved seat, even after reload", () => {
   for (const blocked of [false, true]) {

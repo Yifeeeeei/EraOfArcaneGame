@@ -1,6 +1,7 @@
 package match
 
 import (
+	cryptorand "crypto/rand"
 	"encoding/json"
 	"eraofarcane/bot"
 	"eraofarcane/cards"
@@ -67,18 +68,19 @@ type Room struct {
 
 // PlayerSeat identifies a particular connection to a player slot.
 type PlayerSeat struct {
-	AgentProfile      string // Own connection only. Not part of public RoomInfo.
-	Slot              int
-	Reconnected       bool
-	Done              <-chan ConnectionEnd
-	Disconnect        func()
-	IsCurrent         func() bool
-	HandleAction      func(game.ActionMessage) (uint64, bool, error)
-	FinishRestoreJoin func() bool
-	SetReady          func(bool) error
-	Move              func(int) error
-	AddBot            func(int, string) error
-	RemoveBot         func(int) error
+	AgentProfile       string // Own connection only. Not part of public RoomInfo.
+	TutorialLeaveToken string
+	Slot               int
+	Reconnected        bool
+	Done               <-chan ConnectionEnd
+	Disconnect         func()
+	IsCurrent          func() bool
+	HandleAction       func(game.ActionMessage) (uint64, bool, error)
+	FinishRestoreJoin  func() bool
+	SetReady           func(bool) error
+	Move               func(int) error
+	AddBot             func(int, string) error
+	RemoveBot          func(int) error
 }
 
 // RoomPlayer represents a player in a room
@@ -475,13 +477,21 @@ func (r *Room) playerSeatLocked(slot int, reconnected bool) PlayerSeat {
 	player.done = make(chan ConnectionEnd, 1)
 	r.hadHuman = true
 	r.updateIdleTimerLocked()
+	var leaveToken string
+	if r.tutorial != nil && r.tutorial.owner == player.ID {
+		// Copied tabs share a seat ID. A delayed HTTP leave must not close
+		// a lesson that another socket took over in the meantime.
+		leaveToken = cryptorand.Text()
+		r.tutorial.leaveToken = leaveToken
+	}
 	return PlayerSeat{
-		AgentProfile:      player.agentProfile,
-		Slot:              slot,
-		Reconnected:       reconnected,
-		FinishRestoreJoin: func() bool { return r.finishRestoreJoin(player) },
-		Done:              player.done,
-		Disconnect:        func() { r.disconnectPlayer(player.ID, player) },
+		AgentProfile:       player.agentProfile,
+		TutorialLeaveToken: leaveToken,
+		Slot:               slot,
+		Reconnected:        reconnected,
+		FinishRestoreJoin:  func() bool { return r.finishRestoreJoin(player) },
+		Done:               player.done,
+		Disconnect:         func() { r.disconnectPlayer(player.ID, player) },
 		IsCurrent: func() bool {
 			r.mu.Lock()
 			defer r.mu.Unlock()
@@ -766,7 +776,9 @@ func (r *Room) StartGame() error {
 		}
 		r.duel = journal
 	}
-	if r.journal != nil && r.adventure == nil {
+	// Tutorials can reconnect to this live room, but never become account
+	// matches. Keep the cloud journal attached for idle deadlines.
+	if r.journal != nil && r.adventure == nil && tutorial == nil {
 		var start *ReplayStart
 		if humanDuel {
 			start = &ReplayStart{Setup: r.newDuelSetup(firstPlayer, engine, [2]game.MatchSeat(seats[:2]))}

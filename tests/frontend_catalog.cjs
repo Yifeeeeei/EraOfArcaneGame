@@ -65,8 +65,31 @@ async function run() {
       await page.locator(".catalog-card, .card-row").first().waitFor();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path);
     }
+    await page.goto(base + "/decks.html");
+    await page.getByRole("button", { name: "预组卡组", exact: true }).click();
+    const picker = page.getByRole("dialog", { name: "预组卡组" });
+    const category = name => picker.getByRole("button", { name, exact: true });
+    assert.equal(await category("新手入门").getAttribute("aria-pressed"), "true");
+    await category("全部").click();
+    const published = require("../web/assets/preconstructed-decks.json").decks;
+    const presets = picker.locator(".preconstructed-deck");
+    const rendered = await presets.evaluateAll(rows => rows.map(row => [
+      row.getAttribute("aria-label"),
+      row.querySelectorAll(".preconstructed-rating .lit").length,
+      row.querySelector(".preconstructed-guide").textContent,
+    ]));
+    assert.deepEqual(rendered.sort(), published.map(r => [
+      "载入编辑 " + r.name + " · " + r.version.join(" / "), r.stars, r.guide,
+    ]).sort());
+    assert.ok(await picker.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await category("巫师大会").click();
+    const winner = presets.filter({ hasText: "原火焚天" });
+    assert.match(await winner.innerText(), /冠军 超科/);
+    assert.match(await presets.filter({ hasText: "森之回响" }).innerText(), /亚军 亦非/);
+    await winner.click();
+    assert.match(await page.getByLabel("卡组名称").inputValue(), /第二届巫师大会冠军-超科-原火焚天/);
     assert.deepEqual(errors, []);
-    console.log("Catalog paging, deck editing, filters and mobile width passed");
+    console.log("Catalog paging, deck editing, presets, filters and mobile width passed");
   } finally {
     await browser.close();
   }
