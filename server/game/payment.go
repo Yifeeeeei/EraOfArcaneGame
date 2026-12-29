@@ -246,6 +246,17 @@ func subtractElementCosts(total map[string]int, own map[string]int) map[string]i
 }
 
 func strictPaymentSatisfied(card *CardInstance, purpose paymentPurpose, strictCost map[string]int, payment map[string]int) bool {
+	if requiresSingleElementPayment(card, purpose) {
+		// In a combined payment the boost can be a different color. The
+		// per-spell allocator verifies that the remainder pays the other cards.
+		amount := totalElementCost(strictCost)
+		for _, elem := range model.AllElements {
+			if payment[elem] >= amount {
+				return true
+			}
+		}
+		return false
+	}
 	requirement := strictPaymentRequirement(card, purpose, strictCost)
 	if len(requirement) == 0 {
 		return true
@@ -258,27 +269,12 @@ func strictPaymentSatisfied(card *CardInstance, purpose paymentPurpose, strictCo
 	return true
 }
 
-func validateSingleElementPayment(available map[string]int, cost map[string]int, action ActionMessage) bool {
-	var payment map[string]int
-	if explicit := paymentFromAction(action); explicit != nil {
-		payment = explicit
-		if !validateElementPayment(available, cost, payment) {
-			return false
-		}
-	} else {
-		var ok bool
-		payment, ok = calculateElementPayment(available, cost)
-		if !ok {
-			return false
-		}
-	}
-	used := 0
-	for _, amount := range payment {
-		if amount > 0 {
-			used++
-		}
-	}
-	return used <= 1
+const singleElementCost = "single_element"
+
+func requiresSingleElementPayment(card *CardInstance, purpose paymentPurpose) bool {
+	card = physicalSpellSource(card)
+	b, ok := cardBehavior(card).(PaymentConstraintBehavior)
+	return ok && b.PaymentConstraint(card, purpose, nil).StrictCost == singleElementCost
 }
 
 func availableElementsWithOverexert(ps *PlayerState, units []*CardInstance) map[string]int {
@@ -365,7 +361,11 @@ func (e *Engine) payDefenseCostWithOptions(ps *PlayerState, cost map[string]int,
 	if !ok {
 		return false
 	}
+	e.spendDefensePaymentPlan(ps, payment, strictArcane, units)
+	return true
+}
 
+func (e *Engine) spendDefensePaymentPlan(ps *PlayerState, payment map[string]int, strictArcane int, units []*CardInstance) {
 	poolSpent := make(map[string]int)
 	for elem, amount := range payment {
 		poolAmount := amount
@@ -385,5 +385,4 @@ func (e *Engine) payDefenseCostWithOptions(ps *PlayerState, cost map[string]int,
 		unit.IsHorizontal = true
 	}
 	e.notifyOverexertPayment(ps, units, payment, poolSpent)
-	return true
 }

@@ -22,10 +22,14 @@ func paymentAttributions(action ActionMessage) map[string]map[string]int {
 	return result
 }
 
-func (e *Engine) prepareUsePaymentAttributions(ps *PlayerState, parts []spellPaymentPart, payment map[string]int, action ActionMessage, retry func(ActionMessage) error) (bool, error) {
+func (e *Engine) prepareUsePaymentAttributions(ps *PlayerState, parts []spellPaymentPart, payment map[string]int, valid bool, action ActionMessage, retry func(ActionMessage) error, units ...*CardInstance) (spellPaymentAllocation, bool, error) {
+	if !valid {
+		return spellPaymentAllocation{}, false, fmt.Errorf("invalid payment")
+	}
 	assigned := paymentAttributions(action)
-	if _, ok := e.constrainedSpellPayments(ps, parts, payment, assigned); !ok {
-		return false, fmt.Errorf("实际支付无法满足各法术的费用约束")
+	allocation, ok := e.constrainedSpellPayments(ps, parts, payment, assigned, units...)
+	if !ok {
+		return spellPaymentAllocation{}, false, fmt.Errorf("实际支付无法满足各法术的费用约束")
 	}
 	remaining := copyElements(payment)
 	for _, part := range parts {
@@ -61,7 +65,7 @@ func (e *Engine) prepareUsePaymentAttributions(ps *PlayerState, parts []spellPay
 				proposed[id] = paid
 			}
 			proposed[part.card.InstanceID] = own
-			_, ok := e.constrainedSpellPayments(ps, parts, payment, proposed)
+			_, ok := e.constrainedSpellPayments(ps, parts, payment, proposed, units...)
 			return ok
 		}
 		if !legal(map[string]int{model.ElementArcane: n}) {
@@ -94,7 +98,7 @@ func (e *Engine) prepareUsePaymentAttributions(ps *PlayerState, parts []spellPay
 			data["payment_attributions"] = rows
 			return retry(ActionMessage{Action: action.Action, Data: data})
 		})
-		return true, nil
+		return spellPaymentAllocation{}, true, nil
 	}
-	return false, nil
+	return allocation, false, nil
 }
