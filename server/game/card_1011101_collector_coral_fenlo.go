@@ -63,6 +63,6 @@ func promptCollectorItemToTop(e *Engine, playerID int) {
 	e.SetPendingAction(playerID, "collector_item_to_top", "收藏家 珊瑚 芬洛:选择1张道具牌放到牌库顶", candidates, 1, 1, func(selected []string) {
 		e.moveDeckCardToTop(playerID, func(card *CardInstance) bool {
 			return card.InstanceID == firstSelected(selected) && card.Card.IsItem()
-		})
+		}, false)
 	})
 }
