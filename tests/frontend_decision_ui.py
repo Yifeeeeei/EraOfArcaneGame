@@ -97,9 +97,9 @@ async def check(browser):
     await payment(a)
     await commit(a)
     lane = a.locator('[data-slot-lane="my-skills"]')
-    await lane.get_by_role("button", name="下一页").click()
+    await lane.get_by_role("button", name="绑定技能").click()
     await check_detail(a, lane.locator(".slot.occupied").first, "鲜血盛宴")
-    await lane.get_by_role("button", name="上一页").click()
+    await lane.get_by_role("button", name="技能", exact=True).click()
 
     watcher = await browser.new_page(ignore_https_errors=True)
     watcher.on("pageerror", lambda error: errors.append(str(error)))

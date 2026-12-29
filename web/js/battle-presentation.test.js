@@ -263,6 +263,22 @@ test("five-slot pages preserve actual slot indexes, gaps and bound-skill separat
   );
 });
 
+test("skill slots, bound skills and equipment have independent page numbers", () => {
+  const card = { instance_id: "skill" };
+  function headings(...args) {
+    return P.slotPages(...args).map(({ label, count, number, total }) => [label, count, number, total]);
+  }
+  assert.deepEqual(headings([card], 5, [card]), [
+    ["技能", "1/5", 1, 1], ["绑定技能", "1", 1, 1],
+  ]);
+  assert.deepEqual(headings([card, null, null, null, null, card], 8, Array(6).fill(card)), [
+    ["技能", "2/8", 1, 2], ["技能", "2/8", 2, 2],
+    ["绑定技能", "6", 1, 2], ["绑定技能", "6", 2, 2],
+  ]);
+  assert.deepEqual(headings([], 6, [], "装备"), [
+    ["装备", "0/6", 1, 2], ["装备", "0/6", 2, 2],
+  ]);
+});
 test("battle badges keep important states; full inspection preserves the other public labels", () => {
   const card = {
     is_horizontal: true,

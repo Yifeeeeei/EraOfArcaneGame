@@ -109,7 +109,7 @@ async def exercise(browser):
         assert await defender.locator(".defense-fallback button").count() == 0
         await defender.locator(".defense-locate-button").click()
         await original.wait_for()
-        assert "绑定技能" in await lane.locator(".slot-heading").inner_text()
+        assert await lane.get_by_role("button", name="绑定技能", pressed=True).count() == 1
         assert await original.get_attribute("data-defense-status") == "eligible"
         assert await original.get_attribute("data-defense-located") == "true"
         assert await original.evaluate("el => el === document.activeElement")

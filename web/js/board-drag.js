@@ -98,7 +98,7 @@
             // the original press point must never play the card by accident.
             if (Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) < 18) return null;
             const node = document.elementFromPoint(event.clientX, event.clientY);
-            if (!node || node.closest('.slot-pager')) return null;
+            if (!node || node.closest('.slot-pager, .slot-switch')) return null;
             const zone = node.closest(selector);
             return targets.includes(zone) ? node : null;
         }

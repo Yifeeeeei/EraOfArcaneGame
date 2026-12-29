@@ -161,6 +161,11 @@
   }
   .board-grid .status-badge { font-size: 10px; line-height: 14px; padding-inline: 2px; }
   .slot-pager button { width: 30px; height: 36px; }
+  .slot-switch button { height: 36px; }
+  @container (max-width: 179px) {
+    .slot-heading:has(.slot-switch) .slot-pager { gap: 1px; }
+    .slot-heading:has(.slot-switch) .slot-pager button { width: 20px; }
+  }
   .team-board-tabs button { min-height: 44px; }
   .team-board-body { height: clamp(190px, 48vw, 320px); }
   .team-slot-list { grid-auto-rows: 38px; }

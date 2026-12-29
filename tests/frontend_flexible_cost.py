@@ -70,7 +70,7 @@ async def exercise_light_marker(browser, full=False):
     api("/api/test-room/elements", dict(room_id=room, player=owner, mode="set", elements={"无": 0}))
     await page.wait_for_function("window.__arcaneDebug.gameState.value.you.equipment[0].bound_skills[0].rainbow_light_markers === 1")
     skills = page.locator('[data-slot-lane="my-skills"]')
-    await skills.get_by_role("button", name="下一页").click()
+    await skills.get_by_role("button", name="绑定技能").click()
     await skills.locator(".slot").filter(has_text="五虹之束").click()
     await page.get_by_role("button", name="增加光标记").click()
     await page.get_by_text("当前费用 免费", exact=True).wait_for()

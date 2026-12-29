@@ -229,8 +229,31 @@
         </span>`,
     };
 
+    const SlotHeading = {
+        props: { pages: Array, page: Object, label: String },
+        emits: ['select'],
+        computed: {
+            bound() { return this.pages[this.pages[0].total]; },
+            current() { return this.pages.indexOf(this.page); },
+        },
+        template: `<div class="slot-heading">
+            <div class="slot-label">
+                <span v-if="bound" class="slot-switch" data-inspect @click.stop>
+                    <button type="button" :aria-pressed="page.kind === 'normal'" @click="$emit('select', 'normal')">技能</button>
+                    <button type="button" :aria-pressed="page.kind === 'bound'" @click="$emit('select', 'bound')">绑定技能 <span>{{ bound.count }}</span></button>
+                </span>
+                <strong v-else>{{ page.label }}</strong>
+                <small v-if="page.kind === 'normal'">{{ page.count }}</small>
+            </div>
+            <nav v-if="page.total > 1" class="slot-pager" data-inspect :aria-label="label" @click.stop>
+                <button type="button" aria-label="上一页" :disabled="page.number === 1" @click="$emit('select', current - 1)">‹</button>
+                <span>{{ page.number }}/{{ page.total }}</span>
+                <button type="button" aria-label="下一页" :disabled="page.number === page.total" @click="$emit('select', current + 1)">›</button>
+            </nav>
+        </div>`,
+    };
     createApp({
-        components: { BoardActions: ArcaneBoardActions.component, FieldPicks: {
+        components: { SlotHeading, BoardActions: ArcaneBoardActions.component, FieldPicks: {
             props: ['items'], emits:['pick','expand'],
             setup(props,{emit}){
                 return ()=>{
@@ -1134,20 +1157,40 @@
                 else if (action === 'attack') selectAttacker(card);
             }
             const opponentBoundSkills = computed(() => ArcaneBattlePresentation.boundSkillEntries(opponent.value).map(entry => entry.card));
-            const mySkillPageIndex = ref(0), myEquipmentPageIndex = ref(0), opponentSkillPageIndex = ref(0), opponentEquipmentPageIndex = ref(0);
             const mySkillPages = computed(() => ArcaneBattlePresentation.slotPages(mySkills.value, mySkillSlotCount.value, allMyBoundSkills.value));
             const opponentSkillPages = computed(() => ArcaneBattlePresentation.slotPages(opponentSkills.value, opponentSkillSlotCount.value, opponentBoundSkills.value));
             const myEquipmentPages = computed(() => ArcaneBattlePresentation.slotPages(myEquipment.value, myEquipmentSlotCount.value, [], '装备'));
             const opponentEquipmentPages = computed(() => ArcaneBattlePresentation.slotPages(opponent.value.equipment, opponentEquipmentSlotCount.value, [], '装备'));
-            function pageView(pages, index) { return pages[Math.max(0, Math.min(index, pages.length - 1))]; }
-            const mySkillPage = computed(() => pageView(mySkillPages.value, mySkillPageIndex.value));
-            const opponentSkillPage = computed(() => pageView(opponentSkillPages.value, opponentSkillPageIndex.value));
-            const myEquipmentPage = computed(() => pageView(myEquipmentPages.value, myEquipmentPageIndex.value));
-            const opponentEquipmentPage = computed(() => pageView(opponentEquipmentPages.value, opponentEquipmentPageIndex.value));
-            function changeSlotPage(lane, delta) {
-                const [pages, index] = ({mySkills:[mySkillPages,mySkillPageIndex], myEquipment:[myEquipmentPages,myEquipmentPageIndex], opponentSkills:[opponentSkillPages,opponentSkillPageIndex], opponentEquipment:[opponentEquipmentPages,opponentEquipmentPageIndex]})[lane];
-                index.value = Math.max(0, Math.min(pages.value.length - 1, pages.value.indexOf(pageView(pages.value,index.value)) + delta));
+            function slotSelection(pages) {
+                // Remember each section's page even if the number of normal slots changes.
+                const kind = ref('normal'), normal = ref(0), bound = ref(0);
+                watch(pages, next => {
+                    const boundPages = next.length - next[0].total;
+                    normal.value = Math.min(normal.value, next[0].total - 1);
+                    bound.value = Math.min(bound.value, Math.max(0, boundPages - 1));
+                    if (!boundPages) kind.value = 'normal';
+                });
+                const page = computed(() => {
+                    const index = kind.value === 'bound' ? pages.value[0].total + bound.value : normal.value;
+                    return pages.value[index] || pages.value[0];
+                });
+                function select(target) {
+                    if (target === 'normal' || target === 'bound') {
+                        kind.value = target;
+                        return;
+                    }
+                    const entry = pages.value[target];
+                    if (!entry) return;
+                    kind.value = entry.kind;
+                    const position = entry.kind === 'bound' ? bound : normal;
+                    position.value = entry.number - 1;
+                }
+                return [page, select];
             }
+            const [mySkillPage, selectMySkillPage] = slotSelection(mySkillPages);
+            const [opponentSkillPage, selectOpponentSkillPage] = slotSelection(opponentSkillPages);
+            const [myEquipmentPage, selectMyEquipmentPage] = slotSelection(myEquipmentPages);
+            const [opponentEquipmentPage, selectOpponentEquipmentPage] = slotSelection(opponentEquipmentPages);
             const replaceableSkills = computed(() => mySkills.value.filter(skill => skill && !skill.is_horizontal && !(skill.statuses?.['冷却'] > 0)));
             const replaceableEquipment = computed(() => {
                 const card = equipmentReplaceRequest.value?.card || selectedHandCard.value;
@@ -2618,7 +2661,7 @@
                 return false;
             }
             watch(canOpenCardActions, ready => { if (!ready) armedAction.value = null; });
-            watch(mySkillPageIndex, () => {
+            watch([() => mySkillPage.value.kind, () => mySkillPage.value.start], () => {
                 if (armedAction.value?.kind === 'cast') armedAction.value = null;
             });
             watch([railTab, fanCards, poolCards], () => {
@@ -3118,8 +3161,8 @@
                 const equipmentPage=ArcaneBattlePresentation.cardPage(myEquipmentPages.value,id);
                 let location='战场';
                 if (handIndex>=0) {railTab.value='hand';fanPage.value=Math.floor(handIndex/fanSize.value);location='手牌第 '+(fanPage.value+1)+' 页';}
-                else if (skillPage>=0) {mySkillPageIndex.value=skillPage;location=mySkillPages.value[skillPage].label;}
-                else if (equipmentPage>=0) {myEquipmentPageIndex.value=equipmentPage;location=myEquipmentPages.value[equipmentPage].label;}
+                else if (skillPage>=0) {selectMySkillPage(skillPage);location=mySkillPages.value[skillPage].label;}
+                else if (equipmentPage>=0) {selectMyEquipmentPage(equipmentPage);location=myEquipmentPages.value[equipmentPage].label;}
                 locatedDefenseID.value=id; previewCard(card);
                 if (isTeamMatch.value && handIndex < 0) teamSelectedSeat.value=mySlot.value;
                 defenseLocateMessage.value='已定位：'+card.name+' · '+location;
@@ -4989,7 +5032,8 @@
                 selectedHandCard, selectedAttacker, selectedSkill, selectedMainSpell, selectedItemSpellScroll, useSpellScrollAt, selectedSpellScrollConsumeId, flameArrayConsumeCandidates, flameArraySource, selectFlameArrayCompanion, selectedSpellScrollSupportId, selectedSpellPowerConsumeId, selectedBoostSkills, pileView, actionLog,
                 isTestRoom, testCardNumber, testElement, testElementAmount, ELEMENT_ORDER,
                 myState, opponent, myHand, opponentHandCards, mySkills, myEquipment, mySkillSlotCount, myEquipmentSlotCount, opponentSkillSlotCount, opponentEquipmentSlotCount, allMySkills, allMyBoundSkills,
-                mySkillPages, opponentSkillPages, myEquipmentPages, opponentEquipmentPages, mySkillPage, opponentSkillPage, myEquipmentPage, opponentEquipmentPage, opponentBoundSkills, changeSlotPage,
+                mySkillPages, opponentSkillPages, myEquipmentPages, opponentEquipmentPages, mySkillPage, opponentSkillPage, myEquipmentPage, opponentEquipmentPage,
+                selectMySkillPage, selectOpponentSkillPage, selectMyEquipmentPage, selectOpponentEquipmentPage,
                 isMyTurn, showDefenseWindow, pendingSpellView, spellBrief, spellLineup, spellRole, myFrontRow, opponentFrontRow,
                 incomingDrawOffer, outgoingDrawOffer, canUseMatchActions,
                 getCardImage, getElementIcon, getMyUnit, getOpponentUnit, getMyTerrain, getOpponentTerrain, elemFull, costHTML, descriptionHTML, hasCost, hasUseCost, hasGain, playCost, learnCost, entryCostLabel, effectLabels,

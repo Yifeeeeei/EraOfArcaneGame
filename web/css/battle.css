@@ -674,6 +674,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
+  container-type: inline-size;
   min-height: 25px;
   flex: none;
 }
@@ -686,6 +687,25 @@
 .slot-label strong {
   font-weight: 500;
 }
+.slot-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+.slot-switch button {
+  padding: 3px 1px;
+  border: 0;
+  background: transparent;
+  color: var(--arcane-muted);
+  font-weight: 500;
+}
+.slot-switch button[aria-pressed="true"] {
+  color: var(--arcane-gold-bright);
+  box-shadow: inset 0 -1px var(--arcane-gold);
+}
+.slot-switch button:hover,
+.slot-switch button span { color: var(--arcane-gold); }
 .slot-pager {
   display: flex;
   align-items: center;
@@ -704,6 +724,10 @@
 }
 .slot-pager button:disabled {
   opacity: 0.3;
+}
+@container (max-width: 225px) {
+  .slot-heading .slot-switch { gap: 5px; font-size: 10px; }
+  .slot-heading:has(.slot-pager) .slot-label small { display: none; }
 }
 .slots {
   display: grid;
@@ -2757,6 +2781,7 @@
   .slot-heading { min-height: 18px; }
   .slot-lane { gap: 1px; }
   .slot-pager button { height: 19px; }
+  .slot-switch button { padding-block: 1px; }
   .player-panel .hero-abilities { margin-top: 2px; }
 }
 @media (min-width: 821px) and (max-width: 1099px) {
