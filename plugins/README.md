@@ -4,7 +4,7 @@
 
 ## 本地运行
 
-在相邻目录检出 [官方插件集合](https://github.com/Yifeeeeei/EraOfArcanePlugins)。本地 Compose 示例锁定 official-ai 1.1.2，对应九套对手。该版本兼容雷光战士的可选奖励和原有必选规则。在游戏根目录运行以下命令即可启动。
+在相邻目录检出 [官方插件集合](https://github.com/Yifeeeeei/EraOfArcanePlugins)。本地 Compose 示例锁定 official-ai 1.1.3，对应九套对手。该版本兼容雷光战士的可选奖励和原有必选规则。在游戏根目录运行以下命令即可启动。
 
 ```sh
 docker compose -f compose.yaml -f compose.plugins.yaml up -d --build
