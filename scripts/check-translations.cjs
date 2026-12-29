@@ -11,7 +11,7 @@ const vm = require("node:vm");
 const root = path.resolve(__dirname, "..");
 const readLocal = file => fs.readFileSync(path.join(root, file), "utf8");
 const fields = ["name", "description", "quote"];
-const icons = /\\[血攻威火水地气光暗无]/gu;
+const icons = /\\[血攻威持火水地气光暗无]/gu;
 const han = /[\p{Script=Han}，。！？；：、【】（）《》]/u;
 const args = /\{[A-Za-z_]\w*\}|%[sdv]/g;
 
@@ -139,7 +139,7 @@ function audit(read = readLocal) {
       report("sign", id, field, {expected:sourceDeltas, actual:targetDeltas, target});
     }
     checkTokens("icons", icons, true);
-    const quantities = s => [...s.matchAll(/(?:(\d+)(?:点)?)?(\\[血攻威火水地气光暗无])/gu)];
+    const quantities = s => [...s.matchAll(/(?:(\d+)(?:点)?)?(\\[血攻威持火水地气光暗无])/gu)];
     const originalIcons = quantities(reviewed);
     for (const [i, [, amount, icon]] of quantities(target).entries()) {
       const original = originalIcons[i];

@@ -184,3 +184,18 @@
 }
 
 .detail-actions:empty {display:none}
+
+/* Leave the two-line English card caption and stat values unobstructed. */
+:lang(en).slots .slot .field-controls { bottom: 30px; }
+:lang(en).slots .slot:has(.slot-combat-stats) .field-controls { bottom: 45px; }
+:lang(en).slots .field-command {
+    white-space: normal;
+    line-height: 1.05;
+    height: auto;
+    min-height: 18px;
+    padding-block: 2px;
+    font-family: var(--font-body);
+}
+@container commands (max-width: 68px) {
+    :lang(en).slots .slot:has(.slot-combat-stats) .field-controls { bottom: 53px; }
+}

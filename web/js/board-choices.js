@@ -54,16 +54,15 @@
         const I = root.ArcaneI18n;
         const text = s => I?.message(s) || s;
         if (life) label = lethal ? '−1 血 · 死亡' : '−1 血';
-        else if (c.load_element) label = '−1 '+c.load_element+'负载';
+        else if (c.load_element) label = I?.english() ? '−1 ' + I.element(c.load_element) + ' Yield' : '−1 '+c.load_element+'负载';
         else if (c.area_origin) label = '选方阵';
         else if (c.zone === 'choice') label = c.name;
         else if (c.zone === 'unit_position') label = ui.swap && card ? '交换' : ui.verb || '放在此处';
-        label = text(label);
-        if (I?.english() && c.load_element && !life) label = '−1 ' + I.element(c.load_element) + ' Yield';
-        if (ui.marker_cost_life && !life && !c.load_element && !c.area_origin && !['choice','unit_position'].includes(c.zone)) {
+        else if (ui.marker_cost_life) {
             const n = Math.max(1, c.current_life);
-            label += ' · ' + (I?.message('{n}标记', {n}) || n+'标记');
+            label = text(label) + ' · ' + (I?.message('{n}标记', {n}) || n+'标记');
         }
+        label = text(label);
         if (c.preview_cost) label += ' · '+(Object.values(c.preview_cost).some(Boolean) ? costLabel(c.preview_cost) : text('免费'));
         return {label, danger:lethal, candidate:c};
     }

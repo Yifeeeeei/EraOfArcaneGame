@@ -229,4 +229,3 @@ function oldRecording(team = false) {
     await browser.close();
   }
 })().catch(error => {console.error(error); process.exitCode = 1;});
-
