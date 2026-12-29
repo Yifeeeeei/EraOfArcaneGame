@@ -39,6 +39,7 @@ async function run() {
     await page.goto(base.href, {waitUntil:"domcontentloaded"});
     await page.locator(".lobby-account").waitFor();
     assert.equal(await page.locator("html").getAttribute("lang"), "zh-CN");
+    assert.ok(await page.locator(".hall-title .eyebrow").isVisible());
     const initial = await page.evaluate(() => {
       window.otherEvents = 0;
       addEventListener("arcane-preferences", () => window.otherEvents++);
@@ -50,6 +51,11 @@ async function run() {
     assert.deepEqual(await page.evaluate(() => ArcaneUI.preferences()), {...initial, language:"en"});
     assert.equal(await page.evaluate(() => window.otherEvents), 0);
     await page.reload({waitUntil:"domcontentloaded"});
+    await page.locator(".mode-choices").waitFor();
+    for (const selector of [".site-header .brand", ".hall-title"]) {
+      assert.equal((await page.locator(selector).innerText()).match(/era of arcane/gi)?.length, 1);
+    }
+    assert.equal(await page.locator(".mode-copy small:visible").count(), 0);
     await page.locator(".lobby-account").click();
     await page.waitForURL("**/login.html");
     assert.equal(await page.title(), "Era of Arcane · Sign In");

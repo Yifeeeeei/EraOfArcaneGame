@@ -824,6 +824,20 @@
   .lobby-layout--tutorial .lobby-welcome > h1 { font-size: 27px; margin-bottom: 12px; }
 }
 
+/* The English titles already name the game and the modes. */
+html:lang(en) .hall-title .eyebrow,
+html:lang(en) .mode-copy small { display: none; }
+html:lang(en) .hall-title h1 {
+  font-size: clamp(30px, min(8vw, 7.4vh), 86px);
+  letter-spacing: .07em;
+  padding-left: .07em;
+}
+html:lang(en) .mode-copy strong {
+  font-size: clamp(19px, min(2.35vw, 3.45vh), 38px);
+  letter-spacing: .035em;
+  padding-left: 0;
+}
+html:lang(en) .mode-copy > span { text-wrap: balance; }
 :lang(en).solo-rival-label strong {
   flex-wrap: wrap;
   gap: 3px 6px;
