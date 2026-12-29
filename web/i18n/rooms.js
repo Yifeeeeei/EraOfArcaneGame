@@ -34,8 +34,15 @@
     emptyAI: ["请在空席添加 AI", "Add the AI to an empty seat."],
     interrupted: ["房间 {room} 的对局已中断，双方均不判负。", "The match in room {room} was interrupted. Neither side takes a loss."],
     aiError: ["该 AI 的卡组不适用。{reason}", "This AI’s deck can’t be used. {reason}"],
+    roomLoad: ["无法读取房间：{reason}", "Couldn’t load the room. {reason}"],
+    cardLoad: ["卡牌数据加载失败：{reason}", "Couldn’t load card data. {reason}"],
   });
   i18n.resolve(source => {
+    const loadError = /^(无法读取房间|卡牌数据加载失败)：(.+)$/.exec(source);
+    if (loadError) {
+      const key = loadError[1] === "无法读取房间" ? "rooms.roomLoad" : "rooms.cardLoad";
+      return i18n.t(key, loadError[1] + "：{reason}", {reason:i18n.message(loadError[2])});
+    }
     const interruption = /^房间 (\d+) 的对局已中断，双方均不判负。$/.exec(source);
     if (interruption) return i18n.t("rooms.interrupted", "房间 {room} 的对局已中断，双方均不判负。", {room:interruption[1]});
     const prefix = "该 AI 的卡组不适用。";

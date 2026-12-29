@@ -1067,7 +1067,6 @@
   max-width: 72%;
   justify-content: flex-end;
 }
-.match-status > .match-turn,
 .match-status > strong:not(.decision-attention),
 .divider-text .turn-indicator {
   max-width: 20em;

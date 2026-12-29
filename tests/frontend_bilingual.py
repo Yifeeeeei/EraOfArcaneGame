@@ -100,6 +100,10 @@ async def match(browser, first_en):
         await commit(page)
     await a.wait_for_function('__arcaneDebug.gameState.value.phase==="main"')
     assert (await state(a))['current_turn'] == actor
+    for page in pages:
+        await page.locator('.divider-text .turn-indicator').wait_for()
+        assert await page.locator('.match-status .match-room').is_visible()
+        assert not await page.locator('.match-status .match-turn').count()
     await a.locator('.my-board .unit-img').first.click()
     if await a.locator('.payment-token').count():
         await a.locator('.payment-token').first.click()

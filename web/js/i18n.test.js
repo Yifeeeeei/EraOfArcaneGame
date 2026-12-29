@@ -52,6 +52,25 @@ test("use an exact card revision only, never inspect the name on a hidden card",
   assert.equal(i.field(card),"破晓");
 });
 
+test("translated rulings, historical prompts and connection failures follow the current locale", () => {
+  const {i, load} = tab({language:"en"});
+  for (const name of ["common","engine","rooms","keywords","adventure","battle","items","skills"]) load("../i18n/" + name + ".js");
+  const prompt = "选择1张入场花费大于等于4的火焰伙伴加入手牌";
+  const warning = "无法读取房间：Failed to fetch";
+  assert.match(i.message(prompt), /4 or more/);
+  assert.match(i.message("雷光战士:每件雷光道具可选择1项奖励"), /may choose/);
+  assert.match(i.message("元素附魔:选择1个敌方法术虚弱1"), /Elemental Enchantment.*1 enemy spell.*Weaken 1/);
+  assert.equal(i.message("供奉之炬:选择要移出游戏的火焰法术"), i.message("祀祭之炬:选择要移出游戏的火焰法术"));
+  assert.match(i.message("每层虚弱使该法术的威力减 1，最低为 0。"), /on a spell reduces its Power/);
+  assert.match(i.message(warning), /load the room.*Failed to fetch/);
+  assert.match(i.message("卡牌数据加载失败：Failed to fetch"), /load card data.*Failed to fetch/);
+  assert.match(i.message("战斗进度暂时无法保存，正在重试。"), /Retrying/);
+  assert.match(i.message("无法还原这场战斗，原记录已保留。请检查游戏版本与存档。 (command 17)"), /restore.*command 17/);
+  i.setLanguage("zh-CN");
+  assert.equal(i.message(warning), warning);
+  assert.equal(i.message(prompt), prompt);
+});
+
 test("room options keep protocol values while rendered rules change", () => {
   const {page, i, load} = tab();
   for (const name of ["../i18n/common.js","room-ui.js"]) load(name);

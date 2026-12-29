@@ -3,6 +3,10 @@
 (function (I) {
   "use strict";
   const ui = {
+    savingRetry: ["战斗进度暂时无法保存，正在重试。", "Couldn’t save the battle. Retrying…"],
+    actionNotSaved: ["战斗进度未能保存，操作尚未执行，请稍后重试", "Couldn’t save the battle. Your action hasn’t been applied. Try again later."],
+    restoreFailed: ["无法还原这场战斗，原记录已保留。请检查游戏版本与存档。", "Couldn’t restore this battle. Your original record is intact. Check the game version and your save."],
+    invalidAction: ["冒险操作无效或内容过长", "This adventure action is invalid or too long."],
     turnLabel: [" 回合", " {turns|turn|turns}"],
     chooseAJourney: ["选择旅程", "Choose a Journey"],
     backToLobby: ["返回大厅", "Back to Lobby"],
@@ -812,6 +816,8 @@
 
   I.resolve(text => {
     let m;
+    if ((m = /^(无法还原这场战斗，原记录已保留。请检查游戏版本与存档。)( \(command \d+\))$/.exec(text)))
+      return authored.get(m[1]) + m[2];
     if ((m = /^这份存档属于《(.+)》，请打开对应旅程。$/.exec(text)))
       return render("这份存档属于《{volume}》，请打开对应旅程。", {volume:authored.get(m[1]) || m[1]});
     if ((m = /^出战牌组无效，(.+)$/.exec(text))) return render("出战牌组无效，{reason}", {reason:I.message(m[1])});

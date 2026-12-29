@@ -81,13 +81,12 @@
             <strong v-else-if="play.gap">{{ $t('battle.partOfThisReplayIsMissing', '此处缺少部分回放') }}</strong>
         </header>
         <header v-else class="match-status">
-            <a :href="homeURL" class="brand" @click.prevent="returnToLobby"><span v-html="crest"></span><span><strong>{{ riverSeat ? $t('battle.backToJourney', '返回旅程') : $t('common.eraOfArcane', '奥术纪元') }}</strong><small>{{ riverSeat ? $m(riverBook?.journey.title) || 'ADVENTURE' : 'ERA OF ARCANE' }}</small></span></a>
+            <a :href="homeURL" class="brand" @click.prevent="returnToLobby"><span v-html="crest"></span><span><strong>{{ riverSeat ? $t('battle.backToJourney', '返回旅程') : $t('common.eraOfArcane', '奥术纪元') }}</strong><small v-if="riverSeat || !$en()">{{ riverSeat ? $m(riverBook?.journey.title) || 'ADVENTURE' : 'ERA OF ARCANE' }}</small></span></a>
             <button v-if="adventure" type="button" data-adventure-guide class="match-room river-guide" @click="$refs.riverNotes.showModal()">
                 {{ $m(riverTitle) }} {{ $t('battle.battleRelics', '· 战情与遗物') }} {{ adventure.relics.length || '' }} <span aria-hidden="true">◇</span>
             </button>
             <span v-else-if="riverSeat" class="match-room">{{ $t('lobby.adventure', '冒险模式') }}</span>
             <span v-else class="match-room">{{ $t('lobby.room', '房间') }} {{ roomID }}<template v-if="gameState"> · <template v-if="gameState.phase === 'mulligan'">{{ $t('battle.openingHand', '起手准备') }}</template><template v-else>{{ $m('第 {turn} 回合', {turn:gameState.turn_number}) }}</template></template></span>
-            <span class="match-turn" v-if="gameState && gameState.phase !== 'game_over' && gameState.phase !== 'mulligan'">{{ isTeamMatch ? (gameState.active_team === 0 ? $t('battle.teamAsTurn', '甲队回合') : $t('battle.teamBsTurn', '乙队回合')) : isSpectator ? boardName(gameState.current_turn) + $t('battle.sTurn', '的回合') : isMyTurn ? $t('battle.yourTurn', '你的回合') : $t('battle.opponentsTurn', '对手回合') }}</span>
             <strong aria-live="polite" :class="{'decision-attention': !!decisionCue}"><template v-if="decisionCue">{{ decisionCue === '可响应' ? $t('battle.response', '响应机会') : $t('battle.yourMove', '待你操作') }}{{ $en() ? ': ' : '：' }}{{ $m(decisionCue) }}</template><template v-else>{{ $m(decisionOwnerLabel) }}</template></strong>
             <span v-if="clockItems.length && gameState?.phase!=='game_over'" class="room-clocks">
                 <span v-for="timer in clockItems" :key="timer.key" :class="{urgent:timer.urgent}">{{timer.text}}</span>
@@ -1426,7 +1425,7 @@
                 <h2>{{ $t('battle.chooseElementsToPay', '选择支付元素') }}</h2>
                 <div class="payment-title">{{ paymentTitle(paymentRequest) }}</div>
                 <div v-if="discountPayments.length" class="payment-cost">
-                    {{ $t('battle.discountedCostsClickToFill', '减免后可选费用 · 点击填入') }}
+                    {{ $t('battle.paymentOptions', '可选付法') }}
                     <div class="payment-presets">
                         <button v-for="(option, i) in discountPayments" type="button" class="mini-btn"
                                 :key="i" :aria-label="$m(option.label)" :disabled="!option.payment" :aria-pressed="option.selected"

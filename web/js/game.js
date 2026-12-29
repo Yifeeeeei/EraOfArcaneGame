@@ -81,6 +81,10 @@
         function constrain(cost, card) {
             if (!card?.strict_cost) return cost;
             return distinct(options(cost).map(c => {
+                if (card.strict_cost === 'single_element') {
+                    const amount = Object.values(c).reduce((n, v) => n + v, 0);
+                    return amount ? {无: amount, sameElement: [amount]} : {};
+                }
                 const earth = card.strict_cost === 'earth_arcane' ? c.地 || 0 : 0;
                 const arcane = Object.values(c).reduce((n, amount) => n + amount, 0) - earth;
                 return earth || arcane ? {地:earth, 无:arcane, required:{地:earth, 无:arcane}} : {};
@@ -138,6 +142,7 @@
         function mergeCost(total, cost) {
             for (const [element, amount] of Object.entries(cost || {})) {
                 if (element === 'required') mergeCost(total.required ||= {}, amount);
+                else if (element === 'sameElement') (total.sameElement ||= []).push(...amount);
                 else total[element] = Number(total[element] || 0) + Number(amount || 0);
             }
         }
@@ -211,6 +216,10 @@
         if (!candidate) return '';
         // Option names can be actions even when the server supplies a card number.
         if (candidate.hidden || candidate.is_hidden) return tr('盖牌');
+        if (!candidate.number && ['choice', 'skill'].includes(candidate.zone)) {
+            const label = tr(candidate.name);
+            return label === candidate.name ? I.cardReference(candidate.name) : label;
+        }
         return candidate.zone === 'choice' || !candidate.number
             ? tr(candidate.name) : cardTitle(candidate) === candidate.name ? tr(candidate.name) : cardTitle(candidate);
     }
@@ -223,6 +232,7 @@
                 return quotes.map(quote => ELEMENT_ORDER.filter(k => quote?.[k] > 0).map(k => ({
                     key: k, name: elemFull(k), icon: getElementIcon(k), amount: quote[k],
                     required: quote.required?.[k] || 0,
+                    same: k === '无' ? quote.sameElement : null,
                 })));
             },
         },
@@ -233,6 +243,7 @@
                     <span v-for="i in items" :key="i.key" class="cost-pip"
                           :title="i.name+i.amount+(i.required ? $m('，其中 {n} 点不可替代',{n:i.required}) : '')">
                         <img :src="i.icon" alt=""><span class="cost-name">{{i.name}}</span>{{i.amount}}<sup v-if="i.required">{{ $en() ? "!" : "限" }}<span class="cost-name">{{ $m("{n} 点不可替代",{n:i.required}) }}</span></sup>
+                        <sup v-for="(amount,j) in i.same" :key="j">{{ amount === i.amount ? $t('battle.oneElement','同种') : $m('{n} 点同种',{n:amount}) }}</sup>
                     </span>
                 </span>
                 <span v-else>{{$m(empty)}}</span>
@@ -901,7 +912,7 @@
             }
             function costHTML(cost) {
                 if (Array.isArray(cost)) return `<span class="element-token" title="${escapeHTML(costLabel(cost))}">${tr('自选')} ${totalCost(cost)}</span>`;
-                const entries = Object.entries(cost || {}).filter(([, v]) => Number(v) > 0);
+                const entries = Object.entries(cost || {}).filter(([, v]) => typeof v === 'number' && v > 0);
                 if (!entries.length) return '<span class="element-free">' + tr('免费') + '</span>';
                 return entries.map(([k, v]) => {
                     const icon = getElementIcon(k);
@@ -927,9 +938,10 @@
             }
             function costLabel(cost) {
                 if (Array.isArray(cost)) return cost.map(costLabel).join(I.english() ? ' or ' : ' 或 ');
-                const entries = Object.entries(cost || {}).filter(([, v]) => Number(v) > 0);
+                const entries = Object.entries(cost || {}).filter(([, v]) => typeof v === 'number' && v > 0);
                 if (!entries.length) return tr('免费');
-                return entries.map(([k, v]) => `${elemFull(k)}${v}`).join(' ');
+                return [...entries.map(([k, v]) => `${elemFull(k)}${v}`),
+                    ...(cost.sameElement || []).map(n => tr('{n} 点同种',{n}))].join(' ');
             }
 
             const roomID = params.get('room');
@@ -1519,7 +1531,7 @@
 
             function totalCost(cost) {
                 if (Array.isArray(cost)) return totalCost(cost[0]);
-                return Object.values(cost || {}).reduce((sum, value) => sum + (Number(value) || 0), 0);
+                return Object.values(cost || {}).reduce((sum, value) => sum + (typeof value === 'number' ? value : 0), 0);
             }
 
             function isFireCompanion(card) {
@@ -1565,7 +1577,7 @@
             function missingCostText(cost) {
                 if (!cost || !Object.keys(cost).length) return tr('免费');
                 if (canPayCost(cost)) return tr('可支付');
-                if (Array.isArray(cost) || cost.required) return tr('需要') + costLabel(cost);
+                if (Array.isArray(cost) || cost.required || cost.sameElement) return tr('需要') + costLabel(cost);
                 const missing = missingCostParts(cost);
                 return missing.length ? tr('缺{cost}', {cost:missing.join(' ')}) : tr('元素不足');
             }
@@ -1682,12 +1694,15 @@
 
             const discountPayments = computed(() => {
                 const req = paymentRequest.value;
-                if (!Array.isArray(req?.cost) || tutorial.value) return [];
-                return req.cost.map(option => ({
+                if (!req || tutorial.value) return [];
+                const costs = Array.isArray(req.cost) ? req.cost : [req.cost];
+                const single = costs.some(option => option?.sameElement);
+                if (!single && costs.length < 2) return [];
+                return costs.flatMap(ArcanePayments.paymentOptions).map(option => ({
                     label: costLabel(option), cost: option,
                     payment: req.solve(req.available, option),
                     selected: isExactPaymentForCost(paymentSelection.value, option, req.solve),
-                }));
+                })).filter(option => !single || option.payment);
             });
 
             function paymentElements() {
@@ -4247,7 +4262,7 @@
                 if (!pendingSelected.value.length) return {};
                 if (pendingAction.value.type === 'ice_dissolve_boost') {
                     const chosen = pendingAction.value.candidates.find(c => c.instance_id === pendingSelected.value[0]);
-                    return chosen?.payment_cost_options || chosen?.payment_cost || {};
+                    return ArcaneActionCostPlan.constrain(chosen?.payment_cost_options || chosen?.payment_cost || {}, chosen);
                 }
                 const costs = pendingSelected.value.map(id=>pendingAction.value.candidates.find(c=>c.instance_id===id)?.payment_cost).filter(Boolean);
                 if (!costs.length) return pendingAction.value.cost_options || pendingAction.value.cost || {};
