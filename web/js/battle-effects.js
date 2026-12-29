@@ -35,6 +35,29 @@
   const weatherClasses = { snowfield: "snowfield-table", time: "time-cycle-table" };
   const markElements = { 点燃: "火", 冻结: "水", 隐蔽: "暗", 石化: "地", 护盾: "光" };
   const statusMarks = Object.freeze(Object.keys(markElements));
+  // These short-lived overlays are outside Vue. Only update their text when
+  // the language changes, keeping the animation's original timing and target.
+  const liveText = new Map();
+  function renderText(node, render) {
+    render();
+    liveText.set(node, render);
+  }
+  root.ArcaneI18n?.subscribe(() => {
+    for (const render of liveText.values()) render();
+  });
+  function tr(source, args) {
+    if (root.ArcaneI18n) return root.ArcaneI18n.message(source, args);
+    return args ? source.replace(/\{(\w+)\}/g, (_, key) => args[key]) : source;
+  }
+  function faceName(card) {
+    if (!card || card.hidden || card.is_hidden || card.is_set_counter || !card.name) return "";
+    const {name, number} = card;
+    return () => {
+      const i18n = root.ArcaneI18n;
+      if (!i18n) return name;
+      return number ? i18n.field({number, name}) : i18n.cardReference(name);
+    };
+  }
   const timers = new Set();
   const copyPrelude = new Map();
   const arrivals = [];
@@ -159,7 +182,10 @@
     if (!parent) return;
     const stage = parent.getBoundingClientRect();
     const overlays = parent.querySelectorAll(".arcane-vfx");
-    if (overlays.length >= 24) overlays[0].remove();
+    if (overlays.length >= 24) {
+      liveText.delete(overlays[0]);
+      overlays[0].remove();
+    }
     const n = document.createElement("div");
     const still = reduced();
     n.className = "arcane-vfx " + className + (still ? " vfx-static" : "");
@@ -167,9 +193,14 @@
     n.style.left = p.x - stage.left + "px";
     n.style.top = p.y - stage.top + "px";
     n.style.setProperty("--fx", color || colors["无"]);
-    if (text) n.textContent = text;
+    if (text) renderText(n, () => {
+      n.textContent = typeof text === "function" ? text() : tr(text);
+    });
     parent.append(n);
-    later(() => n.remove(), still ? 450 : ms);
+    later(() => {
+      liveText.delete(n);
+      n.remove();
+    }, still ? 450 : ms);
     return n;
   }
   function pulse(card, kind = "arcane", label = "") {
@@ -272,8 +303,9 @@
     }
     if (gains.length) root.ArcaneSpellVFX.collect(spellScene(), source, gains);
     const color = colors[entries[0]?.[0]] || colors.无;
-    const label = entries.map(([element, amount]) => "+" + amount + (element === "无" ? "奥术" : element)).join(" ");
-    add("vfx-label vfx-consume", source, color, label || "消耗", 770);
+    const label = () => entries.map(([key, amount]) =>
+      tr("+{amount}{element}", {amount, element:tr(key === "无" ? "奥术" : key)})).join(" ");
+    add("vfx-label vfx-consume", source, color, entries.length ? label : "消耗", 770);
   }
   function playerBoard(state, player, slot, spectator) {
     if (state?.mode === "2v2") return state.players?.find(board => board.player_id === Number(player));
@@ -288,10 +320,10 @@
     const anchor = p || teamTab(owner);
     if (!anchor || !(amount > 0)) return;
     if (p) root.ArcaneSpellVFX.shield(spellScene(), p, mode);
-    const label = { gain:"护盾 +", block:"护盾 −", break:"破盾 −" }[mode];
+    const label = { gain:"护盾 +{amount}", block:"护盾 −{amount}", break:"破盾 −{amount}" }[mode];
     const lift = p ? Math.min(68, Math.max(37, anchor.height * 0.67)) : 29;
     const y = p && anchor.y > lift + 20 ? anchor.y - lift : anchor.y + lift;
-    add("vfx-shield vfx-shield-" + mode, {x:anchor.x, y}, colors.水, label + amount, 980);
+    add("vfx-shield vfx-shield-" + mode, {x:anchor.x, y}, colors.水, () => tr(label, {amount}), 980);
   }
   function declaredTarget(data) {
     const target = data?.target;
@@ -445,7 +477,7 @@
     return String(card?.tag || "").split(/[-,，、\s]+/).includes("传奇");
   }
   function legendary(card) {
-    if (!isLegendary(card) || !card.name || card.is_set_counter || card.is_hidden || card.hidden) return;
+    if (!card || card.hidden || card.is_hidden || card.is_set_counter || !isLegendary(card) || !card.name) return;
     arrivals.push(card);
     showNextArrival();
   }
@@ -473,13 +505,17 @@
     const artwork = ArcaneUI.artwork(card);
     img.onerror = ArcaneUI.imageError;
     const name = document.createElement("strong");
-    name.textContent = card.name;
+    const title = faceName(card);
     const skip = document.createElement("button");
     skip.className = "mini-btn";
-    skip.textContent = "跳过";
-    skip.setAttribute("aria-label", "跳过登场特效");
+    renderText(banner, () => {
+      name.textContent = title ? title() : "";
+      skip.textContent = tr("跳过");
+      skip.setAttribute("aria-label", tr("跳过登场特效"));
+    });
     function dismiss() {
       if (!banner.isConnected) return;
+      liveText.delete(banner);
       banner.remove();
       showNextArrival();
     }
@@ -631,7 +667,8 @@
           Number(card.statuses?.[mark]) > Number(before.statuses?.[mark] || 0));
         if (gained.length) {
           const p = entry.point;
-          const text = gained.map(mark => mark + " " + card.statuses[mark]).join(" · ");
+          const values = gained.map(mark => [mark, card.statuses[mark]]);
+          const text = () => values.map(([mark, amount]) => tr(mark) + " " + amount).join(" · ");
           if (p && delta) p.y += Math.min(32, p.height * 0.39);
           add("vfx-state", p, colors[markElements[gained[0]]], text, 900);
         }
@@ -670,16 +707,17 @@
         placeInSlot(d, "skills", slot, spectator);
         break;
       case "ability_used": {
-        if (!d.card || d.card.hidden || d.card.is_hidden) break;
+        const name = faceName(d.card);
+        if (!name) break;
         const p = cardPoint(d.card);
         const color = colors[d.card.category] || "#e8c982";
         const label = d.ability === "ultimate" ? "绝技" : d.card.per_turn_label || "回合技";
         if (p) edgeGlint(p, color);
-        add("vfx-label", p || center(), color, d.card.name + " · " + label, 900);
+        add("vfx-label", p || center(), color, () => name() + " · " + tr(label), 900);
         break;
       }
       case "counter_revealed":
-        pulse(d.card, "arcane", d.card?.name);
+        pulse(d.card, "arcane", faceName(d.card));
         break;
       case "spell_cast":
       case "spell_hit": {
@@ -763,7 +801,7 @@
             "vfx-state",
             center(),
             colors["水"],
-            "透支 ×" + d.overexerted,
+            () => tr("透支 ×{count}", {count:d.overexerted}),
             850,
           );
         break;
@@ -801,21 +839,21 @@
         const p = cardPoint(d.card);
         root.ArcaneSpellVFX.departure(spellScene(), p, d.card?.category);
         if (p) p.y += Math.min(27, p.height * 0.34);
-        add("vfx-departure", p, colors[d.card?.category], d.card?.name, 800);
+        add("vfx-departure", p, colors[d.card?.category], faceName(d.card), 800);
         break;
       }
       case "unit_returned":
         pulse(d.card, "air", "返回手牌");
         break;
       case "spell_reaction":
-        pulse(d.card, "arcane", isLegendary(d.card) ? "" : d.card?.name);
+        pulse(d.card, "arcane", isLegendary(d.card) ? "" : faceName(d.card));
         break;
       case "turn_start":
         add(
           "vfx-turn",
           center(),
           colors["光"],
-          "第 " + d.turn_number + " 回合",
+          () => tr("第 {turn} 回合", {turn:d.turn_number}),
           1000,
         );
         break;
@@ -834,6 +872,7 @@
   function clearTransients() {
     for (const t of timers) clearTimeout(t);
     timers.clear();
+    liveText.clear();
     waitingCast = null;
     copyPrelude.clear();
     arrivals.length = 0;
