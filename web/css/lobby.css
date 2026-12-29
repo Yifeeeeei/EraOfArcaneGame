@@ -824,3 +824,15 @@
   .lobby-layout--tutorial .mode-back { margin-bottom: 4px; }
   .lobby-layout--tutorial .lobby-welcome > h1 { font-size: 27px; margin-bottom: 12px; }
 }
+
+:lang(en).solo-rival-label strong {
+  flex-wrap: wrap;
+  gap: 3px 6px;
+  line-height: 1.12;
+}
+:lang(en).solo-rival-label strong > span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+:lang(en).room-meta strong { white-space: normal; overflow-wrap: anywhere; }

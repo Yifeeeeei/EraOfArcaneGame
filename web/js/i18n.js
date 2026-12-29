@@ -99,6 +99,15 @@
     const official = root.ArcaneRecipes?.[deck.recipeId];
     return official && deck.name === official.savedName ? official.displayName : deck.name;
   };
+  // Called only for seats identified by the room as computer-controlled.
+  function botName(name, id) {
+    if (!english() || !name) return name;
+    const prefix = name.startsWith("AI · ") ? "AI · " : "";
+    const bare = name.slice(prefix.length);
+    const profiles = root.ArcaneOpponents || {};
+    const pair = (id ? profiles[id] : Object.values(profiles).find(p => p.name?.[0] === bare))?.name;
+    return pair && pair[0] === bare ? prefix + pair[1] : name;
+  }
   function bot(profile, prop = "name") {
     const original = profile?.[prop];
     const pair = root.ArcaneOpponents?.[profile?.id]?.[prop];
@@ -108,12 +117,12 @@
     const value = field(card, "description");
     return english() ? value.replace(/\\([火水气地光暗无攻威持血])/g, (_, icon) => " " + element(icon)) : value;
   }
-  const helpers = { $plainDescription:plainDescription, $t:t, $m:message, $refName:cardReference, $card:field, $tag:tag, $element:element, $en:english, $deck:deckName, $bot:bot };
+  const helpers = { $botName:botName, $plainDescription:plainDescription, $t:t, $m:message, $refName:cardReference, $card:field, $tag:tag, $element:element, $en:english, $deck:deckName, $bot:bot };
   const api = {
     add, t, format, message, field, search, tag, element, addCards, cardReference, english, normalize,
     subscribe, setLanguage, get language() { return locale.value; },
     resolve(fn) { patterns.push(fn); },
-    helpers, deckName, bot,
+    helpers, deckName, bot, botName,
     install(app) { Object.assign(app.config.globalProperties, helpers); },
   };
   root.ArcaneI18n = api;

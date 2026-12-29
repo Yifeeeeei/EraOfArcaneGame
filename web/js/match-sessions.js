@@ -77,6 +77,8 @@
       player_id: seat.player_id,
       player_name: seat.player_name || "玩家",
     });
+    // Distinguish the automatic tutorial name from a nickname of the same spelling.
+    if (seat.default_name) privateFields.set("default_name", "1");
     if (seat.deck_code) privateFields.set("deck_code", seat.deck_code);
     if (seat.resume) privateFields.set("resume", "1");
     if (seat.match_id) privateFields.set("match_id", seat.match_id);
@@ -124,7 +126,7 @@
       }
       catch { return params; }
     }
-    for (const key of ["player_id", "player_name", "deck_code", "resume", "match_id"]) {
+    for (const key of ["player_id", "player_name", "deck_code", "resume", "match_id", "default_name"]) {
       if (fields.has(key)) params.set(key, fields.get(key));
     }
     return params;

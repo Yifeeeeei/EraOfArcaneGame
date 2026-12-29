@@ -1,4 +1,25 @@
+// All pages load this file after the language module. If that request failed,
+// keep the original Chinese templates, lookup methods and Vue bindings usable.
+if (!window.ArcaneI18n) {
+  const noop = () => {}, same = s => s, english = () => false;
+  const message = (s, args) => !args || typeof s !== "string" ? s :
+    s.replace(/\{(\w+)\}/g, (token, key) => Object.hasOwn(args, key) ? String(args[key] ?? "") : token);
+  const t = (id, value, args) => message(value, args);
+  const field = (card, key = "name") => card?.hidden || card?.is_hidden
+    ? key === "name" ? "盖牌" : "" : card?.[key] ?? "";
+  const bot = (p, key = "name") => p?.[key] || "";
+  const deckName = d => d?.name;
+  const helpers = { $t:t, $m:message, $refName:same, $card:field, $tag:same, $element:same,
+    $en:english, $deck:deckName, $bot:bot, $botName:same, $plainDescription:c => field(c, "description") };
+  window.ArcaneI18n = {
+    language:"zh-CN", english, add:noop, addCards:noop, resolve:noop, setLanguage:noop, subscribe:() => noop,
+    tag:same, element:same, field, cardReference:same, format:message, message, t, deckName, bot, botName:same,
+    search:(c, q) => !c?.hidden && !c?.is_hidden && [c?.number, c?.name].some(v => String(v || "").includes(q)),
+    helpers, install(app) { Object.assign(app.config.globalProperties, helpers); },
+  };
+}
 window.ArcaneI18n.add("common", {
+  durationIcon: ["持", "Duration"],
   eraOfArcane: ["奥术纪元", "Era of Arcane"],
   eraOfArcaneSignIn: ["奥术纪元 · 登录", "Era of Arcane · Sign In"],
   eraOfArcaneLobby: ["奥术纪元 · 大厅", "Era of Arcane · Lobby"],

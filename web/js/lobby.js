@@ -368,7 +368,7 @@
         try {
           saveName();
           const room = await UI.request(ArcaneTutorial.lessonURL(lesson.value.id), {method:'POST'});
-          location.href = ArcaneMatchSessions.url({room:room.room_id,player_id:room.player_id,player_name:playerName.value || '新旅法师',deck_code:room.deck_code});
+          location.href = ArcaneMatchSessions.url({room:room.room_id,player_id:room.player_id,player_name:playerName.value || '新旅法师',default_name:!playerName.value,deck_code:room.deck_code});
         } catch (e) { error.value = e.message; }
         finally { busy.value = false; }
       }

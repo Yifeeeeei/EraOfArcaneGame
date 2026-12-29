@@ -317,7 +317,7 @@
             <div class="room-number">{{ room.id }}</div>
             <div class="room-meta">
               <strong
-                >{{ room.players?.map(p=>p.name).join(' · ') || $t('lobby.waitingForPlayers', '等待玩家')
+                >{{ room.players?.map(p=>p.is_bot ? $botName(p.name, p.bot_profile) : p.name).join(' · ') || $t('lobby.waitingForPlayers', '等待玩家')
                 }}</strong
               ><small
                 >{{ room.mode || '1v1' }} · {{ room.player_count }}/{{ room.capacity || 2 }} {{ $t('lobby.players', '人') }}<span
