@@ -470,7 +470,13 @@
                     </span>
                 </div>
                 <span class="vfx-weather" aria-hidden="true"><span class="vfx-moonlight"></span></span>
-                <div v-if="fieldDecision || workspaceMode==='square' || reactions.length" class="action-guide"
+                <div v-if="workspaceMode==='devour' && !compactDock" class="action-guide choice-guide" aria-live="polite">
+                    <span class="guide-text">{{ currentHint }}</span>
+                    <button v-if="devourRequest.placing" @click="editDevourSelection">调整吞噬</button>
+                    <button v-else-if="!devourRequest.count" :disabled="!devourSelectionMeetsRequirement" @click="confirmDevourSelection">选择落点</button>
+                    <button @click="openMobileSection('decision')">详情</button>
+                </div>
+                <div v-else-if="fieldDecision || workspaceMode==='square' || reactions.length" class="action-guide"
                      :class="{'side-only-guide':compactDock, 'choice-guide':!compactDock}" aria-live="polite">
                     <template v-if="!compactDock">
                         <span class="guide-text">{{ fieldDecision ? pendingAction.prompt : workspaceMode==='square' ? '选择 2×2 方阵' : '可响应' }}</span>
@@ -1374,11 +1380,13 @@
         <div v-if="workspaceMode === 'devour'" class="workspace-mechanism">
             <div class="overlay-content interaction-panel pending-action-panel">
                 <div class="decision-scroll">
-                <h2>选择吞噬对象</h2>
+                <h2>{{ devourRequest.placing ? '选择召唤位置' : '选择吞噬对象' }}</h2>
                 <div class="payment-title">{{ devourRequest.card.name }}</div>
+                <div v-if="devourRequest.placing" class="pending-info">吞噬 · {{ devourNames }}</div>
+                <template v-else>
                 <div class="payment-cost">{{ devourLabel() }}</div>
                 <div class="pending-candidates">
-                    <div v-for="candidate in devourCandidates(devourRequest.card)" :key="candidate.instance_id" :data-instance-id="candidate.instance_id"
+                    <div v-for="candidate in devourRequest.candidates" :key="candidate.instance_id" :data-instance-id="candidate.instance_id"
                          role="button" tabindex="0" @keydown.enter.prevent="$event.currentTarget.click()" @keydown.space.prevent="$event.currentTarget.click()" class="pending-card interaction-card"
                          :class="{ selected: devourSelection.includes(candidate.instance_id) }"
                          :aria-pressed="devourSelection.includes(candidate.instance_id)"
@@ -1392,10 +1400,12 @@
                     </div>
                 </div>
                 <div class="pending-info" aria-live="polite">{{ devourProgress }}</div>
+                </template>
                 </div>
                 <div class="pending-actions">
-                    <button @click="confirmDevourSelection()" class="btn btn-success" :disabled="!devourSelectionMeetsRequirement">确认</button>
-                    <button @click="cancelDevourSelection()" class="btn btn-danger">取消</button>
+                    <button v-if="devourRequest.placing" @click="editDevourSelection" class="btn">调整吞噬</button>
+                    <button v-else-if="!devourRequest.count" @click="confirmDevourSelection()" class="btn btn-success" :disabled="!devourSelectionMeetsRequirement">选择落点</button>
+                    <button @click="clearSelection" class="btn btn-danger">取消</button>
                 </div>
             </div>
         </div>

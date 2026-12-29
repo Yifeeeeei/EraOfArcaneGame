@@ -186,20 +186,23 @@
         // temporary modifiers. Do not infer them from printed card values.
         function entryDevourQuote(action, selected) {
             if (action?.type !== 'entry_devour') return null;
-            const requirement = action.context?.devour_requirement || {};
+            return devourQuote(action.candidates || [], selected, action.context?.devour_requirement || {},
+                action.min_select, action.max_select, !!action.context?.entry_needs_position);
+        }
+
+        function devourQuote(candidates, selected, requirement, min, max, needsPosition) {
             const ids = new Set(selected);
-            const cards = (action.candidates || []).filter(card => ids.has(card.instance_id) && card.can_select !== false);
+            const cards = candidates.filter(card => ids.has(card.instance_id) && card.can_select !== false);
             const total = {};
             for (const card of cards) mergeCost(total, card.devour_contribution || {});
-            const needsPosition = !!action.context?.entry_needs_position;
             const missingPosition = needsPosition && !cards.some(card => card.entry_opens_position);
             const valid = !missingPosition && ids.size === selected.length && cards.length === ids.size &&
-                cards.length >= action.min_select && cards.length <= action.max_select &&
+                cards.length >= min && cards.length <= max &&
                 Object.entries(requirement).every(([key, amount]) => (total[key] || 0) >= amount);
             return { requirement, total, needsPosition, missingPosition, valid };
         }
 
-        return { planActionCost, targetCostKey, defenseSelection, entryDevourQuote, constrain };
+        return { planActionCost, targetCostKey, defenseSelection, entryDevourQuote, devourQuote, constrain };
     }());
     /* ACTION_COST_PLAN_END */
 
@@ -779,8 +782,11 @@
                 if (material && !event.target.closest('[data-inspect]')) {
                     event.stopImmediatePropagation();
                     event.preventDefault();
-                    const candidate = pendingCandidateByID(material.dataset.devourCard);
-                    if (candidate && !actionBusy.value && workspaceMode.value === 'pending' && entryDevour.value) togglePendingSelect(candidate);
+                    const candidate = devourMaterial(material.dataset.devourCard);
+                    if (!actionBusy.value && candidate) {
+                        if (workspaceMode.value === 'devour') toggleDevourSelection(candidate);
+                        else togglePendingSelect(candidate);
+                    }
                     return;
                 }
                 const defenseCard = event.target.closest('[data-defense-card]') ||
@@ -828,12 +834,9 @@
                     contextMenu.value.show = false;
                     paymentRequest.value = null;
                     consumeGainRequest.value = null;
-                    devourRequest.value = null;
                     skillReplaceRequest.value = null;
                     equipmentReplaceRequest.value = null;
                     clearSelection();
-                    pendingSummonDevour.value = {};
-                    devourSelection.value = [];
                     resetPendingSelectionState();
                     if (!tookPreparedDefense) resetDefenseDraft();
                     loadDistribution.value = {};
@@ -1284,6 +1287,7 @@
                 if (isSpectator || !connected.value || !gameState.value || gameState.value.phase === 'game_over' ||
                     actionBusy.value || consumeSequence.value || tutorial.value?.reading || tutorial.value?.waiting) return '';
                 const mode = workspaceMode.value;
+                if (mode === 'devour' && devourRequest.value.placing) return '选择落点';
                 if (mode === 'defense') return ownsDefenseWindow.value ? '选择防御' : '';
                 if (mode === 'scroll_consume' && selectedSpellScrollConsumeId.value) return '';
                 if (mode === 'pending') {
@@ -1566,6 +1570,8 @@
 
             function clearSelection() {
                 armedAction.value = null;
+                devourRequest.value = null;
+                devourSelection.value = [];
                 squareAreaRequest.value = null;
                 fanPreviewID.value = '';
                 rainbowMarkers.value = {};
@@ -1647,7 +1653,6 @@
             const consumeGainSelection = ref({});
             const devourRequest = ref(null);
             const devourSelection = ref([]);
-            const pendingSummonDevour = ref({});
 
             function sendPaidAction(action, data, cost, title, afterSend, prepared = null) {
                 const quote = prepared || ArcanePayments.context(myState.value.elements || {}, calculatePaymentWithAvailable, Number(myState.value.strict_arcane || 0));
@@ -2049,7 +2054,6 @@
                     }
                 }
                 clearSelection();
-                pendingSummonDevour.value = {};
                 if (set) return setCounterCard(card);
                 if (prepareScroll) {
                     selectedItemSpellScroll.value = card;
@@ -2061,9 +2065,9 @@
                     const title = '使用 ' + card.name;
                     return sendPaidAction('use_item', data, playCost(card), title, () => addLog(title));
                 }
-                selectedHandCard.value = card;
                 if (isTeamMatch.value) teamSelectedSeat.value = mySlot.value;
-                if (summonDevourRequirement(card)) beginSummonDevour(card);
+                if (summonDevourRequirement(card)) return beginSummonDevour(card);
+                selectedHandCard.value = card;
             }
 
             function canPrepareHandScroll(card) {
@@ -2082,9 +2086,11 @@
                 }
                 if (!isHandCompanionCard(card)) return false;
                 const unit = getMyUnit(col, row);
-                if (!unit) return true;
-                return selectedHandCard.value?.instance_id === card.instance_id &&
-                    pendingSummonDevour.value[card.instance_id]?.includes(unit.instance_id);
+                if (!summonDevourRequirement(card)) return !unit;
+                const request = devourRequest.value;
+                return workspaceMode.value === 'devour' && request?.placing &&
+                    request.card.instance_id === card.instance_id && devourSelectionMeetsRequirement.value &&
+                    (!unit || devourSelection.value.includes(unit.instance_id));
             }
 
             // Narrow screens show the rack and battlefield on separate pages.
@@ -2097,7 +2103,7 @@
                 // reason at the pointer even when a slot or element is missing.
                 if (tutorial.value && !(pool ? canLearnSkill(card) : canPlayHandCard(card))) return;
                 if (pool) return 'learn';
-                if (isHandCompanionCard(card)) return 'summon';
+                if (isHandCompanionCard(card)) return summonDevourRequirement(card) ? 'devour' : 'summon';
                 if (card.is_counter_trap) return 'set';
                 if (isEquippableItem(card)) return 'equip';
             }
@@ -2105,6 +2111,7 @@
                 const action = dragAction(card, pool);
                 if (!action) return {};
                 const title = pool ? '选中后再点学习，或拖到己方技能区' :
+                    action === 'devour' ? '点击或拖到己方战场，先选择吞噬对象' :
                     action === 'summon' ? '点击选择位置，或拖到己方空位' :
                     action === 'set' && card.can_normal_counter_use ? '点击选择用法，或拖到己方装备区盖放' :
                     action === 'set' ? '选中后再点盖放，或拖到己方装备区' :
@@ -2132,8 +2139,7 @@
                 ArcaneBoardDrag.start(event, {action, name:card.name, valid, allowed, blocked, replacements}, node => {
                     if (blocked) return ArcaneUI.toast(`${card.name} · ${blocked}`);
                     hideContextMenu();
-                    // A cancelled play must not silently reuse its old sacrifices.
-                    if (selectedHandCard.value?.instance_id !== card.instance_id) pendingSummonDevour.value = {};
+                    if (action === 'devour') return selectHandCard(card);
                     clearSelection();
                     if (action === 'summon') {
                         const cell = node.closest('.unit-cell');
@@ -2305,28 +2311,16 @@
                 return total;
             }
 
-            function addLoadMaps(cards, requirement) {
-                const total = {};
-                for (const card of cards) {
-                    for (const [elem, amount] of Object.entries(loadContribution(card, requirement))) {
-                        total[elem] = Number(total[elem] || 0) + Math.max(0, Number(amount || 0));
-                    }
-                }
-                return total;
-            }
-
-            const devourSelectedLoad = computed(() => {
-                if (!devourRequest.value) return {};
-                const selected = new Set(devourSelection.value);
-                return addLoadMaps(devourCandidates(devourRequest.value.card).filter(card => selected.has(card.instance_id)), devourRequest.value.requirement);
+            const summonDevourQuote = computed(() => {
+                if (!devourRequest.value) return null;
+                const { candidates, requirement, count, needsPosition } = devourRequest.value;
+                return ArcaneActionCostPlan.devourQuote(candidates, devourSelection.value, requirement,
+                    count || 1, count || candidates.length, needsPosition);
             });
-
-            const devourSelectionMeetsRequirement = computed(() => {
-                if (!devourRequest.value || !devourSelection.value.length) return false;
-                const {card, requirement} = devourRequest.value;
-                const count = card.devour_card_requirement?.count;
-                if (count && devourSelection.value.length !== count) return false;
-                return Object.entries(requirement).every(([key, amount]) => (devourSelectedLoad.value[key] || 0) >= amount);
+            const devourSelectionMeetsRequirement = computed(() => !!summonDevourQuote.value?.valid);
+            const devourNames = computed(() => {
+                const candidates = devourRequest.value?.candidates || [];
+                return devourSelection.value.map(id => candidates.find(c => c.instance_id === id)?.name).join('、');
             });
 
             function devourCandidates(card) {
@@ -2339,12 +2333,19 @@
                     ...(own.equipment || []).filter(item => item?.is_equipment && !item.is_set_counter),
                     ...(own.skills || []).filter(skill => skill?.type === '技能'),
                 ];
-                return field.filter(candidate => {
-                    if (cardRequirement?.companion_only && candidate.type !== '伙伴') return false;
-                    if (cardRequirement?.category && candidate.category !== cardRequirement.category) return false;
-                    if (!Object.keys(requirement).length) return cardRequirement?.count > 0;
-                    return Object.keys(loadContribution(candidate, requirement)).length > 0;
-                });
+                const candidates = [];
+                for (const candidate of field) {
+                    if (cardRequirement?.companion_only && candidate.type !== '伙伴') continue;
+                    if (cardRequirement?.category && candidate.category !== cardRequirement.category) continue;
+                    const contribution = loadContribution(candidate, requirement);
+                    if (!Object.keys(contribution).length && !cardRequirement?.count) continue;
+                    candidates.push({
+                        ...candidate,
+                        devour_contribution: contribution,
+                        entry_opens_position: candidate.type === '伙伴',
+                    });
+                }
+                return candidates;
             }
 
             function devourValueName(key) {
@@ -2358,7 +2359,7 @@
                     const kind = (rule.category ? elemFull(rule.category) : '') + (rule.companion_only ? '伙伴' : '卡牌');
                     return candidate ? kind : `选择 ${rule.count} 个${kind}`;
                 }
-                const contribution = candidate && loadContribution(candidate, requirement);
+                const contribution = candidate?.devour_contribution;
                 return Object.entries(requirement).map(([key, amount]) => {
                     const kind = devourValueName(key);
                     return candidate ? `${kind} ${contribution[key] || 0}` : `${kind}合计至少 ${amount}`;
@@ -2373,33 +2374,31 @@
             }
 
             const devourProgress = computed(() => {
-                if (!devourRequest.value) return '';
-                const {card, requirement} = devourRequest.value;
-                return devourProgressText(requirement, devourSelectedLoad.value, devourSelection.value.length, card.devour_card_requirement?.count);
+                return devourStatus(summonDevourQuote.value, devourSelection.value.length, devourRequest.value?.count);
             });
 
-            function beginSummonDevour(card, col = null, row = null) {
+            function beginSummonDevour(card) {
                 const candidates = devourCandidates(card);
                 const requirement = summonDevourRequirement(card) || {};
-                const cardRequirement = card?.devour_card_requirement || null;
-                const available = addLoadMaps(candidates, requirement);
-                const loadSatisfied = Object.entries(requirement).every(([elem, amount]) => (available[elem] || 0) >= amount);
-                const cardSatisfied = candidates.length >= (cardRequirement?.count || 0);
-                if (!candidates.length || !loadSatisfied || !cardSatisfied) {
-                    const message = `${card.name} 没有满足吞噬要求的友方卡牌`;
+                const count = card.devour_card_requirement?.count;
+                const needsPosition = myState.value.units.flat().every(Boolean);
+                const available = ArcaneActionCostPlan.devourQuote(candidates, candidates.map(c => c.instance_id),
+                    requirement, count || 1, candidates.length, needsPosition);
+                if (!available.valid) {
+                    const message = available.missingPosition ? '战场已满，没有可吞噬的伙伴腾出位置' :
+                        `${card.name} 没有满足吞噬要求的友方卡牌`;
                     addLog(message);
                     ArcaneUI.toast(message);
-                    selectedHandCard.value = null;
                     return;
                 }
                 devourSelection.value = [];
-                devourRequest.value = { card, col, row, requirement };
+                devourRequest.value = { card, candidates, requirement, count, needsPosition, placing: false };
             }
 
             function toggleDevourSelection(candidate) {
                 const id = candidate?.instance_id;
-                if (!id || !devourRequest.value) return;
-                const count = devourRequest.value.card.devour_card_requirement?.count;
+                if (!id || !devourRequest.value || devourRequest.value.placing || actionBusy.value) return;
+                const { count } = devourRequest.value;
                 if (devourSelection.value.includes(id)) {
                     devourSelection.value = devourSelection.value.filter(existing => existing !== id);
                 } else if (count === 1) {
@@ -2407,41 +2406,30 @@
                 } else if (!count || devourSelection.value.length < count) {
                     devourSelection.value = [...devourSelection.value, id];
                 }
+                // Exact counts are complete immediately. Load and life costs
+                // may be exceeded deliberately, e.g. to open another cell.
+                if (count && devourSelectionMeetsRequirement.value) confirmDevourSelection();
             }
 
             function confirmDevourSelection() {
                 if (!devourRequest.value || !devourSelectionMeetsRequirement.value) return;
-                const { card, col, row } = devourRequest.value;
-                pendingSummonDevour.value = {
-                    ...pendingSummonDevour.value,
-                    [card.instance_id]: [...devourSelection.value],
-                };
-                devourRequest.value = null;
-                if (col !== null && row !== null) summonCard(card, col, row);
-                else addLog(`已选吞噬对象，请选择${card.name}的入场位置`);
+                devourRequest.value.placing = true;
+                selectedHandCard.value = devourRequest.value.card;
+                if (mobileViewport.matches) openMobileSection('arena');
             }
 
-            function cancelDevourSelection() {
-                devourRequest.value = null;
-                devourSelection.value = [];
+            function editDevourSelection() {
+                devourRequest.value.placing = false;
                 selectedHandCard.value = null;
+                if (devourRequest.value.count === 1) devourSelection.value = [];
             }
 
             function summonCard(card, col, row) {
-                const requirement = summonDevourRequirement(card);
-                const devourIDs = pendingSummonDevour.value[card.instance_id] || [];
-                if (requirement && !devourIDs.length) {
-                    beginSummonDevour(card, col, row);
-                    return;
-                }
+                if (!canSummonAt(col, row, card)) return;
                 const data = { instance_id: card.instance_id, col, row };
-                if (devourIDs.length) data.devour_ids = devourIDs;
+                if (summonDevourRequirement(card)) data.devour_ids = [...devourSelection.value];
                 sendPaidAction('summon', data, playCost(card), `召唤 ${card.name}`, () => {
-                    const next = { ...pendingSummonDevour.value };
-                    delete next[card.instance_id];
-                    pendingSummonDevour.value = next;
-                    selectedHandCard.value = null;
-                    devourSelection.value = [];
+                    clearSelection();
                     addLog(`召唤 ${card.name} → (${col},${row})`);
                 });
             }
@@ -3122,17 +3110,27 @@
                 defenseStep.value === 1 && defensePickMode.value === 'normal' &&
                 (!tutorialDefenseHint.value || tutorialDefenseHint.value.canAdvance)
                 ? defenseOverexertUnits.value.filter(c => totalCost(c.elements_gain || {}) > 0) : []);
+            function devourMaterial(id) {
+                if (workspaceMode.value === 'devour' && !devourRequest.value.placing) {
+                    return devourRequest.value.candidates.find(c => c.instance_id === id);
+                }
+                if (workspaceMode.value === 'pending' && entryDevour.value) {
+                    const candidate = pendingCandidateByID(id);
+                    if (candidate?.can_select !== false) return candidate;
+                }
+            }
             function defenseCardAttrs(card, skillSlot = false) {
                 if (!card || card.is_hidden || card.hidden) return {};
-                if (workspaceMode.value === 'pending' && entryDevour.value) {
-                    const candidate = pendingCandidateByID(card.instance_id);
-                    if (!candidate || candidate.can_select === false) return {};
-                    const selected = pendingSelected.value.includes(card.instance_id);
+                const candidate = devourMaterial(card.instance_id);
+                if (candidate) {
+                    const fromHand = workspaceMode.value === 'devour';
+                    const selected = (fromHand ? devourSelection : pendingSelected).value.includes(card.instance_id);
+                    const label = fromHand ? devourLabel(candidate) : entryDevourLabel(candidate);
                     return {
                         'data-devour-card': card.instance_id,
                         'data-defense-status': selected ? 'selected' : 'eligible',
                         'aria-pressed': String(selected),
-                        'aria-label': [card.name, selected ? '已选吞噬' : '可吞噬', entryDevourLabel(candidate)].join(' · '),
+                        'aria-label': [card.name, selected ? '已选吞噬' : '可吞噬', label].join(' · '),
                     };
                 }
                 if (skillSlot && canOpenCardActions.value && canBoostWith(card)) {
@@ -3880,13 +3878,15 @@
                 return parts.join(' · ') || zoneLabel(candidate.zone);
             }
 
-            const entryDevourProgress = computed(() => {
-                if (!entryDevour.value) return '';
-                const { requirement, total, needsPosition, missingPosition } = entryDevour.value;
-                const progress = devourProgressText(requirement, total, pendingSelected.value.length, pendingAction.value.max_select);
+            function devourStatus(quote, selected, count) {
+                if (!quote) return '';
+                const { requirement, total, needsPosition, missingPosition } = quote;
+                const progress = devourProgressText(requirement, total, selected, count);
                 if (!needsPosition) return progress;
                 return progress + (missingPosition ? ' · 还需腾出入场位置' : ' · 可腾出入场位置');
-            });
+            }
+            const entryDevourProgress = computed(() =>
+                devourStatus(entryDevour.value, pendingSelected.value.length, pendingAction.value?.max_select));
             const isCounterPending = () => pendingAction.value?.type === 'counter_trigger';
             const pendingCanOverexert = () => !!pendingAction.value?.can_overexert;
 
@@ -4388,6 +4388,7 @@
                 if (gameState.value.phase === 'mulligan') return '起手';
                 if (showDefenseWindow.value) return '防御窗口';
                 if (showPendingAction.value) return '选择';
+                if (workspaceMode.value === 'devour') return devourRequest.value.placing ? '召唤' : '吞噬';
                 if (gameState.value.phase === 'game_over') return '终局';
                 return isMyTurn.value ? '你的回合' : '对手回合';
             });
@@ -4461,6 +4462,11 @@
                 if (gameState.value.phase === 'waiting_action') return isTeamMatch.value ? decisionOwnerLabel.value : '等待对手完成选择。';
                 if (gameState.value.phase === 'game_over') return '对局结束，可以返回大厅重新开局。';
                 if (!isMyTurn.value) return isTeamMatch.value ? decisionOwnerLabel.value : '等待对手行动。';
+                if (workspaceMode.value === 'devour') {
+                    const { card, placing, count } = devourRequest.value;
+                    if (placing) return `选择「${card.name}」的入场位置`;
+                    return `${card.name} · ${count ? devourLabel() : devourProgress.value}`;
+                }
                 if (armedAction.value) {
                     const {id, label} = armedAction.value;
                     const card = findVisibleCard(id);
@@ -4934,7 +4940,7 @@
             });
             watch([workspaceMode, () => pendingAction.value?.decision_id], ([mode]) => {
                 if (!mobileViewport.matches || isSpectator) return;
-                if (mode==='square' || mode==='pending' && fieldDecision.value) openMobileSection('arena');
+                if (mode==='square' || mode==='devour' || mode==='pending' && fieldDecision.value) openMobileSection('arena');
                 else if (mode !== 'idle') openMobileSection('decision');
                 else if (mobileSection.value === 'decision' && !tutorial.value?.reading) openMobileSection('arena');
             });
@@ -5067,8 +5073,8 @@
                 canAddPayment, addPayment, isPaymentSelectionValid, paymentRemainingText, confirmPayment, cancelPayment, totalCost,
                 consumeGainRequest, consumeGainSelection, consumeGainElements, selectedConsumeGainTotal,
                 canAddConsumeGain, addConsumeGain, isConsumeGainValid, consumeGainRemainingText, confirmConsumeGain, cancelConsumeGain,
-                devourRequest, devourSelection, devourSelectedLoad, devourSelectionMeetsRequirement,
-                devourCandidates, devourLabel, devourProgress, toggleDevourSelection, confirmDevourSelection, cancelDevourSelection,
+                devourRequest, devourSelection, devourSelectionMeetsRequirement, devourNames,
+                devourLabel, devourProgress, toggleDevourSelection, confirmDevourSelection, editDevourSelection,
                 canSubmitDefense,
                 testAddCard, testAddElements,
                 canPlayHandCard, canPayCost,

@@ -85,11 +85,13 @@ async def exercise(browser):
     await page.locator('#decision').get_by_role('button', name='取消', exact=True).click()
     assert await page.evaluate('window.__sent.filter(e=>e.action==="summon").length') == 1
     await drag(page, demon, page.locator('.my-board [data-col="0"][data-row="0"]'))
-    await page.locator('.interaction-panel .pending-card').filter(has_text='元素躯壳').click()
-    await page.locator('.interaction-panel').get_by_role('button', name='确认', exact=True).click()
-    await page.wait_for_function('window.__arcaneDebug.gameState.value.you.units[0][0]?.number==="1621108"')
+    assert not await page.locator('.summon-target').count()
+    await page.locator('.my-board [data-devour-card][aria-label*="元素躯壳"]').click()
+    assert await page.evaluate('window.__sent.filter(e=>e.action==="summon").length') == 1
+    await page.locator('.my-board .summon-target[data-col="2"][data-row="0"]').click()
+    await page.wait_for_function('window.__arcaneDebug.gameState.value.you.units[2][0]?.number==="1621108"')
     assert not (await state(page))['you']['units'][1][0]
-    print('PASS devour preserves drop position')
+    print('PASS dragging starts devour without preselecting a landing cell')
 
     # Remove the flexible element gained from the devour to test exact payment.
     api('/api/test-room/elements', dict(room_id=room, player=actor, mode='set', elements={'无':0}))
@@ -191,6 +193,21 @@ async def team_racks(browser):
     await drag(page, page.locator('.sp-card[data-card-number="3321002"]'), page.locator('.my-board [data-rack="skills"]'))
     await page.wait_for_function('window.__arcaneDebug.gameState.value.you.skills[0]?.number==="3321002"')
     print('PASS full empty team rack accepts drops for the owning seat only')
+
+    await page.locator('.dock-tabs').get_by_role('button', name='手牌').click()
+    await add(room, actor - 1, '1621002', 'unit', col=1, row=0)
+    await add(room, actor, '1621002', 'unit', col=1, row=0)
+    await add(room, actor, '1621108', 'hand')
+    cell = page.locator('.my-board .team-unit[data-col="1"][data-row="0"]')
+    await drag(page, page.locator('.hand-card[data-card-number="1621108"]'), cell)
+    await page.locator('.my-board [data-devour-card]').wait_for()
+    assert await page.locator('[data-devour-card]').count() == 1
+    await cell.click()
+    await page.get_by_role('heading', name='选择召唤位置').wait_for()
+    await cell.click()
+    await page.wait_for_function('window.__arcaneDebug.gameState.value.you.units[1][0]?.number==="1621108"')
+    assert (await state(pages[actor - 1]))['you']['units'][1][0]['number'] == '1621002'
+    print('PASS team devour targets only the summoning seat and reuses the occupied cell')
 
 
 async def run():
