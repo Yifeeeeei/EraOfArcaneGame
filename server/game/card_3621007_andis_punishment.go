@@ -19,7 +19,6 @@ func (Card3621007AndisPunishment) OnDamaged(ctx *EffectContext, event DamageEven
 			TargetInstanceID: ctx.Source.InstanceID,
 			Amount:           max(amount, 0),
 			RemainingUses:    1,
-			ExpiresTurn:      ctx.Engine.State.TurnNumber + 2,
 		})
 	}
 	return nil

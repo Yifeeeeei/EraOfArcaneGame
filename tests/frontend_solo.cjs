@@ -27,6 +27,12 @@ async function commit(page) {
   }
 }
 async function keep(page) {
+  const order = page.locator('.mulligan-order');
+  await order.waitFor({state: 'visible'});
+  assert((await order.innerText()).trim() === '你是' + (await state(page)).turn_order.you,
+    'opening turn order does not match this seat');
+  assert(await order.evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 16 && el.scrollWidth <= el.clientWidth),
+    'opening turn order too small or clipped');
   await page.getByRole('button', { name: '保留手牌', exact: true }).click();
   await commit(page);
 }
@@ -187,6 +193,7 @@ async function solo(browser, opponent, profiles) {
   await rival(profile).click();
   assert(await rival(profile).getAttribute('aria-pressed') === 'true' && !soloRequests, 'rival selection created a match');
   await page.locator('[data-solo-start]').waitFor({ state: 'visible' });
+  assert((await page.locator('.solo-focus footer').innerText()).trim() === '开始挑战', 'extra text above solo start');
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'AI selector overflows minimum lobby width');
   await page.screenshot({ path: path.join(out, 'solo-lobby.png') });
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -253,6 +260,31 @@ async function solo(browser, opponent, profiles) {
   console.log('PASS single player ' + profile + ': lobby, AI, mulligan, consume, learn, automatic defense, discard, reconnect, game over');
   return room;
 }
+async function checkDeckPreview(page) {
+  const open = page.locator('.selected-deck');
+  await page.locator('.solo-banner > span, .deck-hero-art img').first().waitFor();
+  await open.scrollIntoViewIfNeeded();
+  await page.evaluate(() => document.fonts.ready);
+  const layout = () => page.evaluate(() => JSON.stringify({
+    scroll: [scrollX, scrollY],
+    boxes: [...document.querySelectorAll('.solo-banner, .solo-banner img, .room-browser, .selected-deck, .enter-match')]
+      .map(el => el.getBoundingClientRect()),
+  }));
+  const before = await layout();
+  await open.click();
+  const list = page.locator('.deck-peek');
+  await list.waitFor();
+  assert(await layout() === before, 'opening deck preview moved the lobby');
+  await list.getByRole('button').last().click();
+  await page.locator('.lobby-card-dialog h2').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.lobby-card-dialog').waitFor({state:'hidden'});
+  assert(await list.isVisible(), 'closing a card also closed the deck');
+  await page.keyboard.press('Escape');
+  await list.waitFor({state:'hidden'});
+  assert(await layout() === before, 'closing deck preview moved the lobby');
+  assert(await open.evaluate(el => document.activeElement === el), 'deck preview lost keyboard focus');
+}
 async function inviteOpponent(browser, profiles) {
   const page = await browser.newPage({viewport:{width:1366,height:768}});
   await instrument(page);
@@ -261,6 +293,8 @@ async function inviteOpponent(browser, profiles) {
     localStorage.setItem('eraofarcane.playerName','房主');
   }, deck);
   await page.goto(base+'/?mode=multiplayer', {waitUntil:'domcontentloaded'});
+  await page.locator('.room-config').waitFor();
+  await checkDeckPreview(page);
   const button = name => page.getByRole('button', {name, exact:true});
   await button('创建对局').click();
   await button('添加 AI').waitFor();
@@ -682,6 +716,7 @@ async function removedOpponent(browser, profiles) {
     await page.route('**/api/solo/create', route => { requests++; return route.abort(); });
     await page.goto(base, {waitUntil:'domcontentloaded'});
     await page.locator('[data-solo-open]').click();
+    await checkDeckPreview(page);
     await page.locator('[data-solo-next]').click();
     await page.getByText('服务器暂无可用的 AI 对手。', {exact:true}).waitFor();
     assert(!await page.locator('[data-solo-start]').count(), 'no service but can start a match');

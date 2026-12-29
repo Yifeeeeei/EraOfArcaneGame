@@ -57,11 +57,16 @@
   function slotPages(slots, capacity, bound = [], label = "技能") {
     const pages = [];
     function add(cards, count, kind, title) {
+      const used = cards.filter(Boolean).length;
+      const total = Math.ceil(count / 5);
       for (let start = 0; start < count; start += 5) {
         pages.push({
           kind,
           start,
-          label: `${title} ${start + 1}–${Math.min(start + 5, count)}`,
+          label: title,
+          number: start / 5 + 1,
+          total,
+          count: kind === "bound" ? String(used) : `${used}/${Number(capacity) || count}`,
           entries: Array.from({ length: 5 }, (_, offset) => ({
             card: cards[start + offset] || null,
             index: start + offset,
@@ -365,7 +370,7 @@
       if (type === "counter_set" || type === "set_counter") card = null;
       if (Number.isInteger(d.slot) && d.slot >= 0) note = `${d.slot + 1} 号位`;
     } else if (type === "ability_used") {
-      note = abilityLabel(card, d.ability);
+      if (!card?.hidden && !card?.is_hidden && !card?.is_set_counter) note = abilityLabel(card, d.ability);
     } else if (type === "scarlet_wings_red_moon_damage" || type === "punishment_rune_damage") {
       note = target && "→ " + target;
     } else if (type === "effect_trigger") {

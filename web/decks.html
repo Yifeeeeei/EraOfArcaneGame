@@ -17,7 +17,7 @@
   </head>
   <body class="archive-page">
     <div id="app" v-cloak>
-      <header class="site-header">
+      <header class="site-header" :inert="!!fullCard">
         <a class="brand" href="/"
           ><span v-html="crest"></span
           ><span><strong>奥术纪元</strong><small>ERA OF ARCANE</small></span></a
@@ -34,10 +34,10 @@
           </button>
         </nav>
       </header>
-      <nav class="archive-jump" aria-label="卡组与图鉴导航">
+      <nav class="archive-jump" :inert="!!fullCard" aria-label="卡组与图鉴导航">
         <a href="#saved-decks">本地卡组</a><a href="#card-catalog">卡牌图鉴</a><a href="#deck-editor">当前卡组</a>
       </nav>
-      <main class="archive-layout">
+      <main class="archive-layout" :inert="!!fullCard">
         <aside id="saved-decks" class="deck-library surface">
           <div class="section-title">
             <h2>本地卡组</h2>
@@ -79,20 +79,13 @@
             <p v-if="!decks.length" class="empty-state">尚未保存卡组</p>
           </div>
           <footer>
-            <button
-              class="mini-btn"
-              @click="backupAll"
-              :disabled="!decks.length"
-            >
-              备份全部</button
-            ><label class="mini-btn file-button"
-              >恢复备份<input
-                type="file"
-                accept=".json,application/json"
-                @change="restoreBackup" /></label
-            ><small>保存在当前浏览器</small>
+            <button class="mini-btn" :disabled="!decks.length" @click="backupAll">备份到本地</button>
+            <label class="mini-btn file-button">
+              从本地恢复备份
+              <input type="file" accept=".json,application/json" @change="restoreBackup" />
+            </label>
             <button v-if="cloud" class="mini-btn" :disabled="!decks.length" @click="backupCloud">备份到账号</button>
-            <button v-if="cloud" class="mini-btn" @click="restoreCloud">从账号追加恢复</button>
+            <button v-if="cloud" class="mini-btn" @click="restoreCloud">从账号恢复备份</button>
           </footer>
         </aside>
         <section id="card-catalog" class="catalog">
@@ -146,13 +139,15 @@
               v-for="card in pageCards"
               :key="card.number"
               class="catalog-card"
-              @contextmenu.prevent.stop="fullCard=card"
-              :class="{selected:selected?.number===card.number}"
+              @pointerenter="previewCard(card, $event)"
+              @pointerleave="clearPreview"
+              @pointercancel="clearPreview"
+              @click="openOriginal(card)"
+              @contextmenu.prevent.stop="openOriginal(card)"
               :data-card-number="card.number"
             >
               <button
                 class="catalog-art"
-                @click="selected=card"
                 :aria-label="'查看 '+card.name"
               >
                 <img
@@ -162,8 +157,8 @@
                   loading="lazy"
                 />
               </button>
-                <div class="catalog-card-name" :title="card.name">
-                  <img :src="elementIcon(card.category)" alt="">
+              <div class="catalog-card-name">
+                <img :src="elementIcon(card.category)" alt="">
                 {{ card.name }}
               </div>
               <div class="catalog-card-bottom">
@@ -172,7 +167,8 @@
                   card.type }}</small
                 ><button
                   class="mini-btn add-card"
-                  @click="addCard(card)"
+                  @click.stop="addCard(card)"
+                  @contextmenu.stop.prevent
                   :disabled="!!addReason(card)"
                   :title="addReason(card)||'加入卡组'"
                   :aria-label="'加入 '+card.name"
@@ -209,13 +205,20 @@
             maxlength="60"
             aria-label="卡组名称"
             placeholder="卡组名称"
-          /><button class="draft-hero" @click="typeFilter='人物';page=0">
+          />
+          <button
+            class="draft-hero"
+            @pointerenter="previewCard(draftHero, $event)"
+            @pointerleave="clearPreview"
+            @pointercancel="clearPreview"
+            @click="draftHero ? openOriginal(draftHero) : chooseHero()"
+            @contextmenu.prevent.stop="openOriginal(draftHero)"
+          >
             <div class="card-art">
               <img v-if="draftHero" v-bind="artAttrs(draftHero)" @error="imageError" alt="" />
               <img v-else class="hero-seal" src="assets/types/hero.png" alt="">
             </div>
-            <span>{{ draftHero?.name || '选择人物' }}</span
-            ><b>{{ draft.hero?'1/1':'0/1' }}</b>
+            <span>{{ draftHero?.name || '选择人物' }}</span>
           </button>
           <div class="draft-counts">
             <button @click="draftTab='main'" :aria-pressed="draftTab==='main'">
@@ -243,18 +246,19 @@
               v-for="row in draftRows"
               :key="row.number"
               class="draft-row"
-              @contextmenu.prevent.stop="fullCard=row.card"
+              @pointerenter="previewCard(row.card, $event)"
+              @pointerleave="clearPreview"
+              @pointercancel="clearPreview"
+              @click="openOriginal(row.card)"
+              @contextmenu.prevent.stop="openOriginal(row.card)"
             >
-              <button
-                class="draft-row-name"
-                @mouseenter="selected=row.card"
-                @click="selected=row.card"
-              >
+              <button class="draft-row-name">
                 <img v-if="row.card" class="row-element" :src="elementIcon(row.card.category)" :alt="row.card.category">
                 <span>{{ row.card?.name||row.number }}</span></button
               ><button
                 class="mini-btn"
-                @click="removeCard(row.number)"
+                @click.stop="removeCard(row.number)"
+                @contextmenu.stop.prevent
                 :aria-label="'移除 '+(row.card?.name||row.number)"
               >
                 −</button
@@ -293,25 +297,8 @@
           </div>
         </aside>
       </main>
-      <div v-if="selected" class="archive-inspector surface">
-        <button
-          class="mini-btn close-inspector"
-          aria-label="收起卡牌详情"
-          @click="selected=null"
-        >
-          ×</button
-        ><button
-          class="inspector-full-image"
-          @contextmenu.prevent.stop="fullCard=selected"
-          @click="fullCard=selected"
-          :aria-label="'放大 '+selected.name"
-        >
-          <img
-            :src="image(selected)"
-            @error="imageError"
-            :alt="selected.name"
-          />
-        </button>
+      <div v-if="selected" ref="inspector" class="archive-inspector surface" aria-hidden="true">
+        <img :src="image(selected)" @error="imageError" :alt="selected.name" />
         <div class="archive-inspector-body">
           <small>No. {{ selected.number }} · {{ selected.version_name }}</small>
           <h2>{{ selected.name }}</h2>
@@ -335,13 +322,6 @@
           <p class="archive-description">
             {{ description(selected.description) }}
           </p>
-          <button
-            class="btn"
-            @click="addCard(selected)"
-            :disabled="!!addReason(selected)"
-          >
-            {{ addReason(selected)||'加入卡组' }}</button
-          ><button class="mini-btn" @click="fullCard=selected">完整原卡</button>
         </div>
       </div>
       <preconstructed-picker
@@ -401,6 +381,7 @@
           <button
             class="btn dialog-close"
             aria-label="关闭"
+            ref="closeOriginal"
             @click="fullCard=null"
           >
             ×</button

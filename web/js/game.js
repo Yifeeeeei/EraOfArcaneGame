@@ -81,6 +81,10 @@
         function constrain(cost, card) {
             if (!card?.strict_cost) return cost;
             return distinct(options(cost).map(c => {
+                if (card.strict_cost === 'single_element') {
+                    const amount = Object.values(c).reduce((n, v) => n + v, 0);
+                    return amount ? {无: amount, sameElement: [amount]} : {};
+                }
                 const earth = card.strict_cost === 'earth_arcane' ? c.地 || 0 : 0;
                 const arcane = Object.values(c).reduce((n, amount) => n + amount, 0) - earth;
                 return earth || arcane ? {地:earth, 无:arcane, required:{地:earth, 无:arcane}} : {};
@@ -138,6 +142,7 @@
         function mergeCost(total, cost) {
             for (const [element, amount] of Object.entries(cost || {})) {
                 if (element === 'required') mergeCost(total.required ||= {}, amount);
+                else if (element === 'sameElement') (total.sameElement ||= []).push(...amount);
                 else total[element] = Number(total[element] || 0) + Number(amount || 0);
             }
         }
@@ -212,6 +217,7 @@
                 return quotes.map(quote => ELEMENT_ORDER.filter(k => quote?.[k] > 0).map(k => ({
                     key: k, name: elemFull(k), icon: getElementIcon(k), amount: quote[k],
                     required: quote.required?.[k] || 0,
+                    same: k === '无' ? quote.sameElement : null,
                 })));
             },
         },
@@ -222,6 +228,7 @@
                     <span v-for="i in items" :key="i.key" class="cost-pip"
                           :title="i.name+i.amount+(i.required ? '，其中 '+i.required+' 点不可替代' : '')">
                         <img :src="i.icon" alt=""><span class="cost-name">{{i.name}}</span>{{i.amount}}<sup v-if="i.required">限<span class="cost-name">{{i.required}} 点不可替代</span></sup>
+                        <sup v-for="(amount,j) in i.same" :key="j">{{ amount === i.amount ? '同种' : amount + ' 点同种' }}</sup>
                     </span>
                 </span>
                 <span v-else>{{empty}}</span>
@@ -229,8 +236,31 @@
         </span>`,
     };
 
+    const SlotHeading = {
+        props: { pages: Array, page: Object, label: String },
+        emits: ['select'],
+        computed: {
+            bound() { return this.pages[this.pages[0].total]; },
+            current() { return this.pages.indexOf(this.page); },
+        },
+        template: `<div class="slot-heading">
+            <div class="slot-label">
+                <span v-if="bound" class="slot-switch" data-inspect @click.stop>
+                    <button type="button" :aria-pressed="page.kind === 'normal'" @click="$emit('select', 'normal')">技能</button>
+                    <button type="button" :aria-pressed="page.kind === 'bound'" @click="$emit('select', 'bound')">绑定技能 <span>{{ bound.count }}</span></button>
+                </span>
+                <strong v-else>{{ page.label }}</strong>
+                <small v-if="page.kind === 'normal'">{{ page.count }}</small>
+            </div>
+            <nav v-if="page.total > 1" class="slot-pager" data-inspect :aria-label="label" @click.stop>
+                <button type="button" aria-label="上一页" :disabled="page.number === 1" @click="$emit('select', current - 1)">‹</button>
+                <span>{{ page.number }}/{{ page.total }}</span>
+                <button type="button" aria-label="下一页" :disabled="page.number === page.total" @click="$emit('select', current + 1)">›</button>
+            </nav>
+        </div>`,
+    };
     createApp({
-        components: { BoardActions: ArcaneBoardActions.component, FieldPicks: {
+        components: { SlotHeading, BoardActions: ArcaneBoardActions.component, FieldPicks: {
             props: ['items'], emits:['pick','expand'],
             setup(props,{emit}){
                 return ()=>{
@@ -466,15 +496,6 @@
             function revealResult() {
                 clearTimeout(resultRevealTimer.value);
                 resultRevealTimer.value = null;
-            }
-            const waitingHero = computed(() => roomSeats.value[mySlot.value]?.hero);
-            const waitingCounts = ref({ main: 0, skills: 0 });
-            function loadWaitingDeckCounts() {
-                if (isSpectator || !deckCode) return;
-                try {
-                    const deck = ArcaneDecks.parse(deckCode);
-                    waitingCounts.value = { main: deck.main.length, skills: deck.skills.length };
-                } catch { /* The server reports an invalid deck when joining. */ }
             }
             const resultKind = computed(() => {
                 if (gameState.value?.winner === -2) return 'draw';
@@ -865,7 +886,7 @@
             }
             function costHTML(cost) {
                 if (Array.isArray(cost)) return `<span class="element-token" title="${escapeHTML(costLabel(cost))}">自选 ${totalCost(cost)}</span>`;
-                const entries = Object.entries(cost || {}).filter(([, v]) => Number(v) > 0);
+                const entries = Object.entries(cost || {}).filter(([, v]) => typeof v === 'number' && v > 0);
                 if (!entries.length) return '<span class="element-free">免费</span>';
                 return entries.map(([k, v]) => {
                     const icon = getElementIcon(k);
@@ -891,9 +912,10 @@
             }
             function costLabel(cost) {
                 if (Array.isArray(cost)) return cost.map(costLabel).join(' 或 ');
-                const entries = Object.entries(cost || {}).filter(([, v]) => Number(v) > 0);
+                const entries = Object.entries(cost || {}).filter(([, v]) => typeof v === 'number' && v > 0);
                 if (!entries.length) return '免费';
-                return entries.map(([k, v]) => `${elemFull(k)}${v}`).join(' ');
+                return [...entries.map(([k, v]) => `${elemFull(k)}${v}`),
+                    ...(cost.sameElement || []).map(n => n + ' 点同种')].join(' ');
             }
 
             const roomID = params.get('room');
@@ -1143,20 +1165,40 @@
                 else if (action === 'attack') selectAttacker(card);
             }
             const opponentBoundSkills = computed(() => ArcaneBattlePresentation.boundSkillEntries(opponent.value).map(entry => entry.card));
-            const mySkillPageIndex = ref(0), myEquipmentPageIndex = ref(0), opponentSkillPageIndex = ref(0), opponentEquipmentPageIndex = ref(0);
             const mySkillPages = computed(() => ArcaneBattlePresentation.slotPages(mySkills.value, mySkillSlotCount.value, allMyBoundSkills.value));
             const opponentSkillPages = computed(() => ArcaneBattlePresentation.slotPages(opponentSkills.value, opponentSkillSlotCount.value, opponentBoundSkills.value));
             const myEquipmentPages = computed(() => ArcaneBattlePresentation.slotPages(myEquipment.value, myEquipmentSlotCount.value, [], '装备'));
             const opponentEquipmentPages = computed(() => ArcaneBattlePresentation.slotPages(opponent.value.equipment, opponentEquipmentSlotCount.value, [], '装备'));
-            function pageView(pages, index) { return pages[Math.max(0, Math.min(index, pages.length - 1))]; }
-            const mySkillPage = computed(() => pageView(mySkillPages.value, mySkillPageIndex.value));
-            const opponentSkillPage = computed(() => pageView(opponentSkillPages.value, opponentSkillPageIndex.value));
-            const myEquipmentPage = computed(() => pageView(myEquipmentPages.value, myEquipmentPageIndex.value));
-            const opponentEquipmentPage = computed(() => pageView(opponentEquipmentPages.value, opponentEquipmentPageIndex.value));
-            function changeSlotPage(lane, delta) {
-                const [pages, index] = ({mySkills:[mySkillPages,mySkillPageIndex], myEquipment:[myEquipmentPages,myEquipmentPageIndex], opponentSkills:[opponentSkillPages,opponentSkillPageIndex], opponentEquipment:[opponentEquipmentPages,opponentEquipmentPageIndex]})[lane];
-                index.value = Math.max(0, Math.min(pages.value.length - 1, pages.value.indexOf(pageView(pages.value,index.value)) + delta));
+            function slotSelection(pages) {
+                // Remember each section's page even if the number of normal slots changes.
+                const kind = ref('normal'), normal = ref(0), bound = ref(0);
+                watch(pages, next => {
+                    const boundPages = next.length - next[0].total;
+                    normal.value = Math.min(normal.value, next[0].total - 1);
+                    bound.value = Math.min(bound.value, Math.max(0, boundPages - 1));
+                    if (!boundPages) kind.value = 'normal';
+                });
+                const page = computed(() => {
+                    const index = kind.value === 'bound' ? pages.value[0].total + bound.value : normal.value;
+                    return pages.value[index] || pages.value[0];
+                });
+                function select(target) {
+                    if (target === 'normal' || target === 'bound') {
+                        kind.value = target;
+                        return;
+                    }
+                    const entry = pages.value[target];
+                    if (!entry) return;
+                    kind.value = entry.kind;
+                    const position = entry.kind === 'bound' ? bound : normal;
+                    position.value = entry.number - 1;
+                }
+                return [page, select];
             }
+            const [mySkillPage, selectMySkillPage] = slotSelection(mySkillPages);
+            const [opponentSkillPage, selectOpponentSkillPage] = slotSelection(opponentSkillPages);
+            const [myEquipmentPage, selectMyEquipmentPage] = slotSelection(myEquipmentPages);
+            const [opponentEquipmentPage, selectOpponentEquipmentPage] = slotSelection(opponentEquipmentPages);
             const replaceableSkills = computed(() => mySkills.value.filter(skill => skill && !skill.is_horizontal && !(skill.statuses?.['冷却'] > 0)));
             const replaceableEquipment = computed(() => {
                 const card = equipmentReplaceRequest.value?.card || selectedHandCard.value;
@@ -1460,7 +1502,7 @@
 
             function totalCost(cost) {
                 if (Array.isArray(cost)) return totalCost(cost[0]);
-                return Object.values(cost || {}).reduce((sum, value) => sum + (Number(value) || 0), 0);
+                return Object.values(cost || {}).reduce((sum, value) => sum + (typeof value === 'number' ? value : 0), 0);
             }
 
             function isFireCompanion(card) {
@@ -1506,7 +1548,7 @@
             function missingCostText(cost) {
                 if (!cost || !Object.keys(cost).length) return '免费';
                 if (canPayCost(cost)) return '可支付';
-                if (Array.isArray(cost) || cost.required) return '需要' + costLabel(cost);
+                if (Array.isArray(cost) || cost.required || cost.sameElement) return '需要' + costLabel(cost);
                 const missing = missingCostParts(cost);
                 return missing.length ? `缺${missing.join(' ')}` : '元素不足';
             }
@@ -1623,12 +1665,15 @@
 
             const discountPayments = computed(() => {
                 const req = paymentRequest.value;
-                if (!Array.isArray(req?.cost) || tutorial.value) return [];
-                return req.cost.map(option => ({
+                if (!req || tutorial.value) return [];
+                const costs = Array.isArray(req.cost) ? req.cost : [req.cost];
+                const single = costs.some(option => option?.sameElement);
+                if (!single && costs.length < 2) return [];
+                return costs.flatMap(ArcanePayments.paymentOptions).map(option => ({
                     label: costLabel(option), cost: option,
                     payment: req.solve(req.available, option),
                     selected: isExactPaymentForCost(paymentSelection.value, option, req.solve),
-                }));
+                })).filter(option => !single || option.payment);
             });
 
             function paymentElements() {
@@ -2627,7 +2672,7 @@
                 return false;
             }
             watch(canOpenCardActions, ready => { if (!ready) armedAction.value = null; });
-            watch(mySkillPageIndex, () => {
+            watch([() => mySkillPage.value.kind, () => mySkillPage.value.start], () => {
                 if (armedAction.value?.kind === 'cast') armedAction.value = null;
             });
             watch([railTab, fanCards, poolCards], () => {
@@ -3127,8 +3172,8 @@
                 const equipmentPage=ArcaneBattlePresentation.cardPage(myEquipmentPages.value,id);
                 let location='战场';
                 if (handIndex>=0) {railTab.value='hand';fanPage.value=Math.floor(handIndex/fanSize.value);location='手牌第 '+(fanPage.value+1)+' 页';}
-                else if (skillPage>=0) {mySkillPageIndex.value=skillPage;location=mySkillPages.value[skillPage].label;}
-                else if (equipmentPage>=0) {myEquipmentPageIndex.value=equipmentPage;location=myEquipmentPages.value[equipmentPage].label;}
+                else if (skillPage>=0) {selectMySkillPage(skillPage);location=mySkillPages.value[skillPage].label;}
+                else if (equipmentPage>=0) {selectMyEquipmentPage(equipmentPage);location=myEquipmentPages.value[equipmentPage].label;}
                 locatedDefenseID.value=id; previewCard(card);
                 if (isTeamMatch.value && handIndex < 0) teamSelectedSeat.value=mySlot.value;
                 defenseLocateMessage.value='已定位：'+card.name+' · '+location;
@@ -4176,7 +4221,7 @@
                 if (!pendingSelected.value.length) return {};
                 if (pendingAction.value.type === 'ice_dissolve_boost') {
                     const chosen = pendingAction.value.candidates.find(c => c.instance_id === pendingSelected.value[0]);
-                    return chosen?.payment_cost_options || chosen?.payment_cost || {};
+                    return ArcaneActionCostPlan.constrain(chosen?.payment_cost_options || chosen?.payment_cost || {}, chosen);
                 }
                 const costs = pendingSelected.value.map(id=>pendingAction.value.candidates.find(c=>c.instance_id===id)?.payment_cost).filter(Boolean);
                 if (!costs.length) return pendingAction.value.cost_options || pendingAction.value.cost || {};
@@ -4238,7 +4283,7 @@
                     reason:commandReason, abilityLabel, elements:ELEMENT_ORDER, element:elemFull, icon:getElementIcon,
                     limited:own && gameState.value?.hero_consume_limited && card?.instance_id === myState.value?.hero?.instance_id,
                     aura:c => !c.aura_inactive && !activeStatus(c,'石化') && !c.statuses?.['月霞光环已失效'] &&
-                        ArcaneCardKeywords.entries(c).some(note => note.name === '光环'),
+                        ArcaneCardKeywords.entries(c).some(note => note.id === 'K05'),
                 });
             }
             function chooseBoardAction(card, key) {
@@ -4907,7 +4952,6 @@
             }
             watch([() => gameState.value?.revision, connected, workspaceMode, railTab], ArcaneBoardDrag.cancel);
             onMounted(() => {
-                loadWaitingDeckCounts();
                 if (typeof window !== 'undefined') {
                     fitDesktopTable();
                     window.addEventListener('resize', fitDesktopTable);
@@ -4985,7 +5029,7 @@
                 tutorial, currentLesson, nextLesson, openLesson, openingLesson, lessonError, tutorialDefenseHint, tutorialBoost, tutorialAllows, continueTutorial, openSkillPool, locateTutorial, restartTutorial,
                 crest: ArcaneUI.crest, artAttrs: ArcaneUI.artAttrs, showInspector, defenseReactionCard, resultDismissed, resultRevealTimer, revealResult, copyRoomLink, returnToLobby,
                 adventure, journeyForecast, relicState, riverBook, riverTitle, riverPlace, riverSeat, homeURL, riverReturn, toggleRiverAid, powerReady, invokePower,
-                waitingHero, waitingCounts, playerName, resultKind, resultTitle, resultMotto, resultHero, resultSummary, slotStyle,
+                playerName, resultKind, resultTitle, resultMotto, resultHero, resultSummary, slotStyle,
                 arenaElement, compactDock, fanRack, fanSize, fanPosition, poolPage, poolPages, poolCards, poolRack,
                 fanPage, fanSpread, fanLayout, fanPreviewID, fanPageCount, currentFanPage, fanCards, fanPreviewCard, showFanPreview, previewHand, changeFanPage, activateFanCard, navigateFan,
                 publicEventLog, searchNotice, localLogOpen, resourceModes, skillNeedsTarget, castSpellWithoutTarget, railTab, mobileSection, openMobileSection, reloadMatch, allocationAmounts, imageFallback, actionDraft, actionBusy, decisionError, workspaceMode, decisionOwnerLabel, decisionMessage: ArcaneBattlePresentation.decisionMessage, draftTitle, draftSummary, commitDraft, cancelDraft, guardInteraction, legacyURL, loadDistribution, setLoadDistribution, loadPartners, partnerLoad, sharedElements, canTransferLoad, transferLoad, paymentAvailable, removePayment,
@@ -4999,7 +5043,8 @@
                 selectedHandCard, selectedAttacker, selectedSkill, selectedMainSpell, selectedItemSpellScroll, useSpellScrollAt, selectedSpellScrollConsumeId, flameArrayConsumeCandidates, flameArraySource, selectFlameArrayCompanion, selectedSpellScrollSupportId, selectedSpellPowerConsumeId, selectedBoostSkills, pileView, actionLog,
                 isTestRoom, testCardNumber, testElement, testElementAmount, ELEMENT_ORDER,
                 myState, opponent, myHand, opponentHandCards, mySkills, myEquipment, mySkillSlotCount, myEquipmentSlotCount, opponentSkillSlotCount, opponentEquipmentSlotCount, allMySkills, allMyBoundSkills,
-                mySkillPages, opponentSkillPages, myEquipmentPages, opponentEquipmentPages, mySkillPage, opponentSkillPage, myEquipmentPage, opponentEquipmentPage, opponentBoundSkills, changeSlotPage,
+                mySkillPages, opponentSkillPages, myEquipmentPages, opponentEquipmentPages, mySkillPage, opponentSkillPage, myEquipmentPage, opponentEquipmentPage,
+                selectMySkillPage, selectOpponentSkillPage, selectMyEquipmentPage, selectOpponentEquipmentPage,
                 isMyTurn, showDefenseWindow, pendingSpellView, spellBrief, spellLineup, spellRole, myFrontRow, opponentFrontRow,
                 incomingDrawOffer, outgoingDrawOffer, canUseMatchActions,
                 getCardImage, getElementIcon, getMyUnit, getOpponentUnit, getMyTerrain, getOpponentTerrain, elemFull, costHTML, descriptionHTML, hasCost, hasUseCost, hasGain, playCost, learnCost, entryCostLabel, effectLabels,

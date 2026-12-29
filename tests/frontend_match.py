@@ -206,10 +206,14 @@ async def main():
     await a.get_by_role('button',name='确认选择',exact=True).click()
     await payment(a); await commit(a)
     skill_lane=a.locator('[data-slot-lane="my-skills"]')
-    await skill_lane.get_by_role('button',name='下一页').click()
+    bound_tab=skill_lane.get_by_role('button',name='绑定技能')
+    assert await bound_tab.locator('span').inner_text()=='1'
+    assert not await skill_lane.locator('.slot-pager').count()
+    await bound_tab.click()
     assert await skill_lane.locator(f'.slot[data-instance-id="{feast["instance_id"]}"]').count()==1
-    assert await skill_lane.get_by_text('共 1 张',exact=True).is_visible()
-    await skill_lane.get_by_role('button',name='上一页').click()
+    assert await bound_tab.get_attribute('aria-pressed')=='true'
+    await skill_lane.get_by_role('button',name='技能',exact=True).click()
+    assert await bound_tab.get_attribute('aria-pressed')=='false'
 
     watcher=await browser.new_page(viewport={'width':1440,'height':1000})
     watcher.on('pageerror',lambda e: errors.append(str(e)))

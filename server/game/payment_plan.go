@@ -104,6 +104,16 @@ func (e *Engine) cardPaymentPlanForAction(ps *PlayerState, card *CardInstance, s
 		strictArcane, ok := e.strictArcaneUsedByExplicitCardPayment(ps, card, strictCost, totalCost, purpose, payment)
 		return payment, strictArcane, ok
 	}
+	if requiresSingleElementPayment(card, purpose) && totalElementCost(strictCost) == totalElementCost(totalCost) {
+		n := totalElementCost(strictCost)
+		for _, elem := range model.AllElements {
+			payment := map[string]int{elem: n}
+			if strict, ok := e.strictArcaneUsedByExplicitCardPayment(ps, card, strictCost, totalCost, purpose, payment); ok {
+				return payment, strict, true
+			}
+		}
+		return nil, 0, false
+	}
 	maxStrict := min(ps.StrictArcane, totalCost[model.ElementArcane])
 	for strictArcane := maxStrict; strictArcane >= 0; strictArcane-- {
 		remainingTotalCost := cloneElements(totalCost)

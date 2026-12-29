@@ -70,25 +70,25 @@ func (e *Engine) spellHitStatuses(skill, target *CardInstance, boosts ...*CardIn
 func (e *Engine) applyExplicitSpellHitStatuses(skill *CardInstance, target *CardInstance, boosts ...*CardInstance) {
 	statuses := e.spellHitStatuses(skill, target, boosts...)
 	for _, status := range slices.Sorted(maps.Keys(statuses)) {
-		amount := statuses[status]
-		if amount <= 0 {
-			continue
-		}
-		if !e.addStatus(target, status, amount) {
-			continue
-		}
-		e.emit(GameEvent{
-			Type:   "effect_trigger",
-			Player: -1,
-			Data: map[string]any{
-				"source": cardToInfo(skill),
-				"effect": "apply_status",
-				"status": status,
-				"amount": amount,
-				"target": cardToInfo(target),
-			},
-		})
+		e.applySpellHitStatus(-1, skill, target, status, statuses[status])
 	}
+}
+
+func (e *Engine) applySpellHitStatus(viewer int, skill, target *CardInstance, status string, amount int) {
+	if !e.addStatus(target, status, amount) {
+		return
+	}
+	e.emit(GameEvent{
+		Type:   "effect_trigger",
+		Player: viewer,
+		Data: map[string]any{
+			"source": cardToInfo(skill),
+			"effect": "apply_status",
+			"status": status,
+			"amount": amount,
+			"target": cardToInfo(target),
+		},
+	})
 }
 
 func (e *Engine) genericSpellBonus(playerID int, skill *CardInstance, bonusKind string) int {

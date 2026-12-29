@@ -79,7 +79,7 @@ func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
 	for _, boostScroll := range boostScrolls {
 		quotes.add(boostScroll, costOptions{costPlan.cardPlayCost(e, boostScroll)}, action)
 	}
-	quote := quotes.choose(e, ps, action, overexertUnits, true)
+	quote, action := quotes.choose(e, ps, action, overexertUnits, true)
 	paymentParts, totalCost := quote.parts, quote.total
 	if !e.canPayCostWithOverexertOptions(ps, totalCost, overexertUnits, e.playerHasLightWildcard(ps)) {
 		return fmt.Errorf("not enough elements for defense")
@@ -104,45 +104,23 @@ func (e *Engine) handleDefend(playerID int, action ActionMessage) error {
 		return err
 	}
 	if len(defenseSkills)+len(defenseScrolls)+len(boostSkills)+len(boostScrolls) > 0 {
-		actualPayment, _, _ := e.paymentPlanFromAvailableForAction(ps, e.availableElementsWithOverexert(ps, overexertUnits), e.availableStrictArcaneWithOverexert(ps, overexertUnits), totalCost, action, e.playerHasLightWildcard(ps))
-		if actualPayment == nil {
-			for _, part := range paymentParts {
-				if part.card.copySource != nil {
-					available := e.availableElementsWithOverexert(ps, overexertUnits)
-					e.retryCopiedSpellPayment(playerID, action, quotes.totals(), available, e.availableStrictArcaneWithOverexert(ps, overexertUnits), func(a ActionMessage) error { return e.handleDefend(playerID, a) })
-					return nil
-				}
+		actualPayment, _, valid := e.paymentPlanFromAvailableForAction(ps, e.availableElementsWithOverexert(ps, overexertUnits), e.availableStrictArcaneWithOverexert(ps, overexertUnits), totalCost, action, e.playerHasLightWildcard(ps))
+		allocation, handled, err := e.prepareUsePaymentAttributions(ps, paymentParts, actualPayment, valid, action, retry, overexertUnits...)
+		if handled || err != nil {
+			if err != nil && hasCopiedSpellUse(nil, tapSources) {
+				available := e.availableElementsWithOverexert(ps, overexertUnits)
+				e.retryCopiedSpellPayment(playerID, action, quotes.totals(), available, e.availableStrictArcaneWithOverexert(ps, overexertUnits), retry)
+				return nil
 			}
+			return err
 		}
-		if actualPayment != nil {
-			if handled, err := e.prepareUsePaymentAttributions(ps, paymentParts, actualPayment, action, func(a ActionMessage) error { return e.handleDefend(playerID, a) }); handled || err != nil {
-				if err != nil {
-					copied := false
-					for _, part := range paymentParts {
-						if part.card.copySource != nil {
-							copied = true
-							break
-						}
-					}
-					if copied {
-						available := e.availableElementsWithOverexert(ps, overexertUnits)
-						e.retryCopiedSpellPayment(playerID, action, quotes.totals(), available, e.availableStrictArcaneWithOverexert(ps, overexertUnits), func(a ActionMessage) error { return e.handleDefend(playerID, a) })
-						return nil
-					}
-				}
-				return err
-			}
-		}
-		assignedPayments, _ := e.constrainedSpellPayments(ps, paymentParts, actualPayment, paymentAttributions(action))
-		if !e.payDefenseCostWithOptions(ps, totalCost, action, overexertUnits, e.playerHasLightWildcard(ps)) {
-			return fmt.Errorf("invalid payment")
-		}
+		e.spendDefensePaymentPlan(ps, actualPayment, allocation.strictArcane, overexertUnits)
 		mains := append(append([]*CardInstance{}, defenseSkills...), defenseScrolls...)
 		boosts := append(append([]*CardInstance{}, boostSkills...), boostScrolls...)
 		e.State.PendingSpell.defensePowerBonuses = e.allocateSpellPowerBonuses(playerID, mains, boosts, skillPurposeDefend, skillPurposeDefenseBoost, true)
 		supports.commit()
 		e.commitSpellTapCosts(tapCosts)
-		e.recordSpellUsePayments(ps, paymentParts, actualPayment, assignedPayments)
+		e.recordSpellUsePayments(ps, paymentParts, actualPayment, allocation.assigned)
 		e.destroyFuyeDoomedAfterExert(overexertUnits)
 		tapSkills(defenseSkills)
 		tapSkills(boostSkills)

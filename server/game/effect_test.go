@@ -5754,7 +5754,7 @@ func TestRoyalConflictUtilityCompanionAndHeroEffects(t *testing.T) {
 		}
 	})
 
-	t.Run("thunderlight warrior chooses one reward per thunderlight item", func(t *testing.T) {
+	t.Run("thunderlight warrior may choose one reward per thunderlight item", func(t *testing.T) {
 		engine := setupReportedBugEngine(t)
 		p0 := engine.State.Players[0]
 		warrior := NewCardInstance(baseCard(t, "1321111"), 0, 1)
@@ -5768,7 +5768,7 @@ func TestRoyalConflictUtilityCompanionAndHeroEffects(t *testing.T) {
 		if err := (Card1321111ThunderlightWarrior{}).OnEnter(&EffectContext{Engine: engine, Source: warrior, PlayerID: 0, OpponentID: 1}); err != nil {
 			t.Fatalf("thunderlight warrior enter: %v", err)
 		}
-		if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "thunderlight_warrior_rewards" || engine.State.PendingAction.MinSelect != 2 || engine.State.PendingAction.MaxSelect != 2 || len(engine.State.PendingAction.Candidates) != 8 {
+		if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "thunderlight_warrior_rewards" || engine.State.PendingAction.MinSelect != 0 || engine.State.PendingAction.MaxSelect != 2 || len(engine.State.PendingAction.Candidates) != 8 {
 			t.Fatalf("1321111 should offer four rewards per thunderlight item, pending=%+v", engine.State.PendingAction)
 		}
 		resolvePendingSelection(t, engine, 0, "life#0", "air#1")

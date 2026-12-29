@@ -176,4 +176,38 @@ assert.deepEqual(plain(planActionCost(strict)), [
     {地:2, 无:0, 水:2, required:{地:2, 无:0}},
 ]);
 
+const payments = require('./payment-choice.js');
+const sanction = card('sanction', {strict_cost:'single_element', elements_expense:{无:4}});
+const learn = browserScope.window.ArcaneActionCostPlan.constrain({无:9}, sanction);
+const solve = (elements, cost, dedicated = 0) => {
+    const quote = payments.context(elements, (available, fee) => payments.allocate(available, fee).payment, dedicated);
+    return payments.analyze(quote.available, cost, quote.solve);
+};
+assert.equal(solve({火:5, 水:4}, learn).kind, 'unavailable');
+assert.equal(solve({火:9, 水:9}, learn).kind, 'choice');
+assert.deepEqual(solve({无:5}, learn, 4).payment, {无:9});
+const pair = planActionCost([
+    {kind:'skill', card:sanction, purpose:'attack'},
+    {kind:'skill', card:{...sanction, instance_id:'second'}, purpose:'attack_boost'},
+]);
+assert.equal(solve({火:5, 水:3}, pair).kind, 'unavailable');
+assert.deepEqual(solve({火:4, 水:4}, pair).payment, {火:4, 水:4});
+assert.equal(payments.paymentOptions(pair).filter(o => o.火 === 4 && o.水 === 4).length, 1);
+for (const purpose of ['attack', 'attack_boost', 'defend', 'defense_boost']) {
+    const use = {kind:'skill', card:sanction, purpose};
+    const fire = {kind:'skill', card:card('fireball', {elements_expense:{火:1}}), purpose:'attack'};
+    const cost = planActionCost(purpose.endsWith('boost') ? [fire, use] : [use, fire]);
+    assert.deepEqual(plain(cost), {火:1, 无:4, sameElement:[4]});
+    assert.equal(solve({火:3, 水:2}, cost).kind, 'unavailable');
+    assert.equal(solve({火:4, 水:1}, cost).kind, 'unavailable');
+    assert.equal(solve({火:4}, cost, 1).kind, 'unavailable');
+    assert.deepEqual(solve({火:4, 水:4}, cost, 1).payment, {火:1, 水:4});
+    assert.deepEqual(solve({火:1, 水:4}, cost).payment, {火:1, 水:4});
+    assert.deepEqual(solve({火:1}, cost, 4).payment, {火:1, 无:4});
+    assert.deepEqual(solve({火:1, 无:1}, cost, 3).payment, {火:1, 无:4});
+    assert.equal(solve({火:5, 水:4}, cost).kind, 'choice');
+    const reduced = planActionCost([use,fire], [{type:'next_skill_use_cost_minus',amount:2,remaining_uses:1}]);
+    assert.deepEqual(solve({火:1, 水:2}, reduced).payment, {火:1, 水:2});
+}
+assert.deepEqual(plain(planActionCost([{kind:'skill', card:sanction, purpose:'attack'}],freeNextSkill)), {});
 console.log('game-costs tests passed');

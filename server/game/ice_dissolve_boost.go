@@ -133,6 +133,19 @@ func (w *iceBoostWindow) costs(e *Engine, card *CardInstance) costOptions {
 	return e.cardPlayCostOptions(ps, physical)
 }
 
+// A follow-up boost is paid on its own. Include overexertion in the
+// available pool without losing the physical card's payment restrictions.
+func (w *iceBoostWindow) paymentPool(e *Engine, units []*CardInstance) *PlayerState {
+	ps := e.State.Players[w.player]
+	if !w.defending {
+		return ps
+	}
+	projected := *ps
+	projected.Elements = e.availableElementsWithOverexert(ps, units)
+	projected.StrictArcane = e.availableStrictArcaneWithOverexert(ps, units)
+	return &projected
+}
+
 func (w *iceBoostWindow) candidates(e *Engine) ([]map[string]any, map[string]*CardInstance) {
 	if !canSkillBeBoosted(w.main) || w.main.Statuses[iceSoulSealCancelledBoostStatus] > 0 {
 		return nil, nil
@@ -153,6 +166,7 @@ func (w *iceBoostWindow) candidates(e *Engine) ([]map[string]any, map[string]*Ca
 	}
 	var candidates []map[string]any
 	choices := map[string]*CardInstance{}
+	pool := w.paymentPool(e, available)
 	for _, physical := range append(e.ruleSources(ps), ps.Hand...) {
 		if physical == nil || used[physical.InstanceID] || !isSpellLikeCard(physical.Card) {
 			continue
@@ -169,13 +183,8 @@ func (w *iceBoostWindow) candidates(e *Engine) ([]map[string]any, map[string]*Ca
 			if len(costs) == 0 || !e.canMeetIceBoostRequirements(w.player, card) {
 				continue
 			}
-			cost := costs.choose(e, ps, card, paymentPurposeUse, ActionMessage{})
-			if w.defending {
-				cost = costs.defenseCost(e, ps, available, ActionMessage{})
-				if !e.canPayCostWithOverexertOptions(ps, cost, available, e.playerHasLightWildcard(ps)) {
-					continue
-				}
-			} else if !e.canPayCostForCardAction(ps, card, cost, cost, paymentPurposeUse, ActionMessage{}) {
+			cost := costs.choose(e, pool, card, paymentPurposeUse, ActionMessage{})
+			if !e.canPayCostForCardAction(pool, card, cost, cost, paymentPurposeUse, ActionMessage{}) {
 				continue
 			}
 			id, zone := physical.InstanceID, "skill"
@@ -183,6 +192,9 @@ func (w *iceBoostWindow) candidates(e *Engine) ([]map[string]any, map[string]*Ca
 				zone = "hand"
 			}
 			candidate := candidateInfo(card, zone, "own")
+			if requiresSingleElementPayment(physical, paymentPurposeUse) {
+				candidate["strict_cost"] = singleElementCost
+			}
 			if len(forms) > 1 {
 				id = fmt.Sprintf("%s:copy:%d", id, i)
 				candidate["instance_id"] = id
@@ -238,15 +250,9 @@ func (w *iceBoostWindow) use(e *Engine, card *CardInstance, action ActionMessage
 	if err != nil {
 		return err
 	}
-	var cost, payment map[string]int
-	var ok bool
-	if w.defending {
-		cost = costs.defenseCost(e, ps, units, action)
-		payment, _, ok = e.paymentPlanFromAvailableForAction(ps, e.availableElementsWithOverexert(ps, units), e.availableStrictArcaneWithOverexert(ps, units), cost, action, e.playerHasLightWildcard(ps))
-	} else {
-		cost = costs.choose(e, ps, card, paymentPurposeUse, action)
-		payment, _, ok = e.cardPaymentPlanForAction(ps, card, cost, cost, paymentPurposeUse, action)
-	}
+	pool := w.paymentPool(e, units)
+	cost := costs.choose(e, pool, card, paymentPurposeUse, action)
+	payment, strict, ok := e.cardPaymentPlanForAction(pool, card, cost, cost, paymentPurposeUse, action)
 	if !ok {
 		return fmt.Errorf("强化费用不足或支付无效")
 	}
@@ -269,12 +275,9 @@ func (w *iceBoostWindow) use(e *Engine, card *CardInstance, action ActionMessage
 		return err
 	}
 	if w.defending {
-		ok = e.payDefenseCostWithOptions(ps, cost, action, units, e.playerHasLightWildcard(ps))
+		e.spendDefensePaymentPlan(ps, payment, strict, units)
 	} else {
-		ok = e.payCostForCardAction(ps, card, cost, cost, paymentPurposeUse, action)
-	}
-	if !ok {
-		return fmt.Errorf("强化支付无效")
+		e.spendPaymentPlan(ps, payment, strict)
 	}
 	w.added = true
 	w.overexerted += len(units)

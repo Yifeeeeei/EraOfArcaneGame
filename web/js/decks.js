@@ -17,6 +17,8 @@
         catalogGrid = ref(null),
         page = ref(0),
         selected = ref(null),
+        inspector = ref(null),
+        closeOriginal = ref(null),
         fullCard = ref(null),
         showPreconstructed = ref(false),
         showImport = ref(new URLSearchParams(location.search).has("import")),
@@ -85,6 +87,7 @@
       watch([effectivePage, filtered], () => {
         if (catalogGrid.value) catalogGrid.value.scrollTop = 0;
       }, {flush: "post"});
+      watch([effectivePage, filtered, draft, draftTab, showImport, showPreconstructed], clearPreview);
       watch(() => draft.value.extra.length, count => {
         if (!count && draftTab.value === "extra") draftTab.value = "main";
       });
@@ -116,7 +119,6 @@
         try {
           draft.value = DS.parse(deck.code);
           draftTab.value = "main";
-          selected.value = null;
           deckName.value = deck.name;
           editingId.value = deck.id;
           validCode.value = "";
@@ -136,9 +138,42 @@
         validCode.value = "";
         error.value = "";
         signature();
+        chooseHero();
+      }
+      function chooseHero() {
         typeFilter.value = "人物";
+        page.value = 0;
+      }
+      function clearPreview() {
         selected.value = null;
       }
+      function previewCard(card, event) {
+        if (!card || event.pointerType !== "mouse" || fullCard.value) return;
+        const anchor = event.currentTarget;
+        selected.value = card;
+        Vue.nextTick(() => {
+          const panel = inspector.value;
+          if (!panel || selected.value !== card) return;
+          // Keep the preview clear of cards in the lower left of the grid.
+          panel.classList.remove("above", "opposite");
+          const target = anchor.getBoundingClientRect();
+          const box = panel.getBoundingClientRect();
+          if (target.left < box.right && target.bottom > box.top) {
+            panel.classList.add(target.top >= box.height + 12 ? "above" : "opposite");
+          }
+        });
+      }
+      let originalFocus;
+      function openOriginal(card) {
+        if (!card) return;
+        clearPreview();
+        originalFocus = document.activeElement;
+        fullCard.value = card;
+      }
+      watch(fullCard, card => {
+        if (card) closeOriginal.value?.focus({preventScroll: true});
+        else originalFocus?.focus({preventScroll: true});
+      }, {flush: "post"});
       function heroFor(deck) {
         try {
           return cards.value[DS.parse(deck.code).hero];
@@ -148,8 +183,7 @@
       }
       function deckSummary(deck) {
         try {
-          const d = DS.parse(deck.code);
-          return `${d.main.length}/30 · ${d.skills.length}/10`;
+          return DS.sizeWarning(DS.parse(deck.code));
         } catch {
           return "格式异常";
         }
@@ -206,6 +240,7 @@
         const i = zone.indexOf(number);
         if (i >= 0) {
           zone.splice(i, 1);
+          if (!zone.includes(number)) clearPreview();
           window.ArcaneAudio?.play("discard", { volume: 0.75 });
         }
       }
@@ -217,7 +252,6 @@
         editingId.value = "";
         validCode.value = "";
         error.value = "";
-        selected.value = cards.value[draft.value.hero] || null;
         draftTab.value = "main";
         showPreconstructed.value = false;
         window.ArcaneAudio?.play("shuffle");
@@ -235,13 +269,14 @@
           deckName.value = "导入卡组";
           validCode.value = "";
           showImport.value = false;
-          selected.value = cards.value[next.hero] || null;
           UI.toast("卡牌已读取，可继续编辑");
         } catch (e) {
           importError.value = e.message;
         }
       }
       async function validateCode(code) {
+        const warning = DS.sizeWarning(draft.value);
+        if (warning) throw Error(`请调整卡组（${warning}）`);
         await UI.request("/api/deck/validate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -323,7 +358,10 @@
       async function backupCloud() {
         if (!confirm("用当前浏览器的卡组替换此账号的云端备份？")) return;
         try {
-          await UI.request("/api/account/decks", {method:"PUT", body:JSON.stringify(DS.load())});
+          const {version, selectedId, decks} = DS.load();
+          const backup = { version, selectedId, decks: decks.map(({id, name, code, updatedAt}) =>
+            ({id, name, code, updatedAt})) };
+          await UI.request("/api/account/decks", {method:"PUT", body:JSON.stringify(backup)});
           UI.toast("已备份到账号");
         } catch (err) { error.value = err.message; }
       }
@@ -383,7 +421,7 @@
         if (e.key === "Escape") {
           if (fullCard.value) fullCard.value = null;
           else if (showImport.value) showImport.value = false;
-          else selected.value = null;
+          else clearPreview();
         }
       }
       onMounted(() => {
@@ -411,10 +449,12 @@
         loadCards();
         window.addEventListener("beforeunload", beforeUnload);
         window.addEventListener("keydown", onKey);
+        window.addEventListener("blur", clearPreview);
       });
       onUnmounted(() => {
         window.removeEventListener("beforeunload", beforeUnload);
         window.removeEventListener("keydown", onKey);
+        window.removeEventListener("blur", clearPreview);
       });
       return {
         crest: UI.crest,
@@ -441,6 +481,12 @@
         elementFilter,
         page,
         selected,
+        inspector,
+        previewCard,
+        clearPreview,
+        chooseHero,
+        openOriginal,
+        closeOriginal,
         fullCard,
         showImport,
         showPreconstructed,

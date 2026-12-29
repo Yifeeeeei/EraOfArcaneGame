@@ -13,7 +13,7 @@
   .match-page .match-status {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas: "brand room settings" "turn decision connection";
+    grid-template-areas: "brand room settings" "decision decision connection";
     min-width: 0;
     height: auto;
     min-height: 48px;
@@ -25,7 +25,6 @@
   .match-status .brand strong { font-size: 15px; }
   .match-status .brand small { display: none; }
   .match-status .match-room { grid-area: room; font-size: 11px; }
-  .match-status .match-turn { grid-area: turn; font-size: 11px; }
   .match-status .connection-dot { grid-area: connection; white-space: nowrap; }
   .match-status > strong {
     grid-area: decision;
@@ -161,6 +160,11 @@
   }
   .board-grid .status-badge { font-size: 10px; line-height: 14px; padding-inline: 2px; }
   .slot-pager button { width: 30px; height: 36px; }
+  .slot-switch button { height: 36px; }
+  @container (max-width: 179px) {
+    .slot-heading:has(.slot-switch) .slot-pager { gap: 1px; }
+    .slot-heading:has(.slot-switch) .slot-pager button { width: 20px; }
+  }
   .team-board-tabs button { min-height: 44px; }
   .team-board-body { height: clamp(190px, 48vw, 320px); }
   .team-slot-list { grid-auto-rows: 38px; }
@@ -184,7 +188,7 @@
   .decision-workspace .pending-card-img { aspect-ratio: 2 / 3; object-fit: contain; }
   .decision-workspace .defense-steps button { white-space: normal; }
   .decision-workspace .defense-actions { min-width: 0; }
-  .decision-workspace .defense-payment { grid-template-columns: repeat(auto-fit, minmax(113px, 1fr)); }
+  .decision-workspace .defense-panel .defense-payment { grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }
   .decision-workspace .defense-payment button { min-width: 40px; min-height: 44px; }
   .mobile-defense-cards { display: grid; gap: 5px; margin: 8px 0; }
   .mobile-defense-cards > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px; }
