@@ -71,12 +71,13 @@ async function run() {
           const id = card.dataset.cardNumber;
           if (seen.has(id)) throw Error("Duplicate catalog card " + id);
           seen.add(id);
-          card.querySelector(".catalog-art").click();
+          card.dispatchEvent(new PointerEvent("pointerenter", {pointerType:"mouse"}));
           await Vue.nextTick();
           const detail = document.querySelector(".archive-inspector");
           const copy = [detail.innerText, card.innerText, card.querySelector(".catalog-art").ariaLabel,
             card.querySelector(".add-card").title, detail.querySelector("img").alt].join(" ");
           if (!copy.includes(id) || /\p{Script=Han}|\\|undefined/u.test(copy)) untranslated.push(id);
+          card.dispatchEvent(new PointerEvent("pointerleave", {pointerType:"mouse"}));
         }
         if (next.disabled) break;
         next.click();
@@ -101,16 +102,19 @@ async function run() {
     assert.equal(await card.count(), 1);
     await search.fill("fIRe spRItE");
     await card.locator(".add-card").click();
-    await card.locator(".catalog-art").click();
+    await card.locator(".catalog-art").hover();
+    assert.equal(await page.locator(".archive-inspector h2").innerText(), "Fire Sprite");
     await scan();
     await shot("inspect-en");
     await language("zh-CN");
     assert.equal(await search.inputValue(), "fIRe spRItE");
     assert.equal(await page.locator(".draft-row-name span").innerText(), "火焰精灵");
+    await page.locator(".draft-row-name").hover();
     assert.equal(await page.locator(".archive-inspector h2").innerText(), "火焰精灵");
     await shot("inspect-zh");
     await language("en");
-    await page.locator(".inspector-full-image").click();
+    await card.locator(".catalog-art").click();
+    await page.getByRole("dialog", {name:"Fire Sprite"}).waitFor();
     await scan();
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
@@ -125,8 +129,8 @@ async function run() {
     await shot("presets");
     const preset = page.locator(".preconstructed-deck").first();
     await preset.click();
-    await page.locator(".archive-inspector").waitFor();
-    await page.keyboard.press("Escape");
+    await editor.hover();
+    assert.equal(await page.locator(".archive-inspector").count(), 0);
     const presetTitle = await editor.inputValue();
     assert.doesNotMatch(presetTitle, han);
     const validation = page.waitForRequest("**/api/deck/validate");
@@ -185,6 +189,8 @@ async function run() {
     await code.fill(record.code);
     await button("Load Cards").click();
     assert.equal(await editor.inputValue(), "Imported Deck");
+    await editor.hover();
+    assert.equal(await page.locator(".archive-inspector").count(), 0);
     await button("Save Draft").click();
     assert.equal((await saved()).code, record.code);
     assert.equal((await saved()).recipeId, undefined);

@@ -52,13 +52,52 @@ async function run() {
     await page.getByRole("button", { name: "伙伴", exact: true }).click();
     const card = page.locator(".catalog-card:has(.add-card:enabled)").first();
     const id = await card.getAttribute("data-card-number");
+    const preview = page.locator(".archive-inspector");
+    const full = page.locator(".full-card-dialog");
+    const art = card.locator(".catalog-art");
+    const title = await art.locator("img").getAttribute("alt");
+    await art.hover();
+    assert.equal(await preview.locator("h2").innerText(), title);
+    assert.equal(await preview.locator("button").count(), 0);
+    await page.getByRole("searchbox").hover();
+    assert.equal(await preview.count(), 0);
+    await art.click();
+    assert.equal(await full.locator("img").getAttribute("alt"), title);
+    assert.equal(await preview.count(), 0);
+    assert.ok(await full.locator(".dialog-close").evaluate(el => el === document.activeElement));
+    await page.keyboard.press("Escape");
+    assert.equal(await full.count(), 0);
+    assert.ok(await art.evaluate(el => el === document.activeElement));
+    await page.keyboard.press("Enter");
+    await full.waitFor();
+    await page.locator(".arcane-dialog-backdrop").click({position:{x:5,y:5}});
+    assert.equal(await full.count(), 0);
     await card.locator(".add-card").click();
+    assert.equal(await full.count(), 0);
     assert.equal(await page.locator(".deck-elements span").innerText(), "1");
     await page.getByRole("searchbox").fill(id);
     assert.equal(await first(), id);
     assert.equal(await page.locator(".catalog-card").count(), 1);
+    const row = page.locator(".draft-row-name");
+    await row.hover();
+    assert.equal(await preview.locator("h2").innerText(), title);
+    await page.getByRole("searchbox").hover();
+    assert.equal(await preview.count(), 0);
+    for (const button of ["left", "right"]) {
+      await row.click({button});
+      assert.equal(await full.locator("img").getAttribute("alt"), title);
+      await full.locator(".dialog-close").click();
+    }
     await page.locator(".draft-row .mini-btn").click();
+    assert.equal(await full.count(), 0);
     assert.equal(await page.locator(".deck-elements").count(), 0);
+    const touch = await browser.newPage({viewport:{width:390,height:844}, hasTouch:true, isMobile:true});
+    await touch.route("https://**", r => r.abort());
+    await touch.goto(base + "/decks.html");
+    await touch.locator(".catalog-art").first().tap();
+    await touch.locator(".full-card-dialog .dialog-close").tap();
+    assert.equal(await touch.locator(".archive-inspector,.full-card-dialog").count(), 0);
+    await touch.close();
     for (const path of ["/decks.html", "/card-test.html"]) {
       await page.setViewportSize({ width: 360, height: 800 });
       await page.goto(base + path);
@@ -88,6 +127,12 @@ async function run() {
     assert.match(await presets.filter({ hasText: "森之回响" }).innerText(), /亚军 亦非/);
     await winner.click();
     assert.match(await page.getByLabel("卡组名称").inputValue(), /第二届巫师大会冠军-超科-原火焚天/);
+    const hero = page.locator(".draft-hero");
+    await hero.hover();
+    assert.equal(await preview.locator("h2").innerText(), await hero.innerText());
+    await hero.click();
+    assert.equal(await full.locator("img").getAttribute("alt"), await hero.innerText());
+    await page.keyboard.press("Escape");
     assert.deepEqual(errors, []);
     console.log("Catalog paging, deck editing, presets, filters and mobile width passed");
   } finally {
