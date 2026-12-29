@@ -551,7 +551,7 @@ func (Card2521107PanaceaP) OnUseItem(ctx *EffectContext) error {
 type Card2121110OfferingTorch struct{ AlwaysActive }
 
 func (Card2121110OfferingTorch) ID() string   { return "2121110" }
-func (Card2121110OfferingTorch) Name() string { return "供奉之炬" }
+func (Card2121110OfferingTorch) Name() string { return "祀祭之炬" }
 func (Card2121110OfferingTorch) OnUseItem(ctx *EffectContext) error {
 	if ctx == nil || ctx.Engine == nil {
 		return nil
@@ -561,7 +561,7 @@ func (Card2121110OfferingTorch) OnUseItem(ctx *EffectContext) error {
 		return nil
 	}
 	ctx.Engine.SetPendingAction(ctx.PlayerID, "offering_torch_exile",
-		"供奉之炬:选择要移出游戏的火焰法术", sources, 1, 1,
+		"祀祭之炬:选择要移出游戏的火焰法术", sources, 1, 1,
 		func(selected []string) {
 			sourceID := firstSelected(selected)
 			exiledSkill := findFriendlySkillIncludingBound(ctx.Engine, ctx.PlayerID, sourceID)
@@ -580,7 +580,7 @@ func (Card2121110OfferingTorch) OnUseItem(ctx *EffectContext) error {
 				return
 			}
 			ctx.Engine.SetPendingAction(ctx.PlayerID, "offering_torch_buff",
-				"供奉之炬:选择另一个火焰法术永久增加威和攻", targets, 1, 1,
+				"祀祭之炬:选择另一个火焰法术永久增加威和攻", targets, 1, 1,
 				func(buffSelected []string) {
 					targetID := firstSelected(buffSelected)
 					target := findFriendlySkillIncludingBound(ctx.Engine, ctx.PlayerID, targetID)
