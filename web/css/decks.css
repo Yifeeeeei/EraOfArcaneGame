@@ -473,3 +473,24 @@
   }
   .archive-inspector .close-inspector { min-width: 44px; min-height: 44px; }
 }
+
+/* The English names can span several lines. Keep the controls in the same
+   place across a grid row and leave the full title readable in the deck. */
+html:lang(en) .catalog-card { display: flex; flex-direction: column; }
+html:lang(en) .catalog-art { flex-shrink: 0; }
+html:lang(en) .catalog-card-bottom { margin-top: auto; }
+html:lang(en) .catalog-card-name,
+html:lang(en) .saved-deck strong,
+html:lang(en) .draft-row-name > span:last-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+html:lang(en) .catalog-card-name { margin-bottom: 5px; }
+html:lang(en) .catalog-card-bottom small { overflow-wrap: anywhere; }
+html:lang(en) .add-card { flex-shrink: 0; }
+html:lang(en) .catalog-pagination { gap: 8px; flex-wrap: wrap; }
+html:lang(en) .draft-counts button { white-space: normal; }
+html:lang(en) .draft-counts b { white-space: nowrap; }
+html:lang(en) .archive-inspector-body { overflow-wrap: anywhere; }
+html:lang(en) .draft-actions .mini-btn { padding-inline: 6px; }

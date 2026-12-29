@@ -15,12 +15,15 @@
     <script src="i18n/items.js"></script>
     <script src="i18n/companions.js"></script>
     <script src="i18n/lobby.js"></script>
+    <script src="i18n/decks.js"></script>
     <script src="i18n/presets.js"></script>
     <script src="i18n/account.js"></script>
+    <script src="i18n/rooms.js"></script>
     <script src="assets/card-art-index.js"></script>
     <script src="assets/art-release.js"></script>
     <script src="js/arcane-ui.js"></script>
     <script src="js/arcane-audio.js" data-music="throne"></script>
+    <script src="i18n/tutorial.js"></script>
     <script src="js/tutorial.js"></script>
     <script src="js/deck-store.js"></script>
     <script src="js/match-sessions.js"></script>
@@ -181,7 +184,7 @@
                   <template v-if="inspect">
                     <img :src="image(inspect)" @error="imageError" :alt="$card(inspect)" />
                     <h2>{{ $card(inspect) }}</h2>
-                    <p>{{ $card(inspect, 'description') }}</p>
+                    <p>{{ $plainDescription(inspect) }}</p>
                   </template>
                 </section>
               </dialog>

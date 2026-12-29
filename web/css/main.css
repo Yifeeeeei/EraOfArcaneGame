@@ -37,6 +37,10 @@
   --elem-arcane: #c3b2de;
   color-scheme: dark;
 }
+:root:lang(en) {
+  --font-display: Georgia, "Times New Roman", "Arcane Serif", serif;
+  --font-body: "Segoe UI", Arial, "Microsoft YaHei", sans-serif;
+}
 * {
   box-sizing: border-box;
 }

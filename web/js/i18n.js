@@ -80,6 +80,8 @@
     if (card.hidden || card.is_hidden) return prop === "name" ? message("盖牌") : "";
     const source = card[prop] ?? "";
     if (lang !== "en" || !source) return source;
+    if (prop === "description" && ["adventure-book", "adventure-c_boot", "adventure-m_lace"].includes(card.number) &&
+        source.startsWith("重置") && references.has(source.slice(2))) return message(source);
     const pair = cards.get(String(card.number))?.[prop];
     return pair?.[0] === source && pair[1] || source;
   }
@@ -102,7 +104,11 @@
     const pair = root.ArcaneOpponents?.[profile?.id]?.[prop];
     return english() && pair?.[0] === original && pair?.[1] || original || "";
   }
-  const helpers = { $t:t, $m:message, $refName:cardReference, $card:field, $tag:tag, $element:element, $en:english, $deck:deckName, $bot:bot };
+  function plainDescription(card) {
+    const value = field(card, "description");
+    return english() ? value.replace(/\\([火水气地光暗无攻威持血])/g, (_, icon) => " " + element(icon)) : value;
+  }
+  const helpers = { $plainDescription:plainDescription, $t:t, $m:message, $refName:cardReference, $card:field, $tag:tag, $element:element, $en:english, $deck:deckName, $bot:bot };
   const api = {
     add, t, format, message, field, search, tag, element, addCards, cardReference, english, normalize,
     subscribe, setLanguage, get language() { return locale.value; },

@@ -1,6 +1,7 @@
 (function () {
   const { createApp, ref, computed, watch, onMounted, onUnmounted } = Vue,
     UI = ArcaneUI,
+    I = ArcaneI18n,
     DS = ArcaneDecks;
   createApp({
     components: { PreconstructedPicker: ArcanePreconstructedPicker },
@@ -24,12 +25,29 @@
         importError = ref("");
       const editingId = ref(""),
         deckName = ref("未命名卡组"),
+        generatedName = ref(true),
+        recipeId = ref(""),
         draft = ref({ hero: "", main: [], skills: [], extra: [] }),
         draftTab = ref("main"),
         error = ref(""),
         busy = ref(false),
         validCode = ref(""),
         savedSignature = ref("");
+      // Keep the recipe's published title as the stored value. A manual edit
+      // makes it a player title even when it happens to match a known label.
+      function setName(name, id = "", generated = false) {
+        deckName.value = name;
+        generatedName.value = generated;
+        recipeId.value = id && window.ArcaneRecipes?.[id]?.savedName === name ? id : "";
+      }
+      const editorName = computed({
+        get() {
+          if (generatedName.value) return deckName.value === "导入卡组"
+            ? I.t("decks.importedDeck", "导入卡组") : I.message(deckName.value);
+          return I.deckName({name:deckName.value, recipeId:recipeId.value});
+        },
+        set(value) { setName(value); },
+      });
       const allCards = computed(() =>
         Object.values(cards.value).sort((a, b) =>
           a.number.localeCompare(b.number),
@@ -47,7 +65,8 @@
             (!versionFilter.value || c.version_name === versionFilter.value) &&
             (!elementFilter.value || c.category === elementFilter.value) &&
             (!q ||
-              [c.number, c.name, c.tag, c.description].some((v) =>
+              I.search(c, q) ||
+              [c.tag, I.tag(c.tag, "en"), c.description, I.field(c, "description", "en")].some((v) =>
                 String(v || "")
                   .toLowerCase()
                   .includes(q),
@@ -74,11 +93,7 @@
             card: cards.value[row.number],
           })),
         ),
-        dirty = computed(
-          () =>
-            JSON.stringify([deckName.value, deckCode.value]) !==
-            savedSignature.value,
-        );
+        dirty = computed(() => draftSignature() !== savedSignature.value);
       watch([query, typeFilter, versionFilter, elementFilter], () => {
         page.value = 0;
       });
@@ -96,8 +111,11 @@
         }
         return elements.filter(key => counts.has(key)).map(key => ({key, count: counts.get(key)}));
       });
+      function draftSignature() {
+        return JSON.stringify([deckName.value, recipeId.value, generatedName.value, deckCode.value]);
+      }
       function signature() {
-        savedSignature.value = JSON.stringify([deckName.value, deckCode.value]);
+        savedSignature.value = draftSignature();
       }
       function reloadStore() {
         try {
@@ -108,7 +126,7 @@
         }
       }
       function discardChanges() {
-        return !dirty.value || confirm("当前构筑尚未保存，放弃修改？");
+        return !dirty.value || confirm(I.message("当前构筑尚未保存，放弃修改？"));
       }
       function openDeck(deck) {
         if (busy.value) return;
@@ -117,7 +135,7 @@
           draft.value = DS.parse(deck.code);
           draftTab.value = "main";
           selected.value = null;
-          deckName.value = deck.name;
+          setName(deck.name, deck.recipeId);
           editingId.value = deck.id;
           validCode.value = "";
           error.value = "";
@@ -131,7 +149,7 @@
         if (!discardChanges()) return;
         draft.value = { hero: "", main: [], skills: [], extra: [] };
         draftTab.value = "main";
-        deckName.value = "未命名卡组";
+        setName("未命名卡组", "", true);
         editingId.value = "";
         validCode.value = "";
         error.value = "";
@@ -212,7 +230,7 @@
         if (busy.value) return;
         if (!discardChanges()) return;
         draft.value = DS.parse(recipe.deckCode);
-        deckName.value = DS.recipeName(recipe);
+        setName(DS.recipeName(recipe), recipe.id);
         editingId.value = "";
         validCode.value = "";
         error.value = "";
@@ -231,7 +249,7 @@
           draft.value = next;
           draftTab.value = "main";
           editingId.value = "";
-          deckName.value = "导入卡组";
+          setName("导入卡组", "", true);
           validCode.value = "";
           showImport.value = false;
           selected.value = cards.value[next.hero] || null;
@@ -254,19 +272,24 @@
         if (busy.value || storageError.value) return false;
         busy.value = true;
         error.value = "";
-        const code = deckCode.value,
-          name = deckName.value,
-          id = editingId.value;
+        const submitted = draftSignature();
+        const deck = {
+          id: editingId.value,
+          name: generatedName.value ? editorName.value : deckName.value || I.message("未命名卡组"),
+          recipeId: recipeId.value,
+          code: deckCode.value,
+        };
         try {
-          if (!asDraft) await validateCode(code);
-          const data = DS.put(DS.load(), { id, name, code });
+          if (!asDraft) await validateCode(deck.code);
+          const data = DS.put(DS.load(), deck);
           DS.write(data);
           editingId.value = data.selectedId;
           decks.value = data.decks;
-          if (code !== deckCode.value || name !== deckName.value) {
+          if (submitted !== draftSignature()) {
             UI.toast("提交时的版本已保存；当前修改尚未保存");
             return false;
           }
+          setName(deck.name, deck.recipeId);
           signature();
           UI.toast(asDraft ? "草稿已保存" : "卡组已校验并保存");
           return true;
@@ -282,7 +305,7 @@
       }
       function deleteDeck() {
         if (busy.value) return;
-        if (!editingId.value || !confirm("删除这套本地卡组？")) return;
+        if (!editingId.value || !confirm(I.message("删除这套本地卡组？"))) return;
         try {
           const data = DS.load();
           data.decks = data.decks.filter((d) => d.id !== editingId.value);
@@ -297,12 +320,12 @@
         }
       }
       function exportCode() {
-        UI.download((deckName.value || "卡组") + ".txt", deckCode.value);
+        UI.download((editorName.value || I.message("卡组")) + ".txt", deckCode.value);
       }
       function backupAll() {
         try {
           UI.download(
-            "奥术纪元-本地卡组.json",
+            I.message("奥术纪元-本地卡组.json"),
             JSON.stringify(DS.load(), null, 2),
             "application/json",
           );
@@ -313,7 +336,7 @@
       function backupRaw() {
         try {
           UI.download(
-            "奥术纪元-原始卡组备份.txt",
+            I.message("奥术纪元-原始卡组备份.txt"),
             localStorage.getItem(DS.KEY) || "",
           );
         } catch (e) {
@@ -322,9 +345,14 @@
       }
       const cloud = ref(false);
       async function backupCloud() {
-        if (!confirm("用当前浏览器的卡组替换此账号的云端备份？")) return;
+        if (!confirm(I.message("用当前浏览器的卡组替换此账号的云端备份？"))) return;
         try {
-          await UI.request("/api/account/decks", {method:"PUT", body:JSON.stringify(DS.load())});
+          // The cloud API accepts only the version 1 deck fields. Local recipe
+          // metadata belongs to the browser and the downloadable backup.
+          const {version, selectedId, decks} = DS.load();
+          const backup = { version, selectedId, decks: decks.map(({id, name, code, updatedAt}) =>
+            ({id, name, code, updatedAt})) };
+          await UI.request("/api/account/decks", {method:"PUT", body:JSON.stringify(backup)});
           UI.toast("已备份到账号");
         } catch (err) { error.value = err.message; }
       }
@@ -403,7 +431,7 @@
           try {
             draft.value = DS.parse(chosen.code);
             editingId.value = chosen.id;
-            deckName.value = chosen.name;
+            setName(chosen.name, chosen.recipeId);
           } catch (e) {
             error.value = "已保存卡组无法读取：" + e.message;
           }
@@ -425,12 +453,13 @@
         image: UI.image,
         artAttrs: UI.artAttrs,
         imageError: UI.imageError,
-        cost: UI.cost,
-        description: (s) =>
-          String(s || "").replace(
-            /\\(火|水|气|地|光|暗|无|血|攻|威|持)/g,
-            "$1",
-          ),
+        cost(resource) {
+          if (!I.english()) return UI.cost(resource);
+          return Object.entries(resource || {}).filter(([, n]) => n > 0)
+            .map(([element, n]) => n + " " + I.element(element)).join(" ") || I.message("免费");
+        },
+        description: text => String(text || "").replace(/\\(火|水|气|地|光|暗|无|血|攻|威|持)/g,
+          (_, symbol) => I.english() ? " " + I.element(symbol) : symbol),
         cards,
         decks,
         storageError,
@@ -448,7 +477,7 @@
         importCode,
         importError,
         editingId,
-        deckName,
+        editorName,
         draft,
         draftTab,
         error,
@@ -485,5 +514,5 @@
         loadCards,
       };
     },
-  }).mount("#app");
+  }).use(I).mount("#app");
 })();

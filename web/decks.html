@@ -8,6 +8,16 @@
     <link rel="stylesheet" href="css/main.css" />
     <link rel="stylesheet" href="css/decks.css" />
     <script src="vendor/vue.global.prod.js"></script>
+    <script src="js/i18n.js"></script>
+    <script src="i18n/common.js"></script>
+    <script src="i18n/keywords.js"></script>
+    <script src="i18n/skills.js"></script>
+    <script src="i18n/items.js"></script>
+    <script src="i18n/companions.js"></script>
+    <script src="i18n/lobby.js"></script>
+    <script src="i18n/presets.js"></script>
+    <script src="i18n/account.js"></script>
+    <script src="i18n/decks.js"></script>
     <script src="assets/card-art-index.js"></script>
     <script src="assets/art-release.js"></script>
     <script src="js/arcane-ui.js"></script>
@@ -20,40 +30,40 @@
       <header class="site-header">
         <a class="brand" href="/"
           ><span v-html="crest"></span
-          ><span><strong>奥术纪元</strong><small>ERA OF ARCANE</small></span></a
+          ><span><strong>{{ $t('common.eraOfArcane', '奥术纪元') }}</strong><small>ERA OF ARCANE</small></span></a
         >
         <nav class="site-nav">
-          <a href="/">大厅</a><a class="active" href="/decks.html">卡组与图鉴</a
-          ><a href="https://yifeeeeei.github.io/EraOfArcane/world/" target="_blank" rel="noopener">设定集 ↗</a><a href="/card-test.html">测试台</a
+          <a href="/">{{ $t('common.lobby', '大厅') }}</a><a class="active" href="/decks.html">{{ $t('common.decksCollection', '卡组与图鉴') }}</a
+          ><a href="https://yifeeeeei.github.io/EraOfArcane/world/" target="_blank" rel="noopener">{{ $t('common.lore', '设定集 ↗') }}</a><a href="/card-test.html">{{ $t('common.workbench', '测试台') }}</a
           ><button
             class="btn icon-btn"
             data-open-settings
-            aria-label="界面设置"
+            :aria-label="$t('common.settings', '界面设置')"
           >
             ⚙
           </button>
         </nav>
       </header>
-      <nav class="archive-jump" aria-label="卡组与图鉴导航">
-        <a href="#saved-decks">本地卡组</a><a href="#card-catalog">卡牌图鉴</a><a href="#deck-editor">当前卡组</a>
+      <nav class="archive-jump" :aria-label="$t('decks.decksCollectionNavigation', '卡组与图鉴导航')">
+        <a href="#saved-decks">{{ $t('decks.localDecks', '本地卡组') }}</a><a href="#card-catalog">{{ $t('decks.collection', '卡牌图鉴') }}</a><a href="#deck-editor">{{ $t('decks.currentDeck', '当前卡组') }}</a>
       </nav>
       <main class="archive-layout">
         <aside id="saved-decks" class="deck-library surface">
           <div class="section-title">
-            <h2>本地卡组</h2>
-            <button class="mini-btn" @click="newDeck">新建</button>
+            <h2>{{ $t('decks.localDecks', '本地卡组') }}</h2>
+            <button class="mini-btn" @click="newDeck">{{ $t('decks.new', '新建') }}</button>
           </div>
-          <button class="btn" @click="showImport=true">导入卡组</button
+          <button class="btn" @click="showImport=true">{{ $t('decks.importDeck', '导入卡组') }}</button
           ><button
             class="mini-btn"
             @click="error='';showPreconstructed=true"
             :disabled="busy"
           >
-            预组卡组
+            {{ $t('common.presetDecks', '预组卡组') }}
           </button>
           <div v-if="storageError" class="notice-error">
-            {{ storageError }}<button class="mini-btn" @click="backupRaw">
-              导出原始备份
+            {{ $m(storageError) }}<button class="mini-btn" @click="backupRaw">
+              {{ $t('decks.exportRawBackup', '导出原始备份') }}
             </button>
           </div>
           <div class="saved-decks">
@@ -72,11 +82,11 @@
                 />
               </div>
               <span
-                ><strong>{{ deck.name }}</strong
-                ><small>{{ deckSummary(deck) }}</small></span
+                ><strong>{{ $deck(deck) }}</strong
+                ><small>{{ $m(deckSummary(deck)) }}</small></span
               >
             </button>
-            <p v-if="!decks.length" class="empty-state">尚未保存卡组</p>
+            <p v-if="!decks.length" class="empty-state">{{ $t('decks.noSavedDecks', '尚未保存卡组') }}</p>
           </div>
           <footer>
             <button
@@ -84,29 +94,29 @@
               @click="backupAll"
               :disabled="!decks.length"
             >
-              备份全部</button
+              {{ $t('decks.backUpAll', '备份全部') }}</button
             ><label class="mini-btn file-button"
-              >恢复备份<input
+              >{{ $t('decks.restoreBackup', '恢复备份') }}<input
                 type="file"
                 accept=".json,application/json"
                 @change="restoreBackup" /></label
-            ><small>保存在当前浏览器</small>
-            <button v-if="cloud" class="mini-btn" :disabled="!decks.length" @click="backupCloud">备份到账号</button>
-            <button v-if="cloud" class="mini-btn" @click="restoreCloud">从账号追加恢复</button>
+            ><small>{{ $t('decks.savedInThisBrowser', '保存在当前浏览器') }}</small>
+            <button v-if="cloud" class="mini-btn" :disabled="!decks.length" @click="backupCloud">{{ $t('decks.backUpToAccount', '备份到账号') }}</button>
+            <button v-if="cloud" class="mini-btn" @click="restoreCloud">{{ $t('decks.addFromAccount', '从账号追加恢复') }}</button>
           </footer>
         </aside>
         <section id="card-catalog" class="catalog">
           <div class="catalog-heading">
             <div>
               <div class="eyebrow">CARD ARCHIVE</div>
-              <h1>卡牌图鉴 <small>{{ allCards.length }}</small></h1>
+              <h1>{{ $t('decks.collection', '卡牌图鉴') }} <small>{{ allCards.length }}</small></h1>
             </div>
             <input
               class="input-field"
               type="search"
               v-model="query"
-              aria-label="搜索卡牌"
-              placeholder="搜索卡名、编号、标签或效果"
+              :aria-label="$t('decks.searchCards', '搜索卡牌')"
+              :placeholder="$t('decks.nameIdTagOrEffect', '搜索卡名、编号、标签或效果')"
             />
           </div>
           <div class="catalog-filters">
@@ -118,28 +128,28 @@
                 :class="{active:typeFilter===type}"
                 @click="typeFilter=type;page=0"
               >
-                {{ type }}
+                {{ $m(type) }}
               </button>
             </div>
-            <select v-model="versionFilter" aria-label="卡包筛选">
-              <option value="">全部卡包</option>
+            <select v-model="versionFilter" :aria-label="$t('decks.filterBySet', '卡包筛选')">
+              <option value="">{{ $t('decks.allSets', '全部卡包') }}</option>
               <option v-for="pack in packs" :value="pack">
-                {{ pack }}
+                {{ $m(pack) }}
               </option></select
-            ><select v-model="elementFilter" aria-label="元素筛选">
-              <option value="">全部元素</option>
+            ><select v-model="elementFilter" :aria-label="$t('decks.filterByElement', '元素筛选')">
+              <option value="">{{ $t('decks.allElements', '全部元素') }}</option>
               <option v-for="e in elements" :value="e">
-                {{ e==='无'?'奥术':e }}
+                {{ $element(e==='无'?'奥术':e) }}
               </option>
             </select>
           </div>
           <div v-if="loadError" class="notice-error">
-            {{ loadError }}
-            <button class="mini-btn" @click="loadCards">重试</button>
+            {{ $m(loadError) }}
+            <button class="mini-btn" @click="loadCards">{{ $t('common.retry', '重试') }}</button>
           </div>
-          <div v-if="loading" class="empty-state">正在读取卡牌…</div>
+          <div v-if="loading" class="empty-state">{{ $t('decks.loadingCards', '正在读取卡牌…') }}</div>
           <div v-else-if="!filtered.length" class="empty-state">
-            没有匹配的卡牌
+            {{ $t('decks.noMatchingCards', '没有匹配的卡牌') }}
           </div>
           <div v-else class="catalog-grid" ref="catalogGrid">
             <article
@@ -153,29 +163,28 @@
               <button
                 class="catalog-art"
                 @click="selected=card"
-                :aria-label="'查看 '+card.name"
+                :aria-label="$t('decks.viewCard', '查看 {card}', {card:$card(card)})"
               >
                 <img
                   :src="image(card)"
                   @error="imageError"
-                  :alt="card.name"
+                  :alt="$card(card)"
                   loading="lazy"
                 />
               </button>
-                <div class="catalog-card-name" :title="card.name">
+                <div class="catalog-card-name" :title="$card(card)">
                   <img :src="elementIcon(card.category)" alt="">
-                {{ card.name }}
+                {{ $card(card) }}
               </div>
               <div class="catalog-card-bottom">
                 <small
-                  >{{ card.category==='无'?'奥术':card.category }} · {{
-                  card.type }}</small
+                  >{{ $element(card.category==='无'?'奥术':card.category) }} · {{ $m(card.type) }}</small
                 ><button
                   class="mini-btn add-card"
                   @click="addCard(card)"
                   :disabled="!!addReason(card)"
-                  :title="addReason(card)||'加入卡组'"
-                  :aria-label="'加入 '+card.name"
+                  :title="$m(addReason(card))||$t('decks.addToDeck', '加入卡组')"
+                  :aria-label="$t('decks.addCard', '加入 {card}', {card:$card(card)})"
                 >
                   {{ countInDeck(card) ? countInDeck(card)+' ＋' : '＋' }}
                 </button>
@@ -183,58 +192,58 @@
             </article>
           </div>
           <footer class="catalog-pagination">
-            <span>{{ filtered.length }} 张</span
+            <span>{{ $t('decks.cardCount', '{count} 张', {count:filtered.length}) }}</span
             ><button class="mini-btn" @click="page--" :disabled="page===0">
-              上一页</button
+              {{ $t('common.previousPage', '上一页') }}</button
             ><span>{{ effectivePage+1 }} / {{ pageCount }}</span
             ><button
               class="mini-btn"
               @click="page++"
               :disabled="effectivePage+1>=pageCount"
             >
-              下一页
+              {{ $t('common.nextPage', '下一页') }}
             </button>
           </footer>
         </section>
         <aside id="deck-editor" class="deck-draft surface">
           <div class="section-title">
-            <h2>构筑</h2>
+            <h2>{{ $t('decks.deckBuilder', '构筑') }}</h2>
             <span class="tag" :class="validCode===deckCode?'tag-valid':''"
-              >{{ validCode===deckCode?'已校验':'未校验' }}</span
+              >{{ validCode===deckCode?$t('decks.valid', '已校验'):$t('decks.unchecked', '未校验') }}</span
             >
           </div>
           <input
             class="input-field"
-            v-model="deckName"
+            v-model="editorName"
             maxlength="60"
-            aria-label="卡组名称"
-            placeholder="卡组名称"
+            :aria-label="$t('decks.deckName', '卡组名称')"
+            :placeholder="$t('decks.deckName', '卡组名称')"
           /><button class="draft-hero" @click="typeFilter='人物';page=0">
             <div class="card-art">
               <img v-if="draftHero" v-bind="artAttrs(draftHero)" @error="imageError" alt="" />
               <img v-else class="hero-seal" src="assets/types/hero.png" alt="">
             </div>
-            <span>{{ draftHero?.name || '选择人物' }}</span>
+            <span>{{ $card(draftHero) || $t('decks.chooseHero', '选择人物') }}</span>
           </button>
           <div class="draft-counts">
             <button @click="draftTab='main'" :aria-pressed="draftTab==='main'">
-              主卡组 <b>{{ draft.main.length }}/30</b></button
+              {{ $t('common.mainDeck', '主卡组') }} <b>{{ draft.main.length }}/30</b></button
             ><button
               @click="draftTab='skills'"
               :aria-pressed="draftTab==='skills'"
             >
-              技能 <b>{{ draft.skills.length }}/10</b></button
+              {{ $t('decks.skills', '技能') }} <b>{{ draft.skills.length }}/10</b></button
             ><button
               v-if="draft.extra.length"
               @click="draftTab='extra'"
               :aria-pressed="draftTab==='extra'"
             >
-              额外 {{ draft.extra.length }}
+              {{ $t('decks.extra', '额外') }} {{ draft.extra.length }}
             </button>
           </div>
-          <div v-if="elementCounts.length" class="deck-elements" aria-label="当前分区属性分布">
-            <span v-for="row in elementCounts" :key="row.key" :title="(row.key==='无'?'奥术':row.key)+' · '+row.count+' 张'">
-              <img :src="elementIcon(row.key)" :alt="row.key==='无'?'奥术':row.key">{{ row.count }}
+          <div v-if="elementCounts.length" class="deck-elements" :aria-label="$t('decks.elementsInThisSection', '当前分区属性分布')">
+            <span v-for="row in elementCounts" :key="row.key" :title="$t('decks.elementCount', '{element} · {count} 张', {element:$element(row.key==='无'?'奥术':row.key),count:row.count})">
+              <img :src="elementIcon(row.key)" :alt="$element(row.key==='无'?'奥术':row.key)">{{ row.count }}
             </span>
           </div>
           <div class="draft-list">
@@ -249,45 +258,45 @@
                 @mouseenter="selected=row.card"
                 @click="selected=row.card"
               >
-                <img v-if="row.card" class="row-element" :src="elementIcon(row.card.category)" :alt="row.card.category">
-                <span>{{ row.card?.name||row.number }}</span></button
+                <img v-if="row.card" class="row-element" :src="elementIcon(row.card.category)" :alt="$element(row.card.category)">
+                <span>{{ $card(row.card)||row.number }}</span></button
               ><button
                 class="mini-btn"
                 @click="removeCard(row.number)"
-                :aria-label="'移除 '+(row.card?.name||row.number)"
+                :aria-label="$t('decks.removeCard', '移除 {card}', {card:$card(row.card)||row.number})"
               >
                 −</button
               ><b>×{{ row.count }}</b>
             </article>
-            <p v-if="!draftRows.length" class="empty-state">从图鉴加入卡牌</p>
+            <p v-if="!draftRows.length" class="empty-state">{{ $t('decks.addCardsFromYourCollection', '从图鉴加入卡牌') }}</p>
           </div>
-          <div v-if="error" class="notice-error" role="alert">{{ error }}</div>
+          <div v-if="error" class="notice-error" role="alert">{{ $m(error) }}</div>
           <div class="draft-actions">
             <button
               class="btn btn-primary"
               @click="saveDeck(false)"
               :disabled="busy||!!storageError"
             >
-              校验并保存</button
+              {{ $t('decks.validateSave', '校验并保存') }}</button
             ><button
               class="btn"
               @click="useDeck"
               :disabled="busy||!!storageError"
             >
-              用于对局</button
+              {{ $t('decks.useInBattle', '用于对局') }}</button
             ><button
               class="mini-btn"
               @click="saveDeck(true)"
               :disabled="busy||!!storageError"
             >
-              保存草稿</button
-            ><button class="mini-btn" @click="exportCode">导出卡组码</button
+              {{ $t('decks.saveDraft', '保存草稿') }}</button
+            ><button class="mini-btn" @click="exportCode">{{ $t('decks.exportCode', '导出卡组码') }}</button
             ><button
               v-if="editingId"
               class="mini-btn btn-danger"
               @click="deleteDeck"
             >
-              删除卡组
+              {{ $t('decks.deleteDeck', '删除卡组') }}
             </button>
           </div>
         </aside>
@@ -295,7 +304,7 @@
       <div v-if="selected" class="archive-inspector surface">
         <button
           class="mini-btn close-inspector"
-          aria-label="收起卡牌详情"
+          :aria-label="$t('decks.closeCardDetails', '收起卡牌详情')"
           @click="selected=null"
         >
           ×</button
@@ -303,44 +312,44 @@
           class="inspector-full-image"
           @contextmenu.prevent.stop="fullCard=selected"
           @click="fullCard=selected"
-          :aria-label="'放大 '+selected.name"
+          :aria-label="$t('decks.enlargeCard', '放大 {card}', {card:$card(selected)})"
         >
           <img
             :src="image(selected)"
             @error="imageError"
-            :alt="selected.name"
+            :alt="$card(selected)"
           />
         </button>
         <div class="archive-inspector-body">
-          <small>No. {{ selected.number }} · {{ selected.version_name }}</small>
-          <h2>{{ selected.name }}</h2>
+          <small>No. {{ selected.number }} · {{ $m(selected.version_name) }}</small>
+          <h2>{{ $card(selected) }}</h2>
           <p>
-            {{ selected.type }} · {{ selected.category }}<span
+            {{ $m(selected.type) }} · {{ $element(selected.category) }}<span
               v-if="selected.tag"
             >
-              · {{ selected.tag }}</span
+              · {{ $tag(selected.tag) }}</span
             >
           </p>
           <div class="cost-pair">
             <span
-              >{{ selected.type==='技能'?'学习':'入场' }} {{
+              >{{ selected.type==='技能'?$t('common.learn', '学习'):$t('keywords.K01', '入场') }} {{
               cost(selected.elements_cost) }}</span
             ><span v-if="selected.type==='技能'"
-              >施放 {{ cost(selected.elements_expense) }}</span
+              >{{ $t('common.cast', '施放') }} {{ cost(selected.elements_expense) }}</span
             ><span v-if="Object.keys(selected.elements_gain||{}).length"
-              >负载 {{ cost(selected.elements_gain) }}</span
+              >{{ $t('keywords.A01', '负载') }} {{ cost(selected.elements_gain) }}</span
             >
           </div>
           <p class="archive-description">
-            {{ description(selected.description) }}
+            {{ description($card(selected, 'description')) }}
           </p>
           <button
             class="btn"
             @click="addCard(selected)"
             :disabled="!!addReason(selected)"
           >
-            {{ addReason(selected)||'加入卡组' }}</button
-          ><button class="mini-btn" @click="fullCard=selected">完整原卡</button>
+            {{ $m(addReason(selected))||$t('decks.addToDeck', '加入卡组') }}</button
+          ><button class="mini-btn" @click="fullCard=selected">{{ $t('decks.fullCard', '完整原卡') }}</button>
         </div>
       </div>
       <preconstructed-picker
@@ -348,7 +357,7 @@
         :cards="cards"
         :busy="busy"
         :error="error"
-        action-label="载入编辑"
+        :action-label="$t('decks.edit', '载入编辑')"
         @close="showPreconstructed=false"
         @pick="loadPreconstructed"
       ></preconstructed-picker>
@@ -361,27 +370,27 @@
           class="arcane-dialog"
           role="dialog"
           aria-modal="true"
-          aria-label="导入卡组"
+          :aria-label="$t('decks.importDeck', '导入卡组')"
         >
           <button
             class="btn dialog-close"
-            aria-label="关闭"
+            :aria-label="$t('common.close', '关闭')"
             @click="showImport=false"
           >
             ×
           </button>
-          <h2>导入卡组</h2>
+          <h2>{{ $t('decks.importDeck', '导入卡组') }}</h2>
           <textarea
             class="import-code"
             v-model="importCode"
             rows="6"
-            placeholder="粘贴卡组码"
-            aria-label="卡组码"
+            :placeholder="$t('decks.pasteADeckCode', '粘贴卡组码')"
+            :aria-label="$t('decks.deckCode', '卡组码')"
           ></textarea>
-          <p v-if="importError" class="notice-error">{{ importError }}</p>
+          <p v-if="importError" class="notice-error">{{ $m(importError) }}</p>
           <div class="dialog-footer">
             <button class="btn btn-primary" @click="importDeck">
-              读取卡牌
+              {{ $t('decks.loadCards', '读取卡牌') }}
             </button>
           </div>
         </section>
@@ -395,18 +404,18 @@
           class="arcane-dialog full-card-dialog"
           role="dialog"
           aria-modal="true"
-          :aria-label="fullCard.name"
+          :aria-label="$card(fullCard)"
         >
           <button
             class="btn dialog-close"
-            aria-label="关闭"
+            :aria-label="$t('common.close', '关闭')"
             @click="fullCard=null"
           >
             ×</button
           ><img
             :src="image(fullCard)"
             @error="imageError"
-            :alt="fullCard.name"
+            :alt="$card(fullCard)"
           />
         </section>
       </div>
