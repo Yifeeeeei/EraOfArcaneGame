@@ -44,7 +44,7 @@ func (Card1321111ThunderlightWarrior) OnEnter(ctx *EffectContext) error {
 		}
 	}
 	ctx.Engine.SetPendingAction(ctx.PlayerID, "thunderlight_warrior_rewards",
-		"雷光战士:每件雷光道具选择1项奖励", choices, count, count,
+		"雷光战士:每件雷光道具可选择1项奖励", choices, 0, count,
 		func(selected []string) {
 			for _, id := range selected {
 				reward, _, _ := strings.Cut(id, "#")
