@@ -70,7 +70,6 @@ window.ArcaneI18n.add("lobby", {
   aiOpponents: ["AI 对手", "AI Opponents"],
   defeated2: ["✓ 已战胜", "✓ Defeated"],
   thisOpponentIsOfflineChooseAnother: ["原对手已下线，请重新选择。", "This opponent is offline. Choose another."],
-  chooseADeckAgain: ["请重新选择卡组", "Choose a deck again"],
   startChallenge: ["开始挑战", "Start Challenge"],
   couldNotLoadYourAccount: ["读取账号失败", "Could not load your account."],
   loadingAiOpponents: ["正在读取 AI 列表…", "Loading AI opponents…"],
