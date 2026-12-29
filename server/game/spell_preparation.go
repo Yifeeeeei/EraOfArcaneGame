@@ -16,10 +16,6 @@ type SpellPreparationBehavior interface {
 	PrepareSpellCast(*EffectContext, SpellTarget, ActionMessage) (SpellCastOptions, error)
 }
 
-type OwnCostValidationBehavior interface {
-	ValidateOwnCost(*EffectContext, map[string]int, ActionMessage) error
-}
-
 type SkillUseCommittedBehavior interface {
 	HasActiveSkillUseCommitted(*CardInstance) bool
 	OnSkillUseCommitted(*EffectContext)
@@ -53,13 +49,6 @@ func (e *Engine) prepareSpellOptions(playerID int, skill *CardInstance, target S
 		return b.PrepareSpellCast(ctx, target, action)
 	}
 	return SpellCastOptions{}, nil
-}
-
-func (e *Engine) validateOwnCost(playerID int, skill *CardInstance, cost map[string]int, action ActionMessage) error {
-	if b, ok := cardBehavior(skill).(OwnCostValidationBehavior); ok {
-		return b.ValidateOwnCost(e.skillContext(playerID, skill), cost, action)
-	}
-	return nil
 }
 
 func (e *Engine) notifySkillUseCommitted(playerID int, skill *CardInstance) {

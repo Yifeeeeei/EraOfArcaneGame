@@ -242,12 +242,13 @@ func (e *Engine) preflightCopyCosts(ps *PlayerState, action ActionMessage, uses 
 		}
 	}
 	available := e.availableElementsWithOverexert(ps, units)
-	available[model.ElementArcane] += e.availableStrictArcaneWithOverexert(ps, units)
+	strict := e.availableStrictArcaneWithOverexert(ps, units)
+	available[model.ElementArcane] += strict
 	for _, quote := range quotes {
 		if !e.canPayCostWithOverexertOptions(ps, quote.total, units, e.playerHasLightWildcard(ps)) {
 			continue
 		}
-		if _, ok := e.constrainedSpellPayments(ps, quote.parts, available, nil, true); ok {
+		if _, ok := e.findSpellPayments(ps, quote.parts, available, nil, strict, true); ok {
 			return nil
 		}
 	}

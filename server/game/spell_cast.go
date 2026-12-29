@@ -191,12 +191,9 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 	for _, boostScroll := range boostScrolls {
 		quotes.add(boostScroll, costOptions{costPlan.cardPlayCost(e, boostScroll)}, action)
 	}
-	quote := quotes.choose(e, ps, action, nil, false)
+	quote, action := quotes.choose(e, ps, action, nil, false)
 	paymentParts, totalCost := quote.parts, quote.total
 	cost := paymentParts[0].cost
-	if err := e.validateOwnCost(playerID, skill, cost, action); err != nil {
-		return err
-	}
 	if !e.canPayCost(ps, totalCost) {
 		return fmt.Errorf("not enough elements for boost skills")
 	}
@@ -228,29 +225,20 @@ func (e *Engine) castSpellWithScrollCost(playerID int, action ActionMessage, scr
 		})
 		return nil
 	}
-	actualPayment, _, _ := e.cardPaymentPlanForAction(ps, skill, cost, totalCost, paymentPurposeUse, action)
-	if actualPayment == nil && hasCopiedSpellUse(skill, boostSources) {
-		available := copyElements(ps.Elements)
-		e.retryCopiedSpellPayment(playerID, action, quotes.totals(), available, ps.StrictArcane, retry)
-		return nil
-	}
-	if actualPayment != nil {
-		if handled, err := e.prepareUsePaymentAttributions(ps, paymentParts, actualPayment, action, retry); handled || err != nil {
-			if err != nil && hasCopiedSpellUse(skill, boostSources) {
-				available := copyElements(ps.Elements)
-				e.retryCopiedSpellPayment(playerID, action, quotes.totals(), available, ps.StrictArcane, retry)
-				return nil
-			}
-			return err
+	actualPayment, _, valid := e.cardPaymentPlanForAction(ps, skill, cost, totalCost, paymentPurposeUse, action)
+	allocation, handled, err := e.prepareUsePaymentAttributions(ps, paymentParts, actualPayment, valid, action, retry)
+	if handled || err != nil {
+		if err != nil && hasCopiedSpellUse(skill, boostSources) {
+			available := copyElements(ps.Elements)
+			e.retryCopiedSpellPayment(playerID, action, quotes.totals(), available, ps.StrictArcane, retry)
+			return nil
 		}
+		return err
 	}
-	assignedPayments, _ := e.constrainedSpellPayments(ps, paymentParts, actualPayment, paymentAttributions(action))
-	if !e.payCostForCardAction(ps, skill, cost, totalCost, paymentPurposeUse, action) {
-		return fmt.Errorf("invalid payment")
-	}
+	e.spendPaymentPlan(ps, actualPayment, allocation.strictArcane)
 	supports.commit()
 	e.commitSpellTapCosts(tapCosts)
-	e.recordSpellUsePayments(ps, paymentParts, actualPayment, assignedPayments)
+	e.recordSpellUsePayments(ps, paymentParts, actualPayment, allocation.assigned)
 	if options.Commit != nil {
 		options.Commit()
 	}

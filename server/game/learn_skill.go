@@ -40,9 +40,6 @@ func (e *Engine) handleLearnSkill(playerID int, action ActionMessage) error {
 	if !e.canPayCost(ps, cost) {
 		return fmt.Errorf("not enough elements")
 	}
-	if err := e.validateOwnCost(playerID, skill, cost, action); err != nil {
-		return err
-	}
 
 	// Find slot
 	slotIdx := -1
