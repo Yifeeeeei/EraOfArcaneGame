@@ -531,7 +531,7 @@ dialog header, dialog footer {
 }
 dialog header h2 { margin: 0; font-size: 20px; color: var(--gold-bright); }
 dialog header small { font-weight: 400; font-size: 14px; }
-dialog header [aria-label="关闭"] { margin-left: auto; font-size: 26px; line-height: 1; width: 36px; height: 36px; }
+dialog header .close-dialog { margin-left: auto; font-size: 26px; line-height: 1; width: 36px; height: 36px; }
 dialog footer { border-top: 1px solid var(--arcane-line); border-bottom: none; justify-content: flex-end; }
 .dialog-body { overflow: auto; padding: var(--pad); overscroll-behavior: contain; }
 .dialog-body > :first-child, .prose > h3:first-child { margin-top: 0; }
@@ -895,4 +895,27 @@ dialog footer { border-top: 1px solid var(--arcane-line); border-bottom: none; j
 @media (prefers-reduced-motion: reduce) {
   .arrival, .waypoint.chosen::before, dialog[open], .shimmer i { animation: none; }
   .offer, .waypoint, .pack-spread img, .book, .book .illustration img { transition: none; }
+}
+
+/* Keep longer titles clear of the route markers and the header actions. */
+html:lang(en) #adventure {
+  --font-display: Georgia, "Times New Roman", serif;
+  --font-body: Arial, sans-serif;
+}
+html:lang(en) .river-header { flex-wrap: wrap; }
+html:lang(en) .volume { max-width: 42vw; text-align: center; letter-spacing: .02em; }
+html:lang(en) :is(.prelude h1, .book h2) { text-wrap: balance; letter-spacing: .015em; }
+html:lang(en) #adventure[data-stage="intro"] h1 {
+  font-size: clamp(36px, 3.9vw, 72px);
+  line-height: 1.08;
+  margin-block: 6px 14px;
+}
+html:lang(en) .chart-title { max-width: 32%; text-wrap: balance; }
+html:lang(en) .chart[data-route="banquet"] .chart-title { max-width: 44%; }
+html:lang(en) .chart-title small { letter-spacing: .03em; }
+html:lang(en) .pack-names span:not(:last-child)::after { content: ", "; white-space: pre; }
+@media (max-width: 440px) {
+  html:lang(en) .chart-title { max-width: 29%; }
+  html:lang(en) [data-adventure-node="m_pool"] .place-name { left: calc(50% + 14px); }
+  html:lang(en) [data-adventure-node="m_pines"] .place-name { left: calc(50% - 10px); }
 }

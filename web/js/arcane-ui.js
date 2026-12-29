@@ -40,8 +40,6 @@
       "reduce-motion",
       p.motion === "reduced",
     );
-    lastPreferences = p;
-    root.ArcaneI18n?.setLanguage(p.language);
     document.documentElement.classList.toggle("large-text", !!p.largeText);
     document.documentElement.dataset.effects = p.effects;
     refreshCardPreviews(p.cardPreviews);

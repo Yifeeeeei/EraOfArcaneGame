@@ -88,8 +88,8 @@
     return !card?.hidden && !card?.is_hidden &&
       [card?.number, card?.name, field(card, "name", "en")].some(v => fold(v).includes(fold(query)));
   }
-  function tag(value) {
-    return english() && value ? value.split("-").map(v => message(v)).join(" · ") : value;
+  function tag(value, lang = locale.value) {
+    return lang === "en" && value ? value.split("-").map(v => messages.get(v) || v).join(" · ") : value;
   }
   const element = value => english() && value === "无" ? "Arcane" : message(value);
   const deckName = deck => {

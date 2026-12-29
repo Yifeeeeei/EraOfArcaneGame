@@ -4,6 +4,7 @@
   "use strict";
   const { createApp, ref, shallowRef, computed, onMounted, onUnmounted, nextTick } = Vue;
   const A = ArcaneAdventure, UI = ArcaneUI, L = ArcaneLoadout;
+  const I = ArcaneI18n, m = I.message;
   const journeyId = A.id, river = journeyId === "river";
   const groups = ArcaneDecks.groups;
   const backdrop = scene => `url("/assets/adventure/${scene}.webp")`;
@@ -11,7 +12,13 @@
   function ordered(groups, entries) {
     return Object.fromEntries(groups.flat().map(id => [id, entries[id]]));
   }
-  const description = text => String(text || "").replace(/\\(火|水|气|地|光|暗|无|血|攻|威|持)/g, "$1");
+  const description = text => String(text || "").replace(/\\(火|水|气|地|光|暗|无|血|攻|威|持)/g,
+    (_, symbol) => I.english() ? " " + I.element(symbol) : symbol);
+  function cost(resource) {
+    if (!I.english()) return UI.cost(resource);
+    return Object.entries(resource || {}).filter(([, n]) => n > 0)
+      .map(([element, n]) => n + " " + I.element(element)).join(" ") || m("免费");
+  }
   const play = (id, volume = 0.68) => window.ArcaneAudio?.play(id, { volume });
   function signal() {
     play("river-knock", 0.8);
@@ -33,7 +40,7 @@
   // token exchange changes the cost shown on the current journey.
   const JourneyPower = {
     props: { power: Object, aided: Boolean },
-    template: `<section class="travel-power" :aria-label="'旅程能力 · ' + power.name">
+    template: `<section class="travel-power" :aria-label="$t('adventure.powerName', '旅程能力 · {power}', {power:$m(power.name)})">
       <div class="power-head">
         <svg viewBox="0 0 40 40" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
           <g v-if="power.id==='drum'">
@@ -46,12 +53,12 @@
             <path d="M28 8q0 8-6 8 6 0 6 7 0-7 6-7-6 0-6-8ZM11 15q-4 10 6 15"/>
           </g>
         </svg>
-        <div><small>旅程能力</small><h3>{{ power.name }}</h3></div>
+        <div><small>{{ $m('旅程能力') }}</small><h3>{{ $m(power.name) }}</h3></div>
         <slot></slot>
       </div>
-      <div class="power-trade"><b>{{ aided ? power.upgradedCost : power.cost }}</b><i aria-hidden="true">→</i><strong>{{ power.gain }}</strong></div>
-      <div class="power-rule">每个己方出牌阶段限一次。{{ power.rule }}</div>
-      <div v-if="aided" class="power-aid">{{ power.upgrade }}</div>
+      <div class="power-trade"><b>{{ $m(aided ? power.upgradedCost : power.cost) }}</b><i aria-hidden="true">→</i><strong>{{ $m(power.gain) }}</strong></div>
+      <div class="power-rule">{{ $m('每个己方出牌阶段限一次。') }}{{ $m(power.rule) }}</div>
+      <div v-if="aided" class="power-aid">{{ $m(power.upgrade) }}</div>
     </section>`,
   };
 
@@ -86,13 +93,14 @@
       const spot = ref("");
       const current = computed(() => nodes.value[spot.value]);
       const enemyLoad = node => node.load || 4;
-      const hazard = node => `敌方第 ${node.from} 回合起，每 ${node.every} 回合触发一次。${node.hazardText}`;
+      const hazard = node => m("敌方第 {from} 回合起，每 {every} 回合触发一次。{rule}",
+        {from:node.from, every:node.every, rule:m(node.hazardText)});
       const choices = computed(() => phase.value === "battle" ? [s.value.node] : s.value?.choices || []);
       const last = computed(() => s.value?.last);
       const lamp = computed(() => ({
-        lit: journey.value.token + " · 可重试一次",
-        spent: journey.value.token + "已用尽",
-        aid: river ? "断桥留灯 · 骑士援护" : journey.value.aidTitle,
+        lit: m("{token} · 可重试一次", {token:m(journey.value.token)}),
+        spent: m("{token}已用尽", {token:m(journey.value.token)}),
+        aid: m(river ? "断桥留灯 · 骑士援护" : journey.value.aidTitle),
       })[s.value?.lamp]);
       const ending = computed(() => {
         if (s.value?.lamp === "aid") return last.value?.aided ? "aid" : "unused";
@@ -113,19 +121,22 @@
       const nodeStatus = id => map.value.status(id);
       const stepName = id => map.value.title(id);
       function giftLabel(id,i) {
-        if (map.value.gifts(id).length === 2) return i ? "后攻可选" : "先攻可选";
-        return "可选遗物";
+        if (map.value.gifts(id).length === 2) return m(i ? "后攻可选" : "先攻可选");
+        return m("可选遗物");
       }
       const routeHint = computed(() => {
-        if (variant.value === "siege" && s.value.route.length < 3) return "攻下四处城区中的两处，余下两处支援王座。";
-        if (variant.value === "banquet" && !s.value.route.includes("m_grave")) return "赴宴后可直达无名碑，也可绕行，以终战印记换取遗物。";
+        if (variant.value === "siege" && s.value.route.length < 3) return m("攻下四处城区中的两处，余下两处支援王座。");
+        if (variant.value === "banquet" && !s.value.route.includes("m_grave")) return m("赴宴后可直达无名碑，也可绕行，以终战印记换取遗物。");
         return "";
       });
       function nodeLabel(id) {
         const status = { chosen: "当前", available: "可选", passed: "已通过", skipped: "已错过", future: "前方" };
-        return [stepName(id), nodes.value[id].name, status[nodeStatus(id)]].join("，");
+        return [stepName(id), m(nodes.value[id].name), m(status[nodeStatus(id)])].join(I.english() ? ", " : "，");
       }
 
+      Vue.watchEffect(() => {
+        if (journey.value.title) document.title = m(journey.value.title) + " · " + m("奥术纪元");
+      });
       const inspected = ref(null), chart = ref(null), memory = ref(null);
       const offer = ref(""), consequence = ref(""), aid = ref(null), claiming = ref(false);
       const archiveTab = ref("journal");
@@ -206,7 +217,6 @@
         s.value = snapshot;
         if (!journey.value.id) {
           journey.value = river ? { ...ArcaneRiver.journey, ...A.journey } : A.journey;
-          document.title = journey.value.title + " · 奥术纪元";
           const route = ordered(A.journey.path, A.nodes);
           for (const id in route) {
             if (river) route[id] = { ...ArcaneRiver.places[id], ...route[id] };
@@ -392,20 +402,20 @@
         play("discard");
       }
       const quantity = ids => groups(ids)
-        .map(({ number, count }) => cards.value[number].name + (count > 1 ? " ×" + count : ""))
-        .join("、");
+        .map(({ number, count }) => I.field(cards.value[number]) + (count > 1 ? " ×" + count : ""))
+        .join(I.english() ? ", " : "、");
       const ink = id => (book.value.visited || []).includes(id);
       const known = (list, id) => (book.value[list] || []).includes(id);
       const packList = (key, zone) => groups(dealt(key).filter(id => L.zone(cards.value[id]) === zone));
       function cardLine(num) {
         const card = cards.value[num];
-        const cost = UI.cost(card.elements_cost);
-        return card.type === "技能" ? "学习 " + cost + " · 使用 " + UI.cost(card.elements_expense)
-                                    : card.type + " · " + cost;
+        const entry = cost(card.elements_cost);
+        return card.type === "技能" ? m("学习 {learn} · 使用 {use}", {learn:entry, use:cost(card.elements_expense)})
+                                    : m(card.type) + " · " + entry;
       }
       const extra = computed(() => phase.value === "map" && last.value && s.value?.node === spot.value ? ({
-        draw: "上场平局 · 可再次挑战",
-        loss: river ? "灯焰照亮了来路。" : "已使用" + journey.value.token + "，可重新整备。",
+        draw: m("上场平局 · 可再次挑战"),
+        loss: river ? m("灯焰照亮了来路。") : m("已使用{token}，可重新整备。", {token:m(journey.value.token)}),
       })[last.value.result] : "");
       return {
         s, phase, ready, busy, error, difficulty, hard, title, ended, last, lamp, ending, book, choices, variant, classic, map, routeHint, giftLabel,
@@ -417,9 +427,9 @@
         reveal, copyText, copy, deck, deckCode, openArchive, archiveTab, ink, known, packList,
         detail, memory, epilogue, claiming, added, bagFilter, filterBag, cardLine,
         team, history, editable, swapped, zone, incoming, unavailable, clearChoice, sortedBag, openCamp, closeCamp,
-        setZone, select, swapError, swap, undo, equip, cost: UI.cost, elementIcon: UI.elementIcon,
+        setZone, select, swapError, swap, undo, equip, cost, elementIcon: UI.elementIcon,
         crest: UI.crest, description, image: UI.image, imageError: UI.imageError,
       };
     },
-  }).mount("#campaign");
+  }).use(I).mount("#campaign");
 })();

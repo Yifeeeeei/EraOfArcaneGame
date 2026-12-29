@@ -3,6 +3,8 @@
 (function (root) {
   "use strict";
   function chart(j, nodes, run, spot) {
+    const m = root.ArcaneI18n?.message || ((source, args) =>
+      source.replace(/\{(\w+)\}/g, (_, key) => args[key]));
     const route = run.route || [], choices = run.choices || [];
     const siege = run.variant === "siege", banquet = run.variant === "banquet";
     const districts = siege ? j.districts : [], detours = banquet ? j.detours : [];
@@ -22,15 +24,15 @@
       let step = route.indexOf(id) + 1;
       if (!step && choices.includes(id)) step = route.length + 1;
       if (!step && siege) {
-        if (districts.includes(id)) return "城区";
+        if (districts.includes(id)) return m("城区");
         if (id === "c_bell") step = 4;
       }
       if (!step && banquet) {
-        if (detours.includes(id)) return "绕行";
-        if (id === "m_grave") return "赴约";
-        if (id === "m_cup") return "终战";
+        if (detours.includes(id)) return m("绕行");
+        if (id === "m_grave") return m("赴约");
+        if (id === "m_cup") return m("终战");
       }
-      return "第" + "零一二三四五六七"[step || nodes[id].step] + "战";
+      return m("第" + "零一二三四五六七"[step || nodes[id].step] + "战");
     }
     function gifts(id) {
       if (["skipped","passed"].includes(status(id))) return [];
@@ -41,22 +43,22 @@
     function consequence(id) {
       const n = nodes[id];
       if (districts.includes(id)) {
-        if (visited(id)) return "已攻下，王座失去这处支援。";
-        return (taken < 2 ? "若未攻下，" : "支援王座 · ") + n.support;
+        if (visited(id)) return m("已攻下，王座失去这处支援。");
+        return m(taken < 2 ? "若未攻下，{support}" : "支援王座 · {support}", {support:m(n.support)});
       }
       if (detours.includes(id)) {
-        if (status(id) === "skipped") return "已绕过此处，终战不受这枚印记影响。";
-        return (visited(id) ? "已留下印记。" : "多得一件遗物。") + n.support;
+        if (status(id) === "skipped") return m("已绕过此处，终战不受这枚印记影响。");
+        return m(visited(id) ? "已留下印记。{support}" : "多得一件遗物。{support}", {support:m(n.support)});
       }
       if (siege && id === "c_throne") {
-        if (taken < 2) return "未攻下的两处城区将支援王座。";
-        return (run.hard ? "每回合同时支援" : "从敌方第一回合起轮流支援") + " · " +
-          districts.filter(k => !visited(k)).map(k => nodes[k].name + "，" + nodes[k].support).join(" ");
+        if (taken < 2) return m("未攻下的两处城区将支援王座。");
+        return m(run.hard ? "每回合同时支援" : "从敌方第一回合起轮流支援") + " · " +
+          districts.filter(k => !visited(k)).map(k => m("{name}，{support}", {name:m(nodes[k].name),support:m(nodes[k].support)})).join(" ");
       }
       if (banquet && ["m_grave","m_cup"].includes(id)) {
-        if (id === "m_grave" && !closed) return "继续前行，放弃余下的绕行机会。";
-        if (!closed) return "每多绕行一处，终战每次月蚀便多结算一个印记。";
-        return debts.length ? debts.map(k => nodes[k].name + " · " + nodes[k].support.replace("终战每次月蚀前，","")).join(" ") : "没有绕行印记。";
+        if (id === "m_grave" && !closed) return m("继续前行，放弃余下的绕行机会。");
+        if (!closed) return m("每多绕行一处，终战每次月蚀便多结算一个印记。");
+        return debts.length ? debts.map(k => m(nodes[k].name) + " · " + m(nodes[k].support.replace("终战每次月蚀前，",""))).join(" ") : m("没有绕行印记。");
       }
       return "";
     }
@@ -95,9 +97,9 @@
     } else link(j.path);
     route.forEach((id,i) => connect(route[i-1],id,"crossed"));
     for (const id of choices) connect(route.at(-1),id,id === spot ? "crossed" : "open");
-    let progress = "胜 " + route.length + " / 6";
-    if (siege) progress = "攻城 " + taken + " / 2";
-    if (banquet) progress = "胜 " + route.length + " 场　印记 " + debts.length;
+    let progress = m("胜 {wins} / 6", {wins:route.length});
+    if (siege) progress = m("攻城 {taken} / 2", {taken});
+    if (banquet) progress = m("胜 {wins} 场　印记 {marks}", {wins:route.length,marks:debts.length});
     return {paths:[...roads.values()], progress, status, title, gifts, consequence};
   }
   if (typeof module !== "undefined") module.exports = chart;
