@@ -376,7 +376,6 @@
               </p>
               <p v-else-if="!error" class="solo-description">原对手已下线，请重新选择。</p>
               <footer>
-                <span class="solo-loadout">{{ playerName }}　·　{{ selectedDeck?.name || '请重新选择卡组' }}</span>
                 <div v-if="error" class="notice-error" role="alert">{{ error }}</div>
                 <button class="btn btn-primary enter-match" @click="createRoom(true)" :disabled="busy || !selectedDeck || !selectedSoloOpponent" data-solo-start>{{ busy ? '正在准备…' : '开始挑战' }}</button>
               </footer>

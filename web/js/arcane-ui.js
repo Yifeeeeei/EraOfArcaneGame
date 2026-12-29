@@ -30,8 +30,10 @@
       return { ...defaults };
     }
   }
+  let lastPreferences;
   function apply() {
     const p = preferences();
+    lastPreferences = p;
     document.documentElement.classList.toggle(
       "reduce-motion",
       p.motion === "reduced",
@@ -488,8 +490,9 @@
     });
   root.addEventListener("storage", (e) => {
     if (e.key === KEY || e.key === null) {
+      const previous = lastPreferences;
       const next = apply();
-      root.ArcaneAudio?.setPreferences(next);
+      if (audioKeys.some(k => previous[k] !== next[k])) root.ArcaneAudio?.setPreferences(next);
     }
   });
   document.addEventListener("click", (e) => {

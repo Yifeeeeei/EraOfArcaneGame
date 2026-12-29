@@ -73,11 +73,39 @@
       return null;
     };
   }
+  // Reserve each single-element spell separately. Only its discounted share
+  // of the generic cost is restricted, even when boosts are paid together.
+  function paymentOptions(cost) {
+    if (!cost?.sameElement?.length) return [cost];
+    const {sameElement, ...base} = cost;
+    let options = [base];
+    for (const amount of sameElement) {
+      // Two spells paid in opposite orders can produce the same preset.
+      const unique = new Map();
+      for (const option of options) {
+        for (const elem of order) {
+          const next = {...option, 无:option.无 - amount, required:{...option.required}};
+          next[elem] = (next[elem] || 0) + amount;
+          next.required[elem] = (next.required[elem] || 0) + amount;
+          unique.set(order.map(e => next.required[e] || 0).join(","), next);
+        }
+      }
+      options = [...unique.values()];
+    }
+    return options;
+  }
   function context(normalAvailable, solve, strictArcane = 0) {
     const normalArcane = Number(normalAvailable["无"] || 0);
     const available = { ...normalAvailable };
     if (strictArcane > 0) available.无 = normalArcane + strictArcane;
     function constrainedSolve(limits, cost) {
+      if (cost?.sameElement?.length) {
+        for (const option of paymentOptions(cost)) {
+          const payment = constrainedSolve(limits, option);
+          if (payment) return payment;
+        }
+        return null;
+      }
       const required = cost?.required;
       if (!required && !strictArcane) return solve(limits, cost);
       const pool = {...limits}, remaining = {...cost};
@@ -111,5 +139,5 @@
     }
     return { available, solve: withCostOptions(constrainedSolve) };
   }
-  return { analyze, context, allocate, withOverexert };
+  return { analyze, context, allocate, withOverexert, paymentOptions };
 });

@@ -576,8 +576,8 @@
 .solo-description { margin: 0; padding: 12px var(--inset); line-height: 1.75; min-height: 116px; }
 .solo-enhancement { display: block; color: var(--arcane-gold); margin-top: 6px; font-size: 13px; }
 .solo-focus footer { margin: 0 var(--inset); border-top: 1px solid var(--arcane-line); padding: 14px 0 var(--inset); }
-.solo-loadout { display: block; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; color: var(--arcane-muted); font-size: 13px; }
-.solo-focus .enter-match { margin: 12px 0 0; }
+.solo-focus .enter-match { margin: 0; }
+.solo-focus .notice-error + .enter-match { margin-top: 10px; }
 @media (max-height: 780px) and (min-width: 851px) {
   .solo-layout .mode-back { margin-bottom: 5px; }
   .solo-heading { padding-bottom: 6px; margin-bottom: 12px; }
@@ -585,7 +585,7 @@
   .solo-opponent-cover { flex-basis: 150px; }
   .solo-description { min-height: 106px; padding-block: 8px; }
   .solo-focus footer { padding-block: 9px 13px; }
-  .solo-focus .enter-match { min-height: 40px; margin-top: 8px; }
+  .solo-focus .enter-match { min-height: 40px; }
 }
 @media (max-width: 850px) {
   .solo-stage { grid-template-columns: 1fr; }
@@ -621,7 +621,6 @@
   .solo-opponent-cover h2 { font-size: 18px; }
   .solo-description { font-size: 13px; padding-block: 5px 9px; }
   .solo-focus footer { padding-block: 8px 12px; }
-  .solo-focus .enter-match { margin-top: 6px; }
 }
 
 /* The painted covers in the great hall. */

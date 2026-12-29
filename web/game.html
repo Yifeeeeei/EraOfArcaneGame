@@ -69,7 +69,6 @@
             </button>
             <span v-else-if="riverSeat" class="match-room">冒险模式</span>
             <span v-else class="match-room">房间 {{ roomID }}<template v-if="gameState"> · <template v-if="gameState.phase === 'mulligan'">起手准备</template><template v-else>第 {{ gameState.turn_number }} 回合</template></template></span>
-            <span class="match-turn" v-if="gameState && gameState.phase !== 'game_over' && gameState.phase !== 'mulligan'">{{ isTeamMatch ? (gameState.active_team === 0 ? '甲队回合' : '乙队回合') : isSpectator ? boardName(gameState.current_turn) + '的回合' : isMyTurn ? '你的回合' : '对手回合' }}</span>
             <strong aria-live="polite" :class="{'decision-attention': !!decisionCue}"><template v-if="decisionCue">{{ decisionCue === '可响应' ? '响应机会' : '待你操作' }}：{{ decisionCue }}</template><template v-else>{{ decisionOwnerLabel }}</template></strong>
             <span v-if="clockItems.length && gameState?.phase!=='game_over'" class="room-clocks">
                 <span v-for="timer in clockItems" :key="timer.key" :class="{urgent:timer.urgent}">{{timer.text}}</span>
@@ -1408,7 +1407,7 @@
                 <h2>选择支付元素</h2>
                 <div class="payment-title">{{ paymentRequest.title }}</div>
                 <div v-if="discountPayments.length" class="payment-cost">
-                    减免后可选费用 · 点击填入
+                    可选付法
                     <div class="payment-presets">
                         <button v-for="option in discountPayments" type="button" class="mini-btn"
                                 :key="option.label" :aria-label="option.label" :disabled="!option.payment" :aria-pressed="option.selected"

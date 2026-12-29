@@ -27,6 +27,12 @@ async function commit(page) {
   }
 }
 async function keep(page) {
+  const order = page.locator('.mulligan-order');
+  await order.waitFor({state: 'visible'});
+  assert((await order.innerText()).trim() === '你是' + (await state(page)).turn_order.you,
+    'opening turn order does not match this seat');
+  assert(await order.evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 16 && el.scrollWidth <= el.clientWidth),
+    'opening turn order too small or clipped');
   await page.getByRole('button', { name: '保留手牌', exact: true }).click();
   await commit(page);
 }
@@ -187,6 +193,7 @@ async function solo(browser, opponent, profiles) {
   await rival(profile).click();
   assert(await rival(profile).getAttribute('aria-pressed') === 'true' && !soloRequests, 'rival selection created a match');
   await page.locator('[data-solo-start]').waitFor({ state: 'visible' });
+  assert((await page.locator('.solo-focus footer').innerText()).trim() === '开始挑战', 'extra text above solo start');
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'AI selector overflows minimum lobby width');
   await page.screenshot({ path: path.join(out, 'solo-lobby.png') });
   await page.setViewportSize({ width: 1440, height: 1000 });

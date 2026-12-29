@@ -441,11 +441,15 @@
         break;
     }
   }
+  function faceName(card) {
+    if (!card || card.hidden || card.is_hidden || card.is_set_counter) return "";
+    return card.name || "";
+  }
   function isLegendary(card) {
     return String(card?.tag || "").split(/[-,，、\s]+/).includes("传奇");
   }
   function legendary(card) {
-    if (!isLegendary(card) || !card.name || card.is_set_counter || card.is_hidden || card.hidden) return;
+    if (!faceName(card) || !isLegendary(card)) return;
     arrivals.push(card);
     showNextArrival();
   }
@@ -670,7 +674,7 @@
         placeInSlot(d, "skills", slot, spectator);
         break;
       case "ability_used": {
-        if (!d.card || d.card.hidden || d.card.is_hidden) break;
+        if (!faceName(d.card)) break;
         const p = cardPoint(d.card);
         const color = colors[d.card.category] || "#e8c982";
         const label = d.ability === "ultimate" ? "绝技" : d.card.per_turn_label || "回合技";
@@ -679,7 +683,7 @@
         break;
       }
       case "counter_revealed":
-        pulse(d.card, "arcane", d.card?.name);
+        pulse(d.card, "arcane", faceName(d.card));
         break;
       case "spell_cast":
       case "spell_hit": {
@@ -801,14 +805,14 @@
         const p = cardPoint(d.card);
         root.ArcaneSpellVFX.departure(spellScene(), p, d.card?.category);
         if (p) p.y += Math.min(27, p.height * 0.34);
-        add("vfx-departure", p, colors[d.card?.category], d.card?.name, 800);
+        add("vfx-departure", p, colors[d.card?.category], faceName(d.card), 800);
         break;
       }
       case "unit_returned":
         pulse(d.card, "air", "返回手牌");
         break;
       case "spell_reaction":
-        pulse(d.card, "arcane", isLegendary(d.card) ? "" : d.card?.name);
+        pulse(d.card, "arcane", isLegendary(d.card) ? "" : faceName(d.card));
         break;
       case "turn_start":
         add(
