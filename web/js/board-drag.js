@@ -5,6 +5,7 @@
     // On team boards the list inside an empty rack has zero height.
     const equipment = '.slot-lane[data-slot-lane="my-equipment"], .my-board .team-rack[data-rack="equipment"]';
     const destinations = {
+        devour: ['.my-board .board-grid, .my-board .team-unit-grid', '拖到己方战场选择吞噬对象', '选择吞噬对象'],
         summon: ['.my-board .unit-cell[data-col][data-row]', '拖到己方空位', '召唤'],
         learn: ['.slot-lane[data-slot-lane="my-skills"], .my-board .team-rack[data-rack="skills"]', '拖到己方技能区', '学习'],
         equip: [equipment, '拖到己方装备区', '装备'],

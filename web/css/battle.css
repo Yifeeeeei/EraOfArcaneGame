@@ -1959,6 +1959,21 @@
   outline: 3px solid #e0c07e;
   outline-offset: -3px;
 }
+/* Keep the devour ring clear of the card art, including on tapped cards. */
+.game-layout .unit-img[data-devour-card] {
+  outline: none;
+}
+.game-layout :is(.slot,.unit-cell)[data-devour-card],
+.game-layout .unit-cell:has([data-devour-card][aria-pressed="false"]) {
+  outline: 2px dashed #87c6ca;
+  outline-offset: 0;
+  cursor: pointer;
+}
+.game-layout :is(.slot,.unit-cell)[data-devour-card][aria-pressed="true"],
+.game-layout .unit-cell:has([data-devour-card][aria-pressed="true"]) {
+  outline: 2px solid #f4cc81;
+  outline-offset: 0;
+}
 .hand-card[data-defense-status="eligible"] .fan-face {
   outline: 2px dashed #87c6ca;
   outline-offset: -3px;
