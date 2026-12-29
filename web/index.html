@@ -8,6 +8,15 @@
     <link rel="stylesheet" href="css/main.css" />
     <link rel="stylesheet" href="css/lobby.css" />
     <script src="vendor/vue.global.prod.js"></script>
+    <script src="js/i18n.js"></script>
+    <script src="i18n/common.js"></script>
+    <script src="i18n/keywords.js"></script>
+    <script src="i18n/skills.js"></script>
+    <script src="i18n/items.js"></script>
+    <script src="i18n/companions.js"></script>
+    <script src="i18n/lobby.js"></script>
+    <script src="i18n/presets.js"></script>
+    <script src="i18n/account.js"></script>
     <script src="assets/card-art-index.js"></script>
     <script src="assets/art-release.js"></script>
     <script src="js/arcane-ui.js"></script>
@@ -23,16 +32,16 @@
       <header class="site-header">
         <a class="brand" href="/"
           ><span v-html="crest"></span
-          ><span><strong>奥术纪元</strong><small>ERA OF ARCANE</small></span></a
+          ><span><strong>{{ $t('common.eraOfArcane', '奥术纪元') }}</strong><small>ERA OF ARCANE</small></span></a
         >
         <nav class="site-nav">
-          <a href="/" class="active">大厅</a><a href="/decks.html">卡组与图鉴</a
-          ><a href="/replays.html">战斗记录</a><a v-if="cloud" href="/stats.html">环境统计</a><a href="https://yifeeeeei.github.io/EraOfArcane/world/" target="_blank" rel="noopener">设定集 ↗</a
-          ><button v-if="account" class="btn lobby-account" @click="logout"><span>{{ account }}</span> · 退出</button
+          <a href="/" class="active">{{ $t('common.lobby', '大厅') }}</a><a href="/decks.html">{{ $t('common.decksCollection', '卡组与图鉴') }}</a
+          ><a href="/replays.html">{{ $t('common.matchHistory', '战斗记录') }}</a><a v-if="cloud" href="/stats.html">{{ $t('common.metaStats', '环境统计') }}</a><a href="https://yifeeeeei.github.io/EraOfArcane/world/" target="_blank" rel="noopener">{{ $t('common.lore', '设定集 ↗') }}</a
+          ><button v-if="account" class="btn lobby-account" @click="logout"><span>{{ guest && $en() ? 'Guest ' + account.slice(-4) : account }}</span> {{ $t('lobby.signOut', '· 退出') }}</button
           ><button
             class="btn icon-btn"
             data-open-settings
-            aria-label="界面设置"
+            :aria-label="$t('common.settings', '界面设置')"
           >
             ⚙
           </button>
@@ -41,180 +50,180 @@
       <main v-if="!mode" class="mode-home">
         <header class="hall-title">
           <div class="eyebrow">ERA OF ARCANE</div>
-          <h1>奥术纪元</h1>
+          <h1>{{ $t('common.eraOfArcane', '奥术纪元') }}</h1>
           <div v-if="savedMatches.length" class="hall-resume">
-            <span>房间 {{ savedMatches[0].room }} · {{ savedMatches[0].player_name }}</span>
-            <button class="btn btn-primary" @click="resumeMatch(savedMatches[0])">返回对局</button>
-            <button v-if="!cloud" class="mini-btn" @click="forgetMatch(savedMatches[0])" aria-label="移除对局记录">×</button>
+            <span>{{ $t('lobby.room', '房间') }} {{ savedMatches[0].room }} · {{ savedMatches[0].player_name }}</span>
+            <button class="btn btn-primary" @click="resumeMatch(savedMatches[0])">{{ $t('lobby.resume', '返回对局') }}</button>
+            <button v-if="!cloud" class="mini-btn" @click="forgetMatch(savedMatches[0])" :aria-label="$t('lobby.removeMatch', '移除对局记录')">×</button>
           </div>
-          <p v-else class="release-label">基础包 · 王权纷争</p>
-          <div v-if="error" class="notice-error" role="alert">{{ error }}</div>
+          <p v-else class="release-label">{{ $t('lobby.baseSetRoyalConflict', '基础包 · 王权纷争') }}</p>
+          <div v-if="error" class="notice-error" role="alert">{{ $m(error) }}</div>
         </header>
-        <nav class="mode-choices" aria-label="选择游戏模式">
+        <nav class="mode-choices" :aria-label="$t('lobby.chooseAMode', '选择游戏模式')">
           <button class="mode-choice" data-mode="multiplayer" @click="openMode('multiplayer')">
             <img class="mode-art" src="assets/hall/4111103.webp" alt="" fetchpriority="high">
             <span class="mode-number" aria-hidden="true">I</span>
-            <span class="mode-copy"><small>DUEL</small><strong>多人对战</strong><span>单挑 · 组队 · 观战</span></span>
+            <span class="mode-copy"><small>DUEL</small><strong>{{ $t('lobby.multiplayer', '多人对战') }}</strong><span>{{ $t('lobby.duelTeamSpectate', '单挑 · 组队 · 观战') }}</span></span>
           </button>
           <button class="mode-choice" data-mode="solo" data-solo-open @click="openMode('solo')">
             <img class="mode-art" src="assets/hall/4211003.webp" alt="" fetchpriority="high">
             <span class="mode-number" aria-hidden="true">II</span>
-            <span class="mode-copy"><small>PRACTICE</small><strong>单人模式</strong><span>挑选对手，磨炼卡组</span></span>
+            <span class="mode-copy"><small>PRACTICE</small><strong>{{ $t('lobby.soloPlay', '单人模式') }}</strong><span>{{ $t('lobby.chooseARivalAndRefineYourDeck', '挑选对手，磨炼卡组') }}</span></span>
           </button>
           <a class="mode-choice" data-mode="adventure" href="/adventure.html">
             <img class="mode-art" src="assets/adventure/bridge.webp" alt="">
             <span class="mode-number" aria-hidden="true">III</span>
-            <span class="mode-copy"><small>ADVENTURE</small><strong>冒险模式</strong><span>三卷旅程 · 单人战役</span></span>
+            <span class="mode-copy"><small>ADVENTURE</small><strong>{{ $t('lobby.adventure', '冒险模式') }}</strong><span>{{ $t('lobby.threeSoloCampaigns', '三卷旅程 · 单人战役') }}</span></span>
           </a>
           <button class="mode-choice" data-mode="tutorial" @click="openMode('tutorial')">
             <img class="mode-art" src="assets/hall/4511103.webp" alt="" fetchpriority="high">
             <span class="mode-number" aria-hidden="true">IV</span>
-            <span class="mode-copy"><small>FIRST STEPS</small><strong>新手教程</strong><span>从零开始学习奥术纪元</span></span>
+            <span class="mode-copy"><small>FIRST STEPS</small><strong>{{ $t('lobby.tutorial', '新手教程') }}</strong><span>{{ $t('lobby.learnToPlayEraOfArcane', '从零开始学习奥术纪元') }}</span></span>
           </button>
         </nav>
       </main>
       <main v-else class="lobby-layout" :class="{'lobby-layout--tutorial':mode==='tutorial','lobby-layout--rooms':mode==='multiplayer','solo-layout':mode==='solo','solo-prepare':mode==='solo' && !choosingOpponent}">
         <section v-if="!choosingOpponent" class="lobby-welcome">
-          <button class="mode-back" @click="openMode('')">← 返回大厅</button>
+          <button class="mode-back" @click="openMode('')">{{ $t('common.backToLobby2', '← 返回大厅') }}</button>
           <header v-if="mode==='solo'" class="solo-heading">
-            <div><span class="eyebrow">单人模式　/　01</span><h1>准备出战</h1></div>
-            <span class="solo-steps"><b>选择卡组</b><i></i>选择对手</span>
+            <div><span class="eyebrow">{{ $t('lobby.soloPlay01', '单人模式　/　01') }}</span><h1>{{ $t('lobby.getReady', '准备出战') }}</h1></div>
+            <span class="solo-steps"><b>{{ $t('lobby.chooseDeck', '选择卡组') }}</b><i></i>{{ $t('lobby.chooseOpponent', '选择对手') }}</span>
           </header>
           <template v-else>
             <div class="eyebrow">ERA OF ARCANE</div>
-            <h1>{{ modeTitle }}</h1>
+            <h1>{{ $m(modeTitle) }}</h1>
             <div class="welcome-rule"></div>
           </template>
           <div v-if="mode!=='tutorial'" class="surface" :class="{'solo-preparation':mode==='solo'}">
             <div v-if="mode==='solo'" class="solo-banner">
               <img v-if="selectedHero" :key="selectedHero.number" v-bind="artAttrs(selectedHero)" @error="imageError" alt="">
               <img v-else src="assets/hall/4211003.webp" alt="">
-              <span v-if="selectedHero">{{ selectedHero.name }}</span>
+              <span v-if="selectedHero">{{ $card(selectedHero) }}</span>
             </div>
             <div class="entry-surface">
             <div v-if="savedMatches.length" class="saved-matches">
-              <div class="section-title"><h2>继续对局</h2></div>
+              <div class="section-title"><h2>{{ $t('lobby.resumeMatch', '继续对局') }}</h2></div>
               <div v-for="seat in savedMatches" :key="seat.room+seat.player_id" class="saved-match">
-                <span>房间 {{ seat.room }} · {{ seat.player_name }}</span>
-                <button class="btn" @click="resumeMatch(seat)">返回对局</button>
-                <button v-if="!cloud" class="mini-btn" @click="forgetMatch(seat)" aria-label="移除对局记录">×</button>
+                <span>{{ $t('lobby.room', '房间') }} {{ seat.room }} · {{ seat.player_name }}</span>
+                <button class="btn" @click="resumeMatch(seat)">{{ $t('lobby.resume', '返回对局') }}</button>
+                <button v-if="!cloud" class="mini-btn" @click="forgetMatch(seat)" :aria-label="$t('lobby.removeMatch', '移除对局记录')">×</button>
               </div>
             </div>
-            <label class="field-label" for="player-name">玩家名称</label
+            <label class="field-label" for="player-name">{{ $t('lobby.playerName', '玩家名称') }}</label
             ><input
               id="player-name"
               class="input-field"
               v-model.trim="playerName"
               maxlength="40"
               @change="saveName"
-              placeholder="输入名称"
+              :placeholder="$t('lobby.enterYourName', '输入名称')"
             />
             <div class="section-title">
-              <h2>出战卡组</h2>
+              <h2>{{ $t('lobby.battleDeck', '出战卡组') }}</h2>
               <button
                 class="mini-btn"
                 v-if="selectedDeck"
                 @click="error='';showPreconstructed=true"
                 :disabled="busy"
               >
-                预组卡组
+                {{ $t('common.presetDecks', '预组卡组') }}
               </button>
-              <a href="/decks.html">管理卡组 ↗</a>
+              <a href="/decks.html">{{ $t('lobby.manageDecks', '管理卡组 ↗') }}</a>
             </div>
             <template v-if="selectedDeck"
               ><select
-                aria-label="选择出战卡组"
+                :aria-label="$t('lobby.chooseABattleDeck', '选择出战卡组')"
                 v-model="selectedId"
                 @change="chooseDeck"
               >
                 <option v-for="deck in decks" :key="deck.id" :value="deck.id">
-                  {{ deck.name }}
+                  {{ $deck(deck) }}
                 </option></select
               ><button
                 class="selected-deck"
                 aria-haspopup="dialog"
-                :aria-label="'查看卡组　'+selectedDeck.name"
+                :aria-label="$t('lobby.viewDeck2', '查看卡组　')+$deck(selectedDeck)"
                 @click="$refs.deckPreview.showModal()"
               >
                 <div v-if="mode!=='solo'" class="deck-hero-art card-art">
                   <img
                     v-bind="artAttrs(selectedHero)"
                     @error="imageError"
-                    :alt="selectedHero?.name||'人物'"
+                    :alt="$card(selectedHero)||$t('common.hero', '人物')"
                   />
                 </div>
-                <strong>{{ mode==='solo' ? '查看卡组' : selectedHero?.name || '未选人物' }}</strong>
-                <span aria-hidden="true"><template v-if="mode!=='solo'">查看卡组</template> ›</span>
+                <strong>{{ mode==='solo' ? $t('lobby.viewDeck', '查看卡组') : $card(selectedHero) || $t('common.noHeroSelected', '未选人物') }}</strong>
+                <span aria-hidden="true"><template v-if="mode!=='solo'">{{ $t('lobby.viewDeck', '查看卡组') }}</template> ›</span>
               </button>
               <dialog ref="deckPreview" class="lobby-preview" aria-labelledby="deck-title"
                       @click.self="$refs.deckPreview.close()">
                 <section class="arcane-dialog deck-dialog">
                   <header>
-                    <h2 id="deck-title">{{ selectedDeck.name }}</h2>
-                    <button class="btn" aria-label="关闭卡组" autofocus @click="$refs.deckPreview.close()">×</button>
+                    <h2 id="deck-title">{{ $deck(selectedDeck) }}</h2>
+                    <button class="btn" :aria-label="$t('lobby.closeDeck', '关闭卡组')" autofocus @click="$refs.deckPreview.close()">×</button>
                   </header>
                   <div class="deck-peek">
                     <section v-for="group in selectedGroups" :key="group.title">
-                      <h3>{{ group.title }}</h3>
+                      <h3>{{ $m(group.title) }}</h3>
                       <button v-for="row in group.cards" :key="row.number" :disabled="!row.card"
                               aria-haspopup="dialog" @click="inspect=row.card; $refs.cardPreview.showModal()">
-                        <span>{{ row.card?.name||row.number }}</span><b>×{{ row.count }}</b>
+                        <span>{{ $card(row.card)||row.number }}</span><b>×{{ row.count }}</b>
                       </button>
                     </section>
-                    <p v-if="!selectedGroups.length" class="empty-state">暂无卡牌</p>
+                    <p v-if="!selectedGroups.length" class="empty-state">{{ $t('lobby.noCardsYet', '暂无卡牌') }}</p>
                   </div>
                 </section>
               </dialog>
-              <dialog ref="cardPreview" class="lobby-preview" :aria-label="inspect?.name"
+              <dialog ref="cardPreview" class="lobby-preview" :aria-label="$card(inspect)"
                       @click.self="$refs.cardPreview.close()" @close="inspect=null">
                 <section class="arcane-dialog lobby-card-dialog">
-                  <button class="btn dialog-close" aria-label="关闭卡牌" autofocus @click="$refs.cardPreview.close()">×</button>
+                  <button class="btn dialog-close" :aria-label="$t('lobby.closeCard', '关闭卡牌')" autofocus @click="$refs.cardPreview.close()">×</button>
                   <template v-if="inspect">
-                    <img :src="image(inspect)" @error="imageError" :alt="inspect.name" />
-                    <h2>{{ inspect.name }}</h2>
-                    <p>{{ inspect.description }}</p>
+                    <img :src="image(inspect)" @error="imageError" :alt="$card(inspect)" />
+                    <h2>{{ $card(inspect) }}</h2>
+                    <p>{{ $card(inspect, 'description') }}</p>
                   </template>
                 </section>
               </dialog>
             </template>
             <div v-else class="no-deck">
-              <a class="btn" href="/decks.html">新建卡组</a
+              <a class="btn" href="/decks.html">{{ $t('lobby.newDeck', '新建卡组') }}</a
               ><button
                 class="btn"
                 @click="error='';showPreconstructed=true"
                 :disabled="busy"
               >
-                选择预组卡组
+                {{ $t('lobby.choosePresetDeck', '选择预组卡组') }}
               </button>
             </div>
             <div v-if="error" class="notice-error" role="alert">
-              {{ error }}
+              {{ $m(error) }}
             </div>
             <div v-if="mode==='multiplayer' && options" class="room-config">
-              <label>对局规模<select v-model="roomMode" aria-label="对局规模">
-                <option value="1v1">1v1 · 单挑</option>
-                <option value="2v2">2v2 · 组队</option>
+              <label>{{ $t('lobby.matchSize', '对局规模') }}<select v-model="roomMode" :aria-label="$t('lobby.matchSize', '对局规模')">
+                <option value="1v1">{{ $t('lobby.mode1v1Duel', '1v1 · 单挑') }}</option>
+                <option value="2v2">{{ $t('lobby.mode2v2Teams', '2v2 · 组队') }}</option>
               </select></label>
-              <label>自定房间号<input class="input-field" aria-label="自定房间号" v-model.trim="customRoom"
-                inputmode="numeric" maxlength="4" placeholder="留空随机 · 4 位" /></label>
-              <label>游戏版本<select v-model="version" aria-label="游戏版本">
-                <option v-for="v in options.versions" :key="v">{{v}}</option>
+              <label>{{ $t('lobby.customRoomId', '自定房间号') }}<input class="input-field" :aria-label="$t('lobby.customRoomId', '自定房间号')" v-model.trim="customRoom"
+                inputmode="numeric" maxlength="4" :placeholder="$t('lobby.mode4DigitsOrBlank', '留空随机 · 4 位')" /></label>
+              <label>{{ $t('lobby.gameVersion', '游戏版本') }}<select v-model="version" :aria-label="$t('lobby.gameVersion', '游戏版本')">
+                <option v-for="v in options.versions" :key="v" :value="v">{{$m(v)}}</option>
               </select></label>
-              <span class="version-coverage">允许卡包<br><b>{{versionsIncluded}}</b></span>
-              <label>回合时间<select v-model="turnSeconds" aria-label="回合时间">
-                <option v-for="s in options.turn_seconds" :key="s" :value="s">{{s ? s+' 秒' : '不限'}}</option>
+              <span class="version-coverage">{{ $t('lobby.allowedSets', '允许卡包') }}<br><b>{{versionsIncluded}}</b></span>
+              <label>{{ $t('lobby.turnTimer', '回合时间') }}<select v-model="turnSeconds" :aria-label="$t('lobby.turnTimer', '回合时间')">
+                <option v-for="s in options.turn_seconds" :key="s" :value="s">{{s ? s+$t('lobby.sec', ' 秒') : $t('common.unlimited', '不限')}}</option>
               </select></label>
-              <label>断线超时<select v-model="disconnectSeconds" aria-label="断线超时">
-                <option v-for="s in options.disconnect_seconds" :key="s" :value="s">{{s ? s+' 秒' : '不限'}}</option>
+              <label>{{ $t('lobby.reconnectLimit', '断线超时') }}<select v-model="disconnectSeconds" :aria-label="$t('lobby.reconnectLimit', '断线超时')">
+                <option v-for="s in options.disconnect_seconds" :key="s" :value="s">{{s ? s+$t('lobby.sec', ' 秒') : $t('common.unlimited', '不限')}}</option>
               </select></label>
               <small v-if="turnSeconds || disconnectSeconds" class="room-guidance">
-                <template v-if="turnSeconds">起手超时保留，出牌超时结束回合。防御限 30 秒，其他待选独立计时 {{ turnSeconds }} 秒，超时判负。</template>
-                <template v-if="disconnectSeconds">断线 {{disconnectSeconds}} 秒未返回判负。</template>
-                <template v-if="roomMode==='2v2'">组队判负仅淘汰超时席位。</template>
+                <template v-if="turnSeconds">{{ $m('起手超时保留，出牌超时结束回合。防御限 30 秒，其他待选独立计时 {seconds} 秒，超时判负。',{seconds:turnSeconds}) }}</template>
+                <template v-if="disconnectSeconds">{{ $m('断线 {seconds} 秒未返回判负。',{seconds:disconnectSeconds}) }}</template>
+                <template v-if="roomMode==='2v2'">{{ $t('lobby.inTeamPlayOnlyThePlayerWho', '组队判负仅淘汰超时席位。') }}</template>
               </small>
             </div>
-            <div v-else-if="mode==='multiplayer' && optionsError" class="notice-error">{{optionsError}}
-              <button class="mini-btn" @click="loadOptions">重试</button>
+            <div v-else-if="mode==='multiplayer' && optionsError" class="notice-error">{{ $m(optionsError) }}
+              <button class="mini-btn" @click="loadOptions">{{ $t('common.retry', '重试') }}</button>
             </div>
             <button
               v-if="mode==='multiplayer'"
@@ -222,36 +231,36 @@
               @click="createRoom(false)"
               :disabled="busy || !selectedDeck || !options"
             >
-              {{ busy?'正在准备…':'创建对局' }}
+              {{ busy?$t('lobby.preparing', '正在准备…'):$t('lobby.createMatch', '创建对局') }}
             </button>
             <button v-else class="btn btn-primary enter-match" data-solo-next @click="nextSoloStep" :disabled="busy || !selectedDeck">
-              {{ busy ? '正在准备…' : '选择对手　→' }}
+              {{ busy ? $t('lobby.preparing', '正在准备…') : $t('lobby.chooseOpponent2', '选择对手　→') }}
             </button>
             </div>
           </div>
           <section v-else class="tutorial-entry surface" data-tutorial-menu>
             <div class="lesson-list">
-              <div class="lesson-heading">烈火之门派 <span>已完成 {{ storyCompleted }} / {{ storyLessons.length }}</span></div>
+              <div class="lesson-heading">{{ $t('lobby.theSchoolOfFire', '烈火之门派') }} <span>{{ $t('common.completed', '已完成') }} {{ storyCompleted }} / {{ storyLessons.length }}</span></div>
               <template v-for="(item,index) in lessons" :key="item.id">
-                <div v-if="index===storyLessons.length" class="lesson-heading lesson-practice-heading">卡组实战</div>
+                <div v-if="index===storyLessons.length" class="lesson-heading lesson-practice-heading">{{ $t('lobby.deckPractice', '卡组实战') }}</div>
                 <button class="lesson-row" :disabled="busy"
                   :data-tutorial-lesson="item.id" :aria-pressed="lesson.id===item.id" @click="chooseLesson(index)">
                   <span class="lesson-number">{{ item.numeral }}</span>
-                  <span><strong>{{ item.title }}</strong><small>{{ item.topics }}</small></span>
-                  <span class="lesson-mark" v-if="completedLessons.includes(item.id)" aria-label="已完成">✓</span>
+                  <span><strong>{{ $m(item.title) }}</strong><small>{{ $m(item.topics) }}</small></span>
+                  <span class="lesson-mark" v-if="completedLessons.includes(item.id)" :aria-label="$t('common.completed', '已完成')">✓</span>
                 </button>
               </template>
             </div>
             <article class="lesson-preview" :key="lesson.id">
               <div class="lesson-scene">
                 <img v-if="cards[lesson.art]" v-bind="artAttrs(cards[lesson.art])" alt="" @error="imageError">
-                <div><small>{{ lesson.practice ? '卡组实战' : '第' + ['一','二','三'][lessonIndex] + '章' }}　·　{{ lesson.hero }}</small>
-                  <h2>{{ lesson.title }}</h2></div>
+                <div><small>{{ lesson.practice ? $t('lobby.deckPractice', '卡组实战') : $en() ? 'Chapter ' + lesson.numeral : '第' + ['一','二','三'][lessonIndex] + '章' }}　·　{{ $m(lesson.hero) }}</small>
+                  <h2>{{ $m(lesson.title) }}</h2></div>
               </div>
-              <p>{{ lesson.intro }}</p>
-              <div v-if="error" class="notice-error" role="alert">{{ error }}</div>
-              <footer><span>{{ lesson.practice ? '完整对战' : '预设战局' }}</span>
-                <button class="btn btn-primary" data-tutorial-start @click="startTutorial" :disabled="busy">{{ busy ? '正在准备…' : completedLessons.includes(lesson.id) ? '再练一次' : '开始练习' }}</button>
+              <p>{{ $m(lesson.intro) }}</p>
+              <div v-if="error" class="notice-error" role="alert">{{ $m(error) }}</div>
+              <footer><span>{{ lesson.practice ? $t('lobby.fullMatch', '完整对战') : $t('lobby.presetScenario', '预设战局') }}</span>
+                <button class="btn btn-primary" data-tutorial-start @click="startTutorial" :disabled="busy">{{ busy ? $t('lobby.preparing', '正在准备…') : completedLessons.includes(lesson.id) ? $t('lobby.practiceAgain', '再练一次') : $t('lobby.startPractice', '开始练习') }}</button>
               </footer>
             </article>
           </section>
@@ -260,66 +269,66 @@
           <div class="section-title">
             <div>
               <div class="eyebrow">MATCH ROOMS</div>
-              <h2>游戏房间</h2>
+              <h2>{{ $t('lobby.rooms', '游戏房间') }}</h2>
             </div>
             <button
               class="mini-btn"
               @click="refreshRooms"
               :disabled="loadingRooms"
             >
-              刷新
+              {{ $t('common.refresh', '刷新') }}
             </button>
           </div>
             <div class="join-inline">
               <input
                 class="input-field"
                 v-model.trim="joinRoomID" :disabled="busy" @input="joinError=''"
-                aria-label="房间号"
+                :aria-label="$t('lobby.roomId', '房间号')"
                 inputmode="numeric"
-                placeholder="输入房间号"
+                :placeholder="$t('lobby.enterRoomId', '输入房间号')"
                 @keydown.enter="joinRoom()"
               /><button
                 class="btn"
                 @click="joinRoom()"
                 :disabled="busy || !selectedDeck"
               >
-                加入</button
+                {{ $t('lobby.join', '加入') }}</button
               ><button
                 class="btn"
                 @click="joinRoom({spectator:true})"
                 :disabled="busy"
               >
-                观战
+                {{ $t('lobby.spectate', '观战') }}
               </button>
             </div>
             <small class="room-guidance" v-if="selectedRoom">{{selectedRoom.mode}} · {{roomRules(selectedRoom)}}</small>
-          <div v-if="joinError" class="notice-error" role="alert">{{joinError}}</div>
+          <div v-if="joinError" class="notice-error" role="alert">{{ $m(joinError) }}</div>
           <div v-if="roomError" class="notice-error" role="alert">
-            {{ roomError }}
+            {{ $m(roomError) }}
           </div>
           <div v-if="loadingRooms && !rooms.length" class="empty-state">
-            正在读取房间…
+            {{ $t('lobby.loadingRooms', '正在读取房间…') }}
           </div>
-          <div v-else-if="!rooms.length" class="empty-state">暂无房间</div>
+          <div v-else-if="!rooms.length" class="empty-state">{{ $t('lobby.noRoomsYet', '暂无房间') }}</div>
           <article v-for="room in rooms" :key="room.id" class="room-tile">
             <div class="room-number">{{ room.id }}</div>
             <div class="room-meta">
               <strong
-                >{{ room.players?.map(p=>p.name).join(' · ') || '等待玩家'
+                >{{ room.players?.map(p=>p.name).join(' · ') || $t('lobby.waitingForPlayers', '等待玩家')
                 }}</strong
               ><small
-                >{{ room.mode || '1v1' }} · {{ room.player_count }}/{{ room.capacity || 2 }} 人<span
+                >{{ room.mode || '1v1' }} · {{ room.player_count }}/{{ room.capacity || 2 }} {{ $t('lobby.players', '人') }}<span
                   v-if="room.spectator_count"
                 >
-                  · {{ room.spectator_count }} 观战</span
+                  · {{ $m('{count} 观战', {count:room.spectator_count}) }}</span
                 ></small>
               <small v-if="room.version" class="room-rules">{{roomRules(room)}}</small>
             </div>
             <span
               class="tag"
               :class="room.is_started&&!room.is_finished?'tag-active':'tag-waiting'"
-              >{{ room.test_mode?'测试 · ':'' }}{{
-              room.is_finished?'已结束':room.is_started?'对局中':'等待中' }}</span
+              >{{ room.test_mode?$t('lobby.test', '测试 · '):'' }}{{
+              room.is_finished?$t('lobby.finished', '已结束'):room.is_started?$t('lobby.playing', '对局中'):$t('lobby.waiting', '等待中') }}</span
             >
             <div class="room-buttons">
               <button
@@ -328,37 +337,37 @@
                 @click="joinRoomID=room.id;joinRoom({testMode:room.test_mode})"
                 :disabled="busy||!selectedDeck"
               >
-                加入</button
+                {{ $t('lobby.join', '加入') }}</button
               ><button
                 class="mini-btn"
                 @click="joinRoomID=room.id;joinRoom({spectator:true})" :disabled="busy"
               >
-                观战
+                {{ $t('lobby.spectate', '观战') }}
               </button>
             </div>
           </article>
         </section>
         <section v-if="mode==='solo' && choosingOpponent" class="solo-browser" data-solo-menu>
-          <button class="mode-back" @click="backToDeck" :disabled="busy">← 返回选择卡组</button>
+          <button class="mode-back" @click="backToDeck" :disabled="busy">{{ $t('lobby.backToDecks', '← 返回选择卡组') }}</button>
           <header class="solo-heading">
-            <div><span class="eyebrow">单人模式　/　02</span><h1>选择对手</h1></div>
-            <span v-if="soloOpponents.length" class="solo-progress" role="status">{{ winStatus || '已战胜　'+soloWins.length+' / '+soloOpponents.length }}</span>
+            <div><span class="eyebrow">{{ $t('lobby.soloPlay02', '单人模式　/　02') }}</span><h1>{{ $t('lobby.chooseOpponent', '选择对手') }}</h1></div>
+            <span v-if="soloOpponents.length" class="solo-progress" role="status">{{ $m(winStatus) || $t('lobby.defeated', '已战胜　')+soloWins.length+' / '+soloOpponents.length }}</span>
           </header>
           <div v-if="botStatus" class="solo-status surface" role="status">
-            <p>{{ botStatus }}</p>
-            <div v-if="error" class="notice-error" role="alert">{{ error }}</div>
-            <button type="button" class="btn" @click="loadBots">刷新列表</button>
+            <p>{{ $m(botStatus) }}</p>
+            <div v-if="error" class="notice-error" role="alert">{{ $m(error) }}</div>
+            <button type="button" class="btn" @click="loadBots">{{ $t('lobby.refreshList', '刷新列表') }}</button>
           </div>
           <div v-else class="solo-stage">
-            <div class="solo-roster" role="group" aria-label="AI 对手">
+            <div class="solo-roster" role="group" :aria-label="$t('lobby.aiOpponents', 'AI 对手')">
               <button v-for="opponent in soloOpponents" :key="opponent.id" class="solo-rival"
-                :data-solo-id="opponent.id" :aria-pressed="opponent.id===selectedSoloId" :title="opponent.name"
+                :data-solo-id="opponent.id" :aria-pressed="opponent.id===selectedSoloId" :title="$bot(opponent)"
                 :disabled="busy" @click="selectedSoloId=opponent.id;error=''">
                 <img v-if="cards[opponent.heroNumber]" v-bind="artAttrs(cards[opponent.heroNumber])" alt="" @error="imageError">
-                <span v-if="soloWins.includes(opponent.id)" class="solo-won">✓ 已战胜</span>
+                <span v-if="soloWins.includes(opponent.id)" class="solo-won">{{ $t('lobby.defeated2', '✓ 已战胜') }}</span>
                 <span class="solo-rival-label">
-                  <strong><span>{{ opponent.name.split(' · ')[0] }}</span><em v-if="opponent.enhancement">强化</em></strong>
-                  <span v-if="opponent.stars" class="preconstructed-rating" role="img" :aria-label="'卡组强度 '+opponent.stars+' 星'">
+                  <strong><span>{{ $bot(opponent).split(' · ')[0] }}</span><em v-if="opponent.enhancement">{{ $en() ? 'Enhanced' : '强化' }}</em></strong>
+                  <span v-if="opponent.stars" class="preconstructed-rating" role="img" :aria-label="$en() ? 'Deck rating '+opponent.stars+' stars' : '卡组强度 '+opponent.stars+' 星'">
                     <i v-for="n in 5" :key="n" :class="{lit:n<=opponent.stars}"></i>
                   </span>
                 </span>
@@ -367,18 +376,18 @@
             <article class="solo-focus surface" aria-live="polite">
               <div v-if="selectedSoloOpponent" class="solo-opponent-cover">
                 <img v-if="selectedSoloHero" :key="selectedSoloId" v-bind="artAttrs(selectedSoloHero)" @error="imageError" alt="">
-                <div><small v-if="selectedSoloOpponent.title">{{ selectedSoloOpponent.title }}</small>
-                  <h2>{{ selectedSoloOpponent.name.replace('（强化）','') }}</h2></div>
+                <div><small v-if="selectedSoloOpponent.title">{{ $bot(selectedSoloOpponent,'title') }}</small>
+                  <h2>{{ $bot(selectedSoloOpponent).replace(' (Enhanced)','').replace('（强化）','') }}</h2></div>
               </div>
               <p v-if="selectedSoloOpponent" class="solo-description">
-                {{ selectedSoloOpponent.description }}
-                <span v-if="selectedSoloOpponent.enhancement" class="solo-enhancement">强化 · {{ selectedSoloOpponent.enhancement }}</span>
+                {{ $bot(selectedSoloOpponent,'description') }}
+                <span v-if="selectedSoloOpponent.enhancement" class="solo-enhancement">{{ $en() ? 'Enhancement' : '强化' }} · {{ $bot(selectedSoloOpponent,'enhancement') }}</span>
               </p>
-              <p v-else-if="!error" class="solo-description">原对手已下线，请重新选择。</p>
+              <p v-else-if="!error" class="solo-description">{{ $t('lobby.thisOpponentIsOfflineChooseAnother', '原对手已下线，请重新选择。') }}</p>
               <footer>
-                <span class="solo-loadout">{{ playerName }}　·　{{ selectedDeck?.name || '请重新选择卡组' }}</span>
-                <div v-if="error" class="notice-error" role="alert">{{ error }}</div>
-                <button class="btn btn-primary enter-match" @click="createRoom(true)" :disabled="busy || !selectedDeck || !selectedSoloOpponent" data-solo-start>{{ busy ? '正在准备…' : '开始挑战' }}</button>
+                <span class="solo-loadout">{{ playerName }}　·　{{ $deck(selectedDeck) || $t('lobby.chooseADeckAgain', '请重新选择卡组') }}</span>
+                <div v-if="error" class="notice-error" role="alert">{{ $m(error) }}</div>
+                <button class="btn btn-primary enter-match" @click="createRoom(true)" :disabled="busy || !selectedDeck || !selectedSoloOpponent" data-solo-start>{{ busy ? $t('lobby.preparing', '正在准备…') : $t('lobby.startChallenge', '开始挑战') }}</button>
               </footer>
             </article>
           </div>
@@ -393,7 +402,7 @@
         @pick="usePreconstructed"
       ></preconstructed-picker>
       <footer v-if="!mode" class="lobby-footer">
-        <span>ERA OF ARCANE</span><a href="/decks.html">{{ decks.length }} 套本地卡组 ↗</a>
+        <span>ERA OF ARCANE</span><a href="/decks.html">{{ $m('{count} 套本地卡组 ↗', {count:decks.length}) }}</a>
       </footer>
     </div>
     <script src="js/bot-profiles.js"></script>

@@ -13,7 +13,7 @@
       const mode = ref(modeFromURL());
       const choosingOpponent = ref(false);
       const savedMatches = ref([]);
-      const cloud = ref(false), account = ref("");
+      const guest = ref(false), cloud = ref(false), account = ref("");
       async function loadAccount() {
         const config = await fetch("/api/account/config");
         if (!config.ok || !config.headers.get("content-type")?.includes("application/json")) {
@@ -28,6 +28,7 @@
         }
         if (!response.ok) throw Error("读取账号失败");
         const data = await response.json();
+        guest.value = !!data.guest;
         account.value = data.guest ? "游客 " + data.username.slice(-4) : data.username;
         if (data.guest && !playerName.value) playerName.value = account.value;
         const {active, interrupted} = ArcaneMatchSessions.accountMatches(data.username, data.matches);
@@ -148,7 +149,7 @@
       const selectedRoom = computed(() => rooms.value.find(room => room.id === joinRoomID.value));
       const versionsIncluded = computed(() => {
         const list = options.value?.versions || [];
-        return list.slice(0, list.indexOf(version.value) + 1).join("、");
+        return list.slice(0, list.indexOf(version.value) + 1).map(v => ArcaneI18n.message(v)).join(ArcaneI18n.english() ? ", " : "、");
       });
       watch(roomMode, mode => { disconnectSeconds.value = mode === "2v2" ? 90 : 0; });
       async function loadOptions() {
@@ -429,7 +430,7 @@
       return {
         mode, modeTitle, openMode, lessons, lesson, lessonIndex, chooseLesson, completedLessons, storyLessons, storyCompleted,
         savedMatches, resumeMatch, forgetMatch,
-        cloud, account, logout,
+        cloud, guest, account, logout,
         crest: UI.crest,
         image: UI.image,
         artAttrs: UI.artAttrs,
@@ -465,5 +466,5 @@
         refreshRooms,
       };
     },
-  }).mount("#app");
+  }).use(ArcaneI18n).mount("#app");
 })();

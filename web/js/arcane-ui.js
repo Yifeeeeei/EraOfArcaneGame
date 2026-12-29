@@ -7,7 +7,7 @@
     "https://raw.githubusercontent.com/Yifeeeeei/ArcaneImages/main/";
   const MISSING_CARD = "/images/card-back.svg";
   const defaults = {
-    motion: "full", effects: "normal", largeText: false,
+    language: "zh-CN", motion: "full", effects: "normal", largeText: false,
     fanLayout: "fan", fanSpread: 105, cardPreviews: true,
     muted: false, musicVolume: 35, sfxVolume: 72,
   };
@@ -16,6 +16,7 @@
   function preferences() {
     try {
       const p = { ...defaults, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
+      p.language = p.language === "en" ? "en" : "zh-CN";
       p.fanLayout = p.fanLayout === "flat" ? "flat" : "fan";
       p.cardPreviews = p.cardPreviews !== false;
       p.fanSpread = Math.max(60, Math.min(125, Number(p.fanSpread) || defaults.fanSpread));
@@ -30,12 +31,17 @@
       return { ...defaults };
     }
   }
+  let lastPreferences;
   function apply() {
     const p = preferences();
+    lastPreferences = p;
+    root.ArcaneI18n?.setLanguage(p.language);
     document.documentElement.classList.toggle(
       "reduce-motion",
       p.motion === "reduced",
     );
+    lastPreferences = p;
+    root.ArcaneI18n?.setLanguage(p.language);
     document.documentElement.classList.toggle("large-text", !!p.largeText);
     document.documentElement.dataset.effects = p.effects;
     refreshCardPreviews(p.cardPreviews);
@@ -48,7 +54,7 @@
       const next = apply();
       const event = new CustomEvent("arcane-preferences", { detail: next });
       // Image changes are handled by apply(). Leave active spells and choices alone.
-      const changed = Object.keys(defaults).filter(key => key !== "cardPreviews" && next[key] !== before[key]);
+      const changed = Object.keys(defaults).filter(key => key !== "language" && key !== "cardPreviews" && next[key] !== before[key]);
       if (!changed.length) return true;
       event.audioOnly = changed.length > 0 && changed.every(key => audioKeys.includes(key));
       root.dispatchEvent(event);
@@ -65,18 +71,22 @@
     const node = document.createElement("div");
     node.className = "arcane-toast";
     node.setAttribute("role", "status");
-    node.textContent = message;
+    const refresh = () => { node.textContent = root.ArcaneI18n?.message(message) || message; };
+    refresh();
+    const unsubscribe = root.ArcaneI18n?.subscribe(refresh);
     document.body.append(node);
-    setTimeout(() => node.remove(), 3200);
+    setTimeout(() => { unsubscribe?.(); node.remove(); }, 3200);
   }
   function dialog(title, content, afterOpen, afterClose) {
     const previous = document.activeElement;
+    const tr = text => root.ArcaneI18n?.message(text) || text;
+    title = tr(title);
     const host = document.createElement("div");
     host.className = "arcane-dialog-backdrop";
     host.innerHTML =
       '<section class="arcane-dialog" role="dialog" aria-modal="true" aria-label="' +
       title +
-      '"><button class="btn icon-btn dialog-close" aria-label="关闭">×</button><h2>' +
+      '"><button class="btn icon-btn dialog-close" aria-label="' + tr("关闭") + '">×</button><h2>' +
       title +
       "</h2>" +
       content +
@@ -119,21 +129,24 @@
   function settings() {
     const p = preferences();
     let previewed = false;
+    const label = text => root.ArcaneI18n?.message(text) || text;
     dialog(
       "界面设置",
       '<div class="settings-body">' +
-      '<label class="setting-row">全部静音<input type="checkbox" name="muted"></label>' +
-      '<div class="setting-row volume-row"><label for="music-volume">音乐音量</label><input id="music-volume" name="musicVolume" type="range" min="0" max="100"><output for="music-volume"></output></div>' +
-      '<div class="setting-row volume-row"><label for="sfx-volume">音效音量</label><input id="sfx-volume" name="sfxVolume" type="range" min="0" max="100"><output for="sfx-volume"></output></div>' +
-      '<label class="setting-row">动态效果<select name="motion"><option value="full">标准</option><option value="reduced">减少动态效果</option></select></label><label class="setting-row">特效强度<select name="effects"><option value="normal">标准</option><option value="low">轻量</option><option value="off">关闭</option></select></label><label class="setting-row">较大文字<input type="checkbox" name="largeText"></label>' +
-      '<label class="setting-row">高清卡图加载失败时使用低清备份<input type="checkbox" name="cardPreviews"></label>' +
-      '<label class="setting-row">手牌排列<select name="fanLayout"><option value="fan">扇形</option><option value="flat">平铺</option></select></label>' +
-      '<label class="setting-row">手牌间距<input name="fanSpread" type="range" min="60" max="125" aria-label="手牌间距"></label>' +
-      '<p class="setting-order-help">1v1 中，在你的回合决定双方公开效果的结算顺序。更改从下一组生效。</p></div><div class="dialog-footer"><button class="btn btn-primary" data-save>保存</button></div>',
+      '<label class="setting-row">' + label("语言") + '<select name="language"><option value="zh-CN" lang="zh-CN">简体中文</option><option value="en" lang="en">English</option></select></label>' +
+      '<label class="setting-row">' + label("全部静音") + '<input type="checkbox" name="muted"></label>' +
+      '<div class="setting-row volume-row"><label for="music-volume">' + label("音乐音量") + '</label><input id="music-volume" name="musicVolume" type="range" min="0" max="100"><output for="music-volume"></output></div>' +
+      '<div class="setting-row volume-row"><label for="sfx-volume">' + label("音效音量") + '</label><input id="sfx-volume" name="sfxVolume" type="range" min="0" max="100"><output for="sfx-volume"></output></div>' +
+      '<label class="setting-row">' + label("动态效果") + '<select name="motion"><option value="full">' + label("标准") + '</option><option value="reduced">' + label("减少动态效果") + '</option></select></label><label class="setting-row">' + label("特效强度") + '<select name="effects"><option value="normal">' + label("标准") + '</option><option value="low">' + label("轻量") + '</option><option value="off">' + (root.ArcaneI18n?.english() ? 'Off' : '关闭') + '</option></select></label><label class="setting-row">' + label("较大文字") + '<input type="checkbox" name="largeText"></label>' +
+      '<label class="setting-row">' + label("高清卡图加载失败时使用低清备份") + '<input type="checkbox" name="cardPreviews"></label>' +
+      '<label class="setting-row">' + label("手牌排列") + '<select name="fanLayout"><option value="fan">' + label("扇形") + '</option><option value="flat">' + label("平铺") + '</option></select></label>' +
+      '<label class="setting-row">' + label("手牌间距") + '<input name="fanSpread" type="range" min="60" max="125" aria-label="' + label("手牌间距") + '"></label>' +
+      '<p class="setting-order-help">' + label("1v1 中，在你的回合决定双方公开效果的结算顺序。更改从下一组生效。") + '</p></div><div class="dialog-footer"><button class="btn btn-primary" data-save>' + label("保存") + '</button></div>',
       (host, close) => {
         host.classList.add("arcane-settings");
         const muted = host.querySelector("[name=muted]");
         const sliders = volumeKeys.map(key => host.querySelector("[name=" + key + "]"));
+        host.querySelector("[name=language]").value = p.language;
         muted.checked = p.muted;
         function readAudio() {
           const values = { muted: muted.checked };
@@ -170,6 +183,7 @@
         host.querySelector("[data-save]").onclick = () => {
           const values = {
             ...readAudio(),
+            language: host.querySelector("[name=language]").value,
             fanLayout: host.querySelector("[name=fanLayout]").value,
             fanSpread: host.querySelector("[name=fanSpread]").valueAsNumber,
             motion: host.querySelector("[name=motion]").value,
@@ -488,8 +502,9 @@
     });
   root.addEventListener("storage", (e) => {
     if (e.key === KEY || e.key === null) {
+      const previous = lastPreferences;
       const next = apply();
-      root.ArcaneAudio?.setPreferences(next);
+      if (audioKeys.some(k => previous[k] !== next[k])) root.ArcaneAudio?.setPreferences(next);
     }
   });
   document.addEventListener("click", (e) => {

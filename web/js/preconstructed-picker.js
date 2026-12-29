@@ -47,6 +47,10 @@
           Number(a.runnerUp) - Number(b.runnerUp),
         );
       });
+      function preset(recipe, key, fallback) {
+        const entry = window.ArcaneRecipes?.[recipe.id];
+        return ArcaneI18n.english() && entry && entry[key] || fallback;
+      }
       function hero(recipe) {
         return props.cards[ArcaneDecks.parse(recipe.deckCode).hero];
       }
@@ -108,7 +112,7 @@
         loadError,
         groups,
         recipes,
-        hero,
+        hero, preset,
         close,
         keydown,
         load,
@@ -119,46 +123,46 @@
     template: `
       <div class="arcane-dialog-backdrop" @click.self="close">
         <section ref="dialog" class="arcane-dialog preconstructed-dialog" role="dialog"
-          aria-modal="true" aria-label="预组卡组" @keydown="keydown">
-          <button class="btn dialog-close" aria-label="关闭预组卡组" @click="close" :disabled="busy">×</button>
-          <h2>预组卡组</h2>
-          <p class="preconstructed-intro">星级代表对战强度，初次游玩推荐「新手入门」。</p>
-          <p v-if="loading" role="status">正在读取预组…</p>
+          aria-modal="true" :aria-label="$t('common.presetDecks', '预组卡组')" @keydown="keydown">
+          <button class="btn dialog-close" :aria-label="$t('lobby.closePresetDecks', '关闭预组卡组')" @click="close" :disabled="busy">×</button>
+          <h2>{{ $t('common.presetDecks', '预组卡组') }}</h2>
+          <p class="preconstructed-intro">{{ $t('lobby.starsIndicateDeckStrengthTryAStarter', '星级代表对战强度，初次游玩推荐「新手入门」。') }}</p>
+          <p v-if="loading" role="status">{{ $t('lobby.loadingPresets', '正在读取预组…') }}</p>
           <div v-else-if="loadError" class="notice-error" role="alert">
-            {{ loadError }} <button class="mini-btn" @click="load">重试</button>
+            {{ $m(loadError) }} <button class="mini-btn" @click="load">{{ $t('common.retry', '重试') }}</button>
           </div>
           <template v-else>
-            <div class="preconstructed-tabs" aria-label="预组分类">
+            <div class="preconstructed-tabs" :aria-label="$t('lobby.presetCategories', '预组分类')">
               <button v-for="item in groups" :key="item" class="mini-btn"
-                :aria-pressed="group===item" @click="group=item" :disabled="busy">{{ item==='冠军卡组'?'巫师大会':item }}</button>
+                :aria-pressed="group===item" @click="group=item" :disabled="busy">{{ item==='冠军卡组'?$t('common.wizardCup', '巫师大会'):$m(item) }}</button>
             </div>
             <div class="preconstructed-list" :key="group">
               <button v-for="({recipe, title, award}, index) in recipes" :key="recipe.id" class="preconstructed-deck"
-                :aria-label="actionLabel+' '+recipe.name+' · '+recipe.version.join(' / ')"
+                :aria-label="$m(actionLabel)+' '+preset(recipe,'name',recipe.name)+' · '+recipe.version.map(v=>$m(v)).join(' / ')"
                 :aria-describedby="'preset-guide-'+index"
                 @click="$emit('pick',recipe)" :disabled="busy">
                 <span class="preconstructed-hero card-art">
                   <img v-bind="artAttrs(hero(recipe))" loading="lazy" @error="imageError" alt="" />
                 </span>
                 <span class="preconstructed-info" :id="'preset-guide-'+index">
-                  <span v-if="award" class="preconstructed-award">{{ award }}</span>
+                  <span v-if="award" class="preconstructed-award">{{ preset(recipe,'award',award) }}</span>
                   <span class="preconstructed-title">
-                    <strong>{{ title }}</strong>
+                    <strong>{{ preset(recipe,'title',title) }}</strong>
                     <span v-if="recipe.stars" class="preconstructed-rating" role="img"
-                      :aria-label="'强度 '+recipe.stars+' 星，满分 5 星'">
-                      <span aria-hidden="true">强度</span>
+                      :aria-label="$en() ? 'Rating '+recipe.stars+' out of 5' : '强度 '+recipe.stars+' 星，满分 5 星'">
+                      <span aria-hidden="true">{{ $t('common.rating', '强度') }}</span>
                       <i v-for="n in 5" :key="n" :class="{lit:n<=recipe.stars}"></i>
                     </span>
                   </span>
-                  <span class="preconstructed-guide">{{ recipe.guide }}</span>
+                  <span class="preconstructed-guide">{{ preset(recipe,'guide',recipe.guide) }}</span>
                 </span>
-                <span class="preconstructed-action">{{ busy?'处理中…':actionLabel }} ›</span>
+                <span class="preconstructed-action">{{ busy?$t('lobby.working', '处理中…'):$m(actionLabel) }} ›</span>
               </button>
             </div>
-            <p v-if="error" class="notice-error" role="alert">{{ error }}</p>
+            <p v-if="error" class="notice-error" role="alert">{{ $m(error) }}</p>
             <footer class="preconstructed-source">
-              <span>{{ recipes.length }} 套卡组</span>
-              <a :href="'https://github.com/Yifeeeeei/ArcaneDecks/tree/'+catalog.revision" target="_blank" rel="noopener">预组来源 ↗</a>
+              <span>{{ $m('{count} 套卡组',{count:recipes.length}) }}</span>
+              <a :href="'https://github.com/Yifeeeeei/ArcaneDecks/tree/'+catalog.revision" target="_blank" rel="noopener">{{ $t('lobby.presetSource', '预组来源 ↗') }}</a>
             </footer>
           </template>
         </section>

@@ -3,6 +3,10 @@
   const duration = seconds => seconds > 0 ? seconds + " 秒" : "不限";
   function rules(room) {
     if (!room?.version) return "";
+    if (root.ArcaneI18n?.english()) {
+      const limit = n => n > 0 ? n + "s" : "Unlimited";
+      return root.ArcaneI18n.message(room.version) + " · Turn " + limit(room.turn_seconds) + " · Reconnect " + limit(room.disconnect_seconds);
+    }
     return room.version + " · 回合" + duration(room.turn_seconds) + " · 断线" + duration(room.disconnect_seconds);
   }
   const labels = {mulligan:"起手", turn:"出牌", choice:"选择", defense:"防御", disconnect:"断线"};
@@ -14,7 +18,11 @@
       const seconds = Math.max(0, Math.ceil((end - now) / 1000));
       const who = !observer && seats.includes(mySlot) ? "你" :
         seats.length === 1 ? "席位" + (seats[0] + 1) : "";
-      items.push({key:kind + seats.join("-"), text:who + (labels[kind] || "倒计时") + " " + seconds + "秒", urgent:seconds <= 10});
+      const text = root.ArcaneI18n?.english()
+        ? (who === "你" ? "You · " : who ? "Seat " + (seats[0] + 1) + " · " : "") +
+          root.ArcaneI18n.message(labels[kind] || "倒计时") + " " + seconds + "s"
+        : who + (labels[kind] || "倒计时") + " " + seconds + "秒";
+      items.push({key:kind + seats.join("-"), text, urgent:seconds <= 10});
     }
     if (clock) add(clock.kind,clock.seats,clock.end);
     presence.forEach((end, i) => add("disconnect",[i],end));

@@ -87,6 +87,7 @@
           Math.random().toString(36).slice(2, 8),
       name: String(deck.name || "未命名卡组").slice(0, 60),
       code: String(deck.code),
+      ...(deck.recipeId ? {recipeId: deck.recipeId} : {}),
       updatedAt: new Date().toISOString(),
     };
     return {
@@ -109,7 +110,7 @@
     });
     return existing
       ? { ...data, selectedId: existing.id }
-      : put(data, { name: recipeName(recipe), code });
+      : put(data, { name: recipeName(recipe), recipeId: recipe.id, code });
   }
   const api = {
     KEY,

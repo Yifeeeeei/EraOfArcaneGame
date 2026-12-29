@@ -8,10 +8,14 @@
   }
   const component = {
     props: { card: { type: Object, default: null } },
+    methods: {
+      helpText(id, value) { return root.ArcaneI18n?.t("keywords." + id, value) || value; },
+      caption(value) { return root.ArcaneI18n?.message(value) || value; },
+    },
     computed: { notes() { return entries(this.card); } },
-    template: `<section v-if="notes.length" class="keyword-notes" aria-label="关键词释义">
-      <header class="keyword-notes-heading"><span aria-hidden="true">✧</span><h4>关键词</h4></header>
-      <dl><template v-for="note in notes" :key="note.id"><dt>{{ note.name }}</dt><dd>{{ note.text }}</dd></template></dl>
+    template: `<section v-if="notes.length" class="keyword-notes" :aria-label="caption('关键词释义')">
+      <header class="keyword-notes-heading"><span aria-hidden="true">✧</span><h4>{{ caption('关键词') }}</h4></header>
+      <dl><template v-for="note in notes" :key="note.id"><dt>{{ helpText(note.id, note.name) }}</dt><dd>{{ helpText(note.id+'Help', note.text) }}</dd></template></dl>
     </section>`,
   };
   root.ArcaneCardKeywords = { entries, component };
