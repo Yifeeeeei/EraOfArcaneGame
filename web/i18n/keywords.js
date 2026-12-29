@@ -66,7 +66,7 @@ window.ArcaneI18n.add("keywords", {
   K33: ["石化", "Petrify"],
   K33Help: ["此卡所有能力暂时失效。", "All abilities on this card stop working temporarily."],
   K34: ["虚弱", "Weaken"],
-  K34Help: ["人物每有 1 层虚弱，己方法术威力减 1。", "1 stack of Weaken on your Hero reduces the Power of each of your spells by 1."],
+  K34Help: ["每层虚弱使该法术的威力减 1，最低为 0。", "Each stack of Weaken on a spell reduces its Power by 1, to a minimum of 0."],
   K35: ["冷却", "Cooldown"],
   K35Help: ["冷却时不能重置或替换。回合末先重置再减冷却，降到 0 时可能仍横置。", "Cannot ready or be replaced during Cooldown. Cards ready before Cooldown decreases at turn end, so this card may stay exhausted at 0."],
   K36: ["隐蔽", "Stealth"],

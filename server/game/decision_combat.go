@@ -172,6 +172,9 @@ func (e *Engine) decisionSpellImpacts(player int, skill *CardInstance, raw int, 
 func (e *Engine) decisionSpellHitStatuses(skill, target *CardInstance, boosts ...*CardInstance) map[string]int {
 	statuses := e.spellHitStatuses(skill, target, boosts...)
 	for _, modifier := range e.temporarySpellHitModifiers(skill.OwnerID, skill) {
+		if modifier.Status == StatusWeaken {
+			continue // The caster chooses a spell after the hit, not a unit.
+		}
 		statuses[modifier.Status] += max(1, modifier.Amount)
 	}
 	return statuses

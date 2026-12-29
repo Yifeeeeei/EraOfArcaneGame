@@ -682,32 +682,15 @@ func (e *Engine) temporarySpellHitModifiers(playerID int, skill *CardInstance) [
 }
 
 func (e *Engine) applyTemporarySpellHitStatus(playerID int, skill *CardInstance, affectedUnits []*CardInstance) {
-	if len(affectedUnits) == 0 {
-		return
-	}
 	for _, modifier := range e.temporarySpellHitModifiers(playerID, skill) {
-		amount := modifier.Amount
-		if amount <= 0 {
-			amount = 1
-		}
-		for _, unit := range affectedUnits {
-			if unit == nil {
-				continue
+		if modifier.Status == StatusWeaken {
+			e.promptElementalEnchantWeaken(playerID, skill)
+		} else if len(affectedUnits) == 0 {
+			continue
+		} else {
+			for _, unit := range affectedUnits {
+				e.applySpellHitStatus(playerID, skill, unit, modifier.Status, max(1, modifier.Amount))
 			}
-			if !e.addStatus(unit, modifier.Status, amount) {
-				continue
-			}
-			e.emit(GameEvent{
-				Type:   "effect_trigger",
-				Player: playerID,
-				Data: map[string]any{
-					"source": cardToInfo(skill),
-					"target": cardToInfo(unit),
-					"effect": "apply_status",
-					"status": modifier.Status,
-					"amount": amount,
-				},
-			})
 		}
 		if modifier.Type == TempModNextSpellHitStatus {
 			modifier.spendUse()

@@ -55,7 +55,7 @@ func pendingActionUI(p *PendingAction) map[string]any {
 			"reset_card", "reset_skill", "panacea_reset", "regeneration_reset", "water_mage_reset_skill",
 			"coral_wendy_reset_spell", "growth_potion_reset", "permanent_skill_buff_target",
 			"permanent_skill_buff_mode", "divine_fire_rider_spell_bonus", "growing_treant_mastery_choice",
-			"alice_boost_spell", "swordsmanship_teacher_buff", "goshawk_air_skill_buff",
+			"alice_boost_spell", "swordsmanship_teacher_buff", "goshawk_air_skill_buff", "elemental_enchant_weaken",
 			"offering_torch_buff", "western_chart_pierce_target", "divine_fire_staff_empower_spell", "spell_power_bonus":
 			ui["immediate"] = true
 		}

@@ -8,7 +8,7 @@ window.ArcaneI18n.addCards({
   "3021004": {"name": ["刻印", "Engrave"], "description": ["冷却2.丢弃1张手牌才能发动,从卡组检索1张卷轴或符文", "Cooldown 2. Discard 1 card to Search your deck for 1 Scroll or Rune."]},
   "3021005": {"name": ["奥术箭矢", "Arcane Arrow"], "description": ["对法力范围内1个单位造成1点伤害", "Deal 1 damage to 1 unit within Casting Range."]},
   "3021006": {"name": ["洞察之眼", "Eye of Insight"], "description": ["速攻.冷却1.摧毁1张敌方盖放的卡牌", "Haste. Cooldown 1. Destroy 1 card an opponent has set face down."]},
-  "3021007": {"name": ["元素附魔", "Elemental Enchantment"], "description": ["使你的下一次法术获得1点任意负面效果(点燃、冻结、晕眩、石化、虚弱)", "Give your next spell 1 stack of a negative status of your choice (Burn, Freeze, Stun, Petrify, or Weaken)."]},
+  "3021007": {"name": ["元素附魔", "Elemental Enchantment"], "description": ["使你的下一次法术获得1点任意负面效果(点燃、冻结、晕眩、石化、虚弱)", "On hit, your next spell inflicts 1 stack of a negative status of your choice (Burn, Freeze, Stun, Petrify, or Weaken)."]},
   "3021008": {"name": ["缴械", "Disarm"], "description": ["速攻.冷却1.命中:摧毁目标控制者的1个装备", "Haste. Cooldown 1. Hit: Destroy 1 piece of Equipment controlled by the target’s controller."], "quote": ["除你武器!", "Drop your weapon!"]},
   "3021009": {"name": ["昏睡", "Slumber"], "description": ["速攻.命中:使目标伙伴晕眩1", "Haste. Hit: Give the target Companion Stun 1."], "quote": ["如何卷赢室友?使用昏睡咒", "How do you study harder than your roommate? Cast Slumber."]},
   "3021010": {"name": ["解咒", "Dispel"], "description": ["冷却1.诱发:当敌方使用仅防御型法术时才能使用此卡,将那个敌方法术无效", "Cooldown 1. Trigger: Use this card only when an opponent uses a Defense Only spell. Negate that spell."], "quote": ["我破防了!", "There go my defenses!"]},

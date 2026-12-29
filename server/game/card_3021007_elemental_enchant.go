@@ -33,6 +33,22 @@ func (Card3021007ElementalEnchant) OnSpellCast(ctx *EffectContext) error {
 	return nil
 }
 
+// Weaken targets a spell after a hit, independently of the number of
+// surviving units. With no eligible enemy spell the enchantment is spent.
+func (e *Engine) promptElementalEnchantWeaken(playerID int, skill *CardInstance) {
+	candidates := e.enemySkills(playerID, canInstanceBeWeakened)
+	if len(candidates) == 0 {
+		return
+	}
+	e.SetPendingAction(playerID, "elemental_enchant_weaken",
+		"元素附魔:选择1个敌方法术虚弱1", candidates, 1, 1,
+		func(selected []string) {
+			if target := e.findEnemySkill(playerID, firstSelected(selected)); canInstanceBeWeakened(target) {
+				e.applySpellHitStatus(playerID, skill, target, StatusWeaken, 1)
+			}
+		})
+}
+
 func statusChoice(status string, name string) map[string]any {
 	return map[string]any{
 		"instance_id": status,
