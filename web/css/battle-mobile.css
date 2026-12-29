@@ -189,7 +189,7 @@
   .decision-workspace .pending-card-img { aspect-ratio: 2 / 3; object-fit: contain; }
   .decision-workspace .defense-steps button { white-space: normal; }
   .decision-workspace .defense-actions { min-width: 0; }
-  .decision-workspace .defense-payment { grid-template-columns: repeat(auto-fit, minmax(113px, 1fr)); }
+  .decision-workspace .defense-panel .defense-payment { grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }
   .decision-workspace .defense-payment button { min-width: 40px; min-height: 44px; }
   .mobile-defense-cards { display: grid; gap: 5px; margin: 8px 0; }
   .mobile-defense-cards > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px; }

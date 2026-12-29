@@ -2180,9 +2180,9 @@
   color: var(--arcane-green);
 }
 .mulligan-order {
-  font-size: 12px;
-  color: var(--arcane-gold);
-  padding: 6px 0;
+  font: 700 17px/1.4 var(--font-display);
+  color: var(--arcane-gold-bright);
+  padding: 2px 0;
 }
 .mulligan-cards {
   display: grid;
@@ -2966,4 +2966,24 @@
     border-color: #fff0bc;
     box-shadow: inset 0 0 0 2px #ffe1a0, inset 0 0 36px #e7a34340, 0 0 22px #ffbe6570;
   }
+}
+
+:lang(en).unit-atk::before { content: "ATK "; }
+:lang(en).terrain-layer::after { content: "Terrain"; }
+:lang(en).slot[data-defense-located="true"]::after { content: "Here"; }
+:lang(en).unit-cell.pending-spell-center > .spell-scope-mark::after { content: "Center"; }
+/* In a five-card lane the full English stat abbreviations can exceed
+   the slot. Keep both values visible, even after a double-digit boost. */
+:lang(en).slots .slot { container-type: inline-size; }
+:lang(en).slots .slot-card-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+:lang(en).slots .slot-combat-stats { gap: 0 3px; font-family: var(--font-body); }
+@container (max-width: 68px) {
+  :lang(en).slot .slot-combat-stats { flex-direction: column; align-items: center; line-height: 11px; }
+  :lang(en).slots .slot:has(.slot-combat-stats) .slot-card-name { bottom: 24px; }
 }

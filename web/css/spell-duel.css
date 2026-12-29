@@ -84,7 +84,7 @@
     outline-offset: -2px;
     box-shadow: 0 0 10px color-mix(in srgb,var(--role-line) 38%,transparent);
 }
-.game-layout .slot[data-spell-role]::before { content:attr(data-spell-role); }
+.game-layout .slot[data-spell-role]::before { content:attr(data-role-label); }
 .game-layout .slot[data-spell-role]::before,
 .game-layout .hand-spell-role {
     position: absolute;

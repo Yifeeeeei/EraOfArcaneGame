@@ -5,10 +5,10 @@
     // On team boards the list inside an empty rack has zero height.
     const equipment = '.slot-lane[data-slot-lane="my-equipment"], .my-board .team-rack[data-rack="equipment"]';
     const destinations = {
-        summon: ['.my-board .unit-cell[data-col][data-row]', '拖到己方空位', '召唤'],
-        learn: ['.slot-lane[data-slot-lane="my-skills"], .my-board .team-rack[data-rack="skills"]', '拖到己方技能区', '学习'],
-        equip: [equipment, '拖到己方装备区', '装备'],
-        set: [equipment, '拖到己方装备区', '盖放'],
+        summon: ['.my-board .unit-cell[data-col][data-row]', '拖到己方空位', '松手召唤'],
+        learn: ['.slot-lane[data-slot-lane="my-skills"], .my-board .team-rack[data-rack="skills"]', '拖到己方技能区', '松手学习'],
+        equip: [equipment, '拖到己方装备区', '松手装备'],
+        set: [equipment, '拖到己方装备区', '松手盖放'],
     };
     let cancel = null;
 
@@ -27,16 +27,16 @@
         setTimeout(() => guard.abort(), 500);
     }
 
-    function start(down, {action, name, valid, allowed, blocked, replacements}, drop) {
+    function start(down, {action, name, number, valid, allowed, blocked, blockedText, replacements}, drop) {
         if (!action || cancel || !down.isPrimary || down.button !== 0 ||
             down.target.closest('button, a, [data-inspect], .field-picks')) return;
-        const [selector, hint, verb] = destinations[action];
+        const [selector, hint, release] = destinations[action];
         const source = down.currentTarget;
         const id = down.pointerId;
         const gap = down.pointerType === 'touch' ? 34 : 18;
         const gesture = new AbortController();
         const opts = {capture:true, signal:gesture.signal};
-        let ghost, label, targets, current, hovered, width, height;
+        let ghost, title, label, targets, current, hovered, width, height;
         const choices = [];
         function stop() {
             gesture.abort();
@@ -50,6 +50,23 @@
             for (const slot of choices) delete slot.dataset.dropReplacement;
             ghost.remove();
             return true;
+        }
+        // A drag ghost is a detached copy. Only refresh the two text nodes,
+        // without changing its targets or restarting pointer capture.
+        function render() {
+            const i18n = root.ArcaneI18n;
+            const tr = source => i18n?.message(source) ?? source;
+            title.textContent = number ? i18n?.field({number, name}) ?? name : i18n?.cardReference(name) ?? name;
+            if (blocked) label.textContent = tr(blockedText?.() || blocked);
+            else if (!targets.length) label.textContent = tr('没有可放置的位置');
+            else if (!current) label.textContent = tr(hint);
+            else if (replacements.length) label.textContent = tr(hovered ? '松手后确认替换' : '松手选择替换');
+            else {
+                const {col, row, coordinate} = current.dataset;
+                const square = coordinate && root.ArcaneBoardView && col != null && row != null
+                    ? root.ArcaneBoardView.coordinate(col, row) : coordinate;
+                label.textContent = tr(release) + (square ? ' · ' + square : '');
+            }
         }
         function lift() {
             source.setPointerCapture(id);
@@ -81,7 +98,7 @@
             ghost.style.setProperty('--lift-y', (bounds.top - down.clientY + height * .88) + 'px');
             const copy = face.cloneNode(true);
             copy.querySelector('.card-confirm')?.remove();
-            copy.querySelector('.fan-card-status > span, .sp-name').textContent = name;
+            title = copy.querySelector('.fan-card-status > span, .sp-name');
             // cloneNode copies the image's current source but not Vue's
             // listeners. Retain preview fallback if a request is in flight.
             const art = copy.querySelector('.fan-art img, .sp-art img');
@@ -89,7 +106,9 @@
             art.addEventListener('load', event => root.ArcaneUI.artworkLoaded(event, false), opts);
             label = document.createElement('div');
             label.className = 'carry-hint';
-            label.textContent = blocked || (targets.length ? hint : '没有可放置的位置');
+            render();
+            const unsubscribe = root.ArcaneI18n?.subscribe(render);
+            if (unsubscribe) gesture.signal.addEventListener('abort', unsubscribe, {once:true});
             ghost.append(copy, label);
             document.body.append(ghost);
         }
@@ -127,9 +146,7 @@
             if (current) current.dataset.dropHere = 'active';
             if (hovered) hovered.dataset.dropReplacement = 'active';
             ghost.classList.toggle('ready', !!target);
-            if (!target) label.textContent = hint;
-            else if (replacements.length) label.textContent = slot ? '松手后确认替换' : '松手选择替换';
-            else label.textContent = '松手' + verb + (target.dataset.coordinate ? ' · ' + target.dataset.coordinate : '');
+            render();
         }
         cancel = stop;
         window.addEventListener('pointermove', move, opts);

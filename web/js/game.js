@@ -202,7 +202,18 @@
 
     const ELEM_FULL = { '火':'火焰','水':'水纹','地':'地脉','气':'大气','光':'光辉','暗':'暗影','无':'奥术','血':'生命' };
     const ELEMENT_ORDER = ['火','水','气','地','光','暗','无'];
-    function elemFull(k) { return ELEM_FULL[k] || k; }
+    const I = window.ArcaneI18n;
+    const tr = I.message;
+    const cardTitle = card => I.field(card);
+    const listNames = list => list.join(I.english() ? ', ' : '、');
+    function elemFull(k) { return tr(ELEM_FULL[k] || k); }
+    function choiceName(candidate) {
+        if (!candidate) return '';
+        // Option names can be actions even when the server supplies a card number.
+        if (candidate.hidden || candidate.is_hidden) return tr('盖牌');
+        return candidate.zone === 'choice' || !candidate.number
+            ? tr(candidate.name) : cardTitle(candidate) === candidate.name ? tr(candidate.name) : cardTitle(candidate);
+    }
     const getElementIcon = ArcaneUI.elementIcon;
     const CostIcons = {
         props: { cost: [Object, Array], empty: { type: String, default: '免费' } },
@@ -217,14 +228,14 @@
         },
         template: `<span class="cost-icons">
             <template v-for="(items,index) in options" :key="index">
-                <span v-if="index" class="cost-or">或</span>
+                <span v-if="index" class="cost-or">{{ $m('或') }}</span>
                 <span v-if="items.length" class="cost-option">
                     <span v-for="i in items" :key="i.key" class="cost-pip"
-                          :title="i.name+i.amount+(i.required ? '，其中 '+i.required+' 点不可替代' : '')">
-                        <img :src="i.icon" alt=""><span class="cost-name">{{i.name}}</span>{{i.amount}}<sup v-if="i.required">限<span class="cost-name">{{i.required}} 点不可替代</span></sup>
+                          :title="i.name+i.amount+(i.required ? $m('，其中 {n} 点不可替代',{n:i.required}) : '')">
+                        <img :src="i.icon" alt=""><span class="cost-name">{{i.name}}</span>{{i.amount}}<sup v-if="i.required">{{ $en() ? "!" : "限" }}<span class="cost-name">{{ $m("{n} 点不可替代",{n:i.required}) }}</span></sup>
                     </span>
                 </span>
-                <span v-else>{{empty}}</span>
+                <span v-else>{{$m(empty)}}</span>
             </template>
         </span>`,
     };
@@ -239,16 +250,16 @@
         template: `<div class="slot-heading">
             <div class="slot-label">
                 <span v-if="bound" class="slot-switch" data-inspect @click.stop>
-                    <button type="button" :aria-pressed="page.kind === 'normal'" @click="$emit('select', 'normal')">技能</button>
-                    <button type="button" :aria-pressed="page.kind === 'bound'" @click="$emit('select', 'bound')">绑定技能 <span>{{ bound.count }}</span></button>
+                    <button type="button" :aria-pressed="page.kind === 'normal'" @click="$emit('select', 'normal')">{{ $en() ? "Skills" : "技能" }}</button>
+                    <button type="button" :aria-pressed="page.kind === 'bound'" @click="$emit('select', 'bound')">{{ $en() ? "Bound" : "绑定技能" }} <span>{{ bound.count }}</span></button>
                 </span>
-                <strong v-else>{{ page.label }}</strong>
+                <strong v-else>{{ $m(page.label) }}</strong>
                 <small v-if="page.kind === 'normal'">{{ page.count }}</small>
             </div>
             <nav v-if="page.total > 1" class="slot-pager" data-inspect :aria-label="label" @click.stop>
-                <button type="button" aria-label="上一页" :disabled="page.number === 1" @click="$emit('select', current - 1)">‹</button>
+                <button type="button" :aria-label="$m('上一页')" :disabled="page.number === 1" @click="$emit('select', current - 1)">‹</button>
                 <span>{{ page.number }}/{{ page.total }}</span>
-                <button type="button" aria-label="下一页" :disabled="page.number === page.total" @click="$emit('select', current + 1)">›</button>
+                <button type="button" :aria-label="$m('下一页')" :disabled="page.number === page.total" @click="$emit('select', current + 1)">›</button>
             </nav>
         </div>`,
     };
@@ -267,7 +278,7 @@
                     // keyboard and screen-reader users without covering the art.
                     return h('span',{class:'field-picks'},[h('span',{
                         role:'button',tabindex:0,[multi?'data-expand':'data-pick']:'',
-                        'aria-label':multi ? item.title+' · 选择用法' : item.square ? item.title : item.title+' · '+item.label,
+                        'aria-label':multi ? I.cardReference(item.title)+tr(' · 选择用法') : item.square ? tr(item.title) : I.cardReference(item.title)+' · '+tr(item.label),
                         'aria-pressed':chosen, class:{chosen,react:!!item.reaction},
                         onFocus:item.preview, onMouseenter:item.preview,
                         onBlur:item.clearPreview, onMouseleave:item.clearPreview,
@@ -297,19 +308,19 @@
             const journeyForecast = computed(() => {
                 const a = adventure.value;
                 if (!a) return '';
-                if (a.tide) return '轮末双方 −' + a.tide;
+                if (a.tide) return tr('轮末双方 −{n}',{n:a.tide});
                 if (a.next === a.enemy_turn + 1) {
                     if (a.node === 'm_cup') return !a.hard ? '月蚀将至' : a.power_used ? '月蚀 −2 生命' : '月蚀 · 借月加罚';
                     if (a.node === 'c_throne') return '焚城令 · 6 威 2 攻';
                 }
-                return '敌方第 ' + a.next + ' 回合';
+                return tr('敌方第 {n} 回合',{n:a.next});
             });
             function relicState(id) {
                 const a = adventure.value;
                 if (['rations','m_ink'].includes(id)) return '开局生效';
                 if (id === 'c_flag') return '擂鼓时生效';
                 if (id === 'c_coal') return a.coal_spent ? '净化已用' : '净化可用';
-                if (id === 'm_dew') return a.casts >= 2 ? '已用尽' : '剩余 ' + (2 - a.casts) + ' 次';
+                if (id === 'm_dew') return a.casts >= 2 ? '已用尽' : tr('剩余 {n} 次',{n:2 - a.casts});
                 return a.used.includes(id) ? '本轮已触发' : '本轮可用';
             }
             function invokePower() {
@@ -351,7 +362,7 @@
             }
             function confirmTutorialExit() {
                 if (tutorialSeatTaken.value || openingLesson.value || closeTutorialExit) return;
-                closeTutorialExit = ArcaneUI.dialog('离开教程？', '<p>本次练习不会保存。下次进入时将从本课开头重新开始。</p><div class="dialog-footer"><button class="btn btn-primary" data-stay>继续练习</button><button class="btn" data-leave>离开教程</button></div>', (host, close) => {
+                closeTutorialExit = ArcaneUI.dialog('离开教程？', '<p>' + tr('本次练习不会保存。下次进入时将从本课开头重新开始。') + '</p><div class="dialog-footer"><button class="btn btn-primary" data-stay>' + tr('继续练习') + '</button><button class="btn" data-leave>' + tr('离开教程') + '</button></div>', (host, close) => {
                     const stay = host.querySelector('[data-stay]');
                     stay.onclick = close;
                     stay.focus();
@@ -372,7 +383,7 @@
                 try {
                     const room = await ArcaneUI.request(ArcaneTutorial.lessonURL(id), {method:'POST'});
                     await releaseTutorial();
-                    location.replace(ArcaneMatchSessions.url({room:room.room_id,player_id:room.player_id,player_name:playerName || '新旅法师',deck_code:room.deck_code}));
+                    location.replace(ArcaneMatchSessions.url({room:room.room_id,player_id:room.player_id,player_name:playerName || '新旅法师',default_name:!playerName || params.has('default_name'),deck_code:room.deck_code}));
                 } catch (error) {
                     lessonError.value = error.message;
                     openingLesson.value = false;
@@ -447,7 +458,18 @@
             function teamPlayer(seat) {
                 return teamBoards.value.find(board => board.player_id === Number(seat));
             }
-            function teamName(seat) { return teamPlayer(seat)?.player_name || `玩家${Number(seat) + 1}`; }
+            function displayPlayer(player) {
+                const name = player?.player_name;
+                if (riverSeat) return tr(name);
+                if (tutorial.value && name === '新旅法师' && params.get('default_name') === '1') return tr(name);
+                if (tutorial.value && player === opponent.value) return tr(name);
+                const seat = roomSeats.value[player?.player_id];
+                if (player?.is_bot || seat?.is_bot || (player === opponent.value && gameState.value?.bot_opponent)) {
+                    return I.botName(name, seat?.bot_profile || gameState.value?.bot_profile);
+                }
+                return name;
+            }
+            function teamName(seat) { return displayPlayer(teamPlayer(seat)) || tr('玩家{seat}', {seat:Number(seat)+1}); }
             function roomLobbyAction(action, data) {
                 if (ws?.readyState === WebSocket.OPEN) {
                     decisionError.value = '';
@@ -460,17 +482,17 @@
                 catch { return ArcaneUI.toast('无法读取 AI 对手，请稍后重试'); }
                 if (!profiles.length) return ArcaneUI.toast(baseOnly.value ? '暂无适用基础包的 AI 对手' : '服务器暂无可用的 AI 对手');
                 ArcaneUI.dialog('添加 AI',
-                    '<form><label class="setting-row">AI 卡组<select name="profile" required></select></label><p class="setting-order-help" aria-live="polite"></p><div class="dialog-footer"><button type="submit" class="btn btn-primary">添加</button></div></form>',
+                    '<form><label class="setting-row">' + tr('AI 卡组') + '<select name="profile" required></select></label><p class="setting-order-help" aria-live="polite"></p><div class="dialog-footer"><button type="submit" class="btn btn-primary">' + tr('添加') + '</button></div></form>',
                     (host, close) => {
                         const select = host.querySelector('select');
                         for (const profile of profiles) {
                             const stars = profile.stars ? '　' + '★'.repeat(profile.stars) : '';
-                            select.add(new Option(profile.name + stars, profile.id));
+                            select.add(new Option(I.bot(profile) + stars, profile.id));
                         }
                         const details = host.querySelector('.setting-order-help');
                         const describe = () => {
                             const profile = profiles[select.selectedIndex];
-                            details.textContent = [profile.title, profile.description, profile.enhancement].filter(Boolean).join(' ');
+                            details.textContent = ['title','description','enhancement'].map(prop => I.bot(profile, prop)).filter(Boolean).join(' ');
                         };
                         select.addEventListener('change', describe);
                         describe();
@@ -508,15 +530,15 @@
                 const s = gameState.value;
                 if (!s) return '';
                 if (s.winner === -2) return '双方以和局结束了这场对决。';
-                if (isTeamMatch.value) return `${s.winner === 0 ? '甲队' : '乙队'}赢得了这场对决。`;
+                if (isTeamMatch.value) return tr('{winner}赢得了这场对决。', {winner:tr(s.winner === 0 ? '甲队' : '乙队')});
                 const winner = s.winner === (publicOnly.value ? 0 : mySlot.value) ? s.you : s.opponent;
-                return `${winner?.player_name || '玩家' + (s.winner + 1)}赢得了这场对决。`;
+                return tr('{winner}赢得了这场对决。', {winner:displayPlayer(winner) || tr('玩家{seat}', {seat:s.winner+1})});
             });
             async function copyRoomLink() {
                 const origin = window.ArcaneDesktop?.socket.replace('wss:', 'https:') || location.origin;
                 const invite = origin + '/?room=' + encodeURIComponent(roomID);
                 try { await navigator.clipboard.writeText(invite); ArcaneUI.toast('邀请链接已复制'); }
-                catch { ArcaneUI.toast('请手动发送房间号：' + roomID); }
+                catch { ArcaneUI.toast(tr('请手动发送房间号：{room}',{room:roomID})); }
             }
             const detailCard = ref(null);
             const hoverCard = ref(null);
@@ -534,7 +556,7 @@
             const markerChoices = computed(() => {
                 const rainbow = selectedSkill.value?.rainbow;
                 if (!rainbow) return [];
-                const effects = {火:'+' + rainbow.fire_attack + ' 攻', 水:'追加目标', 地:'+' + rainbow.earth_power + ' 威', 气:'穿透', 光:'减 2 费'};
+                const effects = {火:'+' + rainbow.fire_attack + ' ' + tr('攻'), 水:'追加目标', 地:'+' + rainbow.earth_power + ' ' + tr('威'), 气:'穿透', 光:'减 2 费'};
                 return Object.entries(effects).filter(([elem]) => rainbow.markers[elem] > 0).map(([elem, effect]) =>
                     ({elem, effect, available:rainbow.markers[elem], selected:rainbowMarkers.value[elem] || 0}));
             });
@@ -635,7 +657,6 @@
             const loadDistribution = ref({});
             const allocationAmounts = ref({});
             const resourceModes = ref({});
-            const legacyURL = '/game-legacy.html' + location.search;
             const { abilityLabel, consumeActionLabel } = ArcaneBattlePresentation;
             const actionLabels = { mulligan:'起手换牌', summon:'召唤伙伴', cast_spell:'声明法术', react_spell:'响应法术', defend:'防御', no_defend:'不防御', delegate_defense:'交给队友防御', attack:'单位攻击', equip:'装备 / 盖反制', learn_skill:'学习技能', use_item:'使用道具', place_terrain:'放置地形', resolve_action:'确认选择', end_turn:'结束回合', resume_turn:'继续出牌', surrender:'投降', surrender_team:'队伍认输', offer_draw:'请求和局', respond_draw_offer:'回应和局' };
             const draftTitle = computed(() => {
@@ -658,8 +679,8 @@
                 if (isTeamMatch.value) {
                     if (s.you?.defeated && !isSpectator) return '你已败阵 · 观战';
                     if (s.phase === 'mulligan') return '全员起手';
-                    if (s.phase === 'main') return s.can_act ? '你可以行动' : s.you?.turn_ready ? '等待队友结束' : `${s.active_team === 0 ? '甲队' : '乙队'}行动中`;
-                    if (s.decision_player >= 0) return s.decision_player === mySlot.value ? '由你决定' : `等待${teamName(s.decision_player)}`;
+                    if (s.phase === 'main') return s.can_act ? '你可以行动' : s.you?.turn_ready ? '等待队友结束' : tr('{team}行动中', {team:tr(s.active_team === 0 ? '甲队' : '乙队')});
+                    if (s.decision_player >= 0) return s.decision_player === mySlot.value ? '由你决定' : tr('等待{who}', {who:teamName(s.decision_player)});
                 }
                 if (s.phase === 'mulligan') return '双方起手';
                 if (isSpectator) return waitingNotice.value || '观战中';
@@ -706,6 +727,7 @@
                 const d = actionDraft.value?.data || {};
                 const names = { instance_id:'卡牌', skill_id:'法术', attacker_id:'攻击者', selected:'选择', skill_ids:'防御', scroll_ids:'卷轴', boost_ids:'强化', overexert_ids:'透支', sacrifice_id:'祭献', support_id:'支援', replace_id:'替换', devour_ids:'吞噬', top_order:'牌顶顺序', bottom_order:'牌底顺序' };
                 const lines = [];
+                const separator = I.english() ? ': ' : '：';
                 for (const [key, label] of Object.entries(names)) {
                     if (!d[key]) continue;
                     const ids = Array.isArray(d[key]) ? d[key] : [d[key]];
@@ -714,33 +736,33 @@
                             const card = findVisibleCard(id);
                             if (!card) return id;
                             if (!card.number && isPendingPositionCandidate(card)) return pendingPositionLabel(card);
-                            return card.position ? `${card.name}（${boardCoordinate(card.position.col, card.position.row)}）` : card.name;
+                            return card.position ? tr('{name}（{coord}）', {name:choiceName(card),coord:boardCoordinate(card.position.col,card.position.row)}) : choiceName(card);
                         });
-                        lines.push(`${label}：${labels.join(' → ')}`);
+                        lines.push(`${tr(label)}${separator}${labels.join(' → ')}`);
                     }
                 }
                 for (const target of [d.target, ...(d.extra_targets || []), d.position && {position:d.position}].filter(Boolean)) {
-                    lines.push(`目标：${target.type === 'hero' ? '人物' : target.position ? boardCoordinate(target.position.col, target.position.row) : target.instance_id ? findVisibleCard(target.instance_id)?.name || target.instance_id : '区域'}`);
+                    lines.push(`${tr('目标')}${separator}${target.type === 'hero' ? tr('人物') : target.position ? boardCoordinate(target.position.col, target.position.row) : target.instance_id ? choiceName(findVisibleCard(target.instance_id)) || target.instance_id : tr('区域')}`);
                 }
-                if (d.target_col !== undefined) lines.push(`目标位置：${boardCoordinate(d.target_col, d.target_row)}${d.target_owner !== undefined ? ` · ${boardName(d.target_owner)}` : ''}`);
-                if (d.extra_target_col !== undefined) lines.push(`追加目标：${boardCoordinate(d.extra_target_col, d.extra_target_row)}`);
-                if (d.area_col !== undefined) lines.push(`范围：${ArcaneBoardView.squareLabel({col:d.area_col, row:d.area_row})}`);
-                else if (spellAreaLabels[d.area]) lines.push(`范围：${spellAreaLabels[d.area]}`);
-                if (d.col !== undefined) lines.push(`放置位置：${boardCoordinate(d.col, d.row)}`);
+                if (d.target_col !== undefined) lines.push(`${tr('目标位置')}${separator}${boardCoordinate(d.target_col, d.target_row)}${d.target_owner !== undefined ? ` · ${displayBoard(d.target_owner)}` : ''}`);
+                if (d.extra_target_col !== undefined) lines.push(`${tr('追加目标')}${separator}${boardCoordinate(d.extra_target_col, d.extra_target_row)}`);
+                if (d.area_col !== undefined) lines.push(`${tr('范围')}${separator}${ArcaneBoardView.squareLabel({col:d.area_col, row:d.area_row})}`);
+                else if (spellAreaLabels[d.area]) lines.push(`${tr('范围')}${separator}${tr(spellAreaLabels[d.area])}`);
+                if (d.col !== undefined) lines.push(`${tr('放置位置')}${separator}${boardCoordinate(d.col, d.row)}`);
                 if (d.consume_id || d.consume_ids) {
                     const ids = d.consume_id ? [d.consume_id] : Object.values(d.consume_ids).filter(Boolean);
-                    if (ids.length) lines.push(`消耗：${ids.map(id => findVisibleCard(id)?.name || id).join('、')}`);
+                    if (ids.length) lines.push(`${tr('消耗')}${separator}${ids.map(id => choiceName(findVisibleCard(id)) || id).join(I.english() ? ', ' : '、')}`);
                 }
                 if (d.payments) for (const p of d.payments) {
-                    const source = findVisibleCard(p.instance_id)?.name || '所选单位';
-                    lines.push(p.mode === 'life' ? `${source} 生命 −${p.amount}` : {label:source+' 负载 −', cost:{[p.element]:p.amount}});
+                    const source = choiceName(findVisibleCard(p.instance_id)) || tr('所选单位');
+                    lines.push(p.mode === 'life' ? `${source} ${tr('生命')} −${p.amount}` : {label:source+' '+tr('负载')+' −', cost:{[p.element]:p.amount}});
                 }
-                if (d.allocations) for (const [id,n] of Object.entries(d.allocations)) lines.push(`${findVisibleCard(id)?.name || id}：分配 ${n}`);
+                if (d.allocations) for (const [id,n] of Object.entries(d.allocations)) lines.push(`${choiceName(findVisibleCard(id)) || id}${separator}${tr('分配')} ${n}`);
                 if (d.keep !== undefined) lines.push(d.keep ? '保留当前全部手牌' : '重抽全部手牌');
                 if (d.accept !== undefined) lines.push(d.accept ? '接受和局，结束对局' : '拒绝和局');
                 if (d.payment) lines.push({label:'支付', cost:d.payment, note:d.overexert_ids?.length ? '（多余负载不保留）' : ''});
                 if (d.gain) lines.push({label:'获得', cost:d.gain, empty:'无'});
-                if (d.load_distribution) for (const [id, load] of Object.entries(d.load_distribution)) lines.push({label:findVisibleCard(id)?.name || '负载', cost:load, empty:'无'});
+                if (d.load_distribution) for (const [id, load] of Object.entries(d.load_distribution)) lines.push({label:choiceName(findVisibleCard(id)) || '负载', cost:load, empty:'无'});
                 if (actionDraft.value?.action === 'no_defend') lines.push('放弃本次防御，继续结算法术。');
                 if (actionDraft.value?.action === 'resolve_action' && !d.selected?.length) lines.push('跳过这次选择。');
                 if (actionDraft.value?.action === 'surrender') lines.push(riverSeat ? '投降将记为战败。暂离可点左上角「返回旅程」，战斗自动保存。' : isTeamMatch.value ? '你的席位会败阵，存活队友可继续。' : '本局立即结束，对手获胜。');
@@ -872,15 +894,15 @@
                     const src = `${ELEMENT_ICON_BASE}${filename}`;
                     html = html.replaceAll(
                         escapedPlaceholder,
-                        `<img src="${src}" alt="${escapeHTML(placeholder.slice(1))}" class="description-placeholder-icon inline-image">`
+                        `<img src="${src}" alt="${escapeHTML(I.element(placeholder.slice(1)))}" class="description-placeholder-icon inline-image">`
                     );
                 }
                 return html;
             }
             function costHTML(cost) {
-                if (Array.isArray(cost)) return `<span class="element-token" title="${escapeHTML(costLabel(cost))}">自选 ${totalCost(cost)}</span>`;
+                if (Array.isArray(cost)) return `<span class="element-token" title="${escapeHTML(costLabel(cost))}">${tr('自选')} ${totalCost(cost)}</span>`;
                 const entries = Object.entries(cost || {}).filter(([, v]) => Number(v) > 0);
-                if (!entries.length) return '<span class="element-free">免费</span>';
+                if (!entries.length) return '<span class="element-free">' + tr('免费') + '</span>';
                 return entries.map(([k, v]) => {
                     const icon = getElementIcon(k);
                     const label = escapeHTML(elemFull(k));
@@ -904,9 +926,9 @@
                 return '费用';
             }
             function costLabel(cost) {
-                if (Array.isArray(cost)) return cost.map(costLabel).join(' 或 ');
+                if (Array.isArray(cost)) return cost.map(costLabel).join(I.english() ? ' or ' : ' 或 ');
                 const entries = Object.entries(cost || {}).filter(([, v]) => Number(v) > 0);
-                if (!entries.length) return '免费';
+                if (!entries.length) return tr('免费');
                 return entries.map(([k, v]) => `${elemFull(k)}${v}`).join(' ');
             }
 
@@ -984,10 +1006,10 @@
                     const f = frames[i];
                     for (let j=f.events.length-1; j>=0 && log.length<180; --j) {
                         const event = f.events[j];
-                        const row = ArcaneBattlePresentation.publicEvent(event,boardName,{
-                            coordinate:boardCoordinate, team:isTeamMatch.value,
+                        const row = ArcaneBattlePresentation.publicEvent(event,logSide,{
+                            coordinate:boardCoordinate, team:isTeamMatch.value, spectator:isSpectator,
                         });
-                        if (row) log.push({...row,turn:event.data.turn_number ?? f.state.turn_number});
+                        if (row) log.push(Object.assign(row, {turn:event.data.turn_number ?? f.state.turn_number}));
                         if (i===index && row?.revealed) reveals.unshift(row);
                     }
                 }
@@ -1023,7 +1045,7 @@
                 if (isSpectator || !gameState.value || gameState.value.phase === 'game_over') { location.href = '/'; return; }
                 if (tutorial.value) { confirmTutorialExit(); return; }
                 const message = rememberMatch() ? '对局仍在继续。可在本浏览器的大厅使用原身份返回。' : '当前浏览器无法保存身份。请保留本页，离开后可能无法返回。';
-                ArcaneUI.dialog('暂离对局', '<p>'+message+'</p><div class="dialog-footer"><button class="btn btn-primary" data-stay>继续对局</button><button class="btn" data-leave>暂离到大厅</button></div>', (host, close) => {
+                ArcaneUI.dialog('暂离对局', '<p>'+tr(message)+'</p><div class="dialog-footer"><button class="btn btn-primary" data-stay>' + tr('继续对局') + '</button><button class="btn" data-leave>' + tr('暂离到大厅') + '</button></div>', (host, close) => {
                     host.querySelector('[data-stay]').onclick = close;
                     host.querySelector('[data-stay]').focus();
                     host.querySelector('[data-leave]').onclick = () => { rememberMatch(); location.href = '/'; };
@@ -1322,9 +1344,12 @@
                     const seat = Number(owner);
                     if (owner == null || ![0, 1].includes(seat)) return '玩家';
                     const player = seat === myBoardOwnerID() ? myState.value : opponent.value;
-                    return player.player_name || '玩家' + (seat + 1);
+                    return displayPlayer(player) || tr('玩家{seat}', {seat:seat+1});
                 }
                 return Number(owner) === myBoardOwnerID() ? '己方' : '敌方';
+            }
+            function displayBoard(owner) {
+                return isTeamMatch.value || isSpectator ? boardName(owner) : tr(boardName(owner));
             }
             function boardSide(owner) {
                 if (isTeamMatch.value) return teamPlayer(owner)?.team === (gameState.value.your_team ?? 0) ? 'own' : 'enemy';
@@ -1381,7 +1406,7 @@
                     const coordinates = positions.map(({ col, row }) => boardCoordinate(col, row));
                     areas.push({
                         ...board, cells, count: positions.length, hasCenter: cells.some(cell => cell.center),
-                        accessibleLabel: `${board.label}受击范围 ${coordinates.join('、')}`,
+                        accessibleLabel: tr('{board}受击范围 {squares}', {board:isTeamMatch.value ? board.label : tr(board.label), squares:listNames(coordinates)}),
                     });
                 }
                 return areas;
@@ -1404,14 +1429,14 @@
             }
             function spellTargetLabel(target) {
                 if (!target || target.type === 'none') return '无目标';
-                if (target.type !== 'unit') return target.type || '未知目标';
+                if (target.type !== 'unit') return tr(target.type || '未知目标');
                 const pos = target.position || target.Position || {};
                 const col = Number(pos.col ?? pos.Col);
                 const row = Number(pos.row ?? pos.Row);
                 const card = cardAtSpellTarget(target);
                 const coord = Number.isFinite(col) && Number.isFinite(row) ? boardCoordinate(col, row) : '未知位置';
                 const board = isTeamMatch.value ? `${teamName(spellTargetOwnerID(target))} · ` : '';
-                return card ? `${board}${card.name}（${coord}）` : `${board}落点（${coord}）`;
+                return board + tr('{name}（{coord}）',{name:card ? cardTitle(card) : tr('落点'), coord});
             }
             function pendingSpellTargetLabel() {
                 const spell = pendingSpellView.value;
@@ -1419,7 +1444,7 @@
                 if (area === 'front_row') {
                     const row = spell.affected_positions[0]?.row;
                     const board = isTeamMatch.value ? teamName(spell.target_player) + ' · ' : '';
-                    return board + (Number.isInteger(row) ? `前排（第${row + 1}排）` : '前排');
+                    return board + (Number.isInteger(row) ? tr('前排（第{row}排）', {row:row + 1}) : '前排');
                 }
                 return spellTargetLabel(spell?.target);
             }
@@ -1538,17 +1563,17 @@
             }
 
             function missingCostText(cost) {
-                if (!cost || !Object.keys(cost).length) return '免费';
-                if (canPayCost(cost)) return '可支付';
-                if (Array.isArray(cost) || cost.required) return '需要' + costLabel(cost);
+                if (!cost || !Object.keys(cost).length) return tr('免费');
+                if (canPayCost(cost)) return tr('可支付');
+                if (Array.isArray(cost) || cost.required) return tr('需要') + costLabel(cost);
                 const missing = missingCostParts(cost);
-                return missing.length ? `缺${missing.join(' ')}` : '元素不足';
+                return missing.length ? tr('缺{cost}', {cost:missing.join(' ')}) : tr('元素不足');
             }
 
             function cardAvailabilityText(card) {
                 if (!card) return '';
                 if (isArmed(card)) return armedAction.value.label;
-                const role = spellRole(card);
+                const role = tr(spellRole(card));
                 if (role) return role;
                 if (canSetCounterCard(card)) return '可盖放';
                 if (!hasCost(card)) return '';
@@ -1610,8 +1635,8 @@
                 const player = own ? myState.value : isTeamMatch.value ? teamPlayer(owner) : opponent.value;
                 if (!player) return null;
                 return {
-                    zone, ownerName: player.player_name || (own ? '己方' : '对方'),
-                    title: zone === 'deck' ? `剩余卡组 (${player.deck_count || 0})` : `弃牌堆 (${player.graveyard?.length || 0})`,
+                    zone, ownerName: displayPlayer(player) || tr(own ? '己方' : '对方'),
+                    title: zone === 'deck' ? tr('剩余卡组 ({n})', {n:player.deck_count || 0}) : tr('弃牌堆 ({n})', {n:player.graveyard?.length || 0}),
                     cards: groupedCards(zone === 'deck' ? player.deck_summary : player.graveyard),
                 };
             }
@@ -1698,7 +1723,7 @@
                 if (!paymentRequest.value) return '';
                 if (isPaymentSelectionValid()) return '费用已凑齐';
                 const need = totalCost(paymentRequest.value.cost) - selectedPaymentTotal();
-                if (need > 0) return `还差 ${need} 点元素`;
+                if (need > 0) return tr('还差 {need} 点元素', {need});
                 return '元素种类不符，请调整';
             }
 
@@ -1784,7 +1809,7 @@
                 if (!consumeGainRequest.value) return '';
                 if (isConsumeGainValid()) return '已选好元素';
                 const need = consumeGainRequest.value.limit - selectedConsumeGainTotal();
-                if (need > 0) return `还差 ${need} 点元素`;
+                if (need > 0) return tr('还差 {need} 点元素', {need});
                 return '所选元素超过可用负载';
             }
 
@@ -1982,7 +2007,7 @@
             }
             function equipCard(card) {
                 if (!canEquipCard(card)) {
-                    addLog(`${card.name} 无法装备`);
+                    addLog('{card} 无法装备', {card:logCard(card)});
                     return;
                 }
                 selectedHandCard.value = null;
@@ -1997,7 +2022,9 @@
                 if (card.can_normal_counter_use) data.set_counter = true;
                 const title = (card.is_counter_trap ? '盖放' : '装备') + ' ' + card.name;
                 sendPaidAction(card.is_counter_trap ? 'use_item' : 'equip', data, card.is_counter_trap ? {} : playCost(card), title, () => {
-                    addLog(replaceId ? title + '，替换旧装备' : title);
+                    addLog(replaceId ? '{action} {card}，替换旧装备' : '{action} {card}', {
+                        action:() => tr(card.is_counter_trap ? '盖放' : '装备'), card:logCard(card),
+                    });
                     equipmentReplaceRequest.value = null;
                 });
             }
@@ -2048,7 +2075,7 @@
                     const data = {instance_id:card.instance_id};
                     if (card.can_normal_counter_use) data.normal_use = true;
                     const title = '使用 ' + card.name;
-                    return sendPaidAction('use_item', data, playCost(card), title, () => addLog(title));
+                    return sendPaidAction('use_item', data, playCost(card), title, () => addLog('使用 {card}', {card:logCard(card)}));
                 }
                 selectedHandCard.value = card;
                 if (isTeamMatch.value) teamSelectedSeat.value = mySlot.value;
@@ -2098,7 +2125,7 @@
                     action === 'set' && card.can_normal_counter_use ? '点击选择用法，或拖到己方装备区盖放' :
                     action === 'set' ? '选中后再点盖放，或拖到己方装备区' :
                     '点击后选择装备区，或直接拖到装备区';
-                return {'data-drag-action':action, title};
+                return {'data-drag-action':action, title:tr(title)};
             }
             function startCardDrag(event, card, pool = false) {
                 const action = dragAction(card, pool);
@@ -2108,18 +2135,21 @@
                 const allowed = zone => action !== 'summon' || canSummonAt(+zone.dataset.col, +zone.dataset.row, card);
                 const playable = pool ? canLearnSkill(card) : canPlayHandCard(card) && (action !== 'set' || canSetCounterCard(card));
                 const cost = pool ? learnCost(card) : playCost(card);
-                let blocked = '';
+                let blocked = '', blockedText;
                 if (!playable) {
                     if (!pool && card.unavailable_reason) blocked = card.unavailable_reason;
-                    else if (action !== 'set' && !canPayCost(cost)) blocked = missingCostText(cost);
+                    else if (action !== 'set' && !canPayCost(cost)) {
+                        blockedText = () => missingCostText(cost);
+                        blocked = blockedText();
+                    }
                     else blocked = pool ? '没有可替代的技能' : '没有可替换的装备';
                 }
                 const replacing = pool ? !mySkills.value.some(skill => !skill) :
                     card.can_place_without_replacement === false;
                 const replacements = replacing && playable ?
                     (pool ? replaceableSkills.value : replaceableEquipmentForCard(card)).map(c => c.instance_id) : [];
-                ArcaneBoardDrag.start(event, {action, name:card.name, valid, allowed, blocked, replacements}, node => {
-                    if (blocked) return ArcaneUI.toast(`${card.name} · ${blocked}`);
+                ArcaneBoardDrag.start(event, {action, name:card.name, number:card.number, valid, allowed, blocked, blockedText, replacements}, node => {
+                    if (blocked) return ArcaneUI.toast(`${cardTitle(card)} · ${blockedText ? blockedText() : tr(blocked)}`);
                     hideContextMenu();
                     // A cancelled play must not silently reuse its old sacrifices.
                     if (selectedHandCard.value?.instance_id !== card.instance_id) pendingSummonDevour.value = {};
@@ -2175,13 +2205,13 @@
                 }
                 if (ownerSlot === mySlot.value && selectedItemSpellScroll.value?.preparation === 'companion_support' && canSupportOracleGlory(getMyUnit(col, row))) {
                     selectedSpellScrollSupportId.value = getMyUnit(col, row).instance_id;
-                    addLog(`神谕卷轴 荣耀：支援 ${getMyUnit(col, row).name}，再点击敌方目标。`);
+                    addLog('神谕卷轴 荣耀：支援 {card}，再点击敌方目标。', {card:logCard(getMyUnit(col, row))});
                     return;
                 }
                 if (ownerSlot === mySlot.value && selectedSkill.value && selectedSkillPowerConsumeSource() && canConsumeForHellRoar(getMyUnit(col, row))) {
                     const unit = getMyUnit(col, row);
                     selectedSpellPowerConsumeId.value = selectedSpellPowerConsumeId.value === unit.instance_id ? '' : unit.instance_id;
-                    addLog(selectedSpellPowerConsumeId.value ? `炎狱怒吼：已选中 ${unit.name} 支付消耗费用。` : '炎狱怒吼：已取消额外消耗。');
+                    addLog(selectedSpellPowerConsumeId.value ? '炎狱怒吼：已选中 {card} 支付消耗费用。' : '炎狱怒吼：已取消额外消耗。', {card:logCard(unit)});
                     return;
                 }
                 if (ownerSlot === mySlot.value && selectedItemSpellScroll.value && isFriendlySpellTarget(col, row)) { useSpellScrollAt(col, row, ownerSlot); return; }
@@ -2224,7 +2254,7 @@
             }
             function loadClickHint(card) {
                 if (!canTapFromBoard(card)) return '';
-                return '左键' + consumeActionLabel(card) + ' · 右键查看';
+                return tr('左键{action} · 右键查看', {action:tr(consumeActionLabel(card))});
             }
 
             function skillClickHint(card) {
@@ -2276,7 +2306,7 @@
             function placeTerrainCard(card, col, row) {
                 sendPaidAction('place_terrain', { instance_id: card.instance_id, col, row }, playCost(card), `放置 ${card.name}`, () => {
                     selectedHandCard.value = null;
-                    addLog(`放置地形 ${card.name} → (${col},${row})`);
+                    addLog('放置地形 {card} → ({col},{row})', {card:logCard(card), col, row});
                 });
             }
 
@@ -2337,25 +2367,25 @@
             }
 
             function devourValueName(key) {
-                return key === '血' ? '当前生命' : elemFull(key) + '负载';
+                return key === '血' ? tr('当前生命') : elemFull(key) + (I.english() ? ' Yield' : '负载');
             }
 
             function devourLabel(candidate = null) {
                 const {card, requirement} = devourRequest.value;
                 const rule = card.devour_card_requirement;
                 if (rule?.count) {
-                    const kind = (rule.category ? elemFull(rule.category) : '') + (rule.companion_only ? '伙伴' : '卡牌');
-                    return candidate ? kind : `选择 ${rule.count} 个${kind}`;
+                    const kind = (rule.category ? elemFull(rule.category) + (I.english() ? ' ' : '') : '') + tr(rule.companion_only ? '伙伴' : '卡牌');
+                    return candidate ? kind : tr('选择 {n} 个{kind}', {n:rule.count, kind});
                 }
                 const contribution = candidate && loadContribution(candidate, requirement);
                 return Object.entries(requirement).map(([key, amount]) => {
                     const kind = devourValueName(key);
-                    return candidate ? `${kind} ${contribution[key] || 0}` : `${kind}合计至少 ${amount}`;
+                    return candidate ? `${kind} ${contribution[key] || 0}` : tr('{kind}合计至少 {n}', {kind, n:amount});
                 }).join(' · ');
             }
 
             function devourProgressText(requirement, total, selectedCount, count) {
-                if (!Object.keys(requirement).length) return `已选 ${selectedCount} / ${count}`;
+                if (!Object.keys(requirement).length) return tr('已选 {selected} / {max}', {selected:selectedCount, max:count});
                 return Object.entries(requirement).map(([key, amount]) =>
                     `${devourValueName(key)} ${total[key] || 0} / ${amount}`
                 ).join(' · ');
@@ -2375,9 +2405,9 @@
                 const loadSatisfied = Object.entries(requirement).every(([elem, amount]) => (available[elem] || 0) >= amount);
                 const cardSatisfied = candidates.length >= (cardRequirement?.count || 0);
                 if (!candidates.length || !loadSatisfied || !cardSatisfied) {
-                    const message = `${card.name} 没有满足吞噬要求的友方卡牌`;
-                    addLog(message);
-                    ArcaneUI.toast(message);
+                    const message = '{card} 没有满足吞噬要求的友方卡牌';
+                    addLog(message, {card:logCard(card)});
+                    ArcaneUI.toast(tr(message, {card:cardTitle(card)}));
                     selectedHandCard.value = null;
                     return;
                 }
@@ -2407,7 +2437,7 @@
                 };
                 devourRequest.value = null;
                 if (col !== null && row !== null) summonCard(card, col, row);
-                else addLog(`已选吞噬对象，请选择${card.name}的入场位置`);
+                else addLog('已选吞噬对象，请选择{card}的入场位置', {card:logCard(card)});
             }
 
             function cancelDevourSelection() {
@@ -2431,7 +2461,7 @@
                     pendingSummonDevour.value = next;
                     selectedHandCard.value = null;
                     devourSelection.value = [];
-                    addLog(`召唤 ${card.name} → (${col},${row})`);
+                    addLog('召唤 {card} → ({col},{row})', {card:logCard(card), col, row});
                 });
             }
 
@@ -2531,7 +2561,7 @@
                 const deselect = selectedAttacker.value === unit;
                 clearSelection();
                 selectedAttacker.value = deselect ? null : unit;
-                if (selectedAttacker.value) addLog(`选择 ${unit.name} 攻击，点击敌方目标`);
+                if (selectedAttacker.value) addLog('选择 {card} 攻击，点击敌方目标', {card:logCard(unit)});
             }
             function isAttackTarget(col, row) {
                 return !!selectedAttacker.value && ArcaneBoardView.attackTarget(opponent.value, col, row);
@@ -2631,7 +2661,7 @@
             function attackTarget(col, row, owner = opponentBoardOwnerID()) {
                 if (!selectedAttacker.value) return;
                 sendAction('attack', { attacker_id: selectedAttacker.value.instance_id, target_col: col, target_row: row, ...(isTeamMatch.value ? {target_owner:owner} : {}) });
-                addLog(`${selectedAttacker.value.name} 攻击 → (${col},${row})`);
+                addLog('{card} 攻击 → ({col},{row})', {card:logCard(selectedAttacker.value), col, row});
                 selectedAttacker.value = null;
             }
 
@@ -2684,7 +2714,7 @@
                 }
                 selectedSkill.value = skill;
                 if (!skillNeedsTarget(skill)) return;
-                addLog(`选择 ${skill.name}，点击法力范围内${skill.companion_target_only ? '伙伴' : '目标'}`);
+                addLog('选择 {card}，点击法力范围内{target}', {card:logCard(skill), target:() => tr(skill.companion_target_only ? '伙伴' : '目标')});
             }
 
             // Boost skill selection for attack casting
@@ -2855,7 +2885,7 @@
                     data.support_id = selectedSpellScrollSupportId.value;
                 }
                 sendPaidAction('use_item', data, attackActionCost(card, boostIds), `使用 ${card.name}`, () => {
-                    addLog(`使用 ${card.name}`);
+                    addLog('使用 {card}', {card:logCard(card)});
                     clearSelection();
                 });
             }
@@ -2885,13 +2915,11 @@
                             data.extra_target_row = row;
                         }
                     }
-                    const skillName = selectedSkill.value.name;
+                    const skillName = selectedSkill.value.name, spell = logCard(selectedSkill.value);
                     const boostCount = selectedBoostSkills.value.length;
                     const cost = attackActionCost(selectedSkill.value, selectedBoostSkills.value, ArcaneActionCostPlan.targetCostKey(data));
                     sendPaidAction('cast_spell', data, cost, `施放 ${skillName}`, () => {
-                        addLog(`施放 ${skillName} → (${data.target_col},${data.target_row})` +
-                            (data.extra_target_col !== undefined ? ` + 额外(${data.extra_target_col},${data.extra_target_row})` : '') +
-                            (boostCount > 0 ? ` (+${boostCount}强化)` : ''));
+                        addLog('施放 {card} → ({col},{row}){extra}{boost}', {card:spell, col:data.target_col, row:data.target_row, extra:() => data.extra_target_col === undefined ? '' : tr(' + 额外({x},{y})', {x:data.extra_target_col, y:data.extra_target_row}), boost:logBoost(boostCount)});
                         selectedSkill.value = null;
                         selectedBoostSkills.value = [];
                         pendingExtraTargetCast.value = null;
@@ -2917,16 +2945,15 @@
                 }
                 if (selectedSkillNeedsExtraTarget(selectedSkill.value)) {
                     pendingExtraTargetCast.value = data;
-                    addLog(`${selectedSkill.value.name}：选择一个额外目标，或点击“跳过追加目标”。`);
+                    addLog('{card}：选择一个额外目标，或点击“跳过追加目标”。', {card:logCard(selectedSkill.value)});
                     return;
                 }
                 setOptionalSpellConsume(data, selectedSkillPowerConsumeSource(), selectedSpellPowerConsumeId.value);
-                const skillName = selectedSkill.value.name;
+                const skillName = selectedSkill.value.name, spell = logCard(selectedSkill.value);
                 const boostCount = selectedBoostSkills.value.length;
                 const cost = attackActionCost(selectedSkill.value, selectedBoostSkills.value, ArcaneActionCostPlan.targetCostKey(data));
                 sendPaidAction('cast_spell', data, cost, `施放 ${skillName}`, () => {
-                    addLog(`施放 ${skillName} → (${col},${row})` +
-                        (boostCount > 0 ? ` (+${boostCount}强化)` : ''));
+                    addLog('施放 {card} → ({col},{row}){boost}', {card:spell, col, row, boost:logBoost(boostCount)});
                     selectedSkill.value = null;
                     selectedBoostSkills.value = [];
                     pendingExtraTargetCast.value = null;
@@ -2944,12 +2971,11 @@
                     data.boost_ids = [...selectedBoostSkills.value];
                 }
                 setOptionalSpellConsume(data, selectedSkillPowerConsumeSource(), selectedSpellPowerConsumeId.value);
-                const skillName = selectedSkill.value.name;
+                const skillName = selectedSkill.value.name, spell = logCard(selectedSkill.value);
                 const boostCount = selectedBoostSkills.value.length;
                 const cost = attackActionCost(selectedSkill.value, selectedBoostSkills.value);
                 sendPaidAction('cast_spell', data, cost, `施放 ${skillName}`, () => {
-                    addLog(`施放 ${skillName} → 人物` +
-                        (boostCount > 0 ? ` (+${boostCount}强化)` : ''));
+                    addLog('施放 {card} → 人物{boost}', {card:spell, boost:logBoost(boostCount)});
                     selectedSkill.value = null;
                     selectedBoostSkills.value = [];
                     pendingExtraTargetCast.value = null;
@@ -2974,7 +3000,7 @@
                 const skillName = skill.name;
                 const cost = attackActionCost(skill, selectedBoostSkills.value);
                 sendPaidAction('cast_spell', data, cost, `施放 ${skillName}`, () => {
-                    addLog(`施放 ${skillName}`);
+                    addLog('施放 {card}', {card:logCard(skill)});
                     selectedSkill.value = null;
                     selectedBoostSkills.value = [];
                     pendingExtraTargetCast.value = null;
@@ -3030,7 +3056,7 @@
             const defenseStep = ref(0);
             const tutorialDefenseHint = computed(() => ArcaneTutorial.defenseHint(tutorial.value, defenseStep.value,
                 defenseSelected.value, defenseOverexertSelected.value, defenseBoostSelected.value,
-                id => findVisibleCard(id)?.name || '高亮卡牌'));
+                id => findVisibleCard(id) || '高亮卡牌'));
             watch(tutorialDefenseHint, async (hint, previous) => {
                 await nextTick();
                 ArcaneTutorial.highlight(tutorial.value, tutorialDefenseHint.value, tutorialBoost.value?.instance_id);
@@ -3046,7 +3072,15 @@
                 }
             });
             const defensePickMode = ref('normal');
-            const locatedDefenseID = ref(''), defenseLocateMessage = ref('');
+            const locatedDefenseID = ref(''), defenseLocateMessage = ref(null);
+            const defenseLocationText = computed(() => {
+                const note = defenseLocateMessage.value;
+                if (!note || typeof note === 'string') return tr(note);
+                const {card, page, skillPage, equipmentPage} = note;
+                const zone = page ? tr('手牌第 {n} 页', {n:page}) :
+                    mySkillPages.value[skillPage]?.label || myEquipmentPages.value[equipmentPage]?.label || tr('战场');
+                return tr('已定位：{card} · {zone}', {card:cardTitle(card), zone});
+            });
             watch(defenseStep, () => {
                 const panel = document.querySelector('.defense-panel .decision-scroll');
                 if (panel) panel.scrollTop = 0;
@@ -3102,6 +3136,10 @@
                 }
                 return roles;
             });
+            function shortRole(card) {
+                const role = spellRole(card);
+                return I.english() && ({'主攻':'Attack','主防':'Defense','防御强化':'Def. Boost','响应':'Respond','强化':'Boost'})[role] || role;
+            }
             function spellRole(card) {
                 return card?.instance_id && !card.hidden && !card.is_hidden ? spellRoles.value.get(card.instance_id) : undefined;
             }
@@ -3121,15 +3159,15 @@
                         'data-devour-card': card.instance_id,
                         'data-defense-status': selected ? 'selected' : 'eligible',
                         'aria-pressed': String(selected),
-                        'aria-label': [card.name, selected ? '已选吞噬' : '可吞噬', entryDevourLabel(candidate)].join(' · '),
+                        'aria-label': [cardTitle(card), tr(selected ? '已选吞噬' : '可吞噬'), entryDevourLabel(candidate)].join(' · '),
                     };
                 }
                 if (skillSlot && canOpenCardActions.value && canBoostWith(card)) {
                     const boosted = selectedBoostSkills.value.includes(card.instance_id);
                     return {
-                        'data-defense-card':card.instance_id, 'data-spell-role':spellRole(card),
+                        'data-defense-card':card.instance_id, 'data-spell-role':spellRole(card), 'data-role-label':shortRole(card),
                         'data-can-boost':'true', 'aria-pressed':String(boosted),
-                        'aria-label':card.name + (boosted ? ' · 取消强化' : ' · 强化'),
+                        'aria-label':cardTitle(card) + tr(boosted ? ' · 取消强化' : ' · 强化'),
                     };
                 }
                 const active = workspaceMode.value === 'defense';
@@ -3138,18 +3176,18 @@
                 const role = active && defenseRole(card.instance_id);
                 const selected = !!role;
                 return {'data-defense-card':card.instance_id, 'data-defense-status':selected?'selected':eligible?'eligible':null,
-                    'data-defense-role':role || null, 'data-spell-role':spellRole(card),
+                    'data-defense-role':role || null, 'data-spell-role':spellRole(card), 'data-role-label':shortRole(card),
                     'data-quick-overexert':shortcut?'true':null,
                     'data-defense-located':active && locatedDefenseID.value===card.instance_id?'true':null,
-                    'aria-label':card.name+(selected?' · 已选'+role:eligible?' · 可选':shortcut?' · 透支':''), 'aria-pressed': active?String(selected):null};
+                    'aria-label':cardTitle(card)+(selected?tr(' · 已选')+tr(role):eligible?tr(' · 可选'):shortcut?tr(' · 透支'):''), 'aria-pressed': active?String(selected):null};
             }
             const defenseVisibleIDs = computed(()=>new Set([...myUnitCards(),...mySkills.value,...allMyBoundSkills.value,...(myState.value.equipment||[]),...myHand.value].filter(Boolean).map(c=>c.instance_id)));
             const defenseFallback = computed(()=>defenseStepCandidates.value.filter(e=>!defenseVisibleIDs.value.has(e.card.instance_id)));
             const defenseHandPages = computed(()=> [...new Set(defenseStepCandidates.value.map(e=>myHand.value.findIndex(c=>c.instance_id===e.card.instance_id)).filter(i=>i>=0).map(i=>Math.floor(i/fanSize.value)))].filter(p=>p!==currentFanPage.value));
-            function defenseNames(ids) { return ids.map(id=>findVisibleCard(id)?.name||defenseCardById(id)?.name||'卡牌').join('、') || '未选'; }
+            function defenseNames(ids) { return listNames(ids.map(id => cardTitle(findVisibleCard(id) || defenseCardById(id)) || tr('卡牌'))) || tr('未选'); }
             function defenseLocation(card) {
                 const host=ownBindings.value.find(entry=>entry.card.instance_id===card.instance_id)?.host;
-                return host ? '绑定于 '+host.name : '附属 / 绑定技能';
+                return host ? tr('绑定于 {card}', {card:cardTitle(host)}) : '附属 / 绑定技能';
             }
             async function locateDefenseCards(page=null) {
                 const entries=defenseStepCandidates.value.filter(entry=>page===null || Math.floor(myHand.value.findIndex(c=>c.instance_id===entry.card.instance_id)/fanSize.value)===page);
@@ -3159,13 +3197,12 @@
                 const handIndex=myHand.value.findIndex(c=>c.instance_id===id);
                 const skillPage=ArcaneBattlePresentation.cardPage(mySkillPages.value,id);
                 const equipmentPage=ArcaneBattlePresentation.cardPage(myEquipmentPages.value,id);
-                let location='战场';
-                if (handIndex>=0) {railTab.value='hand';fanPage.value=Math.floor(handIndex/fanSize.value);location='手牌第 '+(fanPage.value+1)+' 页';}
-                else if (skillPage>=0) {selectMySkillPage(skillPage);location=mySkillPages.value[skillPage].label;}
-                else if (equipmentPage>=0) {selectMyEquipmentPage(equipmentPage);location=myEquipmentPages.value[equipmentPage].label;}
+                if (handIndex>=0) {railTab.value='hand';fanPage.value=Math.floor(handIndex/fanSize.value);}
+                else if (skillPage>=0) {selectMySkillPage(skillPage);}
+                else if (equipmentPage>=0) {selectMyEquipmentPage(equipmentPage);}
                 locatedDefenseID.value=id; previewCard(card);
                 if (isTeamMatch.value && handIndex < 0) teamSelectedSeat.value=mySlot.value;
-                defenseLocateMessage.value='已定位：'+card.name+' · '+location;
+                defenseLocateMessage.value={card, page:handIndex>=0 ? fanPage.value+1 : 0, skillPage, equipmentPage};
                 await nextTick();
                 const el=[...document.querySelectorAll('[data-defense-card="'+CSS.escape(id)+'"]')].find(node=>node.getClientRects().length);
                 el?.scrollIntoView({block:'nearest',inline:'nearest'}); el?.focus({preventScroll:true});
@@ -3607,7 +3644,7 @@
                     return;
                 }
                 sendPaidAction('react_spell', { instance_id: skill.instance_id, overexert_ids: [...defenseOverexertSelected.value] }, reactionActionCost(skill), `响应 ${skill.name}`, null, defenseQuote.value);
-                addLog(`响应 ${skill.name}`);
+                addLog('响应 {card}', {card:logCard(skill)});
             }
 
             const defensePaymentOverride = ref(null);
@@ -3764,10 +3801,10 @@
                 if (c.zone === 'unit_position' || c.area_origin) return pendingPositionLabel(c);
                 const d=ArcaneBoardChoices.describe(c,pendingAction.value.ui||{},null,costLabel);
                 const target=findVisibleCard(c.source_instance_id || id);
-                if (d.danger) return (target?.name || c.name)+' · 支付后死亡（护盾无效）';
+                if (d.danger) return (cardTitle(target) || choiceName(c))+tr(' · 支付后死亡（护盾无效）');
                 return target && (c.load_element || c.zone==='choice' || c.preview_cost || c.action_label || pendingAction.value.ui?.verb)
-                    ? target.name+' · '+d.label : c.name;
-            }).filter(Boolean).join('、'));
+                    ? choiceName(target)+' · '+tr(d.label) : choiceName(c);
+            }).filter(Boolean).join(I.english() ? ', ' : '、'));
             function cancelActivation(){
                 if (pendingAction.value?.ui?.cancel_activation && workspaceMode.value==='pending' && !actionBusy.value)
                     sendAction('resolve_action',{cancel_activation:true});
@@ -3805,7 +3842,7 @@
                 }
                 if (workspaceMode.value==='scroll_consume' && card && owner===mySlot.value && canConsumeForFlameArray(card)) {
                     const selected=selectedSpellScrollConsumeId.value===card.instance_id;
-                    const label=(selected?'✓ 已选':'消耗')+' · 威力 +'+totalCost(card.elements_cost || {});
+                    const label=tr(selected?'✓ 已选':'消耗')+tr(' · 威力 +')+totalCost(card.elements_cost || {});
                     return [{consumeId:card.instance_id, selected, title:card.name, label, preview:()=>previewCard(card)}];
                 }
                 if (card && replacing.value && replacementCards.value.some(c=>c.instance_id===card.instance_id)) {
@@ -3820,7 +3857,7 @@
                 return options.map(c=>{
                     const item=ArcaneBoardChoices.describe(c,pendingAction.value.ui||{},card,costLabel);
                     if (pendingAction.value.type==='spell_support') item.label=c.name;
-                    if (typeof c.is_main==='boolean') item.label=(c.is_main?'主法术':'强化')+' · '+c.power+' 威';
+                    if (typeof c.is_main==='boolean') item.label=tr(c.is_main?'主法术':'强化')+' · '+c.power+' '+tr('威');
                     if (c.area_origin) {
                         item.preview=()=>{pendingAreaHover.value=c;};
                         item.clearPreview=()=>{if (pendingAreaHover.value===c) pendingAreaHover.value=null;};
@@ -3874,7 +3911,7 @@
                 const { requirement, total, needsPosition, missingPosition } = entryDevour.value;
                 const progress = devourProgressText(requirement, total, pendingSelected.value.length, pendingAction.value.max_select);
                 if (!needsPosition) return progress;
-                return progress + (missingPosition ? ' · 还需腾出入场位置' : ' · 可腾出入场位置');
+                return progress + tr(missingPosition ? ' · 还需腾出入场位置' : ' · 可腾出入场位置');
             });
             const isCounterPending = () => pendingAction.value?.type === 'counter_trigger';
             const pendingCanOverexert = () => !!pendingAction.value?.can_overexert;
@@ -3966,15 +4003,15 @@
                     const current = findVisibleCard(candidate.instance_id);
                     const card = current?.number === candidate.number ? current : candidate;
                     const stats = ArcaneBattlePresentation.combatStats(card, typeof candidate.is_main === 'boolean' ? candidate.power : undefined, pendingSpellView.value);
-                    if (typeof candidate.is_main === 'boolean') parts.push(candidate.is_main ? '主法术' : '强化法术');
+                    if (typeof candidate.is_main === 'boolean') parts.push(tr(candidate.is_main ? '主法术' : '强化法术'));
                     parts.push(...stats.map(stat => stat.title));
                 }
                 if (candidate.number && typeof candidate.position?.col === 'number' && typeof candidate.position?.row === 'number') {
                     parts.push(boardCoordinate(candidate.position.col, candidate.position.row));
                 }
                 if (!candidate.side && candidate.owner !== undefined) parts.unshift(pendingContextPlayerLabel(candidate.owner));
-                if (candidate.current_life >= 0) parts.push(`血 ${candidate.current_life}`);
-                if (candidate.is_horizontal === false) parts.push('竖置');
+                if (candidate.current_life >= 0) parts.push(tr('血') + ` ${candidate.current_life}`);
+                if (candidate.is_horizontal === false) parts.push(tr('竖置'));
                 parts.push(...statusEntries(candidate, 0).map(status => status.label));
                 return parts.join(' · ');
             }
@@ -3994,33 +4031,33 @@
                 const id = Number(playerID);
                 if (!Number.isFinite(id)) return '';
                 if (isSpectator || isTeamMatch.value) return boardName(id);
-                if (id === mySlot.value) return '你';
-                if (id === 1 - mySlot.value) return '对手';
-                return `玩家${id + 1}`;
+                if (id === mySlot.value) return tr('你');
+                if (id === 1 - mySlot.value) return tr('对手');
+                return tr('玩家{seat}', {seat:id+1});
             }
 
             function pendingContextCardLabel(card, playerID) {
                 if (!card) return '';
                 const owner = pendingContextPlayerLabel(playerID);
-                const name = card.name || card.number || card.instance_id || '未知卡牌';
-                return owner ? `${owner}的${name}` : name;
+                const name = cardTitle(card) || card.number || card.instance_id || tr('未知卡牌');
+                return owner ? owner + (I.english() ? ' · ' : '的') + name : name;
             }
 
             function pendingContextText() {
                 const ctx = pendingAction.value?.context;
                 if (!ctx) return '';
                 const parts = [];
-                if (ctx.trigger_label) parts.push(ctx.trigger_label);
-                if (ctx.source) parts.push(`来源 ${pendingContextCardLabel(ctx.source, ctx.source_player)}`);
-                if (ctx.target) parts.push(`目标 ${pendingContextCardLabel(ctx.target, ctx.target_player)}`);
-                if (ctx.draw_count) parts.push(`抽 ${ctx.draw_count} 张`);
-                if (Number.isFinite(ctx.power) && pendingAction.value.type !== 'ice_dissolve_boost') parts.push(`威力 ${ctx.power}`);
+                if (ctx.trigger_label) parts.push(tr(ctx.trigger_label));
+                if (ctx.source) parts.push(tr('来源') + ` ${pendingContextCardLabel(ctx.source, ctx.source_player)}`);
+                if (ctx.target) parts.push(tr('目标') + ` ${pendingContextCardLabel(ctx.target, ctx.target_player)}`);
+                if (ctx.draw_count) parts.push(tr('抽 {n} 张', {n:ctx.draw_count}));
+                if (Number.isFinite(ctx.power) && pendingAction.value.type !== 'ice_dissolve_boost') parts.push(tr('威力') + ` ${ctx.power}`);
                 if (ctx.spell_target && !ctx.target) {
                     const targetType = ctx.spell_target.type || '';
-                    if (targetType === 'hero') parts.push('目标 人物');
+                    if (targetType === 'hero') parts.push(tr('目标 人物'));
                     else if (ctx.spell_target.position) {
                         const pos = ctx.spell_target.position;
-                        parts.push(`目标 ${boardCoordinate(pos.col, pos.row)}`);
+                        parts.push(tr('目标') + ` ${boardCoordinate(pos.col, pos.row)}`);
                     }
                 }
                 return parts.join(' · ');
@@ -4059,13 +4096,13 @@
 
             function pendingPositionLabel(candidate) {
                 const owner = pendingPositionOwner(candidate);
-                const board = owner != null ? boardName(owner) : pendingPositionSide(candidate) === 'enemy' ? '敌方' : '己方';
+                const board = owner != null ? displayBoard(owner) : tr(pendingPositionSide(candidate) === 'enemy' ? '敌方' : '己方');
                 const pos = pendingCandidatePosition(candidate);
                 if (candidate.area_origin) {
-                    const center = candidate.position && pos ? ` · 落点 ${boardCoordinate(pos.col, pos.row)}` : '';
+                    const center = candidate.position && pos ? tr(' · 落点 {position}', {position:boardCoordinate(pos.col, pos.row)}) : '';
                     return `${board} · ${ArcaneBoardView.squareLabel(candidate.area_origin)}${center}`;
                 }
-                if (!pos) return candidate?.name || '位置';
+                if (!pos) return choiceName(candidate) || tr('位置');
                 return `${board} · ${boardCoordinate(pos.col, pos.row)}`;
             }
             function pendingPositionOwner(candidate) {
@@ -4272,7 +4309,7 @@
                     reason:commandReason, abilityLabel, elements:ELEMENT_ORDER, element:elemFull, icon:getElementIcon,
                     limited:own && gameState.value?.hero_consume_limited && card?.instance_id === myState.value?.hero?.instance_id,
                     aura:c => !c.aura_inactive && !activeStatus(c,'石化') && !c.statuses?.['月霞光环已失效'] &&
-                        ArcaneCardKeywords.entries(c).some(note => note.name === '光环'),
+                        ArcaneCardKeywords.entries(c).some(note => note.id === 'K05'),
                 });
             }
             function chooseBoardAction(card, key) {
@@ -4286,7 +4323,7 @@
                 const data = {instance_id: unit.instance_id, ability_type: abilityType};
                 const cost = unit.ability_costs?.[abilityType];
                 if (!cost) return sendAction('use_ability', data, null, !!unit.staged_ability || !!tutorial.value);
-                const title = `${unit.name} · ${abilityLabel(unit, abilityType)}`;
+                const title = `${unit.name} · ${ArcaneBattlePresentation.abilitySource(unit, abilityType)}`;
                 if (!canPayCost(cost)) {
                     ArcaneUI.toast(`${title} · ${missingCostText(cost)}`);
                     return false;
@@ -4310,7 +4347,8 @@
             function learnSkill(card) {
                 if (!isMyTurn.value || gameState.value.phase !== 'main') return;
                 if (!canLearnSkill(card)) {
-                    addLog(`${card.name} ${missingCostText(learnCost(card))}`);
+                    const detail = missingCostText(learnCost(card));
+                    addLog('{card} {detail}', {card:logCard(card), detail:() => tr(detail)});
                     return;
                 }
                 if (!mySkills.value.some(skill => !skill)) {
@@ -4327,7 +4365,7 @@
             }
             function sendLearnSkill(card, replaceId) {
                 sendPaidAction('learn_skill', { instance_id: card.instance_id, replace_id: replaceId || '' }, learnCost(card), `学习 ${card.name}`, () => {
-                    addLog(replaceId ? `学习技能 ${card.name}，替代旧技能` : `学习技能 ${card.name}`);
+                    addLog(replaceId ? '学习技能 {card}，替代旧技能' : '学习技能 {card}', {card:logCard(card)});
                     skillReplaceRequest.value = null;
                 });
             }
@@ -4349,8 +4387,8 @@
                 if (!card) return '无法使用';
                 if (card.unavailable_reason) return card.unavailable_reason;
                 if (isSpellScrollItem(card) && !card.can_attack) return card.copies_spell ? '当前没有可复制的进攻法术' : '这张卷轴不能主攻';
-                if (card.is_counter_trap && !hasEmptyEquipmentSlot()) return `${card.name} 无法盖放，装备区已满`;
-                if (isEquippableItem(card) && canPayCost(playCost(card))) return `${card.name} 没有可替换的装备`;
+                if (card.is_counter_trap && !hasEmptyEquipmentSlot()) return tr('{name} 无法盖放，装备区已满', {name:cardTitle(card)});
+                if (isEquippableItem(card) && canPayCost(playCost(card))) return tr('{name} 没有可替换的装备', {name:cardTitle(card)});
                 return `${card.name} ${missingCostText(playCost(card))}`;
             }
             function endTurn() {
@@ -4385,20 +4423,20 @@
                 if (!gameState.value) return '';
                 if (isTeamMatch.value && gameState.value.phase === 'defense_window' && pendingSpellView.value) {
                     const spell = pendingSpellView.value;
-                    return `${teamName(spell.target_player)}受击 · ${teamName(spell.defender_id)}${spell.defender_id === spell.target_player ? '选择防御' : '正在代防'}`;
+                    return tr('{who}受击 · {ally}{action}', {who:teamName(spell.target_player), ally:teamName(spell.defender_id), action:tr(spell.defender_id === spell.target_player ? '选择防御' : '正在代防')});
                 }
                 if (isTeamMatch.value && gameState.value.phase === 'main' && isSpectator) {
-                    return `${gameState.value.active_team === 0 ? '甲队' : '乙队'}行动中`;
+                    return tr('{team}行动中', {team:tr(gameState.value.active_team === 0 ? '甲队' : '乙队')});
                 }
                 if (isSpectator) {
                     if (gameState.value.phase === 'waiting_action' && pendingAction.value) {
-                        return `${boardName(pendingPlayerID(pendingAction.value))}正在选择`;
+                        return tr('{who}正在选择', {who:boardName(pendingPlayerID(pendingAction.value))});
                     }
                     if (gameState.value.phase === 'defense_window' && gameState.value.pending_spell) {
-                        return `${boardName(pendingSpellView.value?.defender_id)}正在选择防御`;
+                        return tr('{who}正在选择防御', {who:boardName(pendingSpellView.value?.defender_id)});
                     }
                     if (gameState.value.phase === 'mulligan') return '双方正在选择起手牌';
-                    if (gameState.value.phase === 'main') return `${boardName(gameState.value.current_turn)}正在出牌`;
+                    if (gameState.value.phase === 'main') return tr('{who}正在出牌', {who:boardName(gameState.value.current_turn)});
                     return '观战中。';
                 }
                 if (gameState.value.phase === 'mulligan' && mulliganSubmitted.value) return '等待对手确认起手…';
@@ -4427,7 +4465,7 @@
                     if (s.phase === 'game_over') return resultSummary.value;
                     if (s.phase === 'mulligan') return '双方起手';
                     const last = publicEventLog.value[0];
-                    return last ? [last.label,last.text].filter(Boolean).join(' · ') : '第 ' + s.turn_number + ' 回合';
+                    return last ? [last.label,last.text].filter(Boolean).join(' · ') : tr('第 {turn} 回合',{turn:s.turn_number});
                 }
                 if (isSpectator) {
                     const s = gameState.value;
@@ -4453,39 +4491,74 @@
                 if (armedAction.value) {
                     const {id, label} = armedAction.value;
                     const card = findVisibleCard(id);
-                    if (card) return '再点一次「' + card.name + '」' + label + '。';
+                    if (card) return tr('再点一次「{card}」{action}。',{card:cardTitle(card),action:tr(label)});
                 }
                 if (selectedItemSpellScroll.value) {
-                    const name = selectedItemSpellScroll.value.name;
-                    if (selectedItemSpellScroll.value.preparation === 'fire_consume' && !selectedSpellScrollConsumeId.value) return `先点要消耗的友方火焰伙伴，再选敌方目标施放 ${name}。`;
-                    if (selectedItemSpellScroll.value.preparation === 'companion_support' && !selectedSpellScrollSupportId.value) return `先选择生命值+负载大于5的友方伙伴支援，再选择目标使用 ${name}。`;
-                    if (!skillNeedsTarget(selectedItemSpellScroll.value)) return `确认强化后点击“准备施放”使用 ${name}。`;
+                    const name = cardTitle(selectedItemSpellScroll.value);
+                    if (selectedItemSpellScroll.value.preparation === 'fire_consume' && !selectedSpellScrollConsumeId.value) return tr('先点要消耗的友方火焰伙伴，再选敌方目标施放 {name}。', {name});
+                    if (selectedItemSpellScroll.value.preparation === 'companion_support' && !selectedSpellScrollSupportId.value) return tr('先选择生命值+负载大于5的友方伙伴支援，再选择目标使用 {name}。', {name});
+                    if (!skillNeedsTarget(selectedItemSpellScroll.value)) return tr('确认强化后点击“准备施放”使用 {name}。', {name});
                     return spellTargetHint();
                 }
                 if (selectedHandCard.value) {
-                    const name = selectedHandCard.value.name;
-                    if (equipmentTarget.value) return `点击己方装备区装备「${name}」。`;
-                    if (!canPayCost(playCost(selectedHandCard.value))) return `${name} 元素不足，先消耗竖置卡牌获得元素。`;
-                    if (selectedHandCard.value.type === '伙伴') return `选择己方空格召唤 ${name}。`;
-                    if (selectedHandCard.value.is_terrain) return `选择己方没有地形的格子放置 ${name}。`;
-                    return `已选择「${name}」。`;
+                    const name = cardTitle(selectedHandCard.value);
+                    if (equipmentTarget.value) return tr('点击己方装备区装备「{name}」。', {name});
+                    if (!canPayCost(playCost(selectedHandCard.value))) return tr('{name} 元素不足，先消耗竖置卡牌获得元素。', {name});
+                    if (selectedHandCard.value.type === '伙伴') return tr('选择己方空格召唤 {name}。', {name});
+                    if (selectedHandCard.value.is_terrain) return tr('选择己方没有地形的格子放置 {name}。', {name});
+                    return tr('已选择「{name}」。', {name});
                 }
-                if (selectedAttacker.value) return `选择敌方前排目标，让 ${selectedAttacker.value.name} 攻击。`;
-                if (selectedSkill.value?.companion_target_only) return `选择法力范围内的一名伙伴，使用 ${selectedSkill.value.name}。`;
+                if (selectedAttacker.value) return tr('选择敌方前排目标，让 {name} 攻击。', {name:cardTitle(selectedAttacker.value)});
+                if (selectedSkill.value?.companion_target_only) return tr('选择法力范围内的一名伙伴，使用 {name}。', {name:cardTitle(selectedSkill.value)});
                 if (pendingExtraTargetCast.value?.rainbow_markers?.水) {
                     const draft = pendingExtraTargetCast.value;
-                    return `五虹之束 · 追加目标 ${draft.extra_targets?.length || 0}/${draft.rainbow_markers.水}，可重复点击同一单位，包括主目标。`;
+                    return tr('五虹之束 · 追加目标 {picked}/{max}，可重复点击同一单位，包括主目标。', {picked:draft.extra_targets?.length || 0, max:draft.rainbow_markers.水});
                 }
-                if (pendingExtraTargetCast.value && selectedSkillNeedsExtraTarget(selectedSkill.value)) return `选择 ${selectedSkill.value.name} 的额外目标。`;
-                if (selectedSkill.value && selectedSkillPowerConsumeSource() && !selectedSpellPowerConsumeId.value) return `可先选择友方火焰伙伴消耗，或直接选择目标施放 ${selectedSkill.value.name}。`;
-                if (selectedSkill.value && !skillNeedsTarget(selectedSkill.value)) return `${selectedSkill.value.name} 无需预选单位；确认强化后点击“准备施放”。`;
+                if (pendingExtraTargetCast.value && selectedSkillNeedsExtraTarget(selectedSkill.value)) return tr('选择 {name} 的额外目标。', {name:cardTitle(selectedSkill.value)});
+                if (selectedSkill.value && selectedSkillPowerConsumeSource() && !selectedSpellPowerConsumeId.value) return tr('可先选择友方火焰伙伴消耗，或直接选择目标施放 {name}。', {name:cardTitle(selectedSkill.value)});
+                if (selectedSkill.value && !skillNeedsTarget(selectedSkill.value)) return tr('{name} 无需预选单位；确认强化后点击“准备施放”。', {name:cardTitle(selectedSkill.value)});
                 if (selectedSkill.value) return spellTargetHint();
                 return mobileViewport.matches ? '点手牌出牌，点场上的单位或装备消耗，点技能施放。' :
                     '左键出牌、消耗或施法　·　右键查看卡牌';
             });
 
-            function addLog(msg) {
-                actionLog.value.unshift(`[${new Date().toLocaleTimeString()}] ${msg}`);
+            function paymentTitle(req) {
+                if (!I.english()) return req.title;
+                const action = {cast_spell:'施放', react_spell:'响应', use_item:'使用', equip:'装备', learn_skill:'学习', summon:'召唤', place_terrain:'放置地形'}[req.action];
+                const card = findVisibleCard(req.data.instance_id || req.data.skill_id);
+                if (action && card) return tr(action) + ' ' + cardTitle(card);
+                if (card && req.action === 'use_ability') return cardTitle(card) + ' · ' + tr(abilityLabel(card, req.data.ability_type));
+                return tr(req.title);
+            }
+            function logLine(row) {
+                const values = {};
+                for (const [name, value] of Object.entries(row.args || {})) {
+                    values[name] = typeof value === 'function' ? value() : value;
+                }
+                return '[' + row.time.toLocaleTimeString(I.language) + '] ' + tr(row.message, values);
+            }
+            // Capture the visible name at the time of the action. Delayed lookups
+            // must never consult a newer board or translate a player's nickname.
+            function logCard(card, fallback = '卡牌') {
+                if (!card || card.hidden || card.is_hidden || !card.name) return () => tr(fallback);
+                const {number, name} = card;
+                return () => number ? cardTitle({number, name}) : I.cardReference(name);
+            }
+            function logBoost(n) {
+                return () => n ? tr(' (+{n}强化)', {n}) : '';
+            }
+            function logElement(element) { return () => elemFull(element); }
+            function logSide(owner) {
+                const seat = roomSeats.value[owner];
+                if ((isTeamMatch.value || isSpectator) && seat?.is_bot && seat.name) {
+                    const {name, bot_profile} = seat;
+                    return () => I.botName(name, bot_profile);
+                }
+                const label = boardName(owner);
+                return isTeamMatch.value || isSpectator ? label : () => tr(label);
+            }
+            function addLog(msg, args) {
+                actionLog.value.unshift({time:new Date(), message:msg, args});
                 if (actionLog.value.length > 80) actionLog.value.pop();
             }
 
@@ -4514,9 +4587,9 @@
                         zone,
                         count: 1
                     });
-                    addLog(`测试工具：已添加 ${cardNumber} -> ${zone}`);
+                    addLog('测试工具：已添加 {number} -> {zone}', {number:cardNumber, zone});
                 } catch (err) {
-                    addLog(`测试工具错误：${err.message}`);
+                    addLog('测试工具错误：{message}', {message:() => tr(err.message)});
                 }
             }
 
@@ -4533,9 +4606,9 @@
                         elements: { [testElement.value]: amount },
                         mode: 'add'
                     });
-                    addLog(`测试工具：${elemFull(testElement.value)} ${amount > 0 ? '+' : ''}${amount}`);
+                    addLog('测试工具：{element} {amount}', {element:logElement(testElement.value), amount:(amount>0 ? '+' : '') + amount});
                 } catch (err) {
-                    addLog(`测试工具错误：${err.message}`);
+                    addLog('测试工具错误：{message}', {message:() => tr(err.message)});
                 }
             }
 
@@ -4616,15 +4689,15 @@
                     isTestRoom.value = !!msg.data.room?.test_mode;
                     if (isSpectator || msg.data.role === 'spectator') {
                         mySlot.value = -1;
-                        addLog(`观战房间 #${msg.data.room_id}`);
+                        addLog('观战房间 #{room}', {room:msg.data.room_id});
                     } else if (!msg.data.reconnected) {
-                        addLog(`加入房间 #${msg.data.room_id}`);
+                        addLog('加入房间 #{room}', {room:msg.data.room_id});
                     }
                 }
                 else if (msg.type === 'room_seat') mySlot.value = msg.data.slot;
                 else if (msg.type === 'game_event') handleGameEvent(msg.event);
                 else if (msg.type === 'action_result') {
-                    if (!msg.ok && msg.message) addLog(`操作失败: ${msg.message}`);
+                    if (!msg.ok && msg.message) addLog('操作失败: {message}', {message:() => tr(msg.message)});
                     const outcome = session.result(msg);
                     actionBusy.value = session.busy;
                     if (outcome.startsWith('error')) decisionError.value = msg.message || '操作失败，请编辑后重试';
@@ -4642,7 +4715,7 @@
                 else if (msg.type === 'error') {
                     stopConsumeAll('一键消耗已停止 · 请核对战场');
                     decisionError.value = msg.message;
-                    addLog(`错误: ${msg.message}`);
+                    addLog('错误: {message}', {message:() => tr(msg.message)});
                 }
             }
 
@@ -4675,8 +4748,8 @@
                     catch (error) { sendClientLog('warn', 'audio_event_failed', {error:String(error)}); }
                 }
                 if (evt.type === 'legendary_vfx') return;
-                const record = ArcaneBattlePresentation.publicEvent(evt, boardName, {
-                    coordinate: boardCoordinate, findCard: findVisibleCard, team: isTeamMatch.value,
+                const record = ArcaneBattlePresentation.publicEvent(evt, logSide, {
+                    coordinate: boardCoordinate, findCard: findVisibleCard, team: isTeamMatch.value, spectator:isSpectator,
                 });
                 if (record) {
                     // Prayer and other turn-start effects can precede the next snapshot.
@@ -4744,62 +4817,65 @@
                         advanceConsumeAll();
                         break;
                     }
-                    case 'defense_delegated': addLog(`${teamName(d.target_player)}将防御交给${teamName(d.defender)}`); break;
-                    case 'player_defeated': addLog(`${teamName(d.player)}已败阵`); break;
+                    case 'defense_delegated': addLog('{actor}将防御交给{defender}', {actor:logSide(d.target_player), defender:logSide(d.defender)}); break;
+                    case 'player_defeated': addLog('{player}已败阵', {player:logSide(d.player)}); break;
                     case 'game_setup': addLog('游戏准备完成'); break;
                     case 'game_start': addLog('游戏开始！'); break;
-                    case 'turn_start': addLog(`回合 ${d.turn_number} · ${d.team == null ? '玩家' + (d.current_player + 1) : d.team === 0 ? '甲队' : '乙队'}`); break;
+                    case 'turn_start': addLog(d.team == null ? '回合 {n} · 玩家{player}' : '回合 {n} · {team}', {
+                        n:d.turn_number, player:d.current_player + 1, team:() => tr(d.team === 0 ? '甲队' : '乙队'),
+                    }); break;
                     case 'spell_cast':
                         addLog(d.is_sorcery || d.skill.is_sorcery
-                            ? `${boardName(d.attacker)} 施放咒术 ${d.skill.name}`
-                            : `${boardName(d.attacker)} 施放 ${d.skill.name} · 威力 ${d.power}`);
+                            ? '{side} 施放咒术 {card}' : '{side} 施放 {card} · 威力 {power}',
+                            {side:logSide(d.attacker), card:logCard(d.skill), power:d.power});
                         break;
                     case 'spell_reaction':
                         if (d.effect === 'ice_dissolve_boost') {
-                            addLog(`${d.card?.name} 追加强化 +${d.boost_power} 威，${d.defense_use ? '防御' : '攻击'}总威力 ${d.power}`);
+                            addLog('{card} 追加强化 +{boost} 威，{kind}总威力 {power}', {card:logCard(d.card), boost:d.boost_power, kind:() => tr(d.defense_use ? '防御' : '攻击'), power:d.power});
                         } else {
-                            addLog(`${d.card?.name || '响应咒术'} 使${d.defense_use ? '防御' : '法术'}威力变为 ${d.power}`);
+                            addLog('{card} 使{kind}威力变为 {power}', {card:logCard(d.card, '响应咒术'), kind:() => tr(d.defense_use ? '防御' : '法术'), power:d.power});
                         }
                         break;
                     case 'defense_success': addLog('防御成功！'); break;
-                    case 'spell_hit': addLog(`${d.skill?.name || '法术'}命中${Number.isFinite(d.power) ? ` · 威力 ${d.power}` : ''} · 攻击 ${d.damage}`); break;
+                    case 'spell_hit': addLog(Number.isFinite(d.power) ? '{card}命中 · 威力 {power} · 攻击 {attack}' : '{card}命中 · 攻击 {attack}',
+                        {card:logCard(d.skill, '法术'), power:d.power, attack:d.damage}); break;
                     case 'adventure':
                         addLog(d.message);
                         if (d.kind !== 'warning') ArcaneUI.toast(d.message);
                         break;
-                    case 'unit_attack': addLog(`${d.attacker.name} 直接攻击 · 攻击 ${d.damage}`); break;
-                    case 'unit_moved': addLog(`${d.card.name} 移动到 (${d.to.col},${d.to.row})`); break;
-                    case 'unit_destroyed': addLog(`${d.card.name} 被摧毁`); break;
-                    case 'terrain_destroyed': addLog(`${boardName(d.owner_id ?? d.player)} ${boardCoordinate(d.position.col,d.position.row)} · ${d.card.name} 被摧毁`); break;
-                    case 'unit_returned': addLog(`${d.card.name} 返回手牌`); break;
+                    case 'unit_attack': addLog('{card} 直接攻击 · 攻击 {attack}', {card:logCard(d.attacker), attack:d.damage}); break;
+                    case 'unit_moved': addLog('{card} 移动到 ({col},{row})', {card:logCard(d.card), col:d.to.col, row:d.to.row}); break;
+                    case 'unit_destroyed': addLog('{card} 被摧毁', {card:logCard(d.card)}); break;
+                    case 'terrain_destroyed': addLog('{side} {position} · {card} 被摧毁', {side:logSide(d.owner_id ?? d.player), position:() => boardCoordinate(d.position.col,d.position.row), card:logCard(d.card)}); break;
+                    case 'unit_returned': addLog('{card} 返回手牌', {card:logCard(d.card)}); break;
                     case 'game_over':
                         endedByHeroDefeat = d.reason === 'hero_killed' || d.reason === 'both_heroes_killed';
                         ArcaneMatchSessions.remove(roomID, playerID);
                         if (evt.data?.reason === 'timeout') addLog(timeoutReason.value);
-                        else if (d.reason === 'surrender') addLog(`${boardName(d.actor)}投降，${boardName(d.winner)}获胜`);
+                        else if (d.reason === 'surrender') addLog('{actor}投降，{winner}获胜', {actor:logSide(d.actor), winner:logSide(d.winner)});
                         else if (d.reason === 'draw_agreement') addLog('双方同意和局');
-                        else if (isTeamMatch.value) addLog(d.winner === -2 ? '游戏结束 · 平局' : `${d.winner===0?'甲队':'乙队'}获胜`);
-                        else addLog(d.winner === -2 ? '游戏结束 平局' : `对局结束，${boardName(d.winner)}获胜`);
+                        else if (isTeamMatch.value) addLog(d.winner === -2 ? '游戏结束 · 平局' : '{team}获胜', {team:() => tr(d.winner===0?'甲队':'乙队')});
+                        else addLog(d.winner === -2 ? '游戏结束 平局' : '对局结束，{winner}获胜', {winner:logSide(d.winner)});
                         break;
-                    case 'draw_offer': addLog(`${boardName(d.player)}请求和局`); break;
-                    case 'draw_offer_declined': addLog(`${boardName(d.player)}拒绝和局`); break;
-                    case 'draw_card': addLog(`抽到 ${d.card.name}`); break;
-                    case 'opponent_draw': addLog(`对手抽取 ${d.count} 张牌`); break;
+                    case 'draw_offer': addLog('{side}请求和局', {side:logSide(d.player)}); break;
+                    case 'draw_offer_declined': addLog('{side}拒绝和局', {side:logSide(d.player)}); break;
+                    case 'draw_card': addLog('抽到 {card}', {card:logCard(d.card)}); break;
+                    case 'opponent_draw': addLog('对手抽取 {count} 张牌', {count:d.count}); break;
                     case 'effect_trigger':
-                        if (d.effect === 'charge') addLog(`充能+${d.amount}`);
-                        else if (d.effect === 'damage') addLog(`${d.source?.name} 造成${d.amount}伤害`);
-                        else if (d.effect === 'apply_status') addLog(`${d.target?.name} ${d.status}+${d.amount}`);
+                        if (d.effect === 'charge') addLog('充能+{amount}', {amount:d.amount});
+                        else if (d.effect === 'damage') addLog('{card} 造成{amount}伤害', {card:logCard(d.source), amount:d.amount});
+                        else if (d.effect === 'apply_status') addLog('{card} {status}+{amount}', {card:logCard(d.target), status:() => tr(d.status), amount:d.amount});
                         else if (d.effect === 'gain_shield' || d.effect === 'lose_shield') {
-                            const change = d.effect === 'gain_shield' ? '获得' : '失去';
-                            addLog(`${boardName(evt.player)}${change}护盾 ${d.amount}，当前 ${d.shield}`);
+                            addLog(d.effect === 'gain_shield' ? '{side}获得护盾 {amount}，当前 {shield}' : '{side}失去护盾 {amount}，当前 {shield}',
+                                {side:logSide(evt.player), amount:d.amount, shield:d.shield});
                         }
-                        else if (d.effect === 'gain_stealth') addLog(`${d.source?.name} 获得隐蔽`);
-                        else if (d.effect === 'heal') addLog(`${d.target?.name} 回复${d.amount}生命`);
+                        else if (d.effect === 'gain_stealth') addLog('{card} 获得隐蔽', {card:logCard(d.source)});
+                        else if (d.effect === 'heal') addLog('{card} 回复{amount}生命', {card:logCard(d.target), amount:d.amount});
                         else if (d.effect === 'skip_draw') addLog('跳过本回合抽牌');
                         else if (d.effect === 'temp_modifier') addLog('获得临时效果');
                         break;
-                    case 'ability_used': addLog(`${d.card.name} 使用${abilityLabel(d.card, d.ability)}`); break;
-                    case 'defense_attempt': addLog(`防御 威力${d.defense_power} vs ${d.attack_power}`); break;
+                    case 'ability_used': addLog('{card} 使用{ability}', {card:logCard(d.card), ability:() => abilityLabel(d.card, d.ability)}); break;
+                    case 'defense_attempt': addLog('防御 威力{defense} vs {attack}', {defense:d.defense_power, attack:d.attack_power}); break;
                     case 'pending_action':
                         // Wait for the authoritative filtered snapshot.
                         break;
@@ -4807,17 +4883,17 @@
                         // The next snapshot identifies the new decision.
                         break;
                     case 'discard':
-                        addLog(`弃置 ${d.card.name}`);
+                        addLog('弃置 {card}', {card:logCard(d.card)});
                         flashGraveyardCard(d.player, d.card);
                         break;
                     case 'use_item':
-                        addLog((d.card?.name || '道具') + ' 进入弃牌堆');
+                        addLog('{card} 进入弃牌堆', {card:logCard(d.card, '道具')});
                         flashGraveyardCard(d.player, d.card);
                         break;
-                    case 'search_card': addLog(`检索 ${d.card.name}`); break;
-                    case 'deck_reveal': addLog(`${d.source?.name || '牌库'}翻开：${(d.cards || []).map(card => card.name).join('、')}`); break;
-                    case 'place_terrain': addLog(`放置地形 ${d.card.name}`); break;
-                    case 'consume': addLog('消耗 ' + (record?.text || '卡牌')); break;
+                    case 'search_card': addLog('检索 {card}', {card:logCard(d.card)}); break;
+                    case 'deck_reveal': addLog('{source}翻开：{cards}', {source:logCard(d.source, '牌库'), cards:() => listNames((d.cards || []).map(cardTitle))}); break;
+                    case 'place_terrain': addLog('放置地形 {card}', {card:logCard(d.card)}); break;
+                    case 'consume': addLog('消耗 {detail}', {detail:() => record?.text || tr('卡牌')}); break;
                 }
             }
 
@@ -5012,7 +5088,7 @@
             });
 
             return {
-                dragAttrs, startCardDrag,
+                shortRole, dragAttrs, startCardDrag,
                 waitingRules, clockItems: timers.items, timeoutReason, publicOnly, restoreWaiting,
                 replayMode, playback, play:playback.view, playbackTurn, savedReplay, recording, saveReplay,
                 tutorial, currentLesson, nextLesson, openLesson, openingLesson, lessonError, tutorialDefenseHint, tutorialBoost, tutorialAllows, continueTutorial, openSkillPool, locateTutorial, restartTutorial,
@@ -5021,7 +5097,7 @@
                 playerName, resultKind, resultTitle, resultMotto, resultHero, resultSummary, slotStyle,
                 arenaElement, compactDock, fanRack, fanSize, fanPosition, poolPage, poolPages, poolCards, poolRack,
                 fanPage, fanSpread, fanLayout, fanPreviewID, fanPageCount, currentFanPage, fanCards, fanPreviewCard, showFanPreview, previewHand, changeFanPage, activateFanCard, navigateFan,
-                publicEventLog, searchNotice, localLogOpen, resourceModes, skillNeedsTarget, castSpellWithoutTarget, railTab, mobileSection, openMobileSection, reloadMatch, allocationAmounts, imageFallback, actionDraft, actionBusy, decisionError, workspaceMode, decisionOwnerLabel, decisionMessage: ArcaneBattlePresentation.decisionMessage, draftTitle, draftSummary, commitDraft, cancelDraft, guardInteraction, legacyURL, loadDistribution, setLoadDistribution, loadPartners, partnerLoad, sharedElements, canTransferLoad, transferLoad, paymentAvailable, removePayment,
+                choiceName, displayPlayer, logLine, paymentTitle, publicEventLog, searchNotice, localLogOpen, resourceModes, skillNeedsTarget, castSpellWithoutTarget, railTab, mobileSection, openMobileSection, reloadMatch, allocationAmounts, imageFallback, actionDraft, actionBusy, decisionError, workspaceMode, decisionOwnerLabel, decisionMessage: ArcaneBattlePresentation.decisionMessage, draftTitle, draftSummary, commitDraft, cancelDraft, guardInteraction, loadDistribution, setLoadDistribution, loadPartners, partnerLoad, sharedElements, canTransferLoad, transferLoad, paymentAvailable, removePayment,
                 consumeSequence, canStartConsumeAll, toggleConsumeAll,
                 connected, connectionStatus, error, tutorialSeatTaken,
                 gameState, mySlot, roomID, isSpectator, mulliganSubmitted, detailCard, hoverCard, recentDiscardCard, graveyardFlash, activePreviewCard,
@@ -5081,9 +5157,9 @@
                 endTurn, surrender, voteTeamSurrender, offerDraw, respondDrawOffer,
                 // Context menu
                 defenseIsSelected, defenseStep, defensePickMode, defenseStepCandidates, defenseInstruction, defenseFallback, defenseHandPages, defenseCardAttrs, defenseNames, defenseLocation, locateDefenseCards, goDefenseStep, pickDefenseCard, defenseKeydown,
-                defenseLocateMessage,
+                defenseLocateMessage: defenseLocationText,
                 menuItems, menuKeydown, previewMetadata, defensePaymentPlan, defensePaymentValid, defenseHasPaymentChoice, defenseQuote, adjustDefensePayment, resetDefenseDraft, ELEMENT_ORDER,
                 contextMenu, showCardContextMenu, hideContextMenu, contextMenuAction, decisionCue
             };
         }
-    }).mount('#app');
+    }).use(ArcaneI18n).mount('#app');

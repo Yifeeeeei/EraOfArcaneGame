@@ -579,3 +579,5 @@
   .is-team-match .dock-tabs { gap: 0; }
   .is-team-match .dock-tabs > button { padding-inline: 8px; }
 }
+:lang(en).team-board { grid-template-columns: minmax(0, 1fr); }
+:lang(en).team-board-name strong { white-space: normal; overflow-wrap: anywhere; }

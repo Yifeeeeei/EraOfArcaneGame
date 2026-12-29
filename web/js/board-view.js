@@ -111,9 +111,11 @@
     return !enemy || !!(extra && (spell.extra_target_ignore_range || extraSplash)) || inRange(board, col, row, spell, caster, boostPierce);
   }
   function coordinate(col, row) {
+    if (globalThis.ArcaneI18n?.english()) return 'C' + (Number(col) + 1) + ' R' + (Number(row) + 1);
     return `${Number(col) + 1}列${Number(row) + 1}排`;
   }
   function squareLabel({ col, row }) {
+    if (globalThis.ArcaneI18n?.english()) return 'Square C' + (col + 1) + '–' + (col + 2) + ' · R' + (row + 1) + '–' + (row + 2);
     return `${col + 1}–${col + 2}列 · ${row + 1}–${row + 2}排方阵`;
   }
   // Leave equal space on each side for tabs and optional paging. The final card

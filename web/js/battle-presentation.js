@@ -235,7 +235,9 @@
     return card?.per_turn_requires_tap || label === "消耗" ? "消耗发动" : "回合技";
   }
   function abilityLabel(card, abilityType) {
-    return tr(abilitySource(card, abilityType));
+    const source = abilitySource(card, abilityType);
+    if (source === "绑定" && root.ArcaneI18n?.english()) return "Bind";
+    return tr(source);
   }
   function lifePercent(hero) {
     const max = Number(hero.max_life ?? hero.life);

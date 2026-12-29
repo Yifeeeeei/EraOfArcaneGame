@@ -2,6 +2,7 @@
 (function (root) {
     "use strict";
 
+    const text = value => root.ArcaneI18n?.message(value) || value;
     function unavailable(card, key, ctx) {
         if (!ctx.myTurn) return '等待你的回合';
         if (!ctx.ready) return '请先完成当前操作';
@@ -31,11 +32,13 @@
         if (!card || card.hidden || card.is_hidden || card.is_set_counter) return null;
         const load = zone === 'skill' ? [] : ctx.elements.filter(k => card.elements_gain?.[k] > 0)
             .map(k => ({ key:k, value:card.elements_gain[k], icon:ctx.icon(k), name:ctx.element(k) }));
-        const loadText = load.map(item => item.name + item.value).join('、');
+        const en = root.ArcaneI18n?.english();
+        const name = root.ArcaneI18n?.field(card) || card.name;
+        const loadText = load.map(item => item.name + item.value).join(en ? ', ' : '、');
         const actions = [];
         const add = (key, label, title) => {
             const reason = ctx.reason(card, key);
-            actions.push({ key, label, reason, title:card.name + ' · ' + title + (reason ? ' · ' + reason : '') });
+            actions.push({ key, label:text(label), reason:text(reason), title:name + ' · ' + text(title) + (reason ? ' · ' + text(reason) : '') });
         };
         if (ctx.show) {
             if (zone !== 'skill' && (card.current_attack > 0 || card.base_attack > 0)) add('attack','攻击','攻击');
@@ -45,8 +48,8 @@
             }
             if (card.has_ultimate) add('ultimate','绝技',ctx.abilityLabel(card,'ultimate'));
         }
-        const hint = ctx.limited ? ' · 首回合可取 ' + Math.ceil(load.reduce((sum,i)=>sum+i.value,0)/2) : '';
-        const loadTitle = card.name + ' · 负载 ' + loadText + hint;
+        const hint = ctx.limited ? (en ? ' · First turn limit ' : ' · 首回合可取 ') + Math.ceil(load.reduce((sum,i)=>sum+i.value,0)/2) : '';
+        const loadTitle = name + (en ? ' · Yield ' : ' · 负载 ') + loadText + hint;
         // The emblem identifies a continuous source. Individual bonuses can depend on
         // the spell/target, so never infer a numeric bonus from a printed keyword.
         const aura = ctx.aura(card);
@@ -75,7 +78,7 @@
                     const icons = v.load.map(i => h('span',{key:i.key,class:'field-load'},
                         [h('img',{src:i.icon,alt:i.name}), String(i.value)]));
                     if (v.load.length>3) icons.push(h('span',{class:'load-total'},
-                        '负载'+v.load.reduce((sum,i)=>sum+i.value,0)));
+                        (root.ArcaneI18n?.english() ? 'Yield ' : '负载')+v.load.reduce((sum,i)=>sum+i.value,0)));
                     items.push(h('span',{class:'field-reserve',role:'img','aria-label':v.loadTitle},icons));
                 }
                 const commands = v.actions.map(a => button(a.key,a.title,a.reason,a.label));
