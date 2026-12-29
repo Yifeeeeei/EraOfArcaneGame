@@ -306,7 +306,7 @@
     const file=await new Response(blob.stream().pipeThrough(new CompressionStream("gzip"))).blob();
     const link=document.createElement("a");
     link.href=URL.createObjectURL(file);
-    link.download="奥术纪元-"+String(meta.room).replace(/[^0-9a-z_-]/gi,"")+"-"+meta.at+".arcane";
+    link.download=(globalThis.ArcaneI18n?.message("奥术纪元") || "奥术纪元")+"-"+String(meta.room).replace(/[^0-9a-z_-]/gi,"")+"-"+meta.at+".arcane";
     document.body.append(link);
     link.click();
     link.remove();

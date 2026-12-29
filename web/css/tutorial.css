@@ -53,6 +53,11 @@
 .tutorial-mode .tutorial-guide { width:100%; min-width:0; padding:0; scroll-margin-top:85px; }
 .tutorial-cue { display:flex; align-items:center; justify-content:center; gap:14px; min-height:60px; padding:6px 14px; border-block:1px solid #a78246; background:linear-gradient(90deg,#171513,#382b1d,#171513); font:14px/1.55 var(--font-display); color:#eadcc1; }
 .tutorial-cue strong { color:#ffda92; font-size:16px; flex:none; }
+html:lang(en) .tutorial-cue { overflow-wrap:anywhere; }
+html:lang(en) .tutorial-defense-choice { white-space:normal; }
+@media (min-width:1100px) {
+ html:lang(en) .tutorial-cue strong { max-width:23%; }
+}
 .tutorial-cue strong small { display:block; font:12px/1.6 var(--font-body); color:#cdad77; }
 .tutorial-cue b { display:block; color:#ffdb95; }
 .tutorial-cue button { flex:none; }

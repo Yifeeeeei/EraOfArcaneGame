@@ -49,4 +49,10 @@
 .archive-pages {justify-content:center;color:var(--arcane-gold)}
 .archive-entry h2 small {color:var(--arcane-gold-bright)}
 .archive-entry .archive-actions small {max-width:230px}
+@media (min-width: 821px) {
+  html:lang(en) .archive-entry { grid-template-columns:116px minmax(0,1fr) minmax(230px,auto); }
+  html:lang(en) .archive-actions { max-width:355px; justify-content:flex-end; }
+}
+html:lang(en) .archive-entry small { overflow-wrap:anywhere; }
+html:lang(en) .archive-page .brand { letter-spacing:.05em; }
 .battle-archive [role=alert] {color:#ffa18a}

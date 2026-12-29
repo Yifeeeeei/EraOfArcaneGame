@@ -77,6 +77,6 @@ Vue.createApp({
     return {records,ready,error,deleting,remove,refresh,switchTab,cloud,hasCloud,page,more,query,result,
       download,upload,sharing,notice,busy,signedOut,crest:ArcaneUI.crest,
       size:n=>n<1048576?(n/1024).toFixed(1)+" KB":(n/1048576).toFixed(2)+" MB",
-      date:t=>new Date(t).toLocaleString("zh-CN",{dateStyle:"medium",timeStyle:"short"})};
+      date:t=>new Date(t).toLocaleString(ArcaneI18n.language,{dateStyle:"medium",timeStyle:"short"})};
   },
-}).mount("#app");
+}).use(ArcaneI18n).mount("#app");

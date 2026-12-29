@@ -98,6 +98,26 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+html:lang(en) .row-name,
+html:lang(en) .selected-card {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+html:lang(en) .filters {
+  flex-wrap: wrap;
+}
+html:lang(en) .filters .filter-btn {
+  flex: 1 1 auto;
+}
+html:lang(en) :is(.action-box, .test-panel) > .btn {
+  max-width: 100%;
+  white-space: normal;
+}
+html:lang(en) .chip {
+  max-width: 68px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
 .row-meta {
   font-size: 11px;
   color: var(--arcane-muted);
@@ -250,6 +270,9 @@ body {
   .detail { min-width: 0; }
 }
 @media (max-width: 760px) {
+  html:lang(en) .summary-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  html:lang(en) .summary:first-child { grid-column: 1 / -1; }
+  html:lang(en) .summary { overflow-wrap: anywhere; }
   .lab { grid-template-columns: minmax(0, 1fr); }
   .panel:first-child { max-height: 42dvh; }
   .detail { padding: 12px; overflow: visible; }

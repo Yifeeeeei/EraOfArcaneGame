@@ -1,5 +1,15 @@
 /* Presentation and input hints only. The engine independently enforces steps. */
 (function (root) {
+  const message = source => root.ArcaneI18n?.message(source) ?? source;
+  function hintText(id, source, args) {
+    return root.ArcaneI18n?.t('tutorial.' + id, source, args) ??
+      source.replace(/\{(\w+)\}/g, (_, key) => args[key]);
+  }
+  function courseText(course, field, source) {
+    const text = root.ArcaneI18n?.t('tutorial.' + course.id + '.' + field, source);
+    // Shared instructions and alternate action orders can use a different step ID.
+    return text && text !== source ? text : message(source);
+  }
   const lessons = [
     { id: 'fire-wind', numeral: 'I', title: '师父的第一课', art: '4311003',
       topics: '消耗 · 召唤 · 学习 · 攻防', hero: '穆伶',
@@ -55,23 +65,37 @@
     const canAdvance = selected.includes(main) && !boost;
     const canReview = canAdvance && !source;
     const button = '.tutorial-defense-choice', forward = '.defense-step-actions .step-advance';
-    const choose = (title, text, cardId, choiceLabel) => ({
-      title, text, instruction: '点击「' + choiceLabel + '」。', cardId, choiceLabel, selector: button,
+    // Only resolve text when rendering. Changing language must not restart
+    // the step watcher, scroll the defense list, or change the selected IDs.
+    function displayName(id) {
+      const card = name(id);
+      return typeof card === 'object' ? root.ArcaneI18n?.field(card) ?? card?.name : message(card);
+    }
+    const choose = (title, text, cardId, verb, sourceLabel) => ({
+      title, text, cardId, selector: button,
+      get choiceLabel() { return hintText(verb, sourceLabel, { card: displayName(cardId) }); },
+      get instruction() { return hintText('click', '点击「{action}」。', { action: this.choiceLabel }); },
     });
     let hint;
     if (step === 0) {
-      hint = choose('① 防御 · 选择主防法术', '主防法术只能选择一个。选好后再看是否需要强化。', main, '选择' + name(main));
+      hint = choose('① 防御 · 选择主防法术', '主防法术只能选择一个。选好后再看是否需要强化。', main, 'select', '选择{card}');
     } else if (step === 1 && boost) {
-      hint = choose('② 强化 · 补足防御威力', '主防威力还不够。强化这个法术，让总威力达到攻击法术的威力。', boost, '强化' + name(boost));
+      hint = choose('② 强化 · 补足防御威力', '主防威力还不够。强化这个法术，让总威力达到攻击法术的威力。', boost, 'boost', '强化{card}');
     } else if (step === 1) {
       const next = required.length ? '完成强化' : '跳过强化';
       hint = { title: required.length ? '② 强化 · 威力已足够' : '② 强化：本次跳过',
         text: '防御威力达到攻击威力就能挡下攻击。接下来选择提供元素的卡牌。',
         instruction: '点击「' + next + ' → 透支」。', selector: forward };
     } else if (step === 2 && source) {
-      hint = choose('③ 透支 · ' + overexert.length + ' / ' + sources.length, '透支提供防御法术所需的元素，然后这些卡牌会横置。', source, '透支' + name(source));
+      hint = choose('③ 透支 · {chosen} / {total}', '透支提供防御法术所需的元素，然后这些卡牌会横置。', source, 'overexert', '透支{card}');
     } else {
-      hint = { title: '③ 透支 · 确认防御', text: (sources.length ? sources.map(name).join('、') + '已选中。' : '') + '确认防御时才会透支并支付元素。',
+      hint = { title: '③ 透支 · 确认防御',
+        get text() {
+          const payment = '确认防御时才会透支并支付元素。';
+          if (!sources.length) return message(payment);
+          const list = sources.map(displayName).join(root.ArcaneI18n?.english() ? ', ' : '、');
+          return hintText('selectedPayment', '{list}已选中。' + payment, { list });
+        },
         instruction: '检查总威力与费用，点击「确认防御」。', selector: '[data-defense-action="submit"]' };
     }
     // The first lesson coaches each choice inside one defense window. Once
@@ -79,8 +103,22 @@
     const cue = course.defense_cues?.length
       ? (step === 2 && !source ? hint : course.defense_cues[step])
       : null;
-    const instruction = cue?.instruction || (step === 0 && course.instruction) || hint.instruction;
-    return { ...hint, cue, instruction, canAdvance, canReview, step };
+    return {
+      step, canAdvance, canReview, cardId: hint.cardId, selector: hint.selector,
+      get choiceLabel() { return hint.choiceLabel; },
+      get title() {
+        return source && step === 2
+          ? hintText('progress', hint.title, { chosen: overexert.length, total: sources.length })
+          : message(hint.title);
+      },
+      get text() { return message(hint.text); },
+      get cue() {
+        return cue && { title: message(cue.title), text: message(cue.text), instruction: message(cue.instruction) };
+      },
+      get instruction() {
+        return message(cue?.instruction || (step === 0 && course.instruction) || hint.instruction);
+      },
+    };
   }
   function highlight(course, defense, boostID) {
     document.querySelectorAll('.tutorial-focus').forEach((node) => node.classList.remove('tutorial-focus'));
@@ -148,11 +186,21 @@
       correct() { return this.answer === this.course.question?.correct; },
       promptText() {
         if (this.defense?.cue) return this.defense.cue.text;
-        if (!this.course.question || this.answer === null) return this.course.text;
-        return this.correct ? this.course.question.explanation : this.course.instruction || this.course.text;
+        if (!this.course.question || this.answer === null) return courseText(this.course, 'text', this.course.text);
+        return this.correct ? courseText(this.course, 'explanation', this.course.question.explanation)
+          : message(this.course.instruction || this.course.text);
       },
+      heading() { return courseText(this.course, 'title', this.course.title); },
       lines() { return scenes[this.course.lesson_id] || []; },
-      line() { return this.course.index === 0 ? this.lines[this.page] : null; },
+      line() {
+        if (this.course.index !== 0) return null;
+        const line = this.lines[this.page];
+        if (!line) return null;
+        if (!root.ArcaneI18n?.english()) return line;
+        const [art, name, text, place] = line;
+        const key = this.course.lesson_id + '.scene' + this.page + '.line';
+        return [art, message(name), hintText(key, text), message(place)];
+      },
     },
     methods: {
       portrait() { return root.ArcaneUI.artAttrs({ number: this.line[0], type: '人物' }); },
@@ -174,36 +222,36 @@
       'course.id': { handler: 'syncScene', flush: 'post' },
       connected: { handler: 'syncDialog', flush: 'post' },
     },
-    template: `<section id="tutorial-guide" data-inspect class="tutorial-guide" aria-label="教学指引">
+    template: `<section id="tutorial-guide" data-inspect class="tutorial-guide" :aria-label="$m('教学指引')">
       <dialog v-if="course.reading && line" ref="scene" class="tutorial-scene" aria-labelledby="scene-title" @cancel.prevent>
         <div class="tutorial-dialogue">
           <div class="tutorial-portrait"><img :key="line[0]" v-bind="portrait()" alt="" @error="imageError"></div>
           <div class="tutorial-script">
-            <small>{{ lesson.numeral }}　{{ lesson.title }}　/　{{ line[3] || course.chapter }}</small>
+            <small>{{ lesson.numeral }}　{{ $m(lesson.title) }}　/　{{ line[3] || $m(course.chapter) }}</small>
             <div aria-live="polite"><h2 id="scene-title">{{ line[1] }}</h2><p>{{ line[2] }}</p></div>
-            <p v-if="course.failure || error" role="alert">{{ course.failure || error }}</p>
+            <p v-if="course.failure || error" role="alert">{{ $m(course.failure || error) }}</p>
             <footer>
-              <button class="mini-btn" :disabled="!page" @click="page--">上一句</button>
+              <button class="mini-btn" :disabled="!page" @click="page--">{{ $m('上一句') }}</button>
               <small>{{ page + 1 }} / {{ lines.length }}</small>
-              <button v-if="page+1 < lines.length" class="btn btn-primary" data-story-next @click="page++">下一句 →</button>
-              <button class="btn" :class="{'btn-primary':page+1===lines.length}" data-tutorial-continue :disabled="busy || !!course.failure" @click="$emit('continue')">{{ page+1===lines.length ? '进入战斗' : '跳过剧情' }}</button>
+              <button v-if="page+1 < lines.length" class="btn btn-primary" data-story-next @click="page++">{{ $m('下一句 →') }}</button>
+              <button class="btn" :class="{'btn-primary':page+1===lines.length}" data-tutorial-continue :disabled="busy || !!course.failure" @click="$emit('continue')">{{ $m(page+1===lines.length ? '进入战斗' : '跳过剧情') }}</button>
             </footer>
           </div>
         </div>
       </dialog>
       <div class="tutorial-cue" aria-live="polite">
-        <strong><small v-if="lesson?.practice">{{ course.chapter }}</small>{{ defense?.cue?.title || course.title }}</strong>
+        <strong><small v-if="lesson?.practice">{{ $m(course.chapter) }}</small>{{ defense?.cue?.title || heading }}</strong>
         <div><span>{{ promptText }}</span>
-        <b v-if="!course.waiting && !course.question">{{ defense?.instruction || course.instruction }}</b>
-        <div v-if="course.question" class="tutorial-options" role="group" :aria-label="course.title">
+        <b v-if="!course.waiting && !course.question">{{ defense?.instruction || $m(course.instruction) }}</b>
+        <div v-if="course.question" class="tutorial-options" role="group" :aria-label="heading">
           <button v-for="(option,i) in course.question.options" :key="i" class="mini-btn"
-                  :data-tutorial-option="i" :data-tutorial-answer="i" :aria-pressed="answer===i" :disabled="busy" @click="answer=i">{{ option }}</button>
-          <span v-if="answer!==null">{{ correct ? '✓ 答对了' : '再想想' }}</span>
+                  :data-tutorial-option="i" :data-tutorial-answer="i" :aria-pressed="answer===i" :disabled="busy" @click="answer=i">{{ $m(option) }}</button>
+          <span v-if="answer!==null">{{ $m(correct ? '✓ 答对了' : '再想想') }}</span>
         </div>
-        <span v-if="course.failure || error" role="alert">{{ course.failure || error }}</span></div>
+        <span v-if="course.failure || error" role="alert">{{ $m(course.failure || error) }}</span></div>
         <button v-if="course.reading && !line && course.focus !== 'skill_tab'" class="btn btn-primary" data-tutorial-continue
-                :disabled="busy || !!course.failure || (!!course.question && !correct)" @click="$emit('continue')">继续</button>
-        <button v-else-if="!course.waiting && !course.reading && course.focus !== 'finish'" class="mini-btn" data-tutorial-locate @click="$emit('locate')">定位</button>
+                :disabled="busy || !!course.failure || (!!course.question && !correct)" @click="$emit('continue')">{{ $m('继续') }}</button>
+        <button v-else-if="!course.waiting && !course.reading && course.focus !== 'finish'" class="mini-btn" data-tutorial-locate @click="$emit('locate')">{{ $m('定位') }}</button>
       </div>
     </section>`,
   };

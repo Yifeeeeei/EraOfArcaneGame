@@ -36,7 +36,13 @@
       view.name = replay.meta.players.join(" · ");
       frames.forEach(({state},i) => {
         if (i && frames[i-1].state.turn_number === state.turn_number && state.phase !== "game_over") return;
-        view.checkpoints.push({i,label:state.phase === "game_over" ? "终局" : state.turn_number ? "回合 " + state.turn_number : "起手"});
+        const turn = state.turn_number;
+        const finished = state.phase === "game_over";
+        view.checkpoints.push({i, get label() {
+          if (finished) return ArcaneI18n.t("library.endOfMatch", "终局");
+          return turn ? ArcaneI18n.t("library.turn", "回合 {turn}", {turn}) :
+            ArcaneI18n.t("library.openingHand", "起手");
+        }});
       });
       step(0);
     }

@@ -78,6 +78,18 @@ form {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
+html:lang(en) .fields > label:has(select) {
+  grid-column: 1/-1;
+}
+html:lang(en) .scope {
+  overflow-wrap: anywhere;
+}
+html:lang(en) .card > span {
+  min-width: 135px;
+  max-width: 225px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .wide {
   grid-column: 1/-1;
 }
@@ -283,6 +295,16 @@ details p {
   margin: 8px 0;
 }
 @media (max-width: 850px) {
+  html:lang(en) .tabs {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  html:lang(en) .title {
+    flex-wrap: wrap;
+  }
+  html:lang(en) .title input {
+    flex: 1 1 190px;
+  }
   .workspace {
     grid-template-columns: minmax(0, 1fr);
     gap: 14px;

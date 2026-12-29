@@ -6,6 +6,16 @@
     <title>卡牌测试台</title>
     <link rel="icon" href="/favicon.ico">
     <script src="vendor/vue.global.prod.js"></script>
+    <script src="js/i18n.js"></script>
+    <script src="i18n/common.js"></script>
+    <script src="i18n/account.js"></script>
+    <script src="i18n/rooms.js"></script>
+    <script src="i18n/library.js"></script>
+    <script src="i18n/skills.js"></script>
+    <script src="i18n/items.js"></script>
+    <script src="i18n/companions.js"></script>
+    <script src="i18n/keywords.js"></script>
+    <script src="i18n/engine.js"></script>
     <link rel="stylesheet" href="css/main.css">
     <link rel="stylesheet" href="css/workbench.css">
     <script src="assets/card-art-index.js"></script>
@@ -15,17 +25,17 @@
 </head>
 <body>
     <div id="app" v-cloak>
-        <header class="site-header"><a class="brand" href="/"><span v-html="crest"></span><span><strong>奥术纪元</strong><small>ERA OF ARCANE</small></span></a><nav class="site-nav"><a href="/">大厅</a><a href="/decks.html">卡组与图鉴</a><a href="https://yifeeeeei.github.io/EraOfArcane/world/" target="_blank" rel="noopener">设定集 ↗</a><a class="active" href="/card-test.html">测试台</a><button class="btn icon-btn" data-open-settings aria-label="界面设置">⚙</button></nav></header>
+        <header class="site-header"><a class="brand" href="/"><span v-html="crest"></span><span><strong>{{ $t('common.eraOfArcane', '奥术纪元') }}</strong><small>ERA OF ARCANE</small></span></a><nav class="site-nav"><a href="/">{{ $t('common.lobby', '大厅') }}</a><a href="/decks.html">{{ $t('common.decksCollection', '卡组与图鉴') }}</a><a href="https://yifeeeeei.github.io/EraOfArcane/world/" target="_blank" rel="noopener">{{ $t('common.lore', '设定集 ↗') }}</a><a class="active" href="/card-test.html">{{ $t('common.workbench', '测试台') }}</a><button class="btn icon-btn" data-open-settings :aria-label="$t('common.settings', '界面设置')">⚙</button></nav></header>
 
-        <div v-if="requestError" class="notice-error workbench-error" role="alert">{{ requestError }} <button class="mini-btn" @click="requestError=''">关闭</button></div>
+        <div v-if="requestError" class="notice-error workbench-error" role="alert">{{ $m(requestError) }} <button class="mini-btn" @click="requestError=''">{{ $t('common.close', '关闭') }}</button></div>
         <main class="lab">
             <aside class="panel">
                 <div class="toolbar">
-                    <input class="search" aria-label="搜索卡牌" v-model="query" placeholder="搜索名称 / 编号 / 标签 / 描述">
+                    <input class="search" :aria-label="$t('library.searchCards', '搜索卡牌')" v-model="query" :placeholder="$t('library.nameNumberTagOrText', '搜索名称 / 编号 / 标签 / 描述')">
                     <div class="filters">
                         <button v-for="type in filters" :key="type" class="filter-btn"
                                 :class="{ active: selectedType === type }"
-                                @click="selectedType = type">{{ type }}</button>
+                                @click="selectedType = type">{{ $m(type) }}</button>
                     </div>
                 </div>
                 <div class="card-list" data-testid="card-list">
@@ -34,60 +44,65 @@
                          :class="{ active: selected && selected.number === card.number }"
                          @click="selectCard(card)" @contextmenu.prevent.stop="selectCard(card)"
                          :data-card-number="card.number">
-                        <img @error="imageError" loading="lazy" :src="getCardImage(card)" :alt="card.name">
+                        <img @error="imageError" loading="lazy" :src="getCardImage(card)" :alt="$card(card)">
                         <div>
-                            <div class="row-name">{{ card.name }}</div>
-                            <div class="row-meta">{{ card.number }} · {{ card.type }} · {{ card.category }}</div>
+                            <div class="row-name">{{ $card(card) }}</div>
+                            <div class="row-meta">{{ card.number }} · {{ $m(card.type) }} · {{ $element(card.category) }}</div>
                         </div>
-                        <span class="chip">{{ operationLabel(card) }}</span>
+                        <span class="chip">{{ operationLabel(card)==='装备' ? $t('library.equip', '装备') : $m(operationLabel(card)) }}</span>
                     </div>
                 </div>
             </aside>
 
             <section class="detail">
                 <div class="summary-grid" data-testid="summary">
-                    <div class="summary"><strong>{{ cards.length }}</strong><span>支持卡牌</span></div>
-                    <div class="summary"><strong>{{ typeCount('人物') }}</strong><span>人物</span></div>
-                    <div class="summary"><strong>{{ typeCount('伙伴') }}</strong><span>伙伴</span></div>
-                    <div class="summary"><strong>{{ typeCount('技能') }}</strong><span>技能</span></div>
-                    <div class="summary"><strong>{{ typeCount('道具') }}</strong><span>道具</span></div>
+                    <div class="summary"><strong>{{ cards.length }}</strong><span>{{ $t('library.supportedCards', '支持卡牌') }}</span></div>
+                    <div class="summary"><strong>{{ typeCount('人物') }}</strong><span>{{ $t('library.heroCount', '人物') }}</span></div>
+                    <div class="summary"><strong>{{ typeCount('伙伴') }}</strong><span>{{ $t('library.companionCount', '伙伴') }}</span></div>
+                    <div class="summary"><strong>{{ typeCount('技能') }}</strong><span>{{ $t('library.skillCount', '技能') }}</span></div>
+                    <div class="summary"><strong>{{ typeCount('道具') }}</strong><span>{{ $t('library.itemCount', '道具') }}</span></div>
                 </div>
 
                 <div v-if="selected" class="selected-card" data-testid="selected-card">
-                    <img @error="imageError" :src="getCardImage(selected)" :alt="selected.name">
+                    <img @error="imageError" :src="getCardImage(selected)" :alt="$card(selected)">
                     <div>
-                        <h2>{{ selected.name }}</h2>
-                        <div class="meta-line">{{ selected.number }} · {{ selected.version_name }} · {{ selected.type }} · {{ selected.category }}</div>
-                        <div class="meta-line">{{ selected.type === '技能' ? '学习费用' : '入场费用' }}：{{ costLabel(selected.elements_cost) }}　负载：{{ costLabel(selected.elements_gain) }}</div>
-                        <div class="meta-line" v-if="selected.type === '技能'">施放费用：{{ costLabel(selected.elements_expense) }}　威力：{{ valueLabel(selected.power) }}　伤害：{{ valueLabel(selected.attack) }}</div>
-                        <div class="meta-line" v-else>攻击：{{ valueLabel(selected.attack) }}　生命：{{ valueLabel(selected.life) }}</div>
-                        <div class="desc">{{ selected.description || '无描述。' }}</div>
+                        <h2>{{ $card(selected) }}</h2>
+                        <div class="meta-line">{{ selected.number }} · {{ $m(selected.version_name) }} · {{ $m(selected.type) }} · {{ $element(selected.category) }}</div>
+                        <div class="meta-line">{{ $m('{label}：{cost}　负载：{yield}', {
+                            label: $m(selected.type === '技能' ? '学习费用' : '入场费用'),
+                            cost: costLabel(selected.elements_cost), yield: costLabel(selected.elements_gain)
+                        }) }}</div>
+                        <div class="meta-line" v-if="selected.type === '技能'">{{ $m('施放费用：{cost}　威力：{power}　伤害：{damage}', {
+                            cost: costLabel(selected.elements_expense), power: valueLabel(selected.power), damage: valueLabel(selected.attack)
+                        }) }}</div>
+                        <div class="meta-line" v-else>{{ $m('攻击：{attack}　生命：{life}', {attack:valueLabel(selected.attack), life:valueLabel(selected.life)}) }}</div>
+                        <div class="desc">{{ description(selected) || $t('library.noDescription', '无描述。') }}</div>
 
-                        <h3>玩家操作路径</h3>
+                        <h3>{{ $t('library.howToPlay', '玩家操作路径') }}</h3>
                         <div class="steps">
                             <div v-for="(step, i) in operationSteps(selected)" :key="step" class="step">
                                 <span class="step-num">{{ i + 1 }}</span>
-                                <span>{{ step }}</span>
+                                <span>{{ $m(step) }}</span>
                             </div>
                         </div>
 
-                        <h3>真实对局测试入口</h3>
+                        <h3>{{ $t('library.inMatchTesting', '真实对局测试入口') }}</h3>
                         <textarea class="deck-code" readonly :value="deckCodeForSelected"></textarea>
                         <div class="action-box">
-                            <button class="btn btn-primary" :disabled="busy || String(selected.tag||'').split('-').includes('衍生')" @click="createRoomForSelected">用这张卡创建测试房间</button>
-                            <button class="btn btn-success" :disabled="busy" @click="createDebugRoomForSelected">创建后台测试房间</button>
-                            <button class="btn btn-info" @click="copyDeck">复制测试卡组</button>
+                            <button class="btn btn-primary" :disabled="busy || String(selected.tag||'').split('-').includes('衍生')" @click="createRoomForSelected">{{ $t('library.createTestRoomWithThisCard', '用这张卡创建测试房间') }}</button>
+                            <button class="btn btn-success" :disabled="busy" @click="createDebugRoomForSelected">{{ $t('library.createDebugRoom', '创建后台测试房间') }}</button>
+                            <button class="btn btn-info" @click="copyDeck">{{ $t('library.copyTestDeck', '复制测试卡组') }}</button>
                         </div>
                     </div>
                 </div>
-                <div v-else>正在加载卡牌…</div>
+                <div v-else>{{ $t('library.loadingCards', '正在加载卡牌…') }}</div>
             </section>
 
             <aside class="panel right">
                 <div class="test-panel">
-                    <h3>前端可操作性自检</h3>
-                    <button class="btn btn-success" data-testid="run-ui-self-test" @click="runSelfTest">运行 {{ cards.length }} 张卡 UI 自检</button>
-                    <div class="test-result" data-testid="ui-self-test-result" :class="{ pass: selfTest.ok, fail: selfTest.ok === false }">{{ selfTest.message }}</div>
+                    <h3>{{ $t('library.uiSelfTest', '前端可操作性自检') }}</h3>
+                    <button class="btn btn-success" data-testid="run-ui-self-test" @click="runSelfTest">{{ $m('运行 {count} 张卡 UI 自检', {count:cards.length}) }}</button>
+                    <div class="test-result" data-testid="ui-self-test-result" :class="{ pass: selfTest.ok, fail: selfTest.ok === false }">{{ $m(selfTest.message) }}</div>
                 </div>
             </aside>
         </main>
@@ -98,12 +113,19 @@
 
     createApp({
         setup() {
+            const {message, field, tag, element, english} = ArcaneI18n;
             const cards = ref([]);
             const query = ref('');
             const selectedType = ref('全部');
             const selected = ref(null);
             const selfTest = ref({ ok: null, message: '尚未运行。' });
-            const requestError = ref('');
+            const error = ref('');
+            const loadFailed = ref(false);
+            const requestError = computed({
+                get: () => error.value && loadFailed.value
+                    ? message('卡牌加载失败：{reason}', {reason:message(error.value)}) : error.value,
+                set: v => { error.value = v; loadFailed.value = false; }
+            });
             const busy = ref(false);
             const filters = ['全部', '人物', '伙伴', '技能', '道具'];
             const baseHero = '4311003';
@@ -113,7 +135,10 @@
                 return cards.value.filter(card => {
                     if (selectedType.value !== '全部' && card.type !== selectedType.value) return false;
                     if (!q) return true;
-                    return [card.number, card.name, card.type, card.category, card.tag, card.description]
+                    return ArcaneI18n.search(card, q) || [
+                        card.type, card.category, card.tag, card.description,
+                        message(card.type), element(card.category), tag(card.tag), field(card, 'description', 'en')
+                    ]
                         .some(v => String(v || '').toLowerCase().includes(q));
                 });
             });
@@ -139,7 +164,15 @@
 
             function costLabel(cost) {
                 const entries = Object.entries(cost || {}).filter(([, v]) => Number(v) > 0);
-                return entries.length ? entries.map(([k, v]) => `${k}${v}`).join(' ') : '免费';
+                if (!entries.length) return message('免费');
+                return entries.map(([k, v]) => english() ? v + ' ' + element(k) : k + v).join(' ');
+            }
+
+            function description(card) {
+                const text = field(card, 'description');
+                if (!english() || text === card.description) return text;
+                return text.replace(/\\([火水气地光暗无血攻威持])/g, (_, key, index) =>
+                    (index && /\S/.test(text[index - 1]) ? ' ' : '') + (key === '持' ? 'Duration' : element(key)));
             }
 
             function operationLabel(card) {
@@ -258,7 +291,7 @@
 
             async function copyDeck() {
                 try { await navigator.clipboard.writeText(deckCodeForSelected.value); ArcaneUI.toast('测试卡组已复制'); }
-                catch { ArcaneUI.download('测试卡组.txt',deckCodeForSelected.value); }
+                catch { ArcaneUI.download(message('测试卡组.txt'),deckCodeForSelected.value); }
             }
 
             async function createRoomForSelected() {
@@ -285,29 +318,36 @@
             }
 
             function runSelfTest() {
+                // Re-evaluate only the display strings if the language changes after the test.
                 const problems = [];
+                const fail = (card, text) => problems.push(() => message(text, {number:card.number, name:field(card)}));
                 // The independent art index ships with both supported packs.
                 // Check actual identities as a count alone misses renumbered cards.
                 const ids = new Set(cards.value.map(c => c.number));
                 for (const number of Object.keys(window.ArcaneArtworkIndex)) {
-                    if (!ids.has(number)) problems.push(`卡库缺少原画对应卡牌 ${number}`);
+                    if (!ids.has(number)) problems.push(() => message('卡库缺少原画对应卡牌 {number}', {number}));
                 }
-                if (ids.size !== cards.value.length) problems.push('卡库中有重复卡号');
+                if (ids.size !== cards.value.length) problems.push(() => message('卡库中有重复卡号'));
                 for (const type of ['人物', '伙伴', '技能', '道具']) {
-                    if (!typeCount(type)) problems.push(`卡库中缺少${type}牌`);
+                    if (!typeCount(type)) problems.push(() => message('卡库中缺少{type}牌', {type:message(type)}));
                 }
                 for (const card of cards.value) {
-                    if (!['基础包', '王权纷争'].includes(card.version_name)) problems.push(`${card.number} ${card.name} 不在支持卡包`);
-                    if (!window.ArcaneArtworkIndex[card.number]) problems.push(`${card.number} ${card.name} 缺少原画`);
-                    if (!card.output_path) problems.push(`${card.number} ${card.name} 缺少图片路径`);
-                    if (!operationLabel(card)) problems.push(`${card.number} ${card.name} 缺少操作标签`);
-                    if (!operationSteps(card).length) problems.push(`${card.number} ${card.name} 缺少操作步骤`);
+                    if (!['基础包', '王权纷争'].includes(card.version_name)) fail(card, '{number} {name} 不在支持卡包');
+                    if (!window.ArcaneArtworkIndex[card.number]) fail(card, '{number} {name} 缺少原画');
+                    if (!card.output_path) fail(card, '{number} {name} 缺少图片路径');
+                    if (!operationLabel(card)) fail(card, '{number} {name} 缺少操作标签');
+                    if (!operationSteps(card).length) fail(card, '{number} {name} 缺少操作步骤');
                     const deck = buildDeckCode(card);
-                    if (!String(card.tag || '').split('-').includes('衍生') && !deck.includes(card.number)) problems.push(`${card.number} ${card.name} 生成测试卡组未包含本卡`);
+                    if (!String(card.tag || '').split('-').includes('衍生') && !deck.includes(card.number)) fail(card, '{number} {name} 生成测试卡组未包含本卡');
                 }
                 selfTest.value = problems.length
-                    ? { ok: false, message: `失败：${problems.length} 个问题\n` + problems.slice(0, 20).join('\n') }
-                    : { ok: true, message: `${cards.value.length} 张卡牌的元数据与操作入口均已通过检查。进房前由服务器校验卡组，衍生牌可通过测试工具添加。` };
+                    ? { ok: false, get message() {
+                        return message('失败：{count} 个问题', {count:problems.length}) + '\n' +
+                            problems.slice(0, 20).map(problem => problem()).join('\n');
+                    }}
+                    : { ok: true, get message() {
+                        return message('{count} 张卡牌的元数据与操作入口均已通过检查。进房前由服务器校验卡组，衍生牌可通过测试工具添加。', {count:cards.value.length});
+                    }};
             }
 
             onMounted(async () => {
@@ -315,18 +355,18 @@
                     const data = await ArcaneUI.request('/api/cards');
                     cards.value = Object.values(data).sort((a, b) => a.number.localeCompare(b.number));
                     selected.value = cards.value[0] || null;
-                } catch(e) { requestError.value = '卡牌加载失败：' + e.message; }
+                } catch(e) { error.value = e.message; loadFailed.value = true; }
             });
 
             return {
                 crest: ArcaneUI.crest, imageError: ArcaneUI.imageError,
                 requestError, busy,
                 cards, query, selectedType, selected, selfTest, filters, filteredCards,
-                deckCodeForSelected, getCardImage, selectCard, typeCount, valueLabel, costLabel,
+                deckCodeForSelected, getCardImage, selectCard, typeCount, valueLabel, costLabel, description,
                 operationLabel, operationSteps, runSelfTest, copyDeck, createRoomForSelected, createDebugRoomForSelected
             };
         }
-    }).mount('#app');
+    }).use(ArcaneI18n).mount('#app');
     </script>
 </body>
 </html>

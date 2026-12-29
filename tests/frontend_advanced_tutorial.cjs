@@ -1,5 +1,6 @@
 /* Exercise the three fire chapters and the independent Dawn duel through visible
  * controls. Pass --dawn-only to enter the deck lesson with no earlier progress.
+ * Pass --english for English text, mid-scene and mid-quiz language changes.
  * Use the same ARCANE_URL / ARCANE_CHROME as frontend_tutorial.cjs. */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -9,14 +10,39 @@ const { chromium } = require('playwright');
 const base = process.env.ARCANE_URL || 'http://localhost:9090';
 const mobile = process.env.ARCANE_TUTORIAL_MOBILE === '1';
 const dawnOnly = process.argv.includes('--dawn-only');
-const out = path.resolve('agent-data/frontend-tutorial');
+const english = process.argv.includes('--english');
+const out = path.resolve('agent-data/frontend-tutorial' + (english ? '-en' : ''));
 fs.mkdirSync(out, { recursive: true });
 
 (async () => {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.ARCANE_CHROME || undefined });
   const context = await browser.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width: 1920, height: 1080 },
     isMobile: mobile, hasTouch: mobile, ignoreHTTPSErrors: true });
+  if (english) {
+    await context.route(/^https:\/\/(?!localhost|127\.0\.0\.1)/, route => route.abort());
+    await context.addInitScript(() => localStorage.setItem('eraofarcane.preferences.v1', '{"language":"en"}'));
+  }
   const page = await context.newPage();
+  const sent = [];
+  page.on('websocket', socket => socket.on('framesent', frame => sent.push(frame.payload)));
+  const translated = source => english ? page.evaluate(text => ArcaneI18n.message(text), source) : source;
+  async function checkEnglish(selector) {
+    const view = page.locator(selector);
+    const text = await view.innerText();
+    assert(!/[\u3400-\u9fff]/.test(text), 'untranslated tutorial text: ' + text);
+    assert(await view.evaluate(el => el.scrollWidth <= el.clientWidth + 2), 'tutorial overflow: ' + text);
+  }
+  async function switchBack(selector) {
+    const progress = (await state()).tutorial;
+    const before = await page.locator(selector).innerText();
+    const old = sent.length;
+    await page.evaluate(() => ArcaneI18n.setLanguage('zh-CN'));
+    assert.match(await page.locator(selector).innerText(), /[\u3400-\u9fff]/);
+    await page.evaluate(() => ArcaneI18n.setLanguage('en'));
+    assert.equal(await page.locator(selector).innerText(), before);
+    assert.deepEqual((await state()).tutorial, progress, 'locale switch changed lesson state');
+    assert.equal(sent.length, old, 'locale switch sent a match action');
+  }
   page.setDefaultTimeout(12000);
   const errors = [];
   page.on('pageerror', err => errors.push(err.message));
@@ -47,7 +73,7 @@ fs.mkdirSync(out, { recursive: true });
     if (await page.locator('[data-placing-equipment]').count()) await page.locator('[data-placing-equipment]').click();
     const prompt = page.locator('.sorcery-confirm');
     if (await prompt.count()) {
-      assert.equal(await prompt.innerText(), '释放');
+      assert.equal(await prompt.innerText(), english ? 'Cast' : '释放');
       await page.locator('.slot:has(.sorcery-confirm)').click();
     }
   }
@@ -56,7 +82,7 @@ fs.mkdirSync(out, { recursive: true });
     // pause at the review panel (including the hero's once-per-game ability).
     await page.waitForFunction(i => window.__arcaneDebug.gameState.value.tutorial.index !== i ||
       document.querySelector('.action-review .workspace-footer .btn-success:not(:disabled)'), index);
-    const submit = page.getByRole('button', {name: '确认行动', exact: true});
+    const submit = page.getByRole('button', {name: english ? 'Confirm Action' : '确认行动', exact: true});
     if (await submit.isVisible()) await submit.click();
   }
   async function defend(d, cues) {
@@ -65,7 +91,7 @@ fs.mkdirSync(out, { recursive: true });
     async function checkCue(step) {
       if (!cues) return;
       const guide = await page.locator(mobile ? '.tutorial-defense-coach .tutorial-mobile-cue' : '.tutorial-cue').innerText();
-      assert(guide.includes(cues[step].text) && guide.includes(cues[step].instruction), 'wrong defense cue at stage ' + step);
+      assert(guide.includes(await translated(cues[step].text)) && guide.includes(await translated(cues[step].instruction)), 'wrong defense cue at stage ' + step);
     }
     assert.equal(d.skill_ids.length, 1);
     await checkCue(0);
@@ -90,7 +116,7 @@ fs.mkdirSync(out, { recursive: true });
         if (c.focus !== 'scene') {
           assert.equal(await page.locator('.tutorial-scene').count(), 0);
           const proceed = page.locator('[data-tutorial-continue]');
-          if (c.text) assert((await page.locator('.tutorial-cue').innerText()).includes(c.text), 'missing text for ' + c.title);
+          if (c.text) assert((await page.locator('.tutorial-cue').innerText()).includes(await translated(c.text)), 'missing text for ' + c.title);
           if (c.focus === 'skill_tab') {
             assert.equal(await proceed.count(), 0);
             const tab = page.locator(mobile ? 'a[data-tutorial-skills]' : '#match-dock [data-tutorial-skills]');
@@ -101,12 +127,16 @@ fs.mkdirSync(out, { recursive: true });
             assert(await proceed.isDisabled());
             const { correct, options } = c.question;
             const cue = page.locator('.tutorial-cue');
-            assert(c.instruction && !(await cue.innerText()).includes(c.instruction), 'keep the hint hidden until an attempt');
+            assert(c.instruction && !(await cue.innerText()).includes(await translated(c.instruction)), 'keep the hint hidden until an attempt');
             await page.locator(`[data-tutorial-option="${(correct + 1) % options.length}"]`).click();
+            if (english) {
+              await switchBack('.tutorial-cue');
+              await checkEnglish('.tutorial-cue');
+            }
             assert(await proceed.isDisabled(), 'a missed answer should allow another attempt');
-            assert((await cue.innerText()).includes(c.instruction), 'a missed answer should explain what to reconsider');
+            assert((await cue.innerText()).includes(await translated(c.instruction)), 'a missed answer should explain what to reconsider');
             await page.locator(`[data-tutorial-option="${correct}"]`).click();
-            assert((await page.locator('.tutorial-cue').innerText()).includes(c.question.explanation));
+            assert((await page.locator('.tutorial-cue').innerText()).includes(await translated(c.question.explanation)));
             await shot('dawn-quiz-' + c.index);
           }
           return proceed.click();
@@ -119,11 +149,11 @@ fs.mkdirSync(out, { recursive: true });
         assert(portrait.width <= 440 && portrait.height <= 600, 'portrait overflow');
         const next = page.locator('[data-story-next]');
         await next.click();
-        await page.getByRole('button', {name:'上一句'}).click();
+        await page.getByRole('button', {name:english ? 'Previous' : '上一句'}).click();
         if (!mobile || c.lesson_id !== 'fire-union') {
           while (await next.isVisible()) await next.click();
         } else {
-          assert.equal(await page.locator('[data-tutorial-continue]').innerText(), '跳过剧情');
+          assert.equal(await page.locator('[data-tutorial-continue]').innerText(), english ? 'Skip Story' : '跳过剧情');
         }
         if (c.lesson_id === 'fire-union') {
           assert.equal((await state()).opponent.hero.number, 'tutorial-six');
@@ -156,9 +186,9 @@ fs.mkdirSync(out, { recursive: true });
         break;
       case 'learn_skill': {
         const skill = page.locator('.sp-card' + byID(d.instance_id));
-        if (!await skill.isVisible()) await page.locator('#match-dock button').filter({hasText:'技能池'}).click();
+        if (!await skill.isVisible()) await page.locator('#match-dock button').filter({hasText:english ? 'Skill Pool' : '技能池'}).click();
         await skill.click();
-        assert.equal(await skill.locator('.card-confirm').innerText(), '学习');
+        assert.equal(await skill.locator('.card-confirm').innerText(), english ? 'Learn' : '学习');
         await skill.click();
         break;
       }
@@ -195,7 +225,7 @@ fs.mkdirSync(out, { recursive: true });
     const c = s.tutorial, { action, data } = c.allowed;
     const guide = page.locator('#tutorial-guide .tutorial-cue');
     assert(await guide.isVisible(), 'missing guide for ' + c.title);
-    if (c.text) assert((await guide.innerText()).includes(c.text), 'missing hint for ' + c.title);
+    if (c.text) assert((await guide.innerText()).includes(await translated(c.text)), 'missing hint for ' + c.title);
     const skill = id => s.you.skills.find(card => card?.instance_id === id);
     const dawn = s.you.skills.find(card => card?.number === '3511010');
     if (action === 'mulligan') {
@@ -265,12 +295,13 @@ fs.mkdirSync(out, { recursive: true });
     await scene.locator('[data-story-next]').click();
     const second = await line.innerText();
     assert.notEqual(first, second);
+    if (english) await switchBack('.tutorial-scene[open]');
     // A normal close suppresses automatic retries. The native story dialog
     // must yield to both controls, then reopen at the original line.
     await page.evaluate(() => window.__lessonSocket.close(1000));
     const overlay = page.locator('.connection-overlay');
-    await overlay.getByRole('button', {name:'退出教程'}).click();
-    await page.getByRole('button', {name:'继续练习'}).click();
+    await overlay.getByRole('button', {name:english ? 'Leave Tutorial' : '退出教程'}).click();
+    await page.getByRole('button', {name:english ? 'Keep Practicing' : '继续练习'}).click();
     await Promise.all([page.waitForEvent('websocket'), overlay.locator('[data-reconnect]').click()]);
     await overlay.waitFor({state:'hidden'});
     assert.equal(await line.innerText(), second);
@@ -287,7 +318,7 @@ fs.mkdirSync(out, { recursive: true });
     };
     page.on('request', record);
     try {
-      await page.getByRole('button', {name:'退出教程'}).click();
+      await page.getByRole('button', {name:english ? 'Leave Tutorial' : '退出教程'}).click();
       const staleLeave = await page.locator('[data-leave]').elementHandle();
       // Duplicate this tab's private entry once, without sharing it in the URL.
       await replacement.addInitScript(({url, fields, state}) => {
@@ -298,16 +329,16 @@ fs.mkdirSync(out, { recursive: true });
       await replacement.goto(page.url());
       await waitLesson('fire-wind', 1, replacement);
       const overlay = page.locator('.connection-overlay');
-      await overlay.getByText('此席位已在其他页面连接').waitFor();
+      await overlay.getByText(english ? 'This seat is connected in another tab.' : '此席位已在其他页面连接').waitFor();
       await page.locator('[data-leave]').waitFor({state:'detached'});
       // Even an event queued on the old, detached button must be harmless.
       await staleLeave.evaluate(button => button.click());
-      await overlay.getByRole('link', {name:'返回大厅'}).click();
+      await overlay.getByRole('link', {name:english ? 'Back to Lobby' : '返回大厅'}).click();
       await page.locator('[data-mode=tutorial]').waitFor();
       await replacement.locator('[data-tutorial-continue]').click();
       await waitLesson('fire-wind', 2, replacement);
       assert.deepEqual(leaves, [], 'displaced tab tried to end the active lesson');
-      await replacement.getByRole('button', {name:'退出教程'}).click();
+      await replacement.getByRole('button', {name:english ? 'Leave Tutorial' : '退出教程'}).click();
       await replacement.locator('[data-leave]').click();
       await replacement.locator('[data-mode=tutorial]').waitFor();
     } finally {
@@ -327,14 +358,14 @@ fs.mkdirSync(out, { recursive: true });
     await waitLesson(id, 1);
     const entry = page.url();
     assert.equal(await page.evaluate(() => ArcaneMatchSessions.list().length), 0);
-    await page.getByRole('button', {name:'退出教程'}).click();
-    await page.getByRole('button', {name:'继续练习'}).click();
+    await page.getByRole('button', {name:english ? 'Leave Tutorial' : '退出教程'}).click();
+    await page.getByRole('button', {name:english ? 'Keep Practicing' : '继续练习'}).click();
     await page.reload();
     await waitLesson(id, 1);
     // The brand link must follow the same rules as the tutorial's exit button.
     await page.locator('a.brand').click();
     const left = waitForLeave();
-    await page.getByRole('button', {name:'离开教程'}).click();
+    await page.getByRole('dialog').getByRole('button', {name:english ? 'Leave Tutorial' : '离开教程'}).click();
     assert((await left).ok());
     await page.locator('[data-mode=tutorial]').waitFor();
     assert.equal(await page.locator('.hall-resume').count(), 0);
@@ -348,7 +379,7 @@ fs.mkdirSync(out, { recursive: true });
     await page.locator('[data-tutorial-continue]').click();
     await waitLesson(id, 1);
     const restarting = waitForLeave();
-    await page.getByRole('button', {name:'从头开始'}).click();
+    await page.getByRole('button', {name:english ? 'Restart' : '从头开始'}).click();
     assert((await restarting).ok());
     await waitLesson(id, 0);
     await checkSeatTakeover();
@@ -367,6 +398,7 @@ fs.mkdirSync(out, { recursive: true });
         assert.equal(s.opponent.hero.current_life, 0);
         assert(restored);
         await page.locator('.tutorial-complete').waitFor();
+        if (english) await checkEnglish('.tutorial-complete');
         assert.equal(await page.locator('[data-replay-offer], [data-save-replay]').count(), 0);
         if (id === 'fire-wind') assert(seen.has('summon') && seen.has('learn_skill'));
         if (id === 'fire-union') assert(seen.has('boost'));
@@ -404,6 +436,10 @@ fs.mkdirSync(out, { recursive: true });
             await page.locator('.card-detail-modal .close-btn').click();
           }
         }
+        if (english) {
+          await checkEnglish(c.focus === 'scene' ? '.tutorial-scene[open]' : '.tutorial-cue');
+          if (c.allowed.action === 'defend') await checkEnglish('.tutorial-defense-coach');
+        }
         await act(c);
       }
       await page.waitForFunction(i => window.__arcaneDebug.gameState.value.tutorial.index > i, c.index);
@@ -419,6 +455,7 @@ fs.mkdirSync(out, { recursive: true });
     await page.locator('[data-mode=tutorial]').click();
     if (!dawnOnly) {
       await page.locator('[data-tutorial-lesson="fire-wind"]').click();
+      if (english) await checkEnglish('[data-tutorial-menu]');
       await shot('catalog');
       await page.evaluate(() => sessionStorage.setItem('testFirstLessonSocket', '1'));
       await page.addInitScript(() => {
@@ -434,7 +471,7 @@ fs.mkdirSync(out, { recursive: true });
         await play(id);
         if (id !== 'fire-night') await page.locator('[data-tutorial-next]').click();
       }
-      await page.getByRole('link', {name:'课程目录'}).click();
+      await page.getByRole('link', {name:english ? 'Lessons' : '课程目录'}).click();
       await page.locator('[data-tutorial-menu]').waitFor();
       assert.equal(await page.locator('.lesson-mark').count(), 3);
       assert.equal(await page.locator('[data-tutorial-lesson][aria-pressed=true]').getAttribute('data-tutorial-lesson'), 'fire-wind');
@@ -442,11 +479,12 @@ fs.mkdirSync(out, { recursive: true });
     const dawn = page.locator('[data-tutorial-lesson="dawn-duel"]');
     await dawn.click();
     assert.equal(await dawn.locator('.lesson-mark').count(), 0);
+    if (english) await checkEnglish('[data-tutorial-menu]');
     await shot('dawn-catalog', '.lesson-scene img');
     await page.locator('[data-tutorial-start]').click();
     await play('dawn-duel');
     assert.equal(await page.locator('[data-tutorial-next]').count(), 0);
-    await page.getByRole('link', {name:'课程目录'}).click();
+    await page.getByRole('link', {name:english ? 'Lessons' : '课程目录'}).click();
     await dawn.locator('.lesson-mark').waitFor();
     assert.equal(await page.locator('.lesson-mark').count(), dawnOnly ? 1 : 4);
     assert.deepEqual(errors, []);

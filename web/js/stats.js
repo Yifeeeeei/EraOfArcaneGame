@@ -34,7 +34,14 @@
     mixed: "含 AI 对局 · 双方",
     all: "全部席位",
   };
-  const cardLabel = (c) => c.name + " · " + c.number;
+  const { field, message, search: matchesSearch } = ArcaneI18n;
+  const cardLabel = (c, lang) => field(c, "name", lang) + " · " + c.number;
+  const fold = text => text.trim().toLowerCase().replace(/[’‘]/g, "'");
+  function matchesCard(card, text) {
+    const query = fold(text);
+    return card.number === query || ["zh-CN", "en"].some(lang =>
+      fold(field(card, "name", lang)) === query || fold(cardLabel(card, lang)) === query);
+  }
   Vue.createApp({
     setup() {
       const form = ref(empty()),
@@ -43,7 +50,7 @@
         busy = ref(false),
         error = ref(""),
         login = ref(false);
-      const applied = ref(""),
+      const scope = ref(null),
         group = ref(""),
         sort = ref("games"),
         desc = ref(true),
@@ -90,7 +97,7 @@
             const c = cards.value[r.key];
             return (
               (type.value === "全部" || c?.type === type.value) &&
-              (!search.value || r.key.includes(search.value) || c?.name.includes(search.value))
+              (!search.value || r.key.includes(search.value) || (c && matchesSearch(c, search.value)))
             );
           })
           .sort((a, b) => {
@@ -106,9 +113,29 @@
         return n == null ? "—" : ["games", "seats", "first", "mean"].includes(k) ? n : n + "%";
       }
       function label(k, dimension = group.value) {
-        if (dimension === "copies") return k + " 张";
-        return { first: "先手方", second: "后手方", legacy: "历史未知" }[k] || k;
+        if (dimension === "copies") return message("{copies} 张", {copies:k});
+        const name = { first: "先手方", second: "后手方", legacy: "历史未知" }[k];
+        return name ? message(name) : k;
       }
+      const through = computed(() => {
+        const date = report.value?.through;
+        if (!ArcaneI18n.english() || !date || isNaN(Date.parse(date))) return date;
+        return new Date(date).toLocaleDateString("en", {dateStyle:"medium", timeZone:"UTC"});
+      });
+      // Keep results tied to the last submitted query even while filters are being edited.
+      const applied = computed(() => {
+        if (!scope.value) return "";
+        const {opts, rules, profile} = scope.value;
+        const summary = [opts.mode, message(sides[opts.side]),
+          +opts.days ? message("近 {days} 天", {days:opts.days}) : message("全部时间")];
+        if (opts.version) summary.push(label(opts.version, "version"));
+        if (opts.order) summary.push(label(opts.order, "initiative"));
+        if (opts.source) summary.push(message(opts.source === "external" ? "外部 Agent（自报）" : "服务器 AI"));
+        if (opts.profile) summary.push(opts.source === "external" ? opts.profile.toLowerCase() :
+          ArcaneI18n.bot({id:opts.profile, name:profile}));
+        for (const {kind, card} of rules) summary.push(message(kinds[kind]) + " " + field(card));
+        return summary.join(ArcaneI18n.english() ? " · " : "　·　");
+      });
       function sortBy(k) {
         desc.value = sort.value === k ? !desc.value : true;
         sort.value = k;
@@ -122,30 +149,24 @@
           if (!catalog.value.length) cards.value = await ArcaneUI.request("/api/cards");
           const { clauses, ...opts } = form.value;
           const q = new URLSearchParams(opts);
-          const summary = [opts.mode, sides[opts.side], +opts.days ? "近 " + opts.days + " 天" : "全部时间"];
-          if (opts.version) summary.push(label(opts.version, "version"));
-          if (opts.order) summary.push(label(opts.order, "initiative"));
-          if (opts.source) summary.push(opts.source === "external" ? "外部 Agent（自报）" : "服务器 AI");
-          if (opts.profile)
-            summary.push(
-              opts.source === "external" ? opts.profile.toLowerCase() : report.value.profiles[opts.profile],
-            );
+          const rules = [];
+          const profile = report.value?.profiles?.[opts.profile];
           if (opts.group === "copies" && clauses[0]?.kind !== "own")
             throw Error("请将第一条条件设为己方携带。");
           for (const c of clauses) {
-            const matches = catalog.value.filter((x) => [cardLabel(x), x.number, x.name].includes(c.text));
+            const matches = catalog.value.filter((x) => matchesCard(x, c.text));
             if (matches.length !== 1) throw Error("请从列表选择具体卡牌，或输入完整编号。");
             const rule = c.kind + ":" + matches[0].number;
             if (q.getAll("card").includes(rule)) throw Error("请移除重复条件。");
             q.append("card", rule);
-            summary.push(kinds[c.kind] + " " + matches[0].name);
+            rules.push({kind:c.kind, card:matches[0]});
           }
           const res = await fetch("/api/stats?" + q, { cache: "no-store" });
           login.value = res.status === 401;
           if (res.status === 404) throw Error("此服务器暂未开放环境统计。");
           const data = await res.json();
           if (!res.ok) throw Error(data.error || "查询失败");
-          applied.value = summary.join("　·　");
+          scope.value = {opts, rules, profile};
           report.value = data;
           group.value = opts.group;
           sort.value = opts.group === "month" ? "key" : "games";
@@ -166,17 +187,21 @@
       function focus(id) {
         const card = cards.value[id];
         if (!card || busy.value) return;
-        const text = cardLabel(card);
         const kind = group.value === "opponent" ? "enemy" : "own";
         const remaining = form.value.clauses.filter(
-          (c) => !(c.kind === kind && [text, id, card.name].includes(c.text)),
+          (c) => !(c.kind === kind && matchesCard(card, c.text)),
         );
         if (remaining.length >= 3) {
           error.value = "已有三条条件，请先移除一条。";
           return;
         }
-        form.value.clauses =
-          kind === "enemy" ? [...remaining, { kind, text }] : [{ kind, text }, ...remaining];
+        // A ranking click supplies a localized label until the player edits it.
+        const clause = {
+          kind, input:null,
+          get text() { return this.input ?? cardLabel(card); },
+          set text(value) { this.input = value; },
+        };
+        form.value.clauses = kind === "enemy" ? [...remaining, clause] : [clause, ...remaining];
         form.value.group = "";
         apply();
       }
@@ -193,6 +218,7 @@
         busy,
         error,
         login,
+        through,
         applied,
         group,
         sort,
@@ -211,5 +237,5 @@
         focus,
       };
     },
-  }).mount("#app");
+  }).use(ArcaneI18n).mount("#app");
 })();

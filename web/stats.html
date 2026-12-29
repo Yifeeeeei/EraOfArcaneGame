@@ -8,6 +8,15 @@
     <link rel="stylesheet" href="css/main.css" />
     <link rel="stylesheet" href="css/stats.css" />
     <script src="vendor/vue.global.prod.js"></script>
+    <script src="js/i18n.js"></script>
+    <script src="i18n/common.js"></script>
+    <script src="i18n/account.js"></script>
+    <script src="i18n/library.js"></script>
+    <script src="i18n/skills.js"></script>
+    <script src="i18n/items.js"></script>
+    <script src="i18n/companions.js"></script>
+    <script src="i18n/keywords.js"></script>
+    <script src="i18n/presets.js"></script>
     <script src="assets/card-art-index.js"></script>
     <script src="assets/art-release.js"></script>
     <script src="js/arcane-ui.js"></script>
@@ -17,94 +26,94 @@
       <header class="site-header">
         <a class="brand" href="/"
           ><span v-html="ui.crest"></span
-          ><span><strong>奥术纪元</strong><small>ERA OF ARCANE</small></span></a
+          ><span><strong>{{ $t('common.eraOfArcane', '奥术纪元') }}</strong><small>ERA OF ARCANE</small></span></a
         >
         <nav class="site-nav">
-          <a href="/">大厅</a><a href="/decks.html">卡组与图鉴</a><a href="/replays.html">战斗记录</a
-          ><a class="active" href="/stats.html">环境统计</a>
+          <a href="/">{{ $t('common.lobby', '大厅') }}</a><a href="/decks.html">{{ $t('common.decksCollection', '卡组与图鉴') }}</a><a href="/replays.html">{{ $t('common.matchHistory', '战斗记录') }}</a
+          ><a class="active" href="/stats.html">{{ $t('library.metaStats', '环境统计') }}</a>
         </nav>
       </header>
       <main>
         <div class="heading">
           <div>
             <small>METAGAME</small>
-            <h1>环境统计</h1>
+            <h1>{{ $t('library.metaStats', '环境统计') }}</h1>
           </div>
           <div class="cutoff" v-if="report">
-            统计至 {{report.through}} · UTC<br />至少 {{report.minimum}} 局公开，少于 {{report.warning}}
-            局标注低样本
+            {{ $m('统计至 {date} · UTC', {date: through}) }}<br />
+            {{ $m('至少 {minimum} 局公开，少于 {warning} 局标注低样本', report) }}
           </div>
         </div>
         <div class="workspace">
           <form @submit.prevent="apply">
             <div class="line">
-              <h2>对局范围</h2>
-              <button type="button" class="link" :disabled="busy" @click="reset">重置</button>
+              <h2>{{ $t('library.matchFilters', '对局范围') }}</h2>
+              <button type="button" class="link" :disabled="busy" @click="reset">{{ $t('library.reset', '重置') }}</button>
             </div>
             <div class="fields">
               <label
-                >时间<select v-model="form.days">
-                  <option value="0">全部时间</option>
-                  <option v-for="n in [7,30,90,365]" :value="n">最近 {{n}} 天</option>
+                >{{ $t('library.period', '时间') }}<select v-model="form.days">
+                  <option value="0">{{ $t('library.allTime', '全部时间') }}</option>
+                  <option v-for="n in [7,30,90,365]" :value="n">{{ $m('最近 {days} 天', {days:n}) }}</option>
                 </select></label
               >
               <label
-                >平衡版本<select v-model="form.version">
-                  <option value="">全部版本</option>
-                  <option v-for="v in report?.versions" :value="v">{{v==='legacy'?'历史未知':v}}</option>
+                >{{ $t('library.balanceVersion', '平衡版本') }}<select v-model="form.version">
+                  <option value="">{{ $t('library.allVersions', '全部版本') }}</option>
+                  <option v-for="v in report?.versions" :value="v">{{v==='legacy'?$t('library.unknownLegacy', '历史未知'):v}}</option>
                 </select></label
               >
               <label
-                >赛制<select v-model="form.mode">
+                >{{ $t('library.format', '赛制') }}<select v-model="form.mode">
                   <option>1v1</option>
                   <option>2v2</option>
                 </select></label
               >
               <label
-                >行动顺序<select v-model="form.order">
-                  <option value="">全部</option>
-                  <option value="first">先手方</option>
-                  <option value="second">后手方</option>
+                >{{ $t('library.turnOrder', '行动顺序') }}<select v-model="form.order">
+                  <option value="">{{ $t('common.all', '全部') }}</option>
+                  <option value="first">{{ $t('library.goingFirst', '先手方') }}</option>
+                  <option value="second">{{ $t('library.goingSecond', '后手方') }}</option>
                 </select></label
               >
               <label class="wide"
-                >统计视角<select v-model="form.side" @change="form.source=form.profile=''">
-                  <option v-for="(name,key) in sides" :value="key">{{name}}</option>
+                >{{ $t('library.viewpoint', '统计视角') }}<select v-model="form.side" @change="form.source=form.profile=''">
+                  <option v-for="(name,key) in sides" :value="key">{{ $m(name) }}</option>
                 </select></label
               >
               <label class="wide" v-if="['bot','vsbot'].includes(form.side)"
-                >{{form.side==='bot'?'己方':'对方'}} AI 来源<select v-model="form.source" @change="form.profile=''">
-                  <option value="">全部来源</option>
-                  <option value="builtin">服务器 AI</option>
-                  <option value="external">外部 Agent（自报）</option>
+                >{{ $m(form.side==='bot'?'己方 AI 来源':'对方 AI 来源') }}<select v-model="form.source" @change="form.profile=''">
+                  <option value="">{{ $t('library.allSources', '全部来源') }}</option>
+                  <option value="builtin">{{ $t('library.serverAi', '服务器 AI') }}</option>
+                  <option value="external">{{ $t('library.externalAgentSelfReported', '外部 Agent（自报）') }}</option>
                 </select></label>
-              <label class="wide" v-if="form.source==='external'">外部策略名（可选）
-                <input v-model.trim="form.profile" maxlength="32" pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]{0,31}" placeholder="如 codex，留空查询全部" />
+              <label class="wide" v-if="form.source==='external'">{{ $t('library.externalStrategyNameOptional', '外部策略名（可选）') }}
+                <input v-model.trim="form.profile" maxlength="32" pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]{0,31}" :placeholder="$t('library.eGCodexBlankForAll', '如 codex，留空查询全部')" />
               </label>
               <label class="wide" v-else-if="['bot','vsbot'].includes(form.side)"
-                >{{form.side==='bot'?'己方':'对方'}} AI 策略<select v-model="form.profile">
-                  <option value="">全部策略</option>
-                  <option v-for="(name,key) in report?.profiles" :value="key">{{name}}</option>
+                >{{ $m(form.side==='bot'?'己方 AI 策略':'对方 AI 策略') }}<select v-model="form.profile">
+                  <option value="">{{ $t('library.allStrategies', '全部策略') }}</option>
+                  <option v-for="(name,key) in report?.profiles" :value="key">{{ $bot({id:key,name}) }}</option>
                 </select></label
               >
             </div>
-            <h2 class="divider">组合条件</h2>
-            <p>同时满足以下条件，最多三条。多张敌方卡须属于同一对手。</p>
+            <h2 class="divider">{{ $t('library.combinedFilters', '组合条件') }}</h2>
+            <p>{{ $t('library.allConditionsMustBeMetAddUp', '同时满足以下条件，最多三条。多张敌方卡须属于同一对手。') }}</p>
             <div class="clause" v-for="(c,i) in form.clauses" :key="i">
               <div class="line">
-                <select v-model="c.kind" aria-label="条件类型">
-                  <option v-for="(v,k) in kinds" :value="k">{{v}}</option>
+                <select v-model="c.kind" :aria-label="$t('library.filterType', '条件类型')">
+                  <option v-for="(v,k) in kinds" :value="k">{{ $m(v) }}</option>
                 </select>
-                <button type="button" class="link" @click="form.clauses.splice(i,1)" aria-label="删除条件">
-                  移除
+                <button type="button" class="link" @click="form.clauses.splice(i,1)" :aria-label="$t('library.removeFilter', '删除条件')">
+                  {{ $t('common.remove', '移除') }}
                 </button>
               </div>
               <input
                 type="search"
                 list="catalog"
                 v-model.trim="c.text"
-                placeholder="输入卡名或编号"
-                aria-label="选择卡牌"
+                :placeholder="$t('library.cardNameOrNumber', '输入卡名或编号')"
+                :aria-label="$t('library.selectACard', '选择卡牌')"
                 required
               />
             </div>
@@ -115,36 +124,36 @@
               :disabled="form.clauses.length>=3"
               @click="form.clauses.push({kind:'own',text:''})"
             >
-              ＋ 添加卡牌条件
+              {{ $t('library.addCardFilter', '＋ 添加卡牌条件') }}
             </button>
             <label
-              >分析方式<select v-model="form.group">
-                <option v-for="(name,key) in groups" :value="key">{{name}}</option>
+              >{{ $t('library.groupBy', '分析方式') }}<select v-model="form.group">
+                <option v-for="(name,key) in groups" :value="key">{{ $m(name) }}</option>
               </select></label
             >
-            <button class="btn btn-primary run" :disabled="busy">{{busy?'查询中…':'应用筛选'}}</button>
-            <p v-if="error" role="alert" class="error">{{error}} <a v-if="login" href="/">返回大厅登录</a></p>
+            <button class="btn btn-primary run" :disabled="busy">{{busy?$t('library.searching', '查询中…'):$t('library.applyFilters', '应用筛选')}}</button>
+            <p v-if="error" role="alert" class="error">{{ $m(error) }} <a v-if="login" href="/">{{ $t('library.returnToTheLobbyToSignIn', '返回大厅登录') }}</a></p>
           </form>
           <section aria-live="polite">
             <div class="summary">
-              <div class="scope">{{applied||'正在读取环境…'}}</div>
+              <div class="scope">{{applied||$t('library.loadingMetaStats', '正在读取环境…')}}</div>
               <div v-if="report?.games" class="numbers">
                 <div>
-                  对局数<strong>{{report.games.toLocaleString()}}</strong
-                  ><small class="warn" v-if="report.games<report.warning">低样本</small>
+                  {{ $t('library.matches', '对局数') }}<strong>{{report.games.toLocaleString($en() ? "en" : "zh-CN")}}</strong
+                  ><small class="warn" v-if="report.games<report.warning">{{ $t('library.smallSample', '低样本') }}</small>
                 </div>
-                <div>统计席位<strong>{{report.seats.toLocaleString()}}</strong></div>
-                <div>席位胜率<strong>{{report.win}}%</strong></div>
+                <div>{{ $t('library.seatsCounted', '统计席位') }}<strong>{{report.seats.toLocaleString($en() ? "en" : "zh-CN")}}</strong></div>
+                <div>{{ $t('library.seatWinRate', '席位胜率') }}<strong>{{report.win}}%</strong></div>
               </div>
             </div>
             <div class="results" v-if="report">
               <div class="line title">
-                <h2>{{groups[group]}}</h2>
+                <h2>{{ $m(groups[group]) }}</h2>
                 <input
                   v-if="isCards"
                   type="search"
-                  placeholder="搜索卡名或编号"
-                  aria-label="搜索排行榜"
+                  :placeholder="$t('library.searchByCardNameOrNumber', '搜索卡名或编号')"
+                  :aria-label="$t('library.searchRankings', '搜索排行榜')"
                   v-model.trim="search"
                 />
               </div>
@@ -154,17 +163,17 @@
                   :class="{chosen:type===tab}"
                   @click="type=tab"
                 >
-                  {{tab==='人物'?'英雄':tab}}
+                  {{tab==='人物'?$t('library.hero', '英雄'):$m(tab)}}
                 </button>
               </div>
               <div class="scroll" v-if="rows.length">
                 <table>
                   <thead>
                     <tr>
-                      <th>{{isCards?'卡牌':groups[group]}}</th>
+                      <th>{{isCards?$t('library.card', '卡牌'):$m(groups[group])}}</th>
                       <th v-for="col in columns">
                         <button @click="sortBy(col[0])">
-                          {{col[1]}} {{sort===col[0]?(desc?'↓':'↑'):''}}
+                          {{ $m(col[1]) }} {{sort===col[0]?(desc?'↓':'↑'):''}}
                         </button>
                       </th>
                     </tr>
@@ -176,7 +185,7 @@
                           v-if="isCards"
                           class="card"
                           @click="focus(row.key)"
-                          :disabled="busy" :title="group==='opponent'?'查看此对位':'查看己方搭配'"
+                          :disabled="busy" :title="group==='opponent'?$t('library.viewThisMatchup', '查看此对位'):$t('library.viewDeckPairings', '查看己方搭配')"
                         >
                           <img
                             v-if="cards[row.key]"
@@ -184,8 +193,8 @@
                             :src="ui.artwork(cards[row.key])"
                             @error="ui.imageError"
                           /><span
-                            >{{cards[row.key]?.name||row.key}}<small
-                              >{{row.key}} · {{cards[row.key]?.category}}</small
+                            >{{ $card(cards[row.key]) || row.key }}<small
+                              >{{row.key}} · {{ $element(cards[row.key]?.category) }}</small
                             ></span
                           >
                         </button>
@@ -195,7 +204,7 @@
                         <span v-if="key==='win'||key==='share'" class="rate" :style="{'--value':row[key]+'%'}"
                           >{{format(row,key)}}</span
                         ><span v-else>{{format(row,key)}}</span
-                        ><small v-if="(key==='games'&&row.games<report.warning)||(row.low?.includes(key)&&format(row,key)!=='—')" class="warn">低样本</small>
+                        ><small v-if="(key==='games'&&row.games<report.warning)||(row.low?.includes(key)&&format(row,key)!=='—')" class="warn">{{ $t('library.smallSample', '低样本') }}</small>
                       </td>
                     </tr>
                   </tbody>
@@ -203,27 +212,26 @@
               </div>
               <div v-else class="empty">
                 <span>◇</span>
-                <h2>{{report.rows.length?'没有匹配的卡牌':'样本不足'}}</h2>
+                <h2>{{report.rows.length?$t('library.noMatchingCards', '没有匹配的卡牌'):$t('library.tooFewMatches', '样本不足')}}</h2>
                 <p>
-                  <template v-if="report.rows.length">尝试其他名称或卡牌类型。</template>
-                  <template v-else>每组至少需要 {{report.minimum}} 场不同的已公开对局。可放宽条件或稍后再来。</template>
+                  <template v-if="report.rows.length">{{ $t('library.tryADifferentNameOrCardType', '尝试其他名称或卡牌类型。') }}</template>
+                  <template v-else>{{ $m('每组至少需要 {minimum} 场不同的已公开对局。可放宽条件或稍后再来。', report) }}</template>
                 </p>
               </div>
             </div>
             <details>
-              <summary>如何阅读数据</summary>
+              <summary>{{ $t('library.readingTheStats', '如何阅读数据') }}</summary>
               <p>
-                点击卡牌榜卡名查看己方搭配，点击敌方对位榜卡名将其设为敌方条件。切换至「敌方对位」后，胜率仍按己方计算。按携带数量分析时，第一条条件须为「己方携带」。
+                {{ $t('library.clickACardInCardRankingsTo', '点击卡牌榜卡名查看己方搭配，点击敌方对位榜卡名将其设为敌方条件。切换至「敌方对位」后，胜率仍按己方计算。按携带数量分析时，第一条条件须为「己方携带」。') }}
               </p>
               <p>
-                携带率按统计席位计算。同一席位携带两张只计一次。对局数按场去重，平局计入分母。满编按构筑上限统计。
+                {{ $t('library.inclusionRateCountsSeatsWithTwoCopies', '携带率按统计席位计算。同一席位携带两张只计一次。对局数按场去重，平局计入分母。满编按构筑上限统计。') }}
               </p>
               <p>
-                上手含换牌后保留的起手。伙伴入场、技能施放、道具放置或使用均算使用。学习和发动另计。指标旁的低样本提示按该指标实际参与计算的对局数判断。使用胜率只看用出过的对局，容易受局势影响。首用为首次使用的平均回合，场均按有详细记录的携带席位计算。
+                {{ $t('library.cardsInHandIncludeYourOpeningHand', '上手含换牌后保留的起手。伙伴入场、技能施放、道具放置或使用均算使用。学习和发动另计。指标旁的低样本提示按该指标实际参与计算的对局数判断。使用胜率只看用出过的对局，容易受局势影响。首用为首次使用的平均回合，场均按有详细记录的携带席位计算。') }}
               </p>
               <p>
-                历史对局只计可确认的指标。统计只追踪原始携带卡，不把额外生成或从对方获得的牌计为原卡使用。「—」表示不适用、缺少记录或样本受保护。数据按
-                UTC 整日延迟公开，不含教程、冒险、管理员分叉和中断局。
+                {{ $t('library.olderMatchesIncludeOnlyVerifiableMetricsOnly', '历史对局只计可确认的指标。统计只追踪原始携带卡，不把额外生成或从对方获得的牌计为原卡使用。「—」表示不适用、缺少记录或样本受保护。数据按 UTC 整日延迟公开，不含教程、冒险、管理员分叉和中断局。') }}
               </p>
             </details>
           </section>
