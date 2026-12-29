@@ -57,6 +57,10 @@ async function run() {
     const saved = () => page.evaluate(() => window.ArcaneDecks.load().decks[0]);
     await page.goto(base + "/decks.html");
     await page.locator(".catalog-card").first().waitFor();
+    const backups = page.locator(".deck-library > footer");
+    await backups.getByText("从账号恢复备份").waitFor();
+    assert.deepEqual(await backups.locator(":scope > *").allInnerTexts(),
+      ["备份到本地", "从本地恢复备份", "备份到账号", "从账号恢复备份"]);
     assert.equal(await editor.inputValue(), "未命名卡组");
     await language("en");
     assert.equal(await editor.inputValue(), "Untitled Deck");
@@ -146,6 +150,7 @@ async function run() {
     await shot("saved-en");
     await language("zh-CN");
     assert.equal(await editor.inputValue(), record.name);
+    await editor.hover();
     await shot("saved-zh");
     await language("en");
     await page.reload();
@@ -159,8 +164,9 @@ async function run() {
     assert.equal(cloudBackup.decks[0].name, record.name);
     assert.deepEqual(Object.keys(cloudBackup.decks[0]).sort(), ["code","id","name","updatedAt"]);
     const local = page.waitForEvent("download");
-    await button("Back Up All").click();
-    const localBackup = JSON.parse(await fs.readFile(await (await local).path(), "utf8"));
+    await button("Back Up to File").click();
+    const backupPath = await (await local).path();
+    const localBackup = JSON.parse(await fs.readFile(backupPath, "utf8"));
     assert.deepEqual(localBackup.decks[0], record);
     const file = page.waitForEvent("download");
     await button("Export Code").click();
@@ -195,9 +201,16 @@ async function run() {
     assert.equal((await saved()).code, record.code);
     assert.equal((await saved()).recipeId, undefined);
     await page.keyboard.press("Escape");
-    await button("Add from Account").click();
+    const beforeRestore = await page.evaluate(() => ArcaneDecks.load().decks);
+    await button("Restore from Account").click();
     await page.getByText("Restored 1 deck to your library.", {exact:true}).waitFor();
     assert.equal(await page.locator(".saved-deck strong").last().innerText(), record.name);
+    await page.getByLabel("Restore from File").setInputFiles(backupPath);
+    await page.waitForFunction(n => document.querySelectorAll(".saved-deck").length === n + 2, beforeRestore.length);
+    const afterRestore = await page.evaluate(() => ArcaneDecks.load().decks);
+    assert.deepEqual(afterRestore.slice(0, beforeRestore.length), beforeRestore);
+    assert.deepEqual(afterRestore.slice(-2).map(deck => deck.code), [record.code, record.code]);
+    assert.equal(await page.locator(".saved-deck strong").last().innerText(), presetTitle);
     const missing = await browser.newPage();
     missing.on("pageerror", e => errors.push(String(e)));
     await missing.addInitScript(() =>

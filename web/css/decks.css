@@ -71,14 +71,17 @@
 .deck-library > footer {
   border-top: 1px solid var(--arcane-line);
   padding-top: 12px;
-  display: flex;
+  display: grid;
+  grid-template-columns: 3fr 4fr;
   gap: 5px;
-  flex-wrap: wrap;
 }
-.deck-library > footer small {
-  width: 100%;
-  font-size: 11px;
+.deck-library > footer .mini-btn {
+  min-width: 0;
+  padding-inline: 3px;
+  text-align: center;
+  text-wrap: balance;
 }
+html:lang(en) .deck-library > footer { grid-template-columns: 1fr 1fr; }
 .file-button {
   cursor: pointer;
   position: relative;

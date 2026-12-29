@@ -89,20 +89,13 @@
             <p v-if="!decks.length" class="empty-state">{{ $t('decks.noSavedDecks', '尚未保存卡组') }}</p>
           </div>
           <footer>
-            <button
-              class="mini-btn"
-              @click="backupAll"
-              :disabled="!decks.length"
-            >
-              {{ $t('decks.backUpAll', '备份全部') }}</button
-            ><label class="mini-btn file-button"
-              >{{ $t('decks.restoreBackup', '恢复备份') }}<input
-                type="file"
-                accept=".json,application/json"
-                @change="restoreBackup" /></label
-            ><small>{{ $t('decks.savedInThisBrowser', '保存在当前浏览器') }}</small>
+            <button class="mini-btn" :disabled="!decks.length" @click="backupAll">{{ $t('decks.backUpToFile', '备份到本地') }}</button>
+            <label class="mini-btn file-button">
+              {{ $t('decks.restoreFromFile', '从本地恢复备份') }}
+              <input type="file" accept=".json,application/json" @change="restoreBackup" />
+            </label>
             <button v-if="cloud" class="mini-btn" :disabled="!decks.length" @click="backupCloud">{{ $t('decks.backUpToAccount', '备份到账号') }}</button>
-            <button v-if="cloud" class="mini-btn" @click="restoreCloud">{{ $t('decks.addFromAccount', '从账号追加恢复') }}</button>
+            <button v-if="cloud" class="mini-btn" @click="restoreCloud">{{ $t('decks.restoreFromAccount', '从账号恢复备份') }}</button>
           </footer>
         </aside>
         <section id="card-catalog" class="catalog">
