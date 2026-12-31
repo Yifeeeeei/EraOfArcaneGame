@@ -72,7 +72,7 @@ async def check(browser):
         assert not await b.locator(".card-detail-modal,.context-menu").count()
 
     # Binding and its target selection require two deliberate gestures.
-    await a.locator(".my-board .slot", has_text="鲜血盛宴").locator('[data-command="per_turn"]').click()
+    await a.locator(".my-board .slot", has_text="鲜血盛宴").locator('[data-command="ultimate"]').click()
     await commit(a)
     cue = a.locator("#decision.decision-needed [data-decision-cue]")
     await cue.wait_for()
@@ -93,7 +93,7 @@ async def check(browser):
     assert not await candidate.count()
     await a.get_by_role("button",name="从列表选择").click()
     await candidate.click()
-    await a.get_by_role("button", name="确认选择", exact=True).click()
+    await a.locator("#decision").get_by_role("button", name="确认发动", exact=True).click()
     await payment(a)
     await commit(a)
     lane = a.locator('[data-slot-lane="my-skills"]')

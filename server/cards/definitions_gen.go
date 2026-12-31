@@ -2487,7 +2487,7 @@ func (CardDef1211103) Card() model.Card {
 		Name:            "海上巾帼 珊瑚 雯迪",
 		Category:        "水",
 		Tag:             "传奇-人类",
-		Description:     "回合技2:在你使用1个使用花费小于3的法术后,可以花费2\\水将其重置",
+		Description:     "诱发回合技2:在你使用1个使用花费小于3的法术后,可以花费2\\水将其重置",
 		Quote:           "\"忘了那个老头吧,现在是年轻人的时代\"",
 		ElementsCost:    map[string]int{"水": 6},
 		ElementsGain:    map[string]int{"水": 2},
@@ -15777,7 +15777,7 @@ func (CardDef3111102) Card() model.Card {
 		Name:            "原初神炎 洛普修斯",
 		Category:        "火",
 		Tag:             "传奇-法术-神秘",
-		Description:     "光环:无法被强化,无法用于强化,不受负面效果影响.祈咒:可以将你学习的另一个火焰技能移出游戏,此卡获得+1\\攻+2\\威",
+		Description:     "光环:无法被强化,无法用于强化,不受负面效果影响.祈咒:将你学习的另一个火焰技能移出游戏,此卡获得+1\\攻+2\\威",
 		Quote:           "\"努尔已经被战争和毁灭蒙蔽双眼,而洛普修斯将引领我们向往更辉煌的终点!\"",
 		ElementsCost:    map[string]int{"火": 5},
 		ElementsGain:    map[string]int{},
@@ -18417,7 +18417,7 @@ func (CardDef3421001) Card() model.Card {
 		Name:            "森林的庇护",
 		Category:        "地",
 		Tag:             "法术-神秘",
-		Description:     "仅防御.精通1:改为4\\威;精通3:改为6\\威",
+		Description:     "仅防御.精通1:此后改为4\\威;精通3:此后改为6\\威",
 		Quote:           "",
 		ElementsCost:    map[string]int{"地": 1},
 		ElementsGain:    map[string]int{},
@@ -18477,7 +18477,7 @@ func (CardDef3421003) Card() model.Card {
 		Name:            "裂地重击",
 		Category:        "地",
 		Tag:             "法术-聚能",
-		Description:     "精通1,3:获得+1\\威和+1\\攻",
+		Description:     "精通1,3:此后此卡获得+1\\威和+1\\攻",
 		Quote:           "",
 		ElementsCost:    map[string]int{"地": 3},
 		ElementsGain:    map[string]int{},
@@ -19017,7 +19017,7 @@ func (CardDef3421106) Card() model.Card {
 		Name:            "腐朽侵蚀",
 		Category:        "地",
 		Tag:             "法术-幻变",
-		Description:     "范围:前排.精通3,6:获得+1\\攻和+1\\威.诱发:此法术命中敌人并结算后,对所有敌方法术造成此卡\\攻数量的虚弱然后立刻触发下一次精通.",
+		Description:     "范围:前排.精通3,6:此后此卡获得+1\\攻和+1\\威.诱发:此法术命中敌人并结算后,对所有敌方法术造成此卡\\攻数量的虚弱然后立刻达到触发下一次精通的等级.",
 		Quote:           "",
 		ElementsCost:    map[string]int{"地": 4, "暗": 2},
 		ElementsGain:    map[string]int{},
@@ -19047,7 +19047,7 @@ func (CardDef3421107) Card() model.Card {
 		Name:            "破土而出",
 		Category:        "地",
 		Tag:             "法术-驱动",
-		Description:     "冷却1.范围:溅射.精通1,2:额外无视范围选择一个溅射目标.",
+		Description:     "冷却1.范围:溅射.精通1,2:此后额外无视范围选择一次溅射目标和溅射范围.",
 		Quote:           "",
 		ElementsCost:    map[string]int{"地": 6},
 		ElementsGain:    map[string]int{},
@@ -19240,6 +19240,36 @@ func (CardDef3501101) Card() model.Card {
 		Power:           4,
 		Spawns:          []string{},
 		OutputPath:      "output\\王权纷争\\技能\\光\\3501101.jpg",
+	}
+}
+
+type CardDef3501102 struct{}
+
+func (CardDef3501102) ID() string      { return "3501102" }
+func (CardDef3501102) Name() string    { return "救赎之光" }
+func (CardDef3501102) Kind() string    { return "技能" }
+func (CardDef3501102) Element() string { return "光" }
+
+func (CardDef3501102) Card() model.Card {
+	return model.Card{
+		Number:          "3501102",
+		Type:            "技能",
+		Name:            "救赎之光",
+		Category:        "光",
+		Tag:             "衍生-咒术-神秘",
+		Description:     "冷却1.使1个友方伙伴回复所有生命值,并使其+1\\血,负载+1\\光.",
+		Quote:           "",
+		ElementsCost:    map[string]int{"光": 1},
+		ElementsGain:    map[string]int{},
+		ElementsExpense: map[string]int{"光": 2},
+		VersionNum:      "1",
+		VersionName:     "王权纷争",
+		Attack:          -1,
+		Life:            -1,
+		Duration:        -1,
+		Power:           -1,
+		Spawns:          []string{},
+		OutputPath:      "output\\王权纷争\\技能\\光\\3501102.jpg",
 	}
 }
 
@@ -20097,7 +20127,7 @@ func (CardDef3601101) Card() model.Card {
 		Name:            "鲜血盛宴",
 		Category:        "暗",
 		Tag:             "衍生-法术-代赎",
-		Description:     "只能用于攻击友方单位.命中:获得2\\暗,或使你的人物回复1\\血.主动:你可以花费1\\暗将此卡变为人物的绑定技能",
+		Description:     "只能用于攻击友方单位.命中:获得2\\暗,或使你的人物回复1\\血.主动绝技:你可以花费1\\暗将此卡变为你的人物的绑定技能",
 		Quote:           "",
 		ElementsCost:    map[string]int{"暗": 1},
 		ElementsGain:    map[string]int{},
@@ -21927,7 +21957,7 @@ func (CardDef4511102) Card() model.Card {
 		Name:            "救赎者 伊芙 秋枫",
 		Category:        "光",
 		Tag:             "",
-		Description:     "主动绝技:敌方场上单位数量比我方多时才能发动,选择1个受伤的友方伙伴,花费X\\光使该伙伴获得+X\\血和负载+X\\光,X为你场上受伤单位数量",
+		Description:     "入场:将你技能池的恩典移出游戏,替换为救赎之光",
 		Quote:           "只要你探寻,必得指引;只要你祈求,必得救赎",
 		ElementsCost:    map[string]int{},
 		ElementsGain:    map[string]int{"光": 4},
@@ -21938,7 +21968,7 @@ func (CardDef4511102) Card() model.Card {
 		Life:            6,
 		Duration:        -1,
 		Power:           -1,
-		Spawns:          []string{},
+		Spawns:          []string{"3501102"},
 		OutputPath:      "output\\王权纷争\\人物\\光\\4511102.jpg",
 	}
 }
@@ -22795,6 +22825,7 @@ var compiledCardDefinitions = []CardDefinition{
 	CardDef3421111{},
 	CardDef3501001{},
 	CardDef3501101{},
+	CardDef3501102{},
 	CardDef3511010{},
 	CardDef3511101{},
 	CardDef3511102{},

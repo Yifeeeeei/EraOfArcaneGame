@@ -171,29 +171,6 @@ func attachSourceForEffect(engine *Engine, source *CardInstance) {
 	}
 }
 
-func prepareRedeemerEveSmokeState(engine *Engine, eve *CardInstance) string {
-	if engine == nil || eve == nil {
-		return ""
-	}
-	ps := engine.State.Players[0]
-	opponent := engine.State.Players[1]
-	ps.Hero = eve
-	eve.Position = &Position{Col: 1, Row: 1}
-	ps.Units[1][1] = eve
-	eve.CurrentLife = maxLife(eve) - 1
-	ally := NewCardInstance(cards.PlayableCardDB["1521001"], 0, engine.State.TurnNumber)
-	ally.Position = &Position{Col: 0, Row: 1}
-	ally.CurrentLife = maxLife(ally) - 1
-	ps.Units[0][1] = ally
-	for i, pos := range []Position{{Col: 0, Row: 0}, {Col: 1, Row: 0}} {
-		enemy := NewCardInstance(cards.PlayableCardDB[fmt.Sprintf("102100%d", i+1)], 1, engine.State.TurnNumber)
-		enemy.Position = &Position{Col: pos.Col, Row: pos.Row}
-		opponent.Units[pos.Col][pos.Row] = enemy
-	}
-	ps.Elements[model.ElementLight] = 2
-	return ally.InstanceID
-}
-
 func isConsumableItem(card *model.Card) bool {
 	return cards.IsConsumable(card.Number)
 }
@@ -283,9 +260,6 @@ func TestEverySupportedCardHasRunnablePrimaryAction(t *testing.T) {
 						target.Position = &Position{Col: 1, Row: 0}
 						ps.Units[1][0] = target
 						targetID = target.InstanceID
-					}
-					if card.Number == "4511102" && trigger.typ == TriggerUltimate {
-						targetID = prepareRedeemerEveSmokeState(engine, hero)
 					}
 					if err := engine.HandleAction(0, ActionMessage{
 						Action: "use_ability",
@@ -395,6 +369,9 @@ func TestEverySupportedCardHasRunnablePrimaryAction(t *testing.T) {
 					}
 					if card.Number == "3021108" {
 						engine.State.Players[1].Skills[0] = readySkill(cards.PlayableCardDB["3021005"], 1)
+					}
+					if card.Number == "3501102" {
+						placeUnit(cards.PlayableCardDB["1021001"], 0, 0, 0, engine)
 					}
 					if card.Number == "3511102" {
 						placeUnit(cards.PlayableCardDB["1021001"], 1, 0, 0, engine)
@@ -620,12 +597,6 @@ func TestEveryRegisteredCardEffectHandlerRuns(t *testing.T) {
 						target.IsHorizontal = false
 						target.Position = &Position{Col: 1, Row: 0}
 						engine.State.Players[0].Units[1][0] = target
-					}
-					if card.Number == "4511102" && effect.Trigger == TriggerUltimate {
-						targetID := prepareRedeemerEveSmokeState(engine, source)
-						if preparedTarget, _ := engine.findFriendlyCandidate(0, targetID); preparedTarget != nil {
-							target = preparedTarget
-						}
 					}
 					ctx := &EffectContext{
 						Engine:       engine,

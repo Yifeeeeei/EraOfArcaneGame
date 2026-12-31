@@ -208,7 +208,7 @@
 | `rebirth_scroll` | `card_2521005_rebirth_scroll.go` |
 | `rebirth_scroll_position` | `card_2521005_rebirth_scroll.go` |
 | `red_moon_devour_life` | `card_3621106_red_moon_devour.go` |
-| `redeemer_eve_autumn_maple_target` | `card_4511102_redeemer_eve_autumn_maple.go` |
+| `redemption_heal_companion` | `card_3501102_light_of_redemption.go` |
 | `regeneration_reset` | `card_3421004_regeneration.go` |
 | `regroup_buff_companion` | `card_3521109_regroup.go` |
 | `rending_impact_distribute_damage` | `card_2321112_rending_impact_scroll.go` |

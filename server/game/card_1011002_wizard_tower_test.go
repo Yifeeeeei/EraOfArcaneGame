@@ -13,7 +13,7 @@ func TestWizardTowerCountsOnlyOwnSlottedSkills(t *testing.T) {
 	own.Skills[0] = feast
 	own.Elements[model.ElementShadow] = 1
 	if err := e.HandleAction(0, ActionMessage{Action: "use_ability", Data: map[string]any{
-		"instance_id": feast.InstanceID, "ability_type": "per_turn",
+		"instance_id": feast.InstanceID, "ability_type": "ultimate",
 	}}); err != nil {
 		t.Fatal(err)
 	}

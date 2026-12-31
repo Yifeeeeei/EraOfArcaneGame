@@ -23,13 +23,14 @@ func addSkillToPool(ctx *EffectContext, cardNumber string) {
 	}})
 }
 
-func replaceSkillInPool(ctx *EffectContext, oldCardNumber, newCardNumber string) bool {
+// Return the displaced instance so effects that explicitly exile it can preserve its identity.
+func replaceSkillInPool(ctx *EffectContext, oldCardNumber, newCardNumber string) *CardInstance {
 	if ctx == nil || ctx.Engine == nil {
-		return false
+		return nil
 	}
 	card := getCardDB()[newCardNumber]
 	if card == nil {
-		return false
+		return nil
 	}
 	ps := ctx.Engine.State.Players[ctx.PlayerID]
 	for i, oldSkill := range ps.SkillPool {
@@ -44,9 +45,9 @@ func replaceSkillInPool(ctx *EffectContext, oldCardNumber, newCardNumber string)
 			"replaced": cardToInfo(oldSkill),
 			"card":     cardToInfo(newSkill),
 		}})
-		return true
+		return oldSkill
 	}
-	return false
+	return nil
 }
 
 func bindSkillToHost(ctx *EffectContext, cardNumber string) {

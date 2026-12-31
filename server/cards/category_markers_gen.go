@@ -1600,6 +1600,8 @@ func (CardDef3501001) isSkillCard() {}
 
 func (CardDef3501101) isSkillCard() {}
 
+func (CardDef3501102) isSkillCard() {}
+
 func (CardDef3511010) isSkillCard() {}
 
 func (CardDef3511101) isSkillCard() {}
