@@ -3158,7 +3158,7 @@ func TestRoyalConflictDeckAndTargetKindUtilityCards(t *testing.T) {
 		p0.Elements[model.ElementShadow] = 1
 		if err := engine.HandleAction(0, ActionMessage{Action: "use_ability", Data: map[string]any{
 			"instance_id":  feast.InstanceID,
-			"ability_type": "per_turn",
+			"ability_type": "ultimate",
 		}}); err != nil {
 			t.Fatalf("3601101 bind: %v", err)
 		}
@@ -8687,8 +8687,8 @@ func TestRoyalConflictPrimalDivineFlameLopsius(t *testing.T) {
 	actionP0.Skills[0] = actionLopsius
 	actionP0.Skills[1] = actionFireSpell
 	actionEngine.executePrayerAbility(0, actionLopsius)
-	if actionEngine.State.PendingAction == nil || actionLopsius.UsedThisTurn != 0 {
-		t.Fatal("Lopsius must offer its optional prayer before spending the use")
+	if pending := actionEngine.State.PendingAction; pending == nil || pending.MinSelect != 1 || pending.MaxSelect != 1 || actionLopsius.UsedThisTurn != 0 {
+		t.Fatal("Lopsius must require the only eligible skill before spending the use")
 	}
 	resolvePendingSelection(t, actionEngine, 0, actionFireSpell.InstanceID)
 	if actionP0.Skills[1] != nil || len(actionP0.Exile) != 1 || !sameCardInstance(actionP0.Exile[0], actionFireSpell) {
@@ -9070,62 +9070,62 @@ func TestRoyalConflictMoonshadowResetsAfterWeakDefenseBattle(t *testing.T) {
 	}
 }
 
-func TestRoyalConflictRedeemerEveAutumnMapleUltimate(t *testing.T) {
-	engine := setupEffectTest(t)
-	p0 := engine.State.Players[0]
-	p1 := engine.State.Players[1]
-	eve := NewCardInstance(baseCard(t, "4511102"), 0, engine.State.TurnNumber)
-	eve.IsHorizontal = false
-	p0.Hero = eve
-	p0.Units[1][1] = eve
-	woundedCompanion := placeUnit(baseCard(t, "1521001"), 0, 0, 1, engine)
-	woundedCompanion.CurrentLife = maxLife(woundedCompanion) - 1
-	woundedHero := p0.Hero
-	woundedHero.CurrentLife = maxLife(woundedHero) - 1
-	placeUnit(baseCard(t, "1021001"), 1, 0, 0, engine)
-	placeUnit(baseCard(t, "1021002"), 1, 1, 0, engine)
-	placeUnit(baseCard(t, "1021003"), 1, 2, 0, engine)
-	p0.Elements[model.ElementLight] = 2
-	startLoad := effectiveElementsGain(woundedCompanion)[model.ElementLight]
-
-	if err := engine.HandleAction(0, ActionMessage{
-		Action: "use_ability",
-		Data: map[string]any{
-			"instance_id":  eve.InstanceID,
-			"ability_type": "ultimate",
-		},
-	}); err != nil {
-		t.Fatalf("use 4511102 ultimate: %v", err)
+func TestRoyalConflictRedeemerEveReplacesGraceAtSetup(t *testing.T) {
+	setupBaseCardSmokeSuite(t)
+	deck, err := model.ParseDeckCode(testDeckCode)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if engine.State.PendingAction == nil || engine.State.PendingAction.Type != "redeemer_eve_autumn_maple_target" || !candidateContains(engine.State.PendingAction.Candidates, woundedCompanion.InstanceID) || candidateContains(engine.State.PendingAction.Candidates, woundedHero.InstanceID) {
-		t.Fatalf("4511102 should ask for a wounded friendly companion only, pending=%+v", engine.State.PendingAction)
+	deck.HeroID = "4511102"
+	deck.SkillPool[3] = "3521108"
+	deck.ExtraDeck = []string{"3501102"}
+	if err := deck.Validate(cards.PlayableCardDB); err != nil {
+		t.Fatal(err)
 	}
-	resolvePendingSelection(t, engine, 0, woundedCompanion.InstanceID)
-	if !eve.UltimateUsed || p0.Elements[model.ElementLight] != 0 {
-		t.Fatalf("4511102 should spend ultimate and 2 light, ultimate=%v elements=%v", eve.UltimateUsed, p0.Elements)
+	withoutGrace, err := model.ParseDeckCode(testDeckCode)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if maxLife(woundedCompanion) != woundedCompanion.Card.Life+2 || woundedCompanion.CurrentLife != woundedCompanion.Card.Life+1 {
-		t.Fatalf("4511102 should grant +2 max/current life, life=%d max=%d", woundedCompanion.CurrentLife, maxLife(woundedCompanion))
+	withoutGrace.HeroID = deck.HeroID
+	e := NewEngine("eve-grace", nil)
+	if err := e.SetupGameWithFirstPlayer("Eve", deck, "Mirror", withoutGrace, 0); err != nil {
+		t.Fatal(err)
 	}
-	if effectiveElementsGain(woundedCompanion)[model.ElementLight] != startLoad+2 {
-		t.Fatalf("4511102 should grant +2 light load, load=%v start=%d", effectiveElementsGain(woundedCompanion), startLoad)
+	p, opponent := e.State.Players[0], e.State.Players[1]
+	if len(p.SkillPool) != 10 || p.SkillPool[3].Card.Number != "3501102" || len(p.Exile) != 1 ||
+		p.Exile[0].Card.Number != "3521108" || deck.SkillPool[3] != "3521108" || len(p.Graveyard) != 0 {
+		t.Fatal("before mulligan Eve should exile Grace and replace it in place without changing the submitted deck")
 	}
-
-	p1.Units[0][0] = nil
-	failEngine := setupEffectTest(t)
-	failP0 := failEngine.State.Players[0]
-	failEve := NewCardInstance(baseCard(t, "4511102"), 0, failEngine.State.TurnNumber)
-	failP0.Hero = failEve
-	failP0.Units[1][1] = failEve
-	failTarget := placeUnit(baseCard(t, "1521001"), 0, 0, 0, failEngine)
-	failTarget.CurrentLife = maxLife(failTarget) - 1
-	placeUnit(baseCard(t, "1021001"), 1, 0, 0, failEngine)
-	failP0.Elements[model.ElementLight] = 1
-	if err := (Card4511102RedeemerEveAutumnMaple{}).OnUltimate(&EffectContext{Engine: failEngine, Source: failEve, PlayerID: 0, OpponentID: 1}); err == nil {
-		t.Fatalf("4511102 should reject when enemy unit count is not higher")
+	if len(opponent.SkillPool) != 10 || countCardNumber(opponent.SkillPool, "3501102") != 0 || len(opponent.Exile) != 0 {
+		t.Fatal("Eve without Grace must not gain a free copy")
 	}
-	if failEve.UltimateUsed || failEngine.State.PendingAction != nil {
-		t.Fatalf("4511102 failed ultimate should not spend state, ultimate=%v pending=%+v", failEve.UltimateUsed, failEngine.State.PendingAction)
+	light := p.SkillPool[3]
+	if light.OwnerID != 0 || light == p.ExtraDeck[0] || !light.Card.IsDerived() || !isSorcerySkill(light.Card) {
+		t.Fatal("the replacement must be a new derived sorcery of the correct owner")
+	}
+	state := e.GetStateForPlayer(0)
+	owner := state["you"].(map[string]any)
+	if owner["skill_pool"].([]map[string]any)[3]["instance_id"] != light.InstanceID || owner["hero"].(map[string]any)["has_ultimate"] != false {
+		t.Fatal("the owner's snapshot must show the replacement and no old ultimate")
+	}
+	if _, leaked := e.GetStateForPlayer(1)["opponent"].(map[string]any)["skill_pool"]; leaked {
+		t.Fatal("the replacement must not reveal the private skill pool")
+	}
+	for seat := range 2 {
+		if err := e.HandleAction(seat, ActionMessage{Action: "mulligan", Data: map[string]any{"keep": true}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.Elements[model.ElementLight] = 1
+	if err := e.HandleAction(0, ActionMessage{Action: "learn_skill", Data: map[string]any{"instance_id": light.InstanceID}}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Skills[0] != light || !light.IsHorizontal || p.Elements[model.ElementLight] != 0 || len(p.SkillPool) != 9 {
+		t.Fatal("learn Light of Redemption for one light, entering exhausted")
+	}
+	deck.SkillPool[3] = "3501102"
+	if err := deck.Validate(cards.PlayableCardDB); err == nil {
+		t.Fatal("a derived sorcery cannot be placed directly in the initial skill pool")
 	}
 }
 

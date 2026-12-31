@@ -608,6 +608,7 @@ var baseSetBehaviorFactories = map[string]func() CardBehavior{
 	"3411101": func() CardBehavior { return Card3411101TimeCycle{} },
 	"3411102": func() CardBehavior { return Card3411102BloodSandArray{} },
 	"3501101": func() CardBehavior { return Card3501101FiveRainbowBeam{} },
+	"3501102": func() CardBehavior { return Card3501102LightOfRedemption{} },
 	"3421102": func() CardBehavior { return vanillaCardBehavior{id: "3421102", name: "苍岚之刃"} },
 	"3421103": func() CardBehavior { return vanillaCardBehavior{id: "3421103", name: "巨岩崩落"} },
 	"3421104": func() CardBehavior { return Card3421104NaturalEcho{} },

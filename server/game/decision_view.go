@@ -47,7 +47,7 @@ func pendingActionUI(p *PendingAction) map[string]any {
 		switch p.Type {
 		case "life_flower_buff", "holy_child_bonus", "life_amulet_buff", "blessing_staff",
 			"lone_star_guardian_life", "heal_unit", "healing_warlock_prayer", "grace_heal_companion",
-			"rose_garden_gardener_heal", "panacea_heal", "panacea_p_heal",
+			"redemption_heal_companion", "rose_garden_gardener_heal", "panacea_heal", "panacea_p_heal",
 			"lone_star_guardian_load", "natural_growth", "aged_franken_prayer_load",
 			"blessed_girl_load", "gifted_youth_mastery_load", "whisper_elf_priest_load",
 			"autumn_maple_lord_load", "blessing_of_light", "sturdy_scroll_target",

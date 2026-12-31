@@ -159,40 +159,46 @@ func TestDuelWinterComesDefenseAndBoostCosts(t *testing.T) {
 	}
 }
 
-func TestDuelEveWoundedHeroAndCompanionPayment(t *testing.T) {
+func TestDuelRedemptionHealsToMaximumBeforeGrantingLifeAndLoad(t *testing.T) {
 	e := setupReportedBugEngine(t)
-	p, enemy := e.State.Players[0], e.State.Players[1]
+	p := e.State.Players[0]
 	p.Hero = placeUnit(baseCard(t, "4511102"), 0, 1, 1, e)
-	enemy.Hero = placeUnit(baseCard(t, "4411002"), 1, 1, 1, e)
-	wounded := placeUnit(baseCard(t, "1021003"), 0, 1, 0, e)
 	p.Hero.CurrentLife--
-	wounded.CurrentLife--
-	placeUnit(baseCard(t, "1021002"), 1, 0, 0, e)
-	placeUnit(baseCard(t, "1021003"), 1, 2, 0, e)
-	action := ActionMessage{Action: "use_ability", Data: map[string]any{"instance_id": p.Hero.InstanceID, "ability_type": "ultimate"}}
-	p.Elements[model.ElementLight] = 1
-	if err := e.HandleAction(0, action); err == nil || p.Hero.UltimateUsed || e.State.PendingAction != nil {
-		t.Fatal("wounded hero counts toward X, so one light is insufficient")
+	enemy := placeUnit(baseCard(t, "1021003"), 1, 1, 0, e)
+	light := readySkill(baseCard(t, "3501102"), 0)
+	p.Skills[0] = light
+	p.Elements[model.ElementLight] = 2
+	cast := ActionMessage{Action: "cast_spell", Data: map[string]any{"instance_id": light.InstanceID, "target_type": "none"}}
+	if err := e.HandleAction(0, cast); err == nil || light.IsHorizontal || p.Elements[model.ElementLight] != 2 || e.State.PendingAction != nil {
+		t.Fatal("Eve and an enemy companion alone do not allow a cast or consume resources")
 	}
-	p.Elements[model.ElementArcane] = 1
-	if err := e.HandleAction(0, action); err != nil {
+	wounded := placeUnit(baseCard(t, "1521001"), 0, 0, 0, e)
+	wounded.Statuses["max_life_bonus"] = 3
+	wounded.CurrentLife = 1
+	life, load := maxLife(wounded), effectiveElementsGain(wounded)[model.ElementLight]
+	full := placeUnit(baseCard(t, "1021003"), 0, 1, 0, e)
+	if err := e.HandleAction(0, cast); err != nil {
 		t.Fatal(err)
 	}
 	pa := e.State.PendingAction
-	if pa == nil || pa.Cost[model.ElementLight] != 2 || len(pa.Candidates) != 1 || !candidateContains(pa.Candidates, wounded.InstanceID) {
-		t.Fatal("the wounded hero counts toward cost but cannot be targeted")
+	if pa == nil || len(pa.Candidates) != 2 || !candidateContains(pa.Candidates, wounded.InstanceID) ||
+		!candidateContains(pa.Candidates, full.InstanceID) || pa.MinSelect != 1 || pa.MaxSelect != 1 {
+		t.Fatal("select exactly one friendly companion, wounded or healthy")
 	}
-	resolve := ActionMessage{Action: "resolve_action", Data: map[string]any{
-		"selected": []any{wounded.InstanceID}, "payment": map[string]int{model.ElementLight: 1},
-	}}
-	if err := e.HandleAction(0, resolve); err == nil || e.State.PendingAction == nil || wounded.CurrentLife != 2 || p.Elements[model.ElementLight] != 1 {
-		t.Fatal("a short payment should preserve both the pending choice and resources")
+	if pendingActionUI(pa)["immediate"] != true {
+		t.Fatal("a single board click should resolve the healing target, as with Grace")
 	}
-	resolve.Data["payment"] = map[string]int{model.ElementLight: 1, model.ElementArcane: 1}
-	if err := e.HandleAction(0, resolve); err != nil {
-		t.Fatal(err)
+	if !light.IsHorizontal || light.Statuses[StatusCooldown] != 1 || p.Elements[model.ElementLight] != 0 {
+		t.Fatal("the cast should cost two light and apply cooldown one")
 	}
-	if wounded.CurrentLife != 4 || maxLife(wounded) != 5 || effectiveElementsGain(wounded)[model.ElementLight] != 2 || totalElementCost(p.Elements) != 0 || !p.Hero.UltimateUsed {
-		t.Fatal("Eve's blessing raises current and maximum life and load while preserving missing life")
+	for _, invalid := range []*CardInstance{p.Hero, enemy} {
+		if err := e.HandleAction(0, ActionMessage{Action: "resolve_action", Data: map[string]any{"selected": []any{invalid.InstanceID}}}); err == nil || e.State.PendingAction != pa {
+			t.Fatal("an invalid target must preserve the decision")
+		}
+	}
+	resolvePendingSelection(t, e, 0, wounded.InstanceID)
+	if wounded.CurrentLife != life+1 || maxLife(wounded) != life+1 || effectiveElementsGain(wounded)[model.ElementLight] != load+1 ||
+		maxLife(full) != full.Card.Life || e.State.PendingAction != nil || e.State.PendingSpell != nil {
+		t.Fatal("only the chosen companion should heal to its modified maximum and gain one life and light load")
 	}
 }

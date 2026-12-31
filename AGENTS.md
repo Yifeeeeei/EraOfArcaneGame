@@ -11,7 +11,7 @@ The current product goal is narrow: make the released card packs playable and te
 ## Current Scope
 
 - Two card packs are supported for live games: `基础包` (base set) and `王权纷争` (Royal Conflict). The authoritative list is `cards.SupportedVersionNames` in `server/cards/loader.go`; treat that constant as the source of truth, not this document.
-- `server/cards/definitions_gen.go` is the compiled Go definition file for all 738 playable cards (393 `基础包` + 345 `王权纷争`).
+- `server/cards/definitions_gen.go` is the compiled Go definition file for all 739 supported cards (393 `基础包` + 346 `王权纷争`, including derived cards).
 - `cards.PlayableCardDB` is the active pool for deck validation and matches. `cards.BaseCardDB` holds only `基础包` and exists for release comparison, not for gameplay.
 - `data/supported_card_infos.json` is the snapshot of both supported packs, used for balance review and regeneration of compiled definitions.
 - Cards from unsupported versions are intentionally absent from the runtime card pool.
@@ -215,7 +215,7 @@ Use `go run ./cmd/card-impact --card <number>` from `server/` for a conservative
 ### Card numbers already encode collection metadata
 
 A 7-digit card number is self-describing, so per-card filenames lose no grouping information.
-Verified against all 738 supported cards:
+Verified against all 739 supported cards:
 
 | Position | Meaning | Values |
 | --- | --- | --- |

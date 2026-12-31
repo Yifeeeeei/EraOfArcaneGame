@@ -22,12 +22,12 @@ func (Card3111102PrimalDivineFlameLopsius) OnPerTurn(ctx *EffectContext) error {
 	}
 	usedAtActivation := ctx.Source.UsedThisTurn
 	ctx.Engine.SetPendingAction(ctx.PlayerID, "primal_divine_flame_exile",
-		"原初神炎 洛普修斯:可以选择1个火焰技能移出游戏", candidates, 0, 1,
+		"原初神炎 洛普修斯：选择另一个已学习的火焰技能移出游戏", candidates, 1, 1,
 		func(selected []string) {
 			if ctx.Source.UsedThisTurn > usedAtActivation+1 {
 				return
 			}
-			target := findFriendlySkillIncludingBound(ctx.Engine, ctx.PlayerID, firstSelected(selected))
+			target := findSkillSlotCard(ctx.Engine.State.Players[ctx.PlayerID], firstSelected(selected))
 			if target == nil || target.Card.Category != model.ElementFire || target == ctx.Source {
 				return
 			}

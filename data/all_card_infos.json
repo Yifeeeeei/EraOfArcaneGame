@@ -1201,7 +1201,7 @@
     "name": "阴阳两界符",
     "category": "暗",
     "tag": "传奇-卷轴",
-    "description": "双方弃牌堆均有10张牌及以上时才能使用.双方将场上所有伙伴送去弃牌堆,然后将那些牌以外的等量伙伴牌从弃牌堆召唤到场上.此卡使用后移出游戏",
+    "description": "双方弃牌堆均有10张牌及以上时才能使用.双方将场上所有伙伴送去弃牌堆,然后将那些牌以外的等量伙伴牌从弃牌堆召唤到场上原先伙伴牌的位置,并且横置竖置状态不变.此卡使用后移出游戏",
     "quote": "",
     "elements_cost": {
       "暗": 5
@@ -1571,7 +1571,7 @@
     "name": "救赎者 伊芙 秋枫",
     "category": "光",
     "tag": "",
-    "description": "主动绝技:敌方场上单位数量比我方多时才能发动,选择1个受伤的友方伙伴,花费X\\光使该伙伴获得+X\\血和负载+X\\光,X为你场上受伤单位数量",
+    "description": "入场:将你技能池的恩典移出游戏,替换为救赎之光",
     "quote": "只要你探寻,必得指引;只要你祈求,必得救赎",
     "elements_cost": {},
     "elements_gain": {
@@ -1584,7 +1584,9 @@
     "duration": -1,
     "power": -1,
     "elements_expense": {},
-    "spawns": [],
+    "spawns": [
+      "3501102"
+    ],
     "output_path": "output\\王权纷争\\人物\\光\\4511102.jpg"
   },
   {
@@ -9242,7 +9244,7 @@
     "name": "海上巾帼 珊瑚 雯迪",
     "category": "水",
     "tag": "传奇-人类",
-    "description": "回合技2:在你使用1个使用花费小于3的法术后,可以花费2\\水将其重置",
+    "description": "诱发回合技2:在你使用1个使用花费小于3的法术后,可以花费2\\水将其重置",
     "quote": "\"忘了那个老头吧,现在是年轻人的时代\"",
     "elements_cost": {
       "水": 6
@@ -9318,7 +9320,7 @@
     "name": "驭龙者 阿卡托斯",
     "category": "无",
     "tag": "",
-    "description": "诱发:在你的第一个回合开始时,将1张衍生卡牌驭龙呼唤加入手牌.光环:你每控制1条龙,此卡获得负载+1\\无,最多+2",
+    "description": "入场:将1张衍生卡牌驭龙呼唤加入手牌.光环:你每控制1条龙,此卡获得负载+1\\无,最多+2",
     "quote": "即使被奥瑞的魔光笼罩,阿卡托斯仍然大喊自己才是龙唯一的主人",
     "elements_cost": {},
     "elements_gain": {
@@ -16186,7 +16188,7 @@
     "name": "森林的庇护",
     "category": "地",
     "tag": "法术-神秘",
-    "description": "仅防御.精通1:改为4\\威;精通3:改为6\\威",
+    "description": "仅防御.精通1:此后改为4\\威;精通3:此后改为6\\威",
     "quote": "",
     "elements_cost": {
       "地": 1
@@ -16234,7 +16236,7 @@
     "name": "裂地重击",
     "category": "地",
     "tag": "法术-聚能",
-    "description": "精通1,3:获得+1\\威和+1\\攻",
+    "description": "精通1,3:此后此卡获得+1\\威和+1\\攻",
     "quote": "",
     "elements_cost": {
       "地": 3
@@ -16838,7 +16840,7 @@
     "name": "鲜血盛宴",
     "category": "暗",
     "tag": "衍生-法术-代赎",
-    "description": "只能用于攻击友方单位.命中:获得2\\暗,或使你的人物回复1\\血.主动:你可以花费1\\暗将此卡变为人物的绑定技能",
+    "description": "只能用于攻击友方单位.命中:获得2\\暗,或使你的人物回复1\\血.主动绝技:你可以花费1\\暗将此卡变为你的人物的绑定技能",
     "quote": "",
     "elements_cost": {
       "暗": 1
@@ -21226,7 +21228,7 @@
     "name": "移山",
     "category": "地",
     "tag": "法术-驱动",
-    "description": "诱发回合技:使用后重置此卡.精通1~5:+1\\威;精通6:+2\\攻",
+    "description": "诱发回合技:使用后重置此卡.精通1~5:此后此卡获得+1\\威;精通6:此后此卡获得+2\\攻",
     "quote": "",
     "elements_cost": {
       "地": 5
@@ -21946,7 +21948,7 @@
     "name": "原初神炎 洛普修斯",
     "category": "火",
     "tag": "传奇-法术-神秘",
-    "description": "光环:无法被强化,无法用于强化,不受负面效果影响.祈咒:可以将你学习的另一个火焰技能移出游戏,此卡获得+1\\攻+2\\威",
+    "description": "光环:无法被强化,无法用于强化,不受负面效果影响.祈咒:将你学习的另一个火焰技能移出游戏,此卡获得+1\\攻+2\\威",
     "quote": "\"努尔已经被战争和毁灭蒙蔽双眼,而洛普修斯将引领我们向往更辉煌的终点!\"",
     "elements_cost": {
       "火": 5
@@ -22166,7 +22168,7 @@
     "name": "腐朽侵蚀",
     "category": "地",
     "tag": "法术-幻变",
-    "description": "范围:前排.精通3,6:获得+1\\攻和+1\\威.诱发:此法术命中敌人并结算后,对所有敌方法术造成此卡\\攻数量的虚弱然后立刻触发下一次精通.",
+    "description": "范围:前排.精通3,6:此后此卡获得+1\\攻和+1\\威.诱发:此法术命中敌人并结算后,对所有敌方法术造成此卡\\攻数量的虚弱然后立刻达到触发下一次精通的等级.",
     "quote": "",
     "elements_cost": {
       "地": 4,
@@ -22192,7 +22194,7 @@
     "name": "破土而出",
     "category": "地",
     "tag": "法术-驱动",
-    "description": "冷却1.范围:溅射.精通1,2:额外无视范围选择一个溅射目标.",
+    "description": "冷却1.范围:溅射.精通1,2:此后额外无视范围选择一次溅射目标和溅射范围.",
     "quote": "",
     "elements_cost": {
       "地": 6
@@ -24403,7 +24405,7 @@
     "description": "可摧毁.双方法术均不能用于强化",
     "quote": "\"不要不讲武德!\"",
     "elements_cost": {
-      "无": 4
+      "无": 3
     },
     "elements_gain": {},
     "version_number": "1",
@@ -31874,5 +31876,185 @@
     "elements_expense": {},
     "spawns": [],
     "output_path": "output\\王权纷争\\人物\\暗\\4611103.jpg"
+  },
+  {
+    "number": "3501102",
+    "type": "技能",
+    "name": "救赎之光",
+    "category": "光",
+    "tag": "衍生-咒术-神秘",
+    "description": "冷却1.使1个友方伙伴回复所有生命值,并使其+1\\血,负载+1\\光.",
+    "quote": "",
+    "elements_cost": {
+      "光": 1
+    },
+    "elements_gain": {},
+    "version_number": "1",
+    "version_name": "王权纷争",
+    "attack": -1,
+    "life": -1,
+    "duration": -1,
+    "power": -1,
+    "elements_expense": {
+      "光": 2
+    },
+    "spawns": [],
+    "output_path": "output\\王权纷争\\技能\\光\\3501102.jpg"
+  },
+  {
+    "number": "1010008",
+    "type": "伙伴",
+    "name": "\"推演者\"yutation",
+    "category": "无",
+    "tag": "传奇-人类",
+    "description": "祈咒:宣言伙伴或道具,随机展示对方一张手牌,若类型相同,抽1张牌",
+    "quote": "胜率52%,建议:照做",
+    "elements_cost": {
+      "无": 3
+    },
+    "elements_gain": {
+      "无": 1
+    },
+    "version_number": "0",
+    "version_name": "纪念卡",
+    "attack": -1,
+    "life": 2,
+    "duration": -1,
+    "power": -1,
+    "elements_expense": {},
+    "spawns": [],
+    "output_path": "output\\纪念卡\\伙伴\\无\\1010008.jpg"
+  },
+  {
+    "number": "1010009",
+    "type": "伙伴",
+    "name": "\"破晓受害者\"",
+    "category": "无",
+    "tag": "传奇-巫师",
+    "description": "主动回合技:获得点燃5和20火负载",
+    "quote": "再给我推荐一个轮椅吧!",
+    "elements_cost": {},
+    "elements_gain": {
+      "火": 4
+    },
+    "version_number": "0",
+    "version_name": "纪念卡",
+    "attack": -1,
+    "life": 6,
+    "duration": -1,
+    "power": -1,
+    "elements_expense": {},
+    "spawns": [],
+    "output_path": "output\\纪念卡\\伙伴\\无\\1010009.jpg"
+  },
+  {
+    "number": "1021213",
+    "type": "伙伴",
+    "name": "真眼之使",
+    "category": "无",
+    "tag": "巫师",
+    "description": "入场:摧毁场上1张盖放的卡牌,如果成功,使此卡获得+1\\血和负载+1\\无",
+    "quote": "",
+    "elements_cost": {
+      "无": 1
+    },
+    "elements_gain": {},
+    "version_number": "1",
+    "version_name": "百家争鸣",
+    "attack": -1,
+    "life": 2,
+    "duration": -1,
+    "power": -1,
+    "elements_expense": {},
+    "spawns": [],
+    "output_path": "output\\百家争鸣\\伙伴\\无\\1021213.jpg"
+  },
+  {
+    "number": "1121215",
+    "type": "伙伴",
+    "name": "火湖泰坦",
+    "category": "火",
+    "tag": "精灵",
+    "description": "此卡受到\\攻大于1的法术伤害+1.诱发回合技:此卡受到对方伤害后,翻取1张火焰卡牌",
+    "quote": "",
+    "elements_cost": {
+      "火": 3
+    },
+    "elements_gain": {},
+    "version_number": "1",
+    "version_name": "百家争鸣",
+    "attack": -1,
+    "life": 5,
+    "duration": -1,
+    "power": -1,
+    "elements_expense": {},
+    "spawns": [],
+    "output_path": "output\\百家争鸣\\伙伴\\火\\1121215.jpg"
+  },
+  {
+    "number": "2601201",
+    "type": "道具",
+    "name": "恶魔城 贝尔蒙特",
+    "category": "暗",
+    "tag": "衍生-地形",
+    "description": "主动回合技:从卡组或弃牌堆检索1张暗影伙伴,并使其入场花费-1\\暗",
+    "quote": "",
+    "elements_cost": {},
+    "elements_gain": {},
+    "version_number": "1",
+    "version_name": "百家争鸣",
+    "attack": -1,
+    "life": -1,
+    "duration": -1,
+    "power": -1,
+    "elements_expense": {},
+    "spawns": [],
+    "output_path": "output\\百家争鸣\\道具\\暗\\2601201.jpg"
+  },
+  {
+    "number": "2621309",
+    "type": "道具",
+    "name": "借尸还魂",
+    "category": "暗",
+    "tag": "消耗品-卷轴",
+    "description": "从弃牌堆移除3张卡牌才能发动,从弃牌堆召唤1个暗影伙伴,其入场花费-3",
+    "quote": "",
+    "elements_cost": {
+      "暗": 2
+    },
+    "elements_gain": {},
+    "version_number": "1",
+    "version_name": "异域奇闻",
+    "attack": -1,
+    "life": -1,
+    "duration": -1,
+    "power": -1,
+    "elements_expense": {},
+    "spawns": [],
+    "output_path": "output\\异域奇闻\\道具\\暗\\2621309.jpg"
+  },
+  {
+    "number": "4611201",
+    "type": "人物",
+    "name": "魔君 阿斯莫德",
+    "category": "暗",
+    "tag": "",
+    "description": "诱发绝技:当你场上的1张暗影门扉累计使用5次效果之后,将其替换为恶魔城 贝尔蒙特",
+    "quote": "",
+    "elements_cost": {},
+    "elements_gain": {
+      "暗": 4
+    },
+    "version_number": "1",
+    "version_name": "百家争鸣",
+    "attack": -1,
+    "life": 6,
+    "duration": -1,
+    "power": -1,
+    "elements_expense": {},
+    "spawns": [
+      "2601201"
+    ],
+    "output_path": "output\\百家争鸣\\人物\\暗\\4611201.jpg"
   }
 ]

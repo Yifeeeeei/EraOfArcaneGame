@@ -56,34 +56,26 @@ func TestWinterComesPaysOnceWhenDefendingWithABoundSkill(t *testing.T) {
 	}
 }
 
-func TestTeamEveCountsBothBoardsButPaysForControllersWounds(t *testing.T) {
+func TestTeamRedemptionCanBlessFullHealthAlly(t *testing.T) {
 	e := setupTeamMatchTest(t)
 	p, ally := e.State.Players[0], e.State.Players[1]
 	p.Hero = placeUnit(baseCard(t, "4511102"), 0, 1, 1, e)
-	p.Hero.CurrentLife--
-	own := placeUnit(baseCard(t, "1521001"), 0, 0, 0, e)
-	own.CurrentLife--
+	p.Skills[0] = readySkill(baseCard(t, "3501102"), 0)
 	friend := placeUnit(baseCard(t, "1521001"), 1, 0, 0, e)
-	friend.CurrentLife--
 	life, load := maxLife(friend), effectiveElementsGain(friend)[model.ElementLight]
 	p.Elements[model.ElementLight] = 2
 	ally.Elements[model.ElementLight] = 5
-	placeUnit(baseCard(t, "1021001"), 2, 0, 0, e)
-	placeUnit(baseCard(t, "1021001"), 3, 0, 0, e)
-	action := ActionMessage{Action: "use_ability", Data: map[string]any{"instance_id": p.Hero.InstanceID, "ability_type": "ultimate"}}
-	if err := e.HandleAction(0, action); err == nil || p.Hero.UltimateUsed || e.State.PendingAction != nil {
-		t.Fatal("equal team unit counts cannot activate Eve")
-	}
-	placeUnit(baseCard(t, "1021001"), 3, 2, 0, e)
-	if err := e.HandleAction(0, action); err != nil {
+	if err := e.HandleAction(0, ActionMessage{Action: "cast_spell", Data: map[string]any{
+		"instance_id": p.Skills[0].InstanceID, "target_type": "none",
+	}}); err != nil {
 		t.Fatal(err)
 	}
-	pa := e.State.PendingAction
-	if pa == nil || pa.Cost[model.ElementLight] != 2 || !candidateContains(pa.Candidates, friend.InstanceID) || !candidateContains(pa.Candidates, own.InstanceID) {
-		t.Fatal("Eve must target either friendly companion and count only her controller's wounds")
+	if pa := e.State.PendingAction; pa == nil || pa.PlayerID != 0 || len(pa.Candidates) != 1 || !candidateContains(pa.Candidates, friend.InstanceID) {
+		t.Fatal("the caster should be able to select a teammate's healthy companion")
 	}
 	resolvePendingSelection(t, e, 0, friend.InstanceID)
-	if maxLife(friend) != life+2 || effectiveElementsGain(friend)[model.ElementLight] != load+2 || p.Elements[model.ElementLight] != 0 || ally.Elements[model.ElementLight] != 5 {
+	if friend.CurrentLife != life+1 || maxLife(friend) != life+1 || effectiveElementsGain(friend)[model.ElementLight] != load+1 ||
+		p.Elements[model.ElementLight] != 0 || ally.Elements[model.ElementLight] != 5 {
 		t.Fatal("Eve should spend only her controller's resources and grant both bonuses to the ally")
 	}
 }

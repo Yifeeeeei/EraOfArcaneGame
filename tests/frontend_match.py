@@ -200,13 +200,13 @@ async def main():
         await a.wait_for_function('window.__arcaneDebug.gameState.value.phase === "main"')
     api('/api/test-room/elements',dict(room_id=room,player=actor,mode='set',elements={'暗':30,'无':30}))
     # The hero arrives in both the hero summary and the unit grid, with the same instance ID.
-    await a.locator('.my-board .slot').filter(has=a.get_by_text('鲜血盛宴',exact=True)).get_by_role('button', name='绑定').click()
+    await a.locator('.my-board .slot').filter(has=a.get_by_text('鲜血盛宴',exact=True)).get_by_role('button', name='绝技').click()
     await commit(a)
     await a.locator('.my-board .unit-cell [data-pick]').click()
-    await a.get_by_role('button',name='确认选择',exact=True).click()
+    await a.locator('#decision').get_by_role('button',name='确认发动',exact=True).click()
     await payment(a); await commit(a)
     skill_lane=a.locator('[data-slot-lane="my-skills"]')
-    bound_tab=skill_lane.get_by_role('button',name='绑定技能')
+    bound_tab=skill_lane.locator('button[aria-pressed]').filter(has_text='绑定技能')
     assert await bound_tab.locator('span').inner_text()=='1'
     assert not await skill_lane.locator('.slot-pager').count()
     await bound_tab.click()

@@ -19,7 +19,7 @@
 
 - `arcane_go/sheets` 的三个扩展道具表提供数据，`card_maker` 保留并绘制标签。两份资源仓库的 29 张 `output` 成品卡图和 29 张 `drawings` 原画均可在本地找到，按对应路径分别比对 SHA-256，全部一致。未验证远程发布状态。
 - 网页通过 `web/js/arcane-ui.js` 读取原画索引，缺少原画路径时回退到 `output_path`。当前 `data/card-art-focus.csv` 与 `web/assets/card-art-index.js` 未收录这批地形。开放前需要补原画焦点并检查叠放后的裁切和可辨识度。
-- `server/cards/loader.go` 仅开放基础包和王权纷争。提取工具按版本筛选，当前 `data/supported_card_infos.json` 共 738 张。服务器加载编译后的定义，构筑和牌库接口使用 `PlayableCardDB`。单独增加图片或修改全量 JSON 不会让新牌进入对局。
+- `server/cards/loader.go` 仅开放基础包和王权纷争。提取工具按版本筛选，当前 `data/supported_card_infos.json` 共 739 张。服务器加载编译后的定义，构筑和牌库接口使用 `PlayableCardDB`。单独增加图片或修改全量 JSON 不会让新牌进入对局。
 
 ## 现有能力与修复
 

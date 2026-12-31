@@ -46,33 +46,36 @@ func (Card3601101BloodFeast) OnSpellHit(ctx *EffectContext) error {
 	return nil
 }
 
-func (Card3601101BloodFeast) PerTurnLabel(*CardInstance) string { return "绑定" }
+func (Card3601101BloodFeast) bindingCost() map[string]int {
+	return map[string]int{model.ElementShadow: 1}
+}
 
-func (Card3601101BloodFeast) OnPerTurn(ctx *EffectContext) error {
-	if ctx == nil || ctx.Engine == nil || ctx.Source == nil {
-		return nil
-	}
+func (b Card3601101BloodFeast) activationChoices(ctx *EffectContext) ([]map[string]any, string) {
 	ps := ctx.Engine.State.Players[ctx.PlayerID]
-	cost := map[string]int{model.ElementShadow: 1}
-	if !ctx.Engine.canPayCost(ps, cost) {
-		return fmt.Errorf("鲜血盛宴需要支付1暗绑定到人物")
+	if findSkillSlotCard(ps, ctx.Source.InstanceID) != ctx.Source {
+		return nil, "只能绑定技能槽中的鲜血盛宴"
 	}
 	hero := ctx.Engine.playerHeroCard(ctx.PlayerID)
 	if hero == nil {
-		return fmt.Errorf("no hero")
+		return nil, "没有可绑定的人物"
 	}
-	slot := -1
-	for i, skill := range ps.Skills {
-		if skill == ctx.Source {
-			slot = i
-			break
-		}
+	if !ctx.Engine.canPayCost(ps, b.bindingCost()) {
+		return nil, "鲜血盛宴需要支付1暗绑定到人物"
 	}
-	if slot < 0 {
-		return fmt.Errorf("skill is already bound")
+	return []map[string]any{candidateInfo(hero, "unit", "own")}, ""
+}
+
+func (b Card3601101BloodFeast) OnUltimate(ctx *EffectContext) error {
+	candidates, reason := b.activationChoices(ctx)
+	if len(candidates) == 0 {
+		return fmt.Errorf("%s", reason)
 	}
-	ctx.Engine.SetPendingActionWithError(ctx.PlayerID, "blood_feast_bind", "鲜血盛宴:支付1暗绑定到人物", []map[string]any{candidateInfo(hero, "unit", "own")}, 1, 1, cost, false, func(selected []string, data map[string]any) error {
-		if ps.Skills[slot] != ctx.Source || ctx.Engine.playerHeroCard(ctx.PlayerID) != hero {
+	ps := ctx.Engine.State.Players[ctx.PlayerID]
+	cost := b.bindingCost()
+	ctx.Engine.SetPendingActionWithError(ctx.PlayerID, "blood_feast_bind", "鲜血盛宴:支付1暗绑定到人物", candidates, 1, 1, cost, false, func(selected []string, data map[string]any) error {
+		skill, slot := findSkillSlotByInstance(ps, ctx.Source.InstanceID)
+		hero := ctx.Engine.playerHeroCard(ctx.PlayerID)
+		if skill != ctx.Source || hero == nil || hero.InstanceID != firstSelected(selected) {
 			return fmt.Errorf("invalid binding target")
 		}
 		if !ctx.Engine.payCostForAction(ps, cost, ActionMessage{Data: data}) {
